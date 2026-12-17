@@ -1,0 +1,245 @@
+import AppKit
+import PDFKit
+import ReaderCore
+import os.log
+
+/// Opt-in instrumentation for Scripts/bench.py. No timer or observer on ordinary launches.
+final class Probe {
+    static let shared = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"].flatMap(Probe.init)
+    private weak var app: AppDelegate?
+    private let dir: URL
+    private let trace: Bool
+    private let log = OSLog(subsystem: "org.glancy.reader", category: "first-frame")
+    private var signalSource: DispatchSourceSignal?
+    private var seq = 0
+    private let closedObjects = NSHashTable<AnyObject>.weakObjects()
+    private let pasteboard = NSPasteboard.withUniqueName()
+
+    private init?(_ path: String) {
+        dir = URL(fileURLWithPath: path, isDirectory: true)
+        guard dir.lastPathComponent.hasPrefix("glancy-bench-") else { return nil }
+        trace = ProcessInfo.processInfo.environment["GLANCY_TRACE"] != nil
+    }
+
+    func install(_ app: AppDelegate) {
+        self.app = app
+        signal(SIGUSR1, SIG_IGN)
+        signalSource = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        signalSource?.setEventHandler { [weak self] in self?.command() }
+        signalSource?.resume()
+    }
+
+    private func emit(_ event: String, _ reader: ReaderWindow?, _ fields: [String: Any] = [:]) {
+        var data = fields
+        var vm = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.stride)
+        let status = withUnsafeMutablePointer(to: &vm) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        if status == KERN_SUCCESS {
+            data["footprint"] = vm.phys_footprint
+            data["peakFootprint"] = vm.ledger_phys_footprint_peak
+        }
+        data["event"] = event
+        data["pid"] = getpid()
+        data["file"] = reader?.url.lastPathComponent ?? ""
+        data["time"] = DispatchTime.now().uptimeNanoseconds
+        data["windows"] = app?.readers.count
+        data["version"] = reader?.version
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        data["peakBytes"] = usage.ru_maxrss
+        data["cpuSeconds"] = Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+            + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+        if let bytes = try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys]) {
+            seq += 1
+            try? bytes.write(to: dir.appendingPathComponent("\(getpid())-\(seq).json"), options: .atomic)
+        }
+    }
+
+    func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
+    func focused(_ reader: ReaderWindow) { emit("focused", reader) }
+
+    func loaded(_ reader: ReaderWindow, start: UInt64, prepared: UInt64) {
+        // Launch Services can canonicalize /private/tmp to /tmp.
+        let parent = reader.url.deletingLastPathComponent().deletingLastPathComponent()
+        guard parent.resolvingSymlinksInPath().path == dir.resolvingSymlinksInPath().path else {
+            emit("unrecognized", nil)
+            return
+        }
+        let version = reader.version
+        let applied = DispatchTime.now().uptimeNanoseconds
+        os_log("view applied %{public}llu", log: log, type: .default, applied)
+        var frame = 0
+        func check() {
+            guard version == reader.version, let w = reader.window, w.isVisible else { return }
+            frame += 1
+            let scrollable: Bool
+            if let md = reader.markdown {
+                scrollable = md.text.didPaint && md.text.frame.height > md.view.contentSize.height
+            } else if let pdf = reader.pdf, let doc = pdf.view.documentView {
+                scrollable = pdf.pageNumber > 0 && doc.frame.height > pdf.view.bounds.height
+            } else { scrollable = false }
+            let image = scrollable ? capture(w) : nil
+            let strokes = image.map(contrast) ?? -1
+            let now = DispatchTime.now().uptimeNanoseconds
+            os_log("window sample %{public}llu transitions %{public}d", log: log, type: .default, now, strokes)
+            if trace, let image { save(image, name: "\(reader.url.lastPathComponent)-\(version)-\(frame)") }
+            if strokes >= 22 || frame >= 150 {
+                self.emit(strokes >= 22 ? "ready" : "timeout", reader, [
+                    "start": start, "prepared": prepared, "applied": applied, "observed": now,
+                    "frames": frame, "contrast": strokes, "scrollable": scrollable
+                ])
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(12), execute: check)
+            }
+        }
+        DispatchQueue.main.async { check() }
+    }
+
+    // WindowServer composite of this test window only. Ignore chrome and edges.
+    private func capture(_ window: NSWindow) -> CGImage? {
+        CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                [.boundsIgnoreFraming, .nominalResolution])
+    }
+
+    private func contrast(_ image: CGImage) -> Int {
+        let w = image.width, h = image.height
+        guard w > 200, h > 180 else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: w * h)
+        return pixels.withUnsafeMutableBytes { data in
+            guard let ctx = CGContext(data: data.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return 0 }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var best = 0
+            for y in 94..<min(390, h - 2) {
+                var crossings = 0
+                for x in 26..<(w - 26) {
+                    let offset = y * w + x
+                    if abs(Int(data[offset]) - Int(data[offset - 1])) > 65 { crossings += 1 }
+                }
+                best = max(best, crossings)
+            }
+            return best
+        }
+    }
+
+    private func save(_ image: CGImage, name: String) {
+        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        try? png?.write(to: dir.appendingPathComponent(name + ".png"))
+    }
+
+    private func command() {
+        guard let cmd = try? String(contentsOf: dir.appendingPathComponent("command"), encoding: .utf8),
+              let app else { return }
+        let args = cmd.components(separatedBy: "|")
+        if args[0] == "quit" {
+            pasteboard.releaseGlobally()
+            NSApp.terminate(nil)
+            return
+        }
+        guard args.count >= 2, let r = app.readers.values.first(where: { $0.url.lastPathComponent == args[1] }) else {
+            emit("missing", nil)
+            return
+        }
+        let arg = args.last ?? ""
+        let md = r.markdown
+        let pdf = r.pdf
+        var result: [String: Any] = [:]
+        switch args[0] {
+        case "close":
+            closedObjects.add(r)
+            closedObjects.add(r.window)
+            closedObjects.add(r.markdown?.text)
+            closedObjects.add(r.pdf?.view)
+            closedObjects.add(r.pdf?.view.document)
+            r.window?.close()
+        case "find":
+            r.field.stringValue = arg
+            r.find(arg)
+        case "rapid":
+            for word in ["记录", "Notes", "Station", arg] { r.field.stringValue = word; r.find(word) }
+        case "next": r.nextMatch()
+        case "back": r.previous()
+        case "focus": r.focusSearch()
+        case "anchor":
+            if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
+                md.position(block)
+            }
+        case "jump": pdf?.jump(Int(arg) ?? 0)
+        case "zoom": r.enlarge()
+        case "copy":
+            pasteboard.clearContents()
+            if let md, let doc = md.text.model {
+                let parts = arg.components(separatedBy: "~")
+                if let first = doc.blocks.first(where: { $0.text.contains(parts[0]) }),
+                   let last = doc.blocks.first(where: { $0.text.contains(parts.last!) }) {
+                    md.text.setSelectedRange(NSRange(location: first.range.location,
+                                                      length: NSMaxRange(last.range) - first.range.location))
+                    md.text.writePlainText(to: pasteboard)
+                }
+            }
+            if let pdf, let page = pdf.view.currentPage, let text = page.string as NSString? {
+                let range = text.range(of: arg)
+                if range.location != NSNotFound {
+                    pdf.view.currentSelection = page.selection(for: range)
+                    pdf.view.writePlainText(to: pasteboard)
+                }
+            }
+            result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "snapshot":
+            if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
+        case "state":
+            result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
+            result["focused"] = r.field.currentEditor() != nil
+            result["warning"] = !r.status.isHidden
+            result["window"] = r.window?.windowNumber
+            if let md, let doc = md.text.model {
+                result["beforeTK2"] = md.initialTextKit2
+                result["afterTK2"] = md.text.textLayoutManager != nil
+                result["fraction"] = md.fraction
+                result["top"] = md.topBlock().map { String(doc.blocks[$0].text.prefix(36)) }
+                result["mode"] = md.restoration
+                result["hits"] = md.hits.count
+                result["index"] = md.current
+                result["width"] = md.text.frame.width
+                result["viewport"] = md.view.contentSize.width
+                result["height"] = md.text.frame.height
+                result["hasTable"] = doc.blocks.contains { $0.kind == .table }
+                result["picture"] = doc.blocks.flatMap { block in
+                    block.spans.compactMap { range, style -> Bool? in
+                        if case .image = style {
+                            return md.text.textStorage?.attribute(.attachment, at: range.location + block.range.location,
+                                                                  effectiveRange: nil) != nil
+                        }
+                        return nil
+                    }
+                }
+                if md.hits.indices.contains(md.current) {
+                    let hit = md.hits[md.current]
+                    let block = doc.blocks[hit.block]
+                    let target = md.attachment(block)?.content ?? md.text
+                    let range = target.selectedRange()
+                    result["selection"] = (target.string as NSString).substring(with: range)
+                    result["offset"] = target.visibleRect.minX
+                    let rect = target.firstRect(forCharacterRange: range, actualRange: nil)
+                    if let window = r.window {
+                        let local = target.convert(window.convertFromScreen(rect), from: nil)
+                        result["visible"] = !local.isEmpty && target.visibleRect.intersects(local)
+                    }
+                }
+            }
+            if let pdf {
+                result["page"] = pdf.pageNumber
+                result["pages"] = pdf.view.document?.pageCount
+                result["zoom"] = pdf.view.scaleFactor
+                result["selection"] = pdf.view.currentSelection?.string ?? ""
+                result["hits"] = pdf.hits.count
+            }
+        default: break
+        }
+        emit(args[0], r, result)
+    }
+}

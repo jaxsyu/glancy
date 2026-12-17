@@ -195,6 +195,25 @@ def continuity(d):
         time.sleep(.15)
         manual = d.state()
         d.check("manual scroll " + key, abs(manual["offset"]) < 1 and not manual["visible"], state=manual)
+        # The earlier remount test covers following a hit. Once the user
+        # pans away horizontally, remounting must not re-enable following.
+        d.send("anchor", MD, "锚点段落")
+        detached = d.state(condition=lambda s: not s.get("mounted", True))
+        d.send("anchor", MD, "阅读测试")
+        d.state(condition=lambda s: s.get("mounted", False))
+        time.sleep(.15)
+        returned = d.state()
+        d.check("manual pan survives remount " + key,
+                detached.get("mounted") is False and returned.get("mounted") is True
+                and returned["count"] == "1 / 1" and returned["outerX"] == 0
+                and abs(returned["offset"] - manual["offset"]) < 1,
+                manual=manual, returned=returned)
+        # Explicit navigation must still reveal the same hit.
+        d.send("next")
+        revealed = d.state(condition=lambda s: s.get("fullyVisible", False))
+        d.check("resume after manual pan " + key, revealed.get("fullyVisible")
+                and revealed.get("selection") == key and revealed["offset"] > 0,
+                state=revealed)
         d.send("find")
         d.send("width", MD, 580)
         direct = find(key)

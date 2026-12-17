@@ -181,6 +181,11 @@ public struct ReadingDocument {
         let before = source.substring(with: NSRange(location: local.location - left, length: left))
         let after = source.substring(with: NSRange(location: NSMaxRange(local), length: right))
 
+        func canMatch(_ previous: Block, _ current: Block) -> Bool {
+            previous.kind == current.kind &&
+                (previous.headingPath.isEmpty || previous.headingPath == current.headingPath)
+        }
+
         func context(_ oldIndex: Int, _ newIndex: Int) -> Int {
             var same = 0
             for delta in [-1, 1] {
@@ -198,8 +203,7 @@ public struct ReadingDocument {
             var end = start + 1
             while end < hits.count && hits[end].block == index { end += 1 }
             defer { start = end }
-            guard block.kind == original.kind,
-                  original.headingPath.isEmpty || block.headingPath == original.headingPath else { continue }
+            guard canMatch(original, block) else { continue }
             let identical = block.text == original.text
             let text = block.text as NSString
             let rank = (identical ? 2 : 1, block.headingPath == original.headingPath ? 1 : 0,
@@ -220,12 +224,20 @@ public struct ReadingDocument {
                 bestRank = rank
             }
         }
-        // A single remaining copy may belong to a different old paragraph.
         guard let best else { return nil }
+        let index = hits[best].block
+        let candidate = blocks[index]
+        let edited = candidate.text != original.text || candidate.headingPath != original.headingPath
         for i in old.blocks.indices where i != hit.block {
             let other = old.blocks[i]
-            if other.kind == original.kind, other.headingPath == original.headingPath,
-               other.text == original.text, context(i, hits[best].block) >= bestRank.2 { return nil }
+            guard canMatch(other, candidate) else { continue }
+            if other.headingPath == original.headingPath, other.text == original.text {
+                // Only the neighbors can distinguish duplicate originals.
+                if context(i, index) >= bestRank.2 { return nil }
+            } else if edited, other.text == candidate.text {
+                // An unchanged old block owns its hits ahead of a partial context match.
+                return nil
+            }
         }
         return best
     }

@@ -47,6 +47,7 @@ final class ReadingText: NSTextView {
             }
         }
         for (index, provider) in mounted where !visible.contains(index) {
+            (provider.textAttachment as? BlockAttachment)?.unmount()
             provider.view?.removeFromSuperview()
             mounted[index] = nil
         }

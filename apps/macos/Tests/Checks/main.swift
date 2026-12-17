@@ -70,6 +70,15 @@ check(rematch(pair, "🙂丙项维护成本，" + pair, 1) == 2, "shift inside U
 check(rematch(pair, "甲项维护成本", 1) == nil, "deleted local hit")
 check(rematch("乙项维护成本", "甲项维护成本") == nil, "different context at same offset")
 check(rematch(pair, pair + "\n\n" + pair, 1) == nil, "indistinguishable paragraphs")
+// An unchanged paragraph already owned the surviving hit before the edit.
+// Keep its identity, even if the deleted paragraph shares one side of the hit.
+let shortLine = "维护成本：100 元"
+let equipment = "设备维护成本：100 元"
+let similar = shortLine + "\n\n" + equipment
+check(rematch(similar, equipment, 0) == nil, "deleted first hit must not adopt a surviving suffix")
+check(rematch(similar, equipment, 1) == 0, "retained second hit becomes first")
+check(rematch("设备维护成本\n\n设备维护成本预算", "设备维护成本预算", 0) == nil,
+      "deleted first hit must not adopt a surviving prefix")
 let repeats = "甲\n\n维护成本\n\n乙\n\n维护成本\n\n丙"
 check(rematch(repeats, "甲\n\n维护成本\n\n乙\n\n丙", 1) == nil, "do not adopt a surviving identical paragraph")
 check(rematch(repeats, "甲\n\n维护成本\n\n乙\n\n丙") == 0, "retain the surviving paragraph")
@@ -78,6 +87,13 @@ check(rematch(west, sibling + west, word: "Twin") == 1, "match with adjacent par
 check(rematch(west, east + deleted, word: "Twin") == nil, "never use section fallback for hits")
 check(rematch(sample, "导言\n\n" + sample, word: "末列") == 0, "table local range")
 check(rematch(sample, "导言\n\n" + sample, word: "code") == 0, "code local range")
+let titled = "# 预算\n\n" + equipment
+check(rematch(similar, titled, 0) == nil, "new heading must not hide a surviving hit's owner")
+check(rematch(similar, titled, 1) == 0, "unchanged hit under a new heading")
+check(rematch(shortLine, equipment) == 0, "allow an edit when no other block owned the hit")
+let appendix = "\n\n# 附录\n\n" + equipment
+check(rematch("# 预算\n\n" + shortLine + appendix, titled + appendix) == 0,
+      "a different heading does not own the edited hit")
 
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
     check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")

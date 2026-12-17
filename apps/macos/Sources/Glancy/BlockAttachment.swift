@@ -7,8 +7,10 @@ final class BlockAttachment: NSTextAttachment {
     let block: Block
     private let height: CGFloat
     private(set) weak var content: NSTextView?
+    private var manualOffset: CGFloat?
     var match: NSRange? {
         didSet {
+            manualOffset = nil
             if match != nil { selectMatch() }
             else if content?.selectedRange() == oldValue { content?.setSelectedRange(.init(location: 0, length: 0)) }
         }
@@ -37,10 +39,17 @@ final class BlockAttachment: NSTextAttachment {
         if match != nil { selectMatch() }
     }
 
+    func unmount() {
+        if match != nil, let clip = content?.enclosingScrollView?.contentView {
+            manualOffset = followsMatch(in: clip.bounds) ? nil : clip.bounds.minX
+        }
+        content = nil
+    }
+
     private func selectMatch() {
         guard let content, let match, let scroll = content.enclosingScrollView else { return }
         content.setSelectedRange(match)
-        reveal(in: scroll)
+        position(in: scroll, restoring: manualOffset)
     }
 
     private var matchRect: NSRect? {
@@ -57,23 +66,29 @@ final class BlockAttachment: NSTextAttachment {
         return rect.isEmpty ? nil : rect.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    func resize(_ scroll: NSScrollView, to frame: NSRect) {
-        // A user who scrolled sideways or changed the selection has left the hit.
-        let clip = scroll.contentView.bounds
-        let narrower = frame.width < scroll.frame.width
-        let follow = narrower && matchRect.map { $0.maxX > clip.minX && $0.minX < clip.maxX } == true
-        scroll.frame = frame
-        if follow { reveal(in: scroll) }
+    // Vertical scrolling can hide the entire view. Only compare the inner horizontal viewport.
+    private func followsMatch(in clip: NSRect) -> Bool {
+        matchRect.map { $0.maxX > clip.minX && $0.minX < clip.maxX } == true
     }
 
-    private func reveal(in scroll: NSScrollView) {
+    func resize(_ scroll: NSScrollView, to frame: NSRect) {
+        let follow = frame.width < scroll.frame.width && followsMatch(in: scroll.contentView.bounds)
+        scroll.frame = frame
+        if follow { position(in: scroll) }
+    }
+
+    private func position(in scroll: NSScrollView, restoring offset: CGFloat? = nil) {
         scroll.layoutSubtreeIfNeeded()
-        guard let rect = matchRect else { return }
         let clip = scroll.contentView
         var origin = clip.bounds.origin
-        if rect.maxX > clip.bounds.maxX { origin.x = rect.maxX - clip.bounds.width + 12 }
-        else if rect.minX < clip.bounds.minX { origin.x = rect.minX - 12 }
-        else { return }
+        if let offset {
+            origin.x = offset
+        } else {
+            guard let rect = matchRect else { return }
+            if rect.maxX > clip.bounds.maxX { origin.x = rect.maxX - clip.bounds.width + 12 }
+            else if rect.minX < clip.bounds.minX { origin.x = rect.minX - 12 }
+            else { return }
+        }
         // Only the inner clip moves. Never ask an ancestor to scroll on layout.
         clip.scroll(to: origin)
         scroll.reflectScrolledClipView(clip)

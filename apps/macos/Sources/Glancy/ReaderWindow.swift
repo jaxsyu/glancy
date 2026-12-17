@@ -33,11 +33,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     var closed: (() -> Void)?
     private(set) var version = 0
 
-    init(url: URL) {
+    init(url: URL, received: UInt64) {
         self.url = url
         super.init(window: nil)
         monitor = FileMonitor(url) { [weak self] in self?.reload() }
-        reload()
+        reload(received: received)
         if url.pathExtension.lowercased() == "pdf" {
             pdf = PDFReader()
         } else {
@@ -122,7 +122,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         window.initialFirstResponder = markdown?.text ?? pdf?.view
     }
 
-    private func reload() {
+    private func reload(received: UInt64? = nil) {
         revision += 1
         let ticket = revision
         let start = DispatchTime.now().uptimeNanoseconds
@@ -152,7 +152,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
                         self.find(self.field.stringValue, autoJump: false)
                     }
                     presentOnce()
-                    Probe.shared?.loaded(self, start: start, prepared: prepared)
+                    Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
                 case .failure(let error):
                     self.status.stringValue = error.localizedDescription
                     self.status.isHidden = false

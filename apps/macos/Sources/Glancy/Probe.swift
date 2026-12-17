@@ -9,6 +9,7 @@ final class Probe {
     private weak var app: AppDelegate?
     private let dir: URL
     private let trace: Bool
+    let skipRelief = ProcessInfo.processInfo.environment["GLANCY_BENCH_NO_RELIEF"] == "1"
     private let log = OSLog(subsystem: "org.glancy.reader", category: "first-frame")
     private var signalSource: DispatchSourceSignal?
     private var seq = 0
@@ -62,7 +63,7 @@ final class Probe {
     func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
     func focused(_ reader: ReaderWindow) { emit("focused", reader) }
 
-    func loaded(_ reader: ReaderWindow, start: UInt64, prepared: UInt64) {
+    func loaded(_ reader: ReaderWindow, received: UInt64?, start: UInt64, prepared: UInt64) {
         // Launch Services can canonicalize /private/tmp to /tmp.
         let parent = reader.url.deletingLastPathComponent().deletingLastPathComponent()
         guard parent.resolvingSymlinksInPath().path == dir.resolvingSymlinksInPath().path else {
@@ -88,10 +89,12 @@ final class Probe {
             os_log("window sample %{public}llu transitions %{public}d", log: log, type: .default, now, strokes)
             if trace, let image { save(image, name: "\(reader.url.lastPathComponent)-\(version)-\(frame)") }
             if strokes >= 22 || frame >= 150 {
-                self.emit(strokes >= 22 ? "ready" : "timeout", reader, [
+                var fields: [String: Any] = [
                     "start": start, "prepared": prepared, "applied": applied, "observed": now,
                     "frames": frame, "contrast": strokes, "scrollable": scrollable
-                ])
+                ]
+                fields["received"] = received
+                self.emit(strokes >= 22 ? "ready" : "timeout", reader, fields)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(12), execute: check)
             }

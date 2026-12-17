@@ -48,6 +48,14 @@ let moved = ReadingDocument(markdown: "# Intro\n\ntext\n\n" + sample)
 check(moved.restore(anchor) == 5, "restore paragraph after insertion")
 check(ReadingDocument(markdown: "## Chapter 1\n\nother").restore(anchor) == 0, "section fallback")
 check(ReadingDocument(markdown: "# Replacement").restore(anchor) == nil, "fraction fallback")
+let west = "# West\n\n## Notes\n\nOld\n\nTwin\n\nNext\n\n"
+let twin = ReadingDocument(markdown: west).anchor(at: 3, fraction: 0.2)
+let east = west.replacingOccurrences(of: "West", with: "East")
+check(ReadingDocument(markdown: east + west).restore(twin) == 8, "prefer original parent under repeated headings")
+let sibling = west.replacingOccurrences(of: "Old", with: "New")
+check(ReadingDocument(markdown: sibling + west).restore(twin) == 8, "use adjacent text for identical paths")
+let deleted = west.replacingOccurrences(of: "Twin", with: "Changed")
+check(ReadingDocument(markdown: east + deleted).restore(twin) == 6, "fall back within the original parent")
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
     check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")
 }

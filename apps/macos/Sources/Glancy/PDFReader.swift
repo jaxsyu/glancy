@@ -32,9 +32,29 @@ enum PassivePDF {
         guard let result = PDFDocument(data: data), !result.isLocked, result.pageCount > 0 else { throw ReadError.invalid }
         for i in 0..<result.pageCount {
             guard let page = result.page(at: i) else { throw ReadError.invalid }
-            for annotation in page.annotations { page.removeAnnotation(annotation) }
+            for annotation in page.annotations {
+                let highlight = staticHighlight(annotation)
+                page.removeAnnotation(annotation)
+                if let highlight { page.addAnnotation(highlight) }
+            }
         }
         return result
+    }
+
+    // Rebuild only the visible markup. Never reattach the source dictionary,
+    // its actions, popup, appearance stream or associated files.
+    private static func staticHighlight(_ source: PDFAnnotation) -> PDFAnnotation? {
+        // PDFKit returns "Highlight" here and "/Highlight" for the subtype constant.
+        guard source.type == "Highlight", source.shouldDisplay,
+              source.value(forAnnotationKey: .action) == nil,
+              source.value(forAnnotationKey: .additionalActions) == nil,
+              !source.bounds.isEmpty, !source.bounds.isInfinite,
+              let points = source.quadrilateralPoints, !points.isEmpty, points.count.isMultiple(of: 4),
+              points.allSatisfy({ $0.pointValue.x.isFinite && $0.pointValue.y.isFinite }) else { return nil }
+        let mark = PDFAnnotation(bounds: source.bounds, forType: .highlight, withProperties: nil)
+        mark.quadrilateralPoints = points
+        mark.color = source.color
+        return mark
     }
 }
 

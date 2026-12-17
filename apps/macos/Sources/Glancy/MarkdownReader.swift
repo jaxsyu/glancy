@@ -144,6 +144,8 @@ final class MarkdownReader {
     func position(_ block: Block) {
         let range = NSRange(location: block.range.location, length: 1)
         text.scrollRangeToVisible(range)
+        // A distant anchor may still use TextKit's estimated fragment heights.
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         if let bounds = rect(for: range) { scroll(y: bounds.minY - 3) }
     }
 
@@ -158,7 +160,7 @@ final class MarkdownReader {
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
         // Retire reusable allocator pages after large TextKit snapshots go away.
-        if largeDocument {
+        if largeDocument && Probe.shared?.skipRelief != true {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(100)) {
                 malloc_zone_pressure_relief(malloc_default_zone(), 0)
             }

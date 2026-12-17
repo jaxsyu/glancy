@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
+        let received = DispatchTime.now().uptimeNanoseconds
         for url in urls where url.isFileURL && ["md", "markdown", "pdf"].contains(url.pathExtension.lowercased()) {
             let key = url.standardizedFileURL
             if let controller = readers[key] {
@@ -23,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Probe.shared?.focused(controller)
                 continue
             }
-            let controller = ReaderWindow(url: key)
+            let controller = ReaderWindow(url: key, received: received)
             readers[key] = controller
             controller.closed = { [weak self] in self?.readers[key] = nil }
             if let window = controller.window {
@@ -35,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func choose() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType("net.daringfireball.markdown")!, .pdf]
+        panel.allowedContentTypes = ["md", "markdown"].compactMap { UTType(filenameExtension: $0) } + [.pdf]
         panel.allowsMultipleSelection = true
         panel.begin { [weak self] response in
             if response == .OK { self?.application(NSApp, open: panel.urls) }

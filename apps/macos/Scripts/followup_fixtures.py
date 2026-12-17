@@ -1,0 +1,88 @@
+"""Small synthetic PDF matrix with the same text layer in each case."""
+from pathlib import Path
+import sys
+import zlib
+
+from bench import ROOT
+
+
+def stream(data, attributes=b""):
+    return (b"<< " + attributes + b" /Length %d >>\nstream\n" % len(data)
+            + data + b"\nendstream")
+
+
+def raster():
+    # A deliberately image-only line reading SCAN 314. No hidden text or OCR.
+    glyphs = {
+        "S": "1111 1000 1111 0001 1111", "C": "1111 1000 1000 1000 1111",
+        "A": "0110 1001 1111 1001 1001", "N": "1001 1101 1011 1001 1001",
+        " ": "0000 0000 0000 0000 0000", "3": "1111 0001 0111 0001 1111",
+        "1": "0010 0110 0010 0010 0111", "4": "1001 1001 1111 0001 0001",
+    }
+    pixels = bytes(16 if bit == "1" else 243 for row in range(5) for char in "SCAN 314"
+                   for bit in glyphs[char].split()[row] + "0")
+    return stream(zlib.compress(pixels), b"/Type /XObject /Subtype /Image /Width 40 /Height 5 "
+                  b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")
+
+
+def pdf(kind):
+    catalog = b""
+    annotations = b""
+    images = b""
+    extra = []
+    page = (b"BT /F1 24 Tf 60 688 Td (Glancy - Reading sample) Tj "
+            b"0 -68 Td (Budget 72846) Tj ET")
+    if kind == "mixed":
+        images = b"/XObject << /Scan 6 0 R >>"
+        page += b"\nq 240 0 0 30 60 520 cm /Scan Do Q"
+        extra = [raster()]
+    elif kind in ("highlight", "highlight-action", "highlight-additional"):
+        annotations = b"/Annots [6 0 R]"
+        action = b"<< /S /Named /N /FirstPage >>"
+        entry = {"highlight-action": b"/A " + action,
+                 "highlight-additional": b"/AA << /U " + action + b" >>"}.get(kind, b"")
+        extra = [b"<< /Type /Annot /Subtype /Highlight /Rect [57 614 219 642] "
+                 b"/QuadPoints [57 642 219 642 57 614 219 614] /C [1 1 0] /F 4 " + entry + b">>"]
+    elif kind == "form":
+        catalog = (b"/AcroForm << /Fields [6 0 R] /DR << /Font << /F1 4 0 R >> >> "
+                   b"/DA (/F1 12 Tf 0 g) /NeedAppearances true >>")
+        annotations = b"/Annots [6 0 R]"
+        extra = [b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (Amount) /V (6400) "
+                 b"/Rect [60 490 260 520] /P 3 0 R /F 4 >>"]
+    elif kind == "action":
+        catalog = b"/OpenAction << /S /Named /N /FirstPage >>"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R " + catalog + b" >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+        b"/Resources << /Font << /F1 4 0 R >> " + images + b" >> " + annotations + b" >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(page), *extra,
+    ]
+    output = b"%PDF-1.4\n"
+    offsets = []
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(output))
+        output += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+    start = len(output)
+    count = len(objects) + 1
+    output += f"xref\n0 {count}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        output += f"{offset:010d} 00000 n \n".encode()
+    return output + f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+
+
+def create(folder):
+    for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional"):
+        (folder / f"{kind}.pdf").write_bytes(pdf(kind))
+    source = (ROOT / "fixtures/sample.md").read_text().split("## 第1节")[0]
+    tail = "\n".join(f"\nRow {i:02} · Reading after the table.\n" for i in range(1, 34))
+    for name in ("foreground.md", "finder.markdown"):
+        (folder / name).write_text(source + tail)
+    (folder / "sample.png").write_bytes((ROOT / "fixtures/sample.png").read_bytes())
+    (folder / "paste.txt").write_text("")
+
+
+if __name__ == "__main__":
+    base = Path(sys.argv[1])
+    base.mkdir(parents=True, exist_ok=False)
+    create(base)

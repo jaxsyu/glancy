@@ -8,7 +8,8 @@ public struct Block {
     public let kind: Kind
     public let text: String
     public let spans: [(NSRange, Style)]
-    public let section: String
+    fileprivate let headingPath: [String]
+    public var section: String { headingPath.last ?? "" }
     public let range: NSRange
 
     public var embedded: Bool { kind == .table || kind == .code }
@@ -42,14 +43,19 @@ private struct InlineText {
 
 private struct Builder {
     var blocks: [Block] = []
-    var section = ""
+    var headingPath: [String] = []
     var position = 0
 
     mutating func add(_ kind: Block.Kind, _ content: InlineText) {
-        if case .heading = kind { section = content.text }
+        if case .heading(let level) = kind {
+            // Keep skipped levels distinct, sharing the path until the next heading.
+            headingPath = Array(headingPath.prefix(level - 1))
+            while headingPath.count < level - 1 { headingPath.append("") }
+            headingPath.append(content.text)
+        }
         let count = kind == .table || kind == .code ? 1 : content.text.utf16.count
         guard count > 0 else { return }
-        blocks.append(Block(kind: kind, text: content.text, spans: content.spans, section: section,
+        blocks.append(Block(kind: kind, text: content.text, spans: content.spans, headingPath: headingPath,
                             range: NSRange(location: position, length: count)))
         position += count + 1
     }
@@ -149,20 +155,34 @@ public struct ReadingDocument {
     public struct Anchor {
         let block: Block
         let index: Int
+        let previous: String?
+        let next: String?
         public let fraction: Double
     }
 
+    private func neighbor(_ index: Int) -> String? {
+        blocks.indices.contains(index) ? blocks[index].text : nil
+    }
+
     public func anchor(at index: Int, fraction: Double) -> Anchor {
-        Anchor(block: blocks[index], index: index, fraction: fraction)
+        Anchor(block: blocks[index], index: index, previous: neighbor(index - 1),
+               next: neighbor(index + 1), fraction: fraction)
     }
 
     /// A nil result instructs the scroll view to use the saved reading fraction.
     public func restore(_ anchor: Anchor) -> Int? {
         let reference = anchor.block
-        let sameSection = blocks.indices.filter { blocks[$0].section == reference.section }
-        let candidates = sameSection.filter { blocks[$0].text == reference.text && blocks[$0].kind == reference.kind }
-        return candidates.min { abs($0 - anchor.index) < abs($1 - anchor.index) }
-            ?? sameSection.first { if case .heading = blocks[$0].kind { return true }; return false }
+        let named = blocks.indices.filter { blocks[$0].section == reference.section }
+        let samePath = named.filter { blocks[$0].headingPath == reference.headingPath }
+        let section = samePath.isEmpty ? named : samePath
+        let candidates = section.filter { blocks[$0].text == reference.text && blocks[$0].kind == reference.kind }
+        func rank(_ index: Int) -> (Int, Int) {
+            let previous = neighbor(index - 1) == anchor.previous ? 1 : 0
+            let next = neighbor(index + 1) == anchor.next ? 1 : 0
+            return (previous + next, -abs(index - anchor.index))
+        }
+        return candidates.max { rank($0) < rank($1) }
+            ?? section.first { if case .heading = blocks[$0].kind { return true }; return false }
     }
 }
 

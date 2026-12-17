@@ -76,6 +76,7 @@ class Driver:
         print("PASS" if passed else "FAIL", label, "" if passed else str(details)[:550], flush=True)
 
     def wait(self, event, timeout=12):
+        expected = (event,) if isinstance(event, str) else event
         until = time.monotonic() + timeout
         while time.monotonic() < until:
             for f in self.tmp.glob("*.json"):
@@ -85,7 +86,7 @@ class Driver:
                     self.pid = message["pid"]
                 if message["pid"] != self.pid:
                     raise RuntimeError("Unexpected process " + str(message))
-                if message["event"] == event:
+                if message["event"] in expected:
                     return message
                 self.record("unexpected", expected=event, data=message)
                 if message["event"] in ("error", "timeout", "missing"):
@@ -101,6 +102,8 @@ class Driver:
             cmd += ["-n", "--env", f"GLANCY_BENCH_DIR={self.tmp}", "--stderr", str(self.tmp / "app.log")]
             if self.trace:
                 cmd += ["--env", "GLANCY_TRACE=1"]
+            if os.getenv("GLANCY_BENCH_NO_RELIEF") == "1":
+                cmd += ["--env", "GLANCY_BENCH_NO_RELIEF=1"]
         cmd.append(str(path))
         sent = now()
         sp.run(cmd, check=True, capture_output=True)
@@ -333,7 +336,8 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as temp:
         driver = Driver(Path(temp), args.out)
-        driver.record("environment", macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
+        driver.record("environment", skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
+                      macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       power=info(["pmset", "-g", "batt"]), modes=info(["pmset", "-g", "custom"]),
                       samples=fingerprint(driver.data), executable=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:

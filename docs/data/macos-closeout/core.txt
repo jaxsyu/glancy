@@ -1,0 +1,20 @@
+OK skip active HTML
+OK heading and quote
+OK list markers
+OK UTF-16 after emoji
+OK embedded search
+OK empty and cancelled
+OK copy across table
+OK copy code indentation
+OK restore paragraph after insertion
+OK section fallback
+OK fraction fallback
+OK prefer original parent under repeated headings
+OK use adjacent text for identical paths
+OK fall back within the original parent
+OK reject https://remote/image.png
+OK reject //remote/a.jpg
+OK reject file:///tmp/img.png
+OK reject %2Ftmp/img.png
+OK reject ../a.svg
+19 checks passed

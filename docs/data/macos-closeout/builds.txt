@@ -1,0 +1,20 @@
+out/Glancy.app org.glancy.reader codesign verified
+declared document types: 2
+SHA256 5df8e441dc69517c6a550705c73d42e59cab63ab9cf409e6b751f72ddee1032a
+  Glancy5Probe 0
+  makeSignalSource 0
+  _signal 0
+  _CGWindowListCreateImage 0
+  GLANCY_BENCH_DIR 0
+  GLANCY_BENCH_NO_RELIEF 0
+  window sample % 0
+out/GlancyBench.app org.glancy.reader.bench codesign verified
+declared document types: 0
+SHA256 a0c823c6a3fe7d31b478da8f279811b10d412e86ff26d3b5d0399ac2118cbe92
+  Glancy5Probe 42
+  makeSignalSource 1
+  _signal 1
+  _CGWindowListCreateImage 1
+  GLANCY_BENCH_DIR 1
+  GLANCY_BENCH_NO_RELIEF 1
+  window sample % 1

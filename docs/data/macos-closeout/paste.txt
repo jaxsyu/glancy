@@ -1,0 +1,5 @@
+复制起点 Beta，下一行是宽表格。
+Station	elevation above sea level	annual rainfall (mm)	latitude and longitude	average temperature	observation period	comments
+Beijing	44	532.1	39.9042 N 116.4074 E	13.3	2010 through 2020	表格末列值
+Shanghai	4	1166	31.2304 N 121.4737 E	17.1	2010 through 2020	雨季
+复制终点 Gamma

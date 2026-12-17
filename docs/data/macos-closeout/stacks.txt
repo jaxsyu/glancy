@@ -1,0 +1,148 @@
+long.md
+Analysis of sampling Glancy (pid 42518) every 1 millisecond
+Process:         Glancy [42518]
+Path:            GlancyBench.app/Contents/MacOS/Glancy
+Load Address:    0x102058000
+Identifier:      org.glancy.reader.bench
+Version:         0.1.0 (1)
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  launchd [1]
+Target Type:     live task
+
+Date/Time:       2026-12-18 04:47:31.778 +0800
+Launch Time:     2026-12-18 04:45:50.192 +0800
+OS Version:      macOS 15.8.4 (24H326)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         51.6M
+Physical footprint (peak):  111.6M
+Idle exit:                  untracked
+----
+
+Call graph:
+    857 Thread_4717154   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 857 start  (in dyld) + 6076  [0x18c5aab98]
+    +   857 main  (in Glancy) + 140  [0x102059698]
+    +     857 -[NSApplication run]  (in AppKit) + 480  [0x19094dbe4]
+    +       857 -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:]  (in AppKit) + 688  [0x1912f9efc]
+    +         857 _DPSNextEvent  (in AppKit) + 684  [0x19095aa34]
+    +           857 _BlockUntilNextEventMatchingListInModeWithFilter  (in HIToolbox) + 76  [0x198670484]
+    +             857 ReceiveNextEventCommon  (in HIToolbox) + 676  [0x1984e54e8]
+    +               857 RunCurrentEventLoopInMode  (in HIToolbox) + 324  [0x1984e227c]
+    +                 857 CFRunLoopRunSpecific  (in CoreFoundation) + 572  [0x18ca32278]
+    +                   857 __CFRunLoopRun  (in CoreFoundation) + 1208  [0x18ca32db8]
+    +                     857 __CFRunLoopServiceMachPort  (in CoreFoundation) + 160  [0x18ca3449c]
+    +                       857 mach_msg  (in libsystem_kernel.dylib) + 24  [0x18c906fa8]
+    +                         857 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x18c90f764]
+    +                           857 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x18c919338]
+    +                             857 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x18c906c34]
+    857 Thread_4717168
+    + 857 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   857 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     857 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    857 Thread_4717192
+    + 857 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   857 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     857 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    857 Thread_4717198: com.apple.NSEventThread
+    + 857 thread_start  (in libsystem_pthread.dylib) + 8  [0x18c943b80]
+    +   857 _pthread_start  (in libsystem_pthread.dylib) + 136  [0x18c948bc8]
+    +     857 _NSEventThread  (in AppKit) + 140  [0x190a7e78c]
+    +       857 CFRunLoopRunSpecific  (in CoreFoundation) + 572  [0x18ca32278]
+    +         857 __CFRunLoopRun  (in CoreFoundation) + 1208  [0x18ca32db8]
+    +           857 __CFRunLoopServiceMachPort  (in CoreFoundation) + 160  [0x18ca3449c]
+    +             857 mach_msg  (in libsystem_kernel.dylib) + 24  [0x18c906fa8]
+    +               857 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x18c90f764]
+    +                 857 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x18c919338]
+    +                   857 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x18c906c34]
+    857 Thread_4719598
+    + 857 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   857 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     857 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    857 Thread_4719850
+      857 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+        857 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+          857 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+        __workq_kernreturn  (in libsystem_kernel.dylib)        3428
+        mach_msg2_trap  (in libsystem_kernel.dylib)        1714
+
+
+long.pdf
+Analysis of sampling Glancy (pid 43187) every 1 millisecond
+Process:         Glancy [43187]
+Path:            GlancyBench.app/Contents/MacOS/Glancy
+Load Address:    0x1041e8000
+Identifier:      org.glancy.reader.bench
+Version:         0.1.0 (1)
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  launchd [1]
+Target Type:     live task
+
+Date/Time:       2026-12-18 04:49:04.361 +0800
+Launch Time:     2026-12-18 04:47:33.447 +0800
+OS Version:      macOS 15.8.4 (24H326)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         72.9M
+Physical footprint (peak):  155.4M
+Idle exit:                  untracked
+----
+
+Call graph:
+    854 Thread_4722567   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 854 start  (in dyld) + 6076  [0x18c5aab98]
+    +   854 main  (in Glancy) + 140  [0x1041e9698]
+    +     854 -[NSApplication run]  (in AppKit) + 480  [0x19094dbe4]
+    +       854 -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:]  (in AppKit) + 688  [0x1912f9efc]
+    +         854 _DPSNextEvent  (in AppKit) + 684  [0x19095aa34]
+    +           854 _BlockUntilNextEventMatchingListInModeWithFilter  (in HIToolbox) + 76  [0x198670484]
+    +             854 ReceiveNextEventCommon  (in HIToolbox) + 676  [0x1984e54e8]
+    +               854 RunCurrentEventLoopInMode  (in HIToolbox) + 324  [0x1984e227c]
+    +                 854 CFRunLoopRunSpecific  (in CoreFoundation) + 572  [0x18ca32278]
+    +                   854 __CFRunLoopRun  (in CoreFoundation) + 1208  [0x18ca32db8]
+    +                     854 __CFRunLoopServiceMachPort  (in CoreFoundation) + 160  [0x18ca3449c]
+    +                       854 mach_msg  (in libsystem_kernel.dylib) + 24  [0x18c906fa8]
+    +                         854 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x18c90f764]
+    +                           854 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x18c919338]
+    +                             854 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x18c906c34]
+    854 Thread_4722577
+    + 854 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   854 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     854 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    854 Thread_4722579
+    + 854 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   854 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     854 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    854 Thread_4722599: com.apple.NSEventThread
+    + 854 thread_start  (in libsystem_pthread.dylib) + 8  [0x18c943b80]
+    +   854 _pthread_start  (in libsystem_pthread.dylib) + 136  [0x18c948bc8]
+    +     854 _NSEventThread  (in AppKit) + 140  [0x190a7e78c]
+    +       854 CFRunLoopRunSpecific  (in CoreFoundation) + 572  [0x18ca32278]
+    +         854 __CFRunLoopRun  (in CoreFoundation) + 1208  [0x18ca32db8]
+    +           854 __CFRunLoopServiceMachPort  (in CoreFoundation) + 160  [0x18ca3449c]
+    +             854 mach_msg  (in libsystem_kernel.dylib) + 24  [0x18c906fa8]
+    +               854 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x18c90f764]
+    +                 854 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x18c919338]
+    +                   854 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x18c906c34]
+    854 Thread_4722633
+    + 854 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+    +   854 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+    +     854 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+    854 Thread_4723129
+      854 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18c943b74]
+        854 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x18c944e6c]
+          854 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18c9088b0]
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+        __workq_kernreturn  (in libsystem_kernel.dylib)        3416
+        mach_msg2_trap  (in libsystem_kernel.dylib)        1708

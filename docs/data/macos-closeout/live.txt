@@ -1,0 +1,41 @@
+long.md
+Process:         Glancy [42518]
+Date/Time:       2026-12-18 04:47:30.309 +0800
+All zones: 71247 nodes (27876752 bytes)
+
+   COUNT      BYTES       AVG   CLASS_NAME                                        TYPE    BINARY
+   =====      =====       ===   ==========                                        ====    ======
+   28381   20940176     737.8   non-object
+      16    1048576   65536.0   MTLResourceList                                   ObjC    Metal
+    1104     748256     677.8   Class.methodCache._buckets (bucket_t)             C       libobjc.A.dylib
+    7325     390544      53.3   CFString                                          ObjC    CoreFoundation
+     975     239856     246.0   NSMutableDictionary (Storage)                     C       CoreFoundation
+      48     231600    4825.0   CFData (Bytes Storage)                            C       CoreFoundation
+     270     185760     688.0   LibraryWithData                                   C++     Metal
+     789     154608     196.0   NSDictionary                                      ObjC    CoreFoundation
+      48     148128    3086.0   _CTNativeGlyphStorage._advanceWidths (double[])   C       CoreText
+     296     142032     479.8   CFDictionary (Value Storage)                      C       CoreFoundation
+       1       1008    1008.0   ..NSKVONotifying_Glancy.ReadingText               Swift   Glancy
+       1        240     240.0   ..NSKVONotifying_Glancy.ReaderWindow              Swift   Glancy
+       1        208     208.0   Swift._DictionaryStorage<Foundation.URL, Glancy.ReaderWindow>  Swift   libswiftCore.dylib
+
+long.pdf
+Process:         Glancy [43187]
+Date/Time:       2026-12-18 04:49:02.946 +0800
+All zones: 68868 nodes (18480000 bytes)
+
+   COUNT      BYTES       AVG   CLASS_NAME                                        TYPE    BINARY
+   =====      =====       ===   ==========                                        ====    ======
+   27544   12152720     441.2   non-object
+      12     786432   65536.0   MTLResourceList                                   ObjC    Metal
+    1105     734592     664.8   Class.methodCache._buckets (bucket_t)             C       libobjc.A.dylib
+    7496     391952      52.3   CFString                                          ObjC    CoreFoundation
+     998     247440     247.9   NSMutableDictionary (Storage)                     C       CoreFoundation
+      55     245456    4462.8   CFData (Bytes Storage)                            C       CoreFoundation
+     270     185760     688.0   LibraryWithData                                   C++     Metal
+     796     165584     208.0   NSDictionary                                      ObjC    CoreFoundation
+     297     142336     479.2   CFDictionary (Value Storage)                      C       CoreFoundation
+     340     117664     346.1   Swift.StringStorage                               Swift   libswiftCore.dylib
+       1       1008    1008.0   ..NSKVONotifying_Glancy.ReadingText               Swift   Glancy
+       1        240     240.0   ..NSKVONotifying_Glancy.ReaderWindow              Swift   Glancy
+       1        208     208.0   Swift._DictionaryStorage<Foundation.URL, Glancy.ReaderWindow>  Swift   libswiftCore.dylib

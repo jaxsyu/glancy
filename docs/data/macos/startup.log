@@ -1,0 +1,180 @@
+2026-12-18 03:56:20.613 Df Glancy[33773:468b15] [org.glancy.reader:first-frame] view applied 174737796337166
+2026-12-18 03:56:20.643 Df Glancy[33773:468b15] [org.glancy.reader:first-frame] window sample 174737825709208 transitions 327
+2026-12-18 03:56:20.947 Df Glancy[33775:468b26] [org.glancy.reader:first-frame] view applied 174738129780250
+2026-12-18 03:56:20.979 Df Glancy[33775:468b26] [org.glancy.reader:first-frame] window sample 174738162100541 transitions 327
+2026-12-18 03:56:21.287 Df Glancy[33777:468b3a] [org.glancy.reader:first-frame] view applied 174738469770750
+2026-12-18 03:56:21.328 Df Glancy[33777:468b3a] [org.glancy.reader:first-frame] window sample 174738511206625 transitions 327
+2026-12-18 03:56:21.622 Df Glancy[33779:468b45] [org.glancy.reader:first-frame] view applied 174738805159750
+2026-12-18 03:56:21.660 Df Glancy[33779:468b45] [org.glancy.reader:first-frame] window sample 174738843669750 transitions 327
+2026-12-18 03:56:21.969 Df Glancy[33781:468b55] [org.glancy.reader:first-frame] view applied 174739152228458
+2026-12-18 03:56:22.007 Df Glancy[33781:468b55] [org.glancy.reader:first-frame] window sample 174739189898750 transitions 327
+2026-12-18 03:56:22.330 Df Glancy[33783:468b62] [org.glancy.reader:first-frame] view applied 174739513254041
+2026-12-18 03:56:22.362 Df Glancy[33783:468b62] [org.glancy.reader:first-frame] window sample 174739545408333 transitions 327
+2026-12-18 03:56:22.647 Df Glancy[33785:468b72] [org.glancy.reader:first-frame] view applied 174739830109416
+2026-12-18 03:56:22.687 Df Glancy[33785:468b72] [org.glancy.reader:first-frame] window sample 174739870592083 transitions 327
+2026-12-18 03:56:22.962 Df Glancy[33817:468bbb] [org.glancy.reader:first-frame] view applied 174740145582750
+2026-12-18 03:56:22.993 Df Glancy[33817:468bbb] [org.glancy.reader:first-frame] window sample 174740176525458 transitions 327
+2026-12-18 03:56:23.313 Df Glancy[33819:468bcf] [org.glancy.reader:first-frame] view applied 174740496464666
+2026-12-18 03:56:23.349 Df Glancy[33819:468bcf] [org.glancy.reader:first-frame] window sample 174740532632750 transitions 327
+2026-12-18 03:56:23.647 Df Glancy[33821:468bdb] [org.glancy.reader:first-frame] view applied 174740830025500
+2026-12-18 03:56:23.683 Df Glancy[33821:468bdb] [org.glancy.reader:first-frame] window sample 174740865859500 transitions 327
+2026-12-18 03:56:23.996 Df Glancy[33823:468be7] [org.glancy.reader:first-frame] view applied 174741178843750
+2026-12-18 03:56:24.029 Df Glancy[33823:468be7] [org.glancy.reader:first-frame] window sample 174741212164916 transitions 327
+2026-12-18 03:56:24.347 Df Glancy[33825:468bf2] [org.glancy.reader:first-frame] view applied 174741530254125
+2026-12-18 03:56:24.381 Df Glancy[33825:468bf2] [org.glancy.reader:first-frame] window sample 174741564639916 transitions 327
+2026-12-18 03:56:24.688 Df Glancy[33827:468bfd] [org.glancy.reader:first-frame] view applied 174741870800791
+2026-12-18 03:56:24.723 Df Glancy[33827:468bfd] [org.glancy.reader:first-frame] window sample 174741906535500 transitions 327
+2026-12-18 03:56:25.019 Df Glancy[33829:468c0d] [org.glancy.reader:first-frame] view applied 174742202137666
+2026-12-18 03:56:25.058 Df Glancy[33829:468c0d] [org.glancy.reader:first-frame] window sample 174742241588416 transitions 327
+2026-12-18 03:56:25.352 Df Glancy[33831:468c1b] [org.glancy.reader:first-frame] view applied 174742535573958
+2026-12-18 03:56:25.392 Df Glancy[33831:468c1b] [org.glancy.reader:first-frame] window sample 174742575132625 transitions 327
+2026-12-18 03:56:25.688 Df Glancy[33833:468c27] [org.glancy.reader:first-frame] view applied 174742871028166
+2026-12-18 03:56:25.726 Df Glancy[33833:468c27] [org.glancy.reader:first-frame] window sample 174742909493916 transitions 327
+2026-12-18 03:56:26.047 Df Glancy[33835:468c33] [org.glancy.reader:first-frame] view applied 174743229812833
+2026-12-18 03:56:26.078 Df Glancy[33835:468c33] [org.glancy.reader:first-frame] window sample 174743260900916 transitions 327
+2026-12-18 03:56:26.397 Df Glancy[33837:468c3e] [org.glancy.reader:first-frame] view applied 174743580133125
+2026-12-18 03:56:26.428 Df Glancy[33837:468c3e] [org.glancy.reader:first-frame] window sample 174743611531833 transitions 327
+2026-12-18 03:56:26.731 Df Glancy[33839:468c4e] [org.glancy.reader:first-frame] view applied 174743913846000
+2026-12-18 03:56:26.762 Df Glancy[33839:468c4e] [org.glancy.reader:first-frame] window sample 174743944902500 transitions 327
+2026-12-18 03:56:27.054 Df Glancy[33841:468c5c] [org.glancy.reader:first-frame] view applied 174744237528416
+2026-12-18 03:56:27.095 Df Glancy[33841:468c5c] [org.glancy.reader:first-frame] window sample 174744277848041 transitions 327
+2026-12-18 03:56:27.398 Df Glancy[33843:468c6b] [org.glancy.reader:first-frame] view applied 174744581023750
+2026-12-18 03:56:27.435 Df Glancy[33843:468c6b] [org.glancy.reader:first-frame] window sample 174744617697166 transitions 327
+2026-12-18 03:56:27.736 Df Glancy[33845:468c79] [org.glancy.reader:first-frame] view applied 174744919372791
+2026-12-18 03:56:27.769 Df Glancy[33845:468c79] [org.glancy.reader:first-frame] window sample 174744952634833 transitions 327
+2026-12-18 03:56:28.079 Df Glancy[33847:468c87] [org.glancy.reader:first-frame] view applied 174745262156000
+2026-12-18 03:56:28.112 Df Glancy[33847:468c87] [org.glancy.reader:first-frame] window sample 174745295272750 transitions 327
+2026-12-18 03:56:28.405 Df Glancy[33849:468c9b] [org.glancy.reader:first-frame] view applied 174745588507666
+2026-12-18 03:56:28.445 Df Glancy[33849:468c9b] [org.glancy.reader:first-frame] window sample 174745627835916 transitions 327
+2026-12-18 03:56:28.713 Df Glancy[33851:468cac] [org.glancy.reader:first-frame] view applied 174745896101500
+2026-12-18 03:56:28.750 Df Glancy[33851:468cac] [org.glancy.reader:first-frame] window sample 174745933146000 transitions 327
+2026-12-18 03:56:29.047 Df Glancy[33863:468cdd] [org.glancy.reader:first-frame] view applied 174746230582333
+2026-12-18 03:56:29.089 Df Glancy[33863:468cdd] [org.glancy.reader:first-frame] window sample 174746272118000 transitions 327
+2026-12-18 03:56:29.382 Df Glancy[33867:468cea] [org.glancy.reader:first-frame] view applied 174746565521541
+2026-12-18 03:56:29.418 Df Glancy[33867:468cea] [org.glancy.reader:first-frame] window sample 174746601395708 transitions 327
+2026-12-18 03:56:29.730 Df Glancy[33869:468cf8] [org.glancy.reader:first-frame] view applied 174746913468333
+2026-12-18 03:56:29.761 Df Glancy[33869:468cf8] [org.glancy.reader:first-frame] window sample 174746944591833 transitions 327
+2026-12-18 03:56:30.054 Df Glancy[33871:468d04] [org.glancy.reader:first-frame] view applied 174747237625916
+2026-12-18 03:56:30.095 Df Glancy[33871:468d04] [org.glancy.reader:first-frame] window sample 174747278111291 transitions 327
+2026-12-18 03:56:30.414 Df Glancy[33873:468d11] [org.glancy.reader:first-frame] view applied 174747597605875
+2026-12-18 03:56:30.450 Df Glancy[33873:468d11] [org.glancy.reader:first-frame] window sample 174747633016875 transitions 327
+2026-12-18 03:56:30.898 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748080786333
+2026-12-18 03:56:30.925 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748107931583 transitions 327
+2026-12-18 03:56:31.023 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748205852541
+2026-12-18 03:56:31.048 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748230758291 transitions 327
+2026-12-18 03:56:31.151 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748334635958
+2026-12-18 03:56:31.179 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748362435375 transitions 327
+2026-12-18 03:56:31.287 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748470270291
+2026-12-18 03:56:31.316 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748499143666 transitions 327
+2026-12-18 03:56:31.431 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748614305166
+2026-12-18 03:56:31.464 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748647205791 transitions 327
+2026-12-18 03:56:31.586 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748769568916
+2026-12-18 03:56:31.618 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748800855208 transitions 327
+2026-12-18 03:56:31.746 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174748929373166
+2026-12-18 03:56:31.779 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174748962215125 transitions 327
+2026-12-18 03:56:31.877 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749059962666
+2026-12-18 03:56:31.904 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749086972708 transitions 327
+2026-12-18 03:56:32.000 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749183388375
+2026-12-18 03:56:32.025 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749207791000 transitions 327
+2026-12-18 03:56:32.119 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749302125750
+2026-12-18 03:56:32.146 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749329009250 transitions 327
+2026-12-18 03:56:32.250 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749433105208
+2026-12-18 03:56:32.278 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749461039708 transitions 327
+2026-12-18 03:56:32.384 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749567540291
+2026-12-18 03:56:32.416 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749599406833 transitions 327
+2026-12-18 03:56:32.534 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749717132250
+2026-12-18 03:56:32.563 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749746393208 transitions 327
+2026-12-18 03:56:32.667 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749850399208
+2026-12-18 03:56:32.699 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174749882009583 transitions 327
+2026-12-18 03:56:32.814 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174749997193708
+2026-12-18 03:56:32.846 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750029430375 transitions 327
+2026-12-18 03:56:32.961 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750143959291
+2026-12-18 03:56:32.994 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750177054166 transitions 327
+2026-12-18 03:56:33.100 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750283239583
+2026-12-18 03:56:33.131 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750314477041 transitions 327
+2026-12-18 03:56:33.242 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750425209791
+2026-12-18 03:56:33.279 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750462084458 transitions 327
+2026-12-18 03:56:33.395 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750577982666
+2026-12-18 03:56:33.430 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750613150000 transitions 327
+2026-12-18 03:56:33.552 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750735490791
+2026-12-18 03:56:33.586 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750769654375 transitions 327
+2026-12-18 03:56:33.702 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174750885227291
+2026-12-18 03:56:33.736 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174750918822666 transitions 327
+2026-12-18 03:56:33.850 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751033345083
+2026-12-18 03:56:33.887 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751070649875 transitions 327
+2026-12-18 03:56:34.063 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751246263583
+2026-12-18 03:56:34.091 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751274005250 transitions 327
+2026-12-18 03:56:34.196 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751379300458
+2026-12-18 03:56:34.232 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751415044666 transitions 327
+2026-12-18 03:56:34.350 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751533587125
+2026-12-18 03:56:34.380 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751563071375 transitions 327
+2026-12-18 03:56:34.499 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751682104291
+2026-12-18 03:56:34.534 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751716938875 transitions 327
+2026-12-18 03:56:34.644 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751827196000
+2026-12-18 03:56:34.680 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174751863501750 transitions 327
+2026-12-18 03:56:34.797 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174751980022833
+2026-12-18 03:56:34.830 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174752013477041 transitions 327
+2026-12-18 03:56:34.946 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174752128790000
+2026-12-18 03:56:34.981 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174752164681083 transitions 327
+2026-12-18 03:56:35.082 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] view applied 174752265207208
+2026-12-18 03:56:35.112 Df Glancy[33875:468d1e] [org.glancy.reader:first-frame] window sample 174752295089666 transitions 327
+2026-12-18 03:56:35.413 Df Glancy[33910:468ddc] [org.glancy.reader:first-frame] view applied 174752596269083
+2026-12-18 03:56:35.441 Df Glancy[33910:468ddc] [org.glancy.reader:first-frame] window sample 174752624045583 transitions 128
+2026-12-18 03:56:35.747 Df Glancy[33912:468df3] [org.glancy.reader:first-frame] view applied 174752929780083
+2026-12-18 03:56:35.771 Df Glancy[33912:468df3] [org.glancy.reader:first-frame] window sample 174752954422375 transitions 128
+2026-12-18 03:56:36.070 Df Glancy[33915:468e0f] [org.glancy.reader:first-frame] view applied 174753253050083
+2026-12-18 03:56:36.098 Df Glancy[33915:468e0f] [org.glancy.reader:first-frame] window sample 174753281541916 transitions 128
+2026-12-18 03:56:36.404 Df Glancy[33918:468e26] [org.glancy.reader:first-frame] view applied 174753586701375
+2026-12-18 03:56:36.432 Df Glancy[33918:468e26] [org.glancy.reader:first-frame] window sample 174753615108500 transitions 128
+2026-12-18 03:56:36.754 Df Glancy[33920:468e3c] [org.glancy.reader:first-frame] view applied 174753937392958
+2026-12-18 03:56:36.787 Df Glancy[33920:468e3c] [org.glancy.reader:first-frame] window sample 174753970048958 transitions 128
+2026-12-18 03:56:37.086 Df Glancy[33922:468e4f] [org.glancy.reader:first-frame] view applied 174754269087000
+2026-12-18 03:56:37.117 Df Glancy[33922:468e4f] [org.glancy.reader:first-frame] window sample 174754300096250 transitions 128
+2026-12-18 03:56:37.430 Df Glancy[33924:468e60] [org.glancy.reader:first-frame] view applied 174754613299583
+2026-12-18 03:56:37.456 Df Glancy[33924:468e60] [org.glancy.reader:first-frame] window sample 174754638813500 transitions 128
+2026-12-18 03:56:37.739 Df Glancy[33926:468e75] [org.glancy.reader:first-frame] view applied 174754922001833
+2026-12-18 03:56:37.764 Df Glancy[33926:468e75] [org.glancy.reader:first-frame] window sample 174754947032250 transitions 128
+2026-12-18 03:56:38.030 Df Glancy[33932:468e99] [org.glancy.reader:first-frame] view applied 174755213367833
+2026-12-18 03:56:38.055 Df Glancy[33932:468e99] [org.glancy.reader:first-frame] window sample 174755238351083 transitions 128
+2026-12-18 03:56:38.363 Df Glancy[33937:468ebc] [org.glancy.reader:first-frame] view applied 174755546676958
+2026-12-18 03:56:38.388 Df Glancy[33937:468ebc] [org.glancy.reader:first-frame] window sample 174755570852833 transitions 128
+2026-12-18 03:56:38.696 Df Glancy[33939:468ed0] [org.glancy.reader:first-frame] view applied 174755879597541
+2026-12-18 03:56:38.722 Df Glancy[33939:468ed0] [org.glancy.reader:first-frame] window sample 174755904855500 transitions 128
+2026-12-18 03:56:39.013 Df Glancy[33941:468ee7] [org.glancy.reader:first-frame] view applied 174756196655458
+2026-12-18 03:56:39.041 Df Glancy[33941:468ee7] [org.glancy.reader:first-frame] window sample 174756223957875 transitions 128
+2026-12-18 03:56:39.349 Df Glancy[33959:468f1c] [org.glancy.reader:first-frame] view applied 174756531780625
+2026-12-18 03:56:39.375 Df Glancy[33959:468f1c] [org.glancy.reader:first-frame] window sample 174756558528541 transitions 128
+2026-12-18 03:56:39.672 Df Glancy[33961:468f31] [org.glancy.reader:first-frame] view applied 174756855518375
+2026-12-18 03:56:39.700 Df Glancy[33961:468f31] [org.glancy.reader:first-frame] window sample 174756882878958 transitions 128
+2026-12-18 03:56:39.995 Df Glancy[33963:468f49] [org.glancy.reader:first-frame] view applied 174757178322000
+2026-12-18 03:56:40.021 Df Glancy[33963:468f49] [org.glancy.reader:first-frame] window sample 174757204377708 transitions 128
+2026-12-18 03:56:40.296 Df Glancy[33965:468f5e] [org.glancy.reader:first-frame] view applied 174757478713583
+2026-12-18 03:56:40.325 Df Glancy[33965:468f5e] [org.glancy.reader:first-frame] window sample 174757507975125 transitions 128
+2026-12-18 03:56:40.605 Df Glancy[33970:468f95] [org.glancy.reader:first-frame] view applied 174757788527916
+2026-12-18 03:56:40.628 Df Glancy[33970:468f95] [org.glancy.reader:first-frame] window sample 174757810896625 transitions 128
+2026-12-18 03:56:40.914 Df Glancy[33972:468fa8] [org.glancy.reader:first-frame] view applied 174758097062500
+2026-12-18 03:56:40.949 Df Glancy[33972:468fa8] [org.glancy.reader:first-frame] window sample 174758132183833 transitions 128
+2026-12-18 03:56:41.245 Df Glancy[33974:468fbf] [org.glancy.reader:first-frame] view applied 174758428276666
+2026-12-18 03:56:41.272 Df Glancy[33974:468fbf] [org.glancy.reader:first-frame] window sample 174758455469875 transitions 128
+2026-12-18 03:56:41.580 Df Glancy[33976:468fd5] [org.glancy.reader:first-frame] view applied 174758763252041
+2026-12-18 03:56:41.607 Df Glancy[33976:468fd5] [org.glancy.reader:first-frame] window sample 174758790669541 transitions 128
+2026-12-18 03:56:41.914 Df Glancy[33978:468fe6] [org.glancy.reader:first-frame] view applied 174759096761541
+2026-12-18 03:56:41.941 Df Glancy[33978:468fe6] [org.glancy.reader:first-frame] window sample 174759124003791 transitions 128
+2026-12-18 03:56:42.247 Df Glancy[33980:468ffa] [org.glancy.reader:first-frame] view applied 174759430260041
+2026-12-18 03:56:42.273 Df Glancy[33980:468ffa] [org.glancy.reader:first-frame] window sample 174759455997125 transitions 128
+2026-12-18 03:56:42.580 Df Glancy[33982:46900f] [org.glancy.reader:first-frame] view applied 174759763429750
+2026-12-18 03:56:42.608 Df Glancy[33982:46900f] [org.glancy.reader:first-frame] window sample 174759790859916 transitions 128
+2026-12-18 03:56:42.895 Df Glancy[33984:469020] [org.glancy.reader:first-frame] view applied 174760078058833
+2026-12-18 03:56:42.922 Df Glancy[33984:469020] [org.glancy.reader:first-frame] window sample 174760105371583 transitions 128
+2026-12-18 03:56:43.221 Df Glancy[33986:469033] [org.glancy.reader:first-frame] view applied 174760404637625
+2026-12-18 03:56:43.247 Df Glancy[33986:469033] [org.glancy.reader:first-frame] window sample 174760430664791 transitions 128
+2026-12-18 03:56:43.555 Df Glancy[33988:469049] [org.glancy.reader:first-frame] view applied 174760738648041
+2026-12-18 03:56:43.588 Df Glancy[33988:469049] [org.glancy.reader:first-frame] window sample 174760771115625 transitions 128
+2026-12-18 03:56:43.914 Df Glancy[33991:46905f] [org.glancy.reader:first-frame] view applied 174761096834500
+2026-12-18 03:56:43.941 Df Glancy[33991:46905f] [org.glancy.reader:first-frame] window sample 174761124021125 transitions 128
+2026-12-18 03:56:44.198 Df Glancy[34013:46909e] [org.glancy.reader:first-frame] view applied 174761381040791
+2026-12-18 03:56:44.228 Df Glancy[34013:46909e] [org.glancy.reader:first-frame] window sample 174761410949666 transitions 128
+2026-12-18 03:56:44.522 Df Glancy[34039:4690dd] [org.glancy.reader:first-frame] view applied 174761705459291
+2026-12-18 03:56:44.550 Df Glancy[34039:4690dd] [org.glancy.reader:first-frame] window sample 174761733656291 transitions 128
+2026-12-18 03:56:44.837 Df Glancy[34041:4690ef] [org.glancy.reader:first-frame] view applied 174762019801916
+2026-12-18 03:56:44.865 Df Glancy[34041:4690ef] [org.glancy.reader:first-frame] window sample 174762047909750 transitions 128

@@ -1,0 +1,18 @@
+Date/Time:       2026-12-18 03:46:13.632 +0800
+Physical footprint:         60.3M
+Physical footprint (peak):  85.6M
+MALLOC_MEDIUM                    512.0M    24.1M    3392K      96K       0K       0K       0K        4         see MALLOC ZONE table below
+MALLOC_MEDIUM (empty)            384.0M    15.2M     208K      48K       0K       0K       0K        3         see MALLOC ZONE table below
+DefaultMallocZone_0x1001e8000              987.0M      67.0M      28.9M       768K      63862      10.9M      18.7M     64%      36
+Date/Time:       2026-12-18 03:46:30.609 +0800
+Physical footprint:         79.0M
+Physical footprint (peak):  94.6M
+MALLOC_MEDIUM                    512.0M    99.0M    1632K      96K       0K       0K       0K        4         see MALLOC ZONE table below
+MALLOC_MEDIUM (empty)            512.0M    50.9M     128K       0K       0K       0K       0K        4         see MALLOC ZONE table below
+DefaultMallocZone_0x1001e8000                1.1G     225.7M      38.7M       688K      63591      11.6M      27.8M     71%      57
+Date/Time:       2026-12-18 03:46:44.574 +0800
+Physical footprint:         84.9M
+Physical footprint (peak):  97.8M
+MALLOC_MEDIUM                    512.0M    76.6M    4224K      96K       0K       0K       0K        4         see MALLOC ZONE table below
+MALLOC_MEDIUM (empty)            512.0M    42.5M     128K       0K       0K       0K       0K        4         see MALLOC ZONE table below
+DefaultMallocZone_0x1001e8000                1.1G     195.9M      42.0M       704K      63995      11.8M      30.9M     73%      58

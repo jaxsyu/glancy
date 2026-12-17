@@ -1,8 +1,6 @@
 # Glancy
 
-Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。当前分支仅验证 macOS 原生技术路线。
-
-[验证方案](docs/Glancy_macOS_PoC.md) · [首轮实测](docs/macos-poc-results.md) · [补充验证](docs/macos-poc-followup.md) · [合并前整理与复测](docs/macos-poc-closeout.md)
+Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。macOS 原生技术验证已通过评审，当前代码作为初始开发基线。已知限制和复现步骤见[技术债清单](docs/TECH_DEBT.md)。
 
 ## 构建和运行
 
@@ -28,8 +26,18 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 - `apps/macos/Sources/ReaderCore` 负责 Markdown 模型、查找、复制、位置恢复和文件监听。
 - `apps/macos/Sources/Glancy` 包含 AppKit 窗口、TextKit 2、PDFKit 和按需启用的实测探针。
-- `apps/macos/Tests/Checks` 提供不依赖 XCTest 的核心检查。
+- `apps/macos/Tests` 包含 ReaderCore 核心检查和 PDF 保护检查。
 - `apps/macos/Scripts` 提供构建、样本生成、实机测试和统计脚本。
 - `docs/` 保存技术方案、结论、原始数据和部分窗口截图。
 
-改稿仅针对生成的临时副本。请勿提交个人文档、构建产物或依赖缓存。
+## macOS 技术验证归档
+
+| 阶段 | 任务与范围 | 实测结论 | 测试证据 |
+| --- | --- | --- | --- |
+| 首轮 | [验证方案](docs/Glancy_macOS_PoC.md) | [首轮报告](docs/macos-poc-results.md) | [首轮数据](docs/data/macos/) |
+| 补测 | [补测任务](docs/Glancy_macOS_PoC_Followup.md) | [补充报告](docs/macos-poc-followup.md) | [操作记录与数据](docs/data/macos-followup/) |
+| 收尾 | [整理任务](docs/Glancy_macOS_PoC_Closeout.md) | [收尾报告与当前复测命令](docs/macos-poc-closeout.md) | [收尾数据](docs/data/macos-closeout/) |
+
+各阶段报告保留当时的构建标识和结论。当前复测从收尾报告开始。`Scripts/fixtures.sh` 生成长短文档，`Scripts/followup_fixtures.py` 生成交互及 PDF 保护样本，均在 `apps/macos` 下运行。
+
+改稿仅针对临时副本。生成样本、构建产物及依赖缓存保留在本地。提交证据前检查日志路径与截图元数据。归档截图已清除颜色配置中的显示器序列号，原始像素数据保持不变。

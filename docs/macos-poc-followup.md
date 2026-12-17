@@ -1,6 +1,6 @@
 # Glancy · macOS 原型补充验证
 
-2026-12-18 · `poc/macos-native` · [首轮报告](macos-poc-results.md) · [复测命令与证据索引](data/macos-followup/README.md) · [本机构建](../apps/macos/out/Glancy.app)
+2026-12-18 · `poc/macos-native` · [首轮报告](macos-poc-results.md) · [复测命令与证据索引](data/macos-followup/README.md) · [后续收尾结论](macos-poc-closeout.md)
 
 **建议保留原生路线，按模块复用，暂缓合并。** Markdown 热打开的三组 P95 都在 150 ms 内，最小余量只有 1.327 ms。Finder 打开、跨表格复制、重复章节定位和简单高亮已用实机验证。两种长文均完成 100 轮，跟踪的已关闭对象最终释放。物理占用仍有上行区间，长期稳定性需要更多证据。PDF 的复用范围限于被动阅读。
 

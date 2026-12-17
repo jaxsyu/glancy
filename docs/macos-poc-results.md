@@ -10,7 +10,7 @@
 
 - Apple M1，8 GiB，macOS 15.8.4（24H326），arm64。各组使用交流电，交流电配置下低电量模式为 0。测试沿用本机电源设置。
 - Apple Swift 5.8.1、macOS 13.3 SDK、Git 2.39.2、系统 Python 3.9.6。仅安装 Command Line Tools。此机的 SwiftPM 查找 Xcode 平台路径失败，使用 [构建脚本](../apps/macos/Scripts/build.sh) 直接执行 clang 和 swiftc，Swift 开启 `-O -whole-module-optimization`，C 开启 `-O3 -DNDEBUG`。固定 swift-markdown 和 swift-cmark 0.3.0，校验各自的 Git 提交。
-- 交付 [Glancy.app](../apps/macos/out/Glancy.app)，构建路径为 `apps/macos/out/Glancy.app`。arm64，本地 ad hoc 签名，通过 codesign 校验。部署目标为 macOS 13，实际只测 15.8.4。可执行文件 SHA-256 为 `8597a90128c3bce4c81afecf6c224a8618445ec5d91607d6f70903c8afa423f2`。
+- 本机构建产物位于 `apps/macos/out/Glancy.app`。arm64，本地 ad hoc 签名，通过 codesign 校验。部署目标为 macOS 13，实际只测 15.8.4。可执行文件 SHA-256 为 `8597a90128c3bce4c81afecf6c224a8618445ec5d91607d6f70903c8afa423f2`。
 - 应用、依赖缓存和生成样本保留在本机，Git 保存源码、构建与复测脚本、窗口截图和逐轮记录。没有远程推送。首次获取依赖需要联网，应用阅读时离线运行。
 
 ## 首屏与刷新
@@ -86,6 +86,8 @@
 | 从发布包移除 | Probe、SIGUSR1 测试命令、窗口采样和测试状态字段 | 本版用环境变量开启，日常启动不安装探针。正式发布改用测试构建条件隔离。评估后移除固定延时的分配器回收策略。 |
 
 ## 构建、复测与数据校验
+
+以下构建命令对应首轮源码 `16d0eb9`。当前基线将探针单独编译，运行窗口测试前需执行 `./Scripts/build.sh --bench`，详见[收尾报告](macos-poc-closeout.md)。
 
 在仓库根目录执行。首次构建拉取依赖。先退出其他 Glancy 实例，防止 Launch Services 把热打开送到别的进程。复测会自动生成临时目录、反复打开和关闭本应用窗口，全程无需改变系统默认应用。
 

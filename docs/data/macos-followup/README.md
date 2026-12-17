@@ -21,6 +21,8 @@ B=../../docs/data/macos
 
 ## 从源码复测
 
+以下步骤对应补测源码 `1531dbc`。当前基线运行窗口测试前需另执行 `Scripts/build.sh --bench`，局部刷新已采用独立的 `updated` 事件，详见[收尾报告](../../macos-poc-closeout.md)。
+
 在 `apps/macos` 运行。保留已生成的 `fixtures` 可复用原字节。缺少样本时运行 `Scripts/fixtures.sh`，重新生成的 PDF 可能因元数据不同而有不同散列。原版百轮用首轮可执行文件执行相同的 `bench.py stability --rounds 100` 命令。原版复现改稿及 PDF 时使用补测的 Python 驱动，不运行依赖 `received` 标记的三组热打开。
 
 ```sh

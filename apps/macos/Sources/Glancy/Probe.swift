@@ -210,6 +210,14 @@ final class Probe {
                let block = md.text.model?.blocks[md.hits[md.current].block] {
                 md.attachment(block)?.content?.enclosingScrollView?.contentView.scroll(to: .zero)
             }
+        case "panX":
+            if let md, md.hits.indices.contains(md.current),
+               let block = md.text.model?.blocks[md.hits[md.current].block],
+               let scroll = md.attachment(block)?.content?.enclosingScrollView,
+               let x = Double(arg) {
+                scroll.contentView.scroll(to: NSPoint(x: CGFloat(x), y: 0))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
         case "pageDown": md?.text.scrollPageDown(nil)
         case "pageUp": md?.text.scrollPageUp(nil)
         case "anchor":

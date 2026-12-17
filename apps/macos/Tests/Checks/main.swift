@@ -68,6 +68,14 @@ check(rematch("成本估算 · 维护成本", "导言\n\n成本估算 · 维护�
 check(rematch(pair, "丙项维护成本\n\n" + pair, 1) == 2, "renumber second local hit")
 check(rematch(pair, "🙂丙项维护成本，" + pair, 1) == 2, "shift inside UTF-16 paragraph")
 check(rematch(pair, "甲项维护成本", 1) == nil, "deleted local hit")
+// The last hit has no right context. Its 12 left UTF-16 units also occur
+// before the first hit in this paragraph. Removing the second clause must
+// not silently select the first one.
+let sharedTail = "设备年度巡检与日常保养的维护成本"
+let firstClause = "甲" + sharedTail
+let sameParagraph = firstClause + "，乙" + sharedTail
+check(rematch(sameParagraph, firstClause, 1) == nil, "deleted local hit with a shared left context")
+check(rematch(sameParagraph, "前言\n\n" + sameParagraph, 1) == 1, "intact paragraph keeps second hit")
 check(rematch("乙项维护成本", "甲项维护成本") == nil, "different context at same offset")
 check(rematch(pair, pair + "\n\n" + pair, 1) == nil, "indistinguishable paragraphs")
 // An unchanged paragraph already owned the surviving hit before the edit.
@@ -94,6 +102,15 @@ check(rematch(shortLine, equipment) == 0, "allow an edit when no other block own
 let appendix = "\n\n# 附录\n\n" + equipment
 check(rematch("# 预算\n\n" + shortLine + appendix, titled + appendix) == 0,
       "a different heading does not own the edited hit")
+let sharedStart = "维护成本用于设备年度巡检与日常保养"
+check(rematch(sharedStart + "甲，" + sharedStart + "乙", sharedStart + "乙") == nil,
+      "deleted local hit with a shared right context")
+let sharedBoth = sharedTail + "用于设备年度巡检与日常保养"
+check(rematch("甲" + sharedBoth + "，乙" + sharedBoth, "甲" + sharedBoth, 1) == nil,
+      "deleted local hit with shared context on both sides")
+let prefix = "设备年度巡检与日常保养的"
+check(rematch("甲" + prefix + "COST，乙" + prefix + "cost", "甲" + prefix + "COST", 1, word: "cost") == nil,
+      "case-insensitive hits share the same context")
 
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
     check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")

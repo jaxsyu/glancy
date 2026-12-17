@@ -7,12 +7,21 @@ final class BlockAttachment: NSTextAttachment {
     let block: Block
     private let height: CGFloat
     private(set) weak var content: NSTextView?
-    private var manualOffset: CGFloat?
-    var match: NSRange? {
-        didSet {
-            manualOffset = nil
-            if match != nil { selectMatch() }
-            else if content?.selectedRange() == oldValue { content?.setSelectedRange(.init(location: 0, length: 0)) }
+    private var match: NSRange?
+    private var savedOffset: CGFloat?
+
+    var manualOffset: CGFloat? {
+        guard let clip = content?.enclosingScrollView?.contentView else { return savedOffset }
+        return match == nil || followsMatch(in: clip.bounds) ? nil : clip.bounds.minX
+    }
+
+    func setMatch(_ range: NSRange?, restoring offset: CGFloat? = nil) {
+        let previous = match
+        match = range
+        savedOffset = offset
+        if range != nil { selectMatch() }
+        else if content?.selectedRange() == previous {
+            content?.setSelectedRange(.init(location: 0, length: 0))
         }
     }
 
@@ -40,16 +49,14 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     func unmount() {
-        if match != nil, let clip = content?.enclosingScrollView?.contentView {
-            manualOffset = followsMatch(in: clip.bounds) ? nil : clip.bounds.minX
-        }
+        savedOffset = manualOffset
         content = nil
     }
 
     private func selectMatch() {
         guard let content, let match, let scroll = content.enclosingScrollView else { return }
         content.setSelectedRange(match)
-        position(in: scroll, restoring: manualOffset)
+        position(in: scroll, restoring: savedOffset)
     }
 
     private var matchRect: NSRect? {

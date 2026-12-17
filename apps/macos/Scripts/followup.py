@@ -218,6 +218,31 @@ def continuity(d):
         d.send("width", MD, 580)
         direct = find(key)
         d.check("narrow first " + key, direct.get("fullyVisible") and direct["outerX"] == 0, state=direct)
+        # A save rebuilds the attachment. A nonzero offset detects both a
+        # forced reveal of the old hit and an unintended reset to the left.
+        d.send("panX", MD, 120)
+        panned = d.state(condition=lambda s: s.get("mounted") and s.get("visible") is False
+                         and abs(s.get("offset", -1) - 120) < 1)
+        d.check("pan before save " + key,
+                panned.get("mounted") and panned.get("selection") == key
+                and panned.get("visible") is False and abs(panned["offset"] - 120) < 1,
+                state=panned)
+        save(path.read_text() + "\n\n与查找无关的附注。\n")
+        d.state(condition=lambda s: s.get("mounted") and s.get("count") == "1 / 1")
+        time.sleep(.15)
+        updated = d.state()
+        d.check("pan survives external save " + key,
+                updated["version"] > panned["version"] and updated.get("mounted")
+                and updated["count"] == "1 / 1" and updated["outerX"] == 0
+                and updated.get("selection") == key and updated.get("visible") is False
+                and abs(updated["offset"] - panned.get("offset", -1)) < 1,
+                before=panned, after=updated)
+        d.send("next")
+        resumed = d.state(condition=lambda s: s.get("fullyVisible"))
+        d.check("resume after external save " + key,
+                resumed.get("fullyVisible") and resumed.get("selection") == key
+                and resumed["count"] == "1 / 1" and resumed["offset"] > 120,
+                state=resumed)
     d.launch(HOT)
     other = find("English", HOT)
     d.send("rapid", MD, "表格末列值")

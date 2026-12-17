@@ -181,6 +181,12 @@ public struct ReadingDocument {
         let before = source.substring(with: NSRange(location: local.location - left, length: left))
         let after = source.substring(with: NSRange(location: NSMaxRange(local), length: right))
 
+        func sameContext(_ text: NSString, _ range: NSRange) -> Bool {
+            left + right > 0 && range.location >= left && NSMaxRange(range) + right <= text.length &&
+                text.substring(with: NSRange(location: range.location - left, length: left)) == before &&
+                text.substring(with: NSRange(location: NSMaxRange(range), length: right)) == after
+        }
+
         func canMatch(_ previous: Block, _ current: Block) -> Bool {
             previous.kind == current.kind &&
                 (previous.headingPath.isEmpty || previous.headingPath == current.headingPath)
@@ -211,15 +217,7 @@ public struct ReadingDocument {
             guard rank >= bestRank else { continue }
             for i in start..<end {
                 let range = hits[i].local
-                if identical {
-                    guard range == local else { continue }
-                } else {
-                    // Require the same adjacent text on both available sides of an edited hit.
-                    guard left + right > 0, range.location >= left, NSMaxRange(range) + right <= text.length,
-                          text.substring(with: NSRange(location: range.location - left, length: left)) == before,
-                          text.substring(with: NSRange(location: NSMaxRange(range), length: right)) == after
-                    else { continue }
-                }
+                guard identical ? range == local : sameContext(text, range) else { continue }
                 best = rank == bestRank ? nil : i
                 bestRank = rank
             }
@@ -227,6 +225,18 @@ public struct ReadingDocument {
         guard let best else { return nil }
         let index = hits[best].block
         let candidate = blocks[index]
+        // A unique result in an edited block can still match two old occurrences.
+        if candidate.text != original.text {
+            let word = source.substring(with: local)
+            var cursor = 0
+            while cursor < source.length {
+                let other = source.range(of: word, options: .caseInsensitive,
+                                         range: NSRange(location: cursor, length: source.length - cursor))
+                guard other.location != NSNotFound, other.length > 0 else { break }
+                if other != local && sameContext(source, other) { return nil }
+                cursor = NSMaxRange(other)
+            }
+        }
         let edited = candidate.text != original.text || candidate.headingPath != original.headingPath
         for i in old.blocks.indices where i != hit.block {
             let other = old.blocks[i]

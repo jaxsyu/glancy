@@ -87,7 +87,7 @@ final class MarkdownReader {
     // generation as changing the query or closing the window.
     private enum Target {
         case first
-        case restore(ReadingDocument, ReadingDocument.Hit)
+        case restore(ReadingDocument, ReadingDocument.Hit, manualOffset: CGFloat?)
         case countOnly
     }
     private var pending: Target?
@@ -149,7 +149,7 @@ final class MarkdownReader {
         let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
-            target = .restore(old, hits[current])
+            target = .restore(old, hits[current], manualOffset: highlighted?.manualOffset)
         }
         let selection = userSelection(in: model)
         cancelSearch()
@@ -236,7 +236,7 @@ final class MarkdownReader {
         }
         hits = []
         current = -1
-        highlighted?.match = nil
+        highlighted?.setMatch(nil)
         highlighted = nil
     }
 
@@ -260,7 +260,7 @@ final class MarkdownReader {
             let index: Int?
             switch target {
             case .first: index = hits.indices.first
-            case let .restore(old, hit): index = model.restoredIndex(of: hit, from: old, in: hits)
+            case let .restore(old, hit, _): index = model.restoredIndex(of: hit, from: old, in: hits)
             case .countOnly: index = nil
             }
             let accept = { [weak self] in
@@ -274,7 +274,9 @@ final class MarkdownReader {
                 if case .first = target, self.text.visibleRect.origin == origin {
                     self.highlight(scroll: true)
                 } else if selection.length == 0 {
-                    self.highlight(scroll: false)
+                    var offset: CGFloat?
+                    if case let .restore(_, _, saved) = target { offset = saved }
+                    self.highlight(scroll: false, restoring: offset)
                 }
             }
             DispatchQueue.main.async { [weak self] in
@@ -289,7 +291,7 @@ final class MarkdownReader {
 
     func step(_ direction: Int) {
         guard let model = text.model, !hits.isEmpty else { return }
-        highlighted?.match = nil
+        highlighted?.setMatch(nil)
         highlighted = nil
         if current < 0 {
             let start = topPosition
@@ -304,13 +306,13 @@ final class MarkdownReader {
         highlight(scroll: true)
     }
 
-    private func highlight(scroll: Bool) {
+    private func highlight(scroll: Bool, restoring offset: CGFloat? = nil) {
         guard let model = text.model else { return }
         let hit = hits[current]
         let block = model.blocks[hit.block]
         if let attachment = attachment(block) {
             highlighted = attachment
-            attachment.match = hit.local
+            attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }
             text.setSelectedRange(NSRange(location: block.range.location, length: 0))
             text.scrollRangeToVisible(block.range)

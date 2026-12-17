@@ -2,6 +2,36 @@
 
 2026-12-18 · 本地 `main` 基线 `3952edf` · `fix/macos-search-continuity` 工作区 · 仅阶段 A、B
 
+## 同段相似命中与外部保存 · 2026-12-18
+
+按 [PRD 第 4.4 节](Glancy_PRD.md) 的 R01、R03、R04 和[架构设计第 4.3 节](Glancy_架构设计.md) 复测。先在 `ab3295f` 检查并应用 `Glancy_search_refresh_tests.patch`。补丁只增加核心测试、专用探针和窗口用例。修复前后均保留全部断言，横向偏移误差要求小于 1 pt。
+
+| 操作 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 同段甲、乙两项以“设备年度巡检与日常保养的维护成本”结尾，选乙后删除乙 | 错选甲，首条新增核心断言失败 | 只显示“共 1 处”，主动查找才选甲 |
+| 保持原段完整，在文首另起一段添加前言 | 仍选乙 | 仍选乙，2/2 |
+| 表格末列命中后横滚到 120 pt，再从外部保存 | 跳回 563.46 pt | 停在 120 pt，主动查找后为 563.46 pt |
+| 长代码行末命中后做相同操作 | 跳回 926.12 pt | 停在 120 pt，主动查找后为 926.12 pt |
+
+原核心检查遇到首个失败即终止，另用同版 ReaderCore 分别验证完整原段、右侧相同、两侧相同和英文大小写变体。后三种删除场景也会误选，已增加对应断言。`Document.swift` 仍按段内范围恢复未改写的段落。只有候选段文字变化时，才在旧段内用同一套左右文规则查重。若另一处命中也符合，就撤销当前项，保留匹配总数。
+
+旧附件的偏移原先只能跨卸载保留，换版重建附件时会丢失。`MarkdownReader.swift` 现在在清理旧查找前读取 `BlockAttachment.swift` 的实时横向偏移，已卸载时读取之前保存的值。仅在原命中已滚离，并且新版本确认仍是同一处时恢复偏移。主动导航清除偏移并重新定位。
+
+### 自动化与长文回归
+
+- M1、8 GiB、macOS 15.8.4、交流供电。仅应用补丁的 GlancyBench 为 `156df03a`，窗口专项 33/35，只有两项保存后位置检查失败。修复后普通 Release 为 `6fd98d9a`，GlancyBench 为 `61a268f6`，均取可执行文件 SHA-256 前八位。签名校验通过，普通构建未检出测试探针，运行后未生成探针 JSON 或截图。
+- 核心 44/44，查找专项 35/35，原有窗口 19/19，连续保存 8/8，PDF 保护 5/5。保存后两种附件的文档版本均递增，命中选区仍在，计数 1/1，命中在视口外，正文横向偏移为 0。五次改稿的截图完成上界最大 210.809 ms，原地写 C 为 178.831 ms。
+- 另用临时脚本调用现有 Driver，7/7 通过。把两块的末尾词改成同一关键词。未滚离的命中保存后仍可见，表格横滚到 155 pt 后插入前言、再保存一次均保持原位。切到代码，横滚到 243 pt 后纵向滚出，屏外保存并返回仍为 243 pt。主动查找能从表格 1/2 到代码 2/2，再循环回表格。
+- 按 PRD 第 6 节，5 MiB Markdown 和 500 页 PDF 各 20/20 轮通过。保留一个常驻窗口，关闭约 350 ms 时仍可见 ReadingText 或 PassiveView，约 3 秒时两组均无被跟踪的已关闭对象，物理占用分别为 38.60 和 57.39 MiB。每组仅一个静置点，未据此判断长期内存趋势。
+
+### 普通 Release 实机验证
+
+1. 在 580 pt 窗口按 ⌘F 搜索“维护成本”，回车选乙，插入前言并保存后仍为 2/2。删除乙并保存后甲未被高亮，焦点仍在查找框。回车后甲高亮并显示 1/1。
+2. 在临时副本中使用 `sample.md` 第一节之前的表格和代码，后附 36 个短段。仅对该进程在启动命令末尾加 `--args -AppleShowScrollBars Always`。搜索“表格末列值”，拖动滑块至降雨量列，文末追加附注并替换文件。再搜索“代码末尾词”，拖至数字串中段，追加附注并原地写入。两次均核实附注已加载、滑块横向位置不变、查找框焦点和 1/1 保留，回车才完整显示命中。表格首次刷新时顶部标题向上移动约 17 pt，仍留在视口内。本次未调整正文的纵向锚点。
+3. 将代码再次拖到中段，下滚两屏，在文首插入附注并保存。没有自动返回代码，手动滚回后仍在原横向位置，⌘G 可定位行尾。
+
+---
+
 ## 代码审查后复测 · 2026-12-18
 
 以功能分支 `ff83022` 为对照。检查并应用 `Glancy_search_regression_tests.patch`，在原实现上运行新增用例，再修改实现。补丁的 3 条核心断言、表格和代码各 2 条窗口断言全部保留。另加 4 条核心断言，覆盖同时新增标题、保留原第二处、原地改写和不同章节的同文段落。
@@ -96,7 +126,7 @@ Apple M1、8 GiB、macOS 15.8.4、交流供电、Swift 5.8.1、SDK 13.3。沿用
 
 ## 复测命令
 
-从 `apps/macos` 运行，沿用已有的 `fixtures`。以下用 `T` 代替本次临时目录。最后一次复跑将 `continuity`、`functional`、`saves`、`startup` 输出至 `$T/final/` 下同名目录。普通窗口使用 `sample.md` 的表格、代码及本地图片，前置“阅读测试”标题和测试段落，后附可滚动正文。
+从 `apps/macos` 运行，沿用已有的 `fixtures`。本轮长文回归各 20 轮。启动及首屏路径未改，未重测启动分位数。复跑历史的启动测试可执行 `/usr/bin/python3 -B Scripts/bench.py startup --out "$T/startup"`，长文扩展测试可将轮数改为 100。
 
 ```sh
 T=$(mktemp -d /private/tmp/glancy-bench-XXXXXXXX)
@@ -111,16 +141,15 @@ unset GLANCY_BENCH_NO_RELIEF
 /usr/bin/python3 -B Scripts/followup.py continuity --out "$T/continuity"
 /usr/bin/python3 -B Scripts/bench.py functional --out "$T/functional"
 /usr/bin/python3 -B Scripts/followup.py saves --out "$T/saves"
-/usr/bin/python3 -B Scripts/bench.py startup --out "$T/startup"
-/usr/bin/python3 -B Scripts/bench.py stability --rounds 100 --checkpoints --out "$T/memory"
+/usr/bin/python3 -B Scripts/bench.py stability --rounds 20 --checkpoints --out "$T/memory"
 for f in out/Glancy*.app/Contents/MacOS/Glancy; do
   shasum -a 256 "$f"
   nm "$f" | grep -E 'Glancy5Probe|makeSignalSource| _signal$|_CGWindowListCreateImage|interceptResult' | wc -l
-  strings "$f" | grep -E 'GLANCY_BENCH|window sample|GLANCY_TRACE|interceptResult|otherOffsets|scrollLeft$' || true
+  strings "$f" | grep -E 'GLANCY_BENCH|window sample|GLANCY_TRACE|interceptResult|otherOffsets|scrollLeft$|panX$' || true
 done
 ```
 
-普通模式复测时在同一终端执行以下命令。改稿时只编辑 `$T/data/unique.md`。
+普通模式复测时在同一终端执行以下命令。本轮只修改临时文件 `hits.md`，做完同段用例后按 Esc，再用 `blocks.md` 的内容覆盖它来检查附件。`unique.md` 和 `twice.md` 供首轮用例使用。
 
 ```sh
 mkdir -p "$T/data"
@@ -130,10 +159,14 @@ from pathlib import Path
 import sys
 p = Path(sys.argv[1])
 body = Path("fixtures/sample.md").read_text().split("## 第1节")[0]
+tail = "设备年度巡检与日常保养的维护成本"
+(p / "hits.md").write_text(f"# 预算\n\n甲{tail}，乙{tail}\n\n结尾。\n")
+(p / "blocks.md").write_text(body + "".join(f"\n第{i}段 观测记录。\n" for i in range(36)))
 body += "".join(f"\n第{i}段 观测记录。\n" for i in range(48))
 for name, text in [("unique", "成本估算 · 维护成本"), ("twice", "甲项维护成本，乙项维护成本")]:
     (p / f"{name}.md").write_text("# 阅读测试\n\n" + text + "\n\n" + body)
 PY
 open -n -a "$PWD/out/Glancy.app" --env "GLANCY_BENCH_DIR=$T" \
-  --env GLANCY_TRACE=1 --env GLANCY_BENCH_NO_RELIEF=1 "$T/data/unique.md"
+  --env GLANCY_TRACE=1 --env GLANCY_BENCH_NO_RELIEF=1 "$T/data/hits.md" \
+  --args -AppleShowScrollBars Always
 ```

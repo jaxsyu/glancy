@@ -8,3 +8,15 @@ __pycache__/
 *.pyc
 /apps/macos/out/
 /apps/macos/fixtures/
+
+# 本地配置、签名材料和临时日志
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.log

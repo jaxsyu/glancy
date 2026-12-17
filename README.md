@@ -1,6 +1,8 @@
 # Glancy
 
-Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。macOS 原生技术验证已通过评审，当前代码作为初始开发基线。已知限制和复现步骤见[技术债清单](docs/TECH_DEBT.md)。
+Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。macOS 版已完成原生技术验证，进入工程开发阶段。当前分支已修复外部保存后丢失 Markdown 查找命中，以及缩窄窗口后看不到表格或代码命中的问题。
+
+开发依据见[架构设计](docs/Glancy_架构设计.md)。[首轮改造复测](docs/macos-search-continuity.md)记录了自动化检查和普通窗口验证结果，已知限制见[技术债清单](docs/TECH_DEBT.md)。
 
 ## 构建和运行
 
@@ -16,7 +18,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 构建脚本直接用 clang 和 swiftc 编译固定版本的 Swift Markdown 与 swift-cmark，生成本机架构的 Release 应用并进行本地签名。应用位于 `apps/macos/out/Glancy.app`。也可通过 Finder 的“打开方式”选择 Glancy，或按 ⌘O 选取文件。无需改动系统默认阅读器。
 
-运行窗口或性能测试前，在 `apps/macos` 执行 `./Scripts/build.sh --bench`。测试脚本使用相同优化级别的 `out/GlancyBench.app`。普通 Release 不包含探针。
+运行窗口或性能测试前，在 `apps/macos` 执行 `./Scripts/build.sh --bench`。测试脚本使用相同优化级别的 `out/GlancyBench.app`。普通 Release 不包含探针。生成样本后，可运行 `/usr/bin/python3 -B Scripts/followup.py continuity --out out/continuity` 检查查找连续性，重复运行时请指定新的输出目录。
 
 - 按 ⌘F 查找，⌘G 或 ⇧⌘G 前后跳转，⌘C 复制。宽表格和代码可在块内横向滚动。
 - 在 PDF 页码框输入数字并回车跳页，使用放大镜按钮缩放。带表单或打开动作的 PDF 会被拒绝。批注仅验证了无动作的静态高亮。
@@ -40,4 +42,4 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 各阶段报告保留当时的构建标识和结论。当前复测从收尾报告开始。`Scripts/fixtures.sh` 生成长短文档，`Scripts/followup_fixtures.py` 生成交互及 PDF 保护样本，均在 `apps/macos` 下运行。
 
-改稿仅针对临时副本。生成样本、构建产物及依赖缓存保留在本地。提交证据前检查日志路径与截图元数据。归档截图已清除颜色配置中的显示器序列号，原始像素数据保持不变。
+改稿仅针对临时副本。生成样本、构建产物及依赖缓存保留在本地。提交证据前检查日志路径、电源信息与截图元数据。公开归档已移除本机路径、电池设备标识和截图颜色配置中的显示器序列号，原始像素数据保持不变。

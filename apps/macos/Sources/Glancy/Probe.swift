@@ -16,6 +16,7 @@ final class Probe {
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
+    private var heldResult: (() -> Void)?
 
     private init?(_ path: String) {
         dir = URL(fileURLWithPath: path, isDirectory: true)
@@ -181,9 +182,34 @@ final class Probe {
             r.find(arg)
         case "rapid":
             for word in ["记录", "Notes", "Station", arg] { r.field.stringValue = word; r.find(word) }
+        case "hold":
+            md?.interceptResult = { [weak self, weak md] accept in
+                md?.interceptResult = nil
+                self?.heldResult = accept
+            }
+            r.field.stringValue = arg
+            r.find(arg)
+        case "release":
+            heldResult?()
+            heldResult = nil
+        case "reopen":
+            r.window?.close()
+            app.application(NSApp, open: [r.url])
+            // Close before the main queue can commit the intermediate load.
+            app.readers[r.url]?.window?.close()
+            app.application(NSApp, open: [r.url])
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()
+        case "width":
+            if let w = r.window, let width = Double(arg) {
+                w.setContentSize(NSSize(width: width, height: w.contentView!.bounds.height))
+            }
+        case "scrollLeft":
+            if let md, md.hits.indices.contains(md.current),
+               let block = md.text.model?.blocks[md.hits[md.current].block] {
+                md.attachment(block)?.content?.enclosingScrollView?.contentView.scroll(to: .zero)
+            }
         case "pageDown": md?.text.scrollPageDown(nil)
         case "pageUp": md?.text.scrollPageUp(nil)
         case "anchor":
@@ -214,8 +240,10 @@ final class Probe {
         case "snapshot":
             if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
         case "state":
+            result["held"] = heldResult != nil
             result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
             result["focused"] = r.field.currentEditor() != nil
+            result["count"] = r.countLabel
             result["warning"] = !r.status.isHidden
             result["window"] = r.window?.windowNumber
             if let md, let doc = md.text.model {
@@ -228,6 +256,8 @@ final class Probe {
                 result["index"] = md.current
                 result["width"] = md.text.frame.width
                 result["viewport"] = md.view.contentSize.width
+                result["outerX"] = md.view.contentView.bounds.minX
+                result["bodySelection"] = md.text.selectedRange().length
                 result["height"] = md.text.frame.height
                 result["hasTable"] = doc.blocks.contains { $0.kind == .table }
                 result["picture"] = doc.blocks.flatMap { block in
@@ -242,6 +272,11 @@ final class Probe {
                 if md.hits.indices.contains(md.current) {
                     let hit = md.hits[md.current]
                     let block = doc.blocks[hit.block]
+                    result["local"] = hit.local.location
+                    result["block"] = hit.block
+                    result["mounted"] = md.attachment(block)?.content?.superview != nil
+                    result["otherOffsets"] = doc.blocks.filter { $0.embedded && $0.range != block.range }
+                        .compactMap { md.attachment($0)?.content?.enclosingScrollView?.contentView.bounds.minX }
                     let target = md.attachment(block)?.content ?? md.text
                     let range = target.selectedRange()
                     result["selection"] = (target.string as NSString).substring(with: range)
@@ -250,6 +285,7 @@ final class Probe {
                     if let window = r.window {
                         let local = target.convert(window.convertFromScreen(rect), from: nil)
                         result["visible"] = !local.isEmpty && target.visibleRect.intersects(local)
+                        result["fullyVisible"] = !local.isEmpty && target.visibleRect.contains(local)
                     }
                 }
             }

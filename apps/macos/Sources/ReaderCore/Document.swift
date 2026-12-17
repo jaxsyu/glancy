@@ -169,6 +169,67 @@ public struct ReadingDocument {
                next: neighbor(index + 1), fraction: fraction)
     }
 
+    /// Unlike a reading anchor, a hit must not fall back to a heading or a nearby index.
+    public func restoredIndex(of hit: Hit, from old: ReadingDocument, in hits: [Hit]) -> Int? {
+        guard old.blocks.indices.contains(hit.block), !hits.isEmpty else { return nil }
+        let original = old.blocks[hit.block]
+        let local = hit.local
+        let source = original.text as NSString
+        guard NSMaxRange(local) <= source.length else { return nil }
+        let left = min(12, local.location)
+        let right = min(12, source.length - NSMaxRange(local))
+        let before = source.substring(with: NSRange(location: local.location - left, length: left))
+        let after = source.substring(with: NSRange(location: NSMaxRange(local), length: right))
+
+        func context(_ oldIndex: Int, _ newIndex: Int) -> Int {
+            var same = 0
+            for delta in [-1, 1] {
+                if let nearby = old.neighbor(oldIndex + delta), nearby == neighbor(newIndex + delta) { same += 1 }
+            }
+            return same
+        }
+
+        var best: Int?
+        var bestRank = (0, 0, 0)
+        var start = 0
+        while start < hits.count {
+            let index = hits[start].block
+            let block = blocks[index]
+            var end = start + 1
+            while end < hits.count && hits[end].block == index { end += 1 }
+            defer { start = end }
+            guard block.kind == original.kind,
+                  original.headingPath.isEmpty || block.headingPath == original.headingPath else { continue }
+            let identical = block.text == original.text
+            let text = block.text as NSString
+            let rank = (identical ? 2 : 1, block.headingPath == original.headingPath ? 1 : 0,
+                        context(hit.block, index))
+            guard rank >= bestRank else { continue }
+            for i in start..<end {
+                let range = hits[i].local
+                if identical {
+                    guard range == local else { continue }
+                } else {
+                    // Require the same adjacent text on both available sides of an edited hit.
+                    guard left + right > 0, range.location >= left, NSMaxRange(range) + right <= text.length,
+                          text.substring(with: NSRange(location: range.location - left, length: left)) == before,
+                          text.substring(with: NSRange(location: NSMaxRange(range), length: right)) == after
+                    else { continue }
+                }
+                best = rank == bestRank ? nil : i
+                bestRank = rank
+            }
+        }
+        // A single remaining copy may belong to a different old paragraph.
+        guard let best else { return nil }
+        for i in old.blocks.indices where i != hit.block {
+            let other = old.blocks[i]
+            if other.kind == original.kind, other.headingPath == original.headingPath,
+               other.text == original.text, context(i, hits[best].block) >= bestRank.2 { return nil }
+        }
+        return best
+    }
+
     /// A nil result instructs the scroll view to use the saved reading fraction.
     public func restore(_ anchor: Anchor) -> Int? {
         let reference = anchor.block

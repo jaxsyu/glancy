@@ -112,6 +112,138 @@ def saves(d):
     d.stop()
 
 
+def continuity(d):
+    path = d.data / MD
+    source = path.read_text()
+    word = "维护成本"
+    title = "# 阅读测试\n\n"
+    single = title + "成本估算 · 维护成本\n\n" + source
+    path.write_text(single)
+    d.launch(MD, True)
+    d.send("focus")
+
+    def save(text):
+        pending = path.with_suffix(".pending")
+        pending.write_text(text)
+        pending.replace(path)
+        d.wait("updated")
+        return d.state(condition=lambda s: s["count"] != "查找中…")
+
+    def find(key, name=MD):
+        d.send("find", name, key)
+        return d.state(name, lambda s: s.get("selection") == key and s.get("fullyVisible"))
+
+    first = find(word)
+    after = save("无关内容\n\n" + single)
+    d.check("unique after save", first["count"] == after["count"] == "1 / 1"
+            and after.get("selection") == word and after.get("fullyVisible")
+            and after["focused"] and first["top"] == after["top"], before=first, after=after)
+    d.send("anchor", MD, "锚点段落")
+    away = save("另一段\n\n" + single)
+    d.check("refresh away from hit", away["top"].startswith("锚点段落")
+            and away["count"] == "1 / 1" and not away.get("visible"), state=away)
+    d.send("copy", MD, "段落 Alpha")
+    selected = d.state()
+    preserved = save(single)
+    d.check("user selection after save", selected["bodySelection"] > len(word)
+            and selected["bodySelection"] == preserved["bodySelection"]
+            and preserved["count"] == "1 / 1", state=preserved)
+
+    d.send("find")
+    pair = title + "甲项维护成本，乙项维护成本\n\n" + source
+    save(pair)
+    find(word)
+    d.send("next")
+    second = d.state()
+    revised = "丙项维护成本\n\n" + pair
+    third = save(revised)
+    d.check("same occurrence", second["count"] == "2 / 2" and third["count"] == "3 / 3"
+            and third.get("local") == second["local"] and third.get("selection") == word
+            and third["focused"] and third["top"] == second["top"], before=second, after=third)
+    fewer = save(revised.replace("，乙项维护成本", ""))
+    d.check("deleted current", fewer["index"] == -1 and fewer["count"] == "共 2 处"
+            and fewer["top"] == third["top"], state=fewer)
+    d.send("next")
+    resumed = d.state()
+    d.check("continue at viewport", resumed["index"] == 1, state=resumed)
+    none = save(title + source)
+    d.check("deleted all", none["count"] == "无匹配" and none["index"] == -1, state=none)
+
+    for key in ["表格末列值", "代码末尾词"]:
+        d.send("width", MD, 860)
+        wide = find(key)
+        d.send("width", MD, 580)
+        narrow = d.state(condition=lambda s: s["viewport"] == 580 and s.get("fullyVisible")
+                         and s["offset"] > wide["offset"], timeout=.6)
+        d.check("resize " + key, wide.get("fullyVisible") and narrow.get("fullyVisible")
+                and narrow["viewport"] == narrow["width"] == 580 and narrow["outerX"] == 0
+                and narrow["offset"] > wide["offset"] and narrow["count"] == "1 / 1",
+                wide=wide, narrow=narrow)
+        d.check("other block " + key, len(wide["otherOffsets"]) == len(narrow["otherOffsets"]) == 1
+                and abs(wide["otherOffsets"][0] - narrow["otherOffsets"][0]) < 1, wide=wide, narrow=narrow)
+        d.send("anchor", MD, "锚点段落")
+        d.state(condition=lambda s: not s["mounted"])
+        time.sleep(.15)
+        away = d.state()
+        d.check("stay away " + key, not away["mounted"] and away["top"].startswith("锚点段落"), state=away)
+        d.send("anchor", MD, "阅读测试")
+        back = d.state(condition=lambda s: s["mounted"] and s["fullyVisible"])
+        d.check("remount " + key, back["mounted"] and back["selection"] == key and back["fullyVisible"]
+                and back["offset"] > 0 and back["outerX"] == 0, state=back)
+        d.send("scrollLeft")
+        d.send("width", MD, 560)
+        time.sleep(.15)
+        manual = d.state()
+        d.check("manual scroll " + key, abs(manual["offset"]) < 1 and not manual["visible"], state=manual)
+        d.send("find")
+        d.send("width", MD, 580)
+        direct = find(key)
+        d.check("narrow first " + key, direct.get("fullyVisible") and direct["outerX"] == 0, state=direct)
+    d.launch(HOT)
+    other = find("English", HOT)
+    d.send("rapid", MD, "表格末列值")
+    final = d.state(condition=lambda s: s.get("selection") == "表格末列值")
+    d.check("rapid and independent", final["count"] == "1 / 1" and final.get("selection") == "表格末列值"
+            and other.get("selection") == d.state(HOT).get("selection") == "English", state=final, other=other)
+
+    def hold():
+        d.send("hold", MD, "English")
+        assert d.state(condition=lambda s: s["held"])["held"]
+
+    hold()
+    d.send("anchor", MD, "锚点段落")
+    d.send("release")
+    moved = d.state()
+    d.check("interrupted jump", moved["top"].startswith("锚点段落") and moved["count"] == "1 / 1"
+            and not moved["visible"], state=moved)
+    hold()
+    find("代码末尾词")
+    d.send("release")
+    late = d.state()
+    d.check("late query", late["count"] == "1 / 1" and late.get("selection") == "代码末尾词"
+            and late["fullyVisible"], state=late)
+    hold()
+    d.send("find")
+    d.send("release")
+    cleared = d.state()
+    d.check("cleared query", not cleared["count"] and not cleared["hits"]
+            and not cleared["bodySelection"], state=cleared)
+    hold()
+    save(title + source.replace("English", "中文"))
+    d.send("release")
+    revised = d.state()
+    d.check("late revision", revised["count"] == "无匹配" and not revised["hits"], state=revised)
+    hold()
+    d.send("reopen")
+    d.wait("ready")
+    find("Alpha")
+    d.send("release")
+    reopened = d.state()
+    d.check("close during search and load", reopened["windows"] == 2 and reopened["version"] == 1
+            and reopened.get("selection") == "Alpha" and reopened["count"] == "1 / 1"
+            and d.state(HOT).get("selection") == "English", state=reopened)
+
+
 def pdf_range(d):
     d.trace = True
     create(d.data)
@@ -141,7 +273,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=["hot", "saves", "pdf"])
+    parser.add_argument("group", choices=["hot", "saves", "continuity", "pdf"])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True)
@@ -152,7 +284,7 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            {"hot": hot, "saves": saves, "pdf": pdf_range}[args.group](driver)
+            {"hot": hot, "saves": saves, "continuity": continuity, "pdf": pdf_range}[args.group](driver)
         except Exception as exc:
             driver.record("failure", error=str(exc))
             raise

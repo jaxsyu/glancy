@@ -6,9 +6,12 @@ final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
     let block: Block
     private let height: CGFloat
-    weak var content: NSTextView?
+    private(set) weak var content: NSTextView?
     var match: NSRange? {
-        didSet { reveal() }
+        didSet {
+            if match != nil { selectMatch() }
+            else if content?.selectedRange() == oldValue { content?.setSelectedRange(.init(location: 0, length: 0)) }
+        }
     }
 
     init(_ block: Block) {
@@ -29,19 +32,78 @@ final class BlockAttachment: NSTextAttachment {
         CGRect(x: 0, y: 0, width: max(40, line.width - 2), height: height)
     }
 
-    func reveal() {
-        guard let content else { return }
-        content.setSelectedRange(match ?? NSRange(location: 0, length: 0))
-        guard let match else { return }
-        content.scrollRangeToVisible(match)
+    func mount(in scroll: NSScrollView) {
+        content = scroll.documentView as? NSTextView
+        if match != nil { selectMatch() }
+    }
+
+    private func selectMatch() {
+        guard let content, let match, let scroll = content.enclosingScrollView else { return }
+        content.setSelectedRange(match)
+        reveal(in: scroll)
+    }
+
+    private var matchRect: NSRect? {
+        guard let content, let match, content.selectedRange() == match,
+              let layout = content.textLayoutManager, let range = layout.textSelections.first?.textRanges.first
+        else { return nil }
+        layout.ensureLayout(for: range)
+        var rect = NSRect.null
+        layout.enumerateTextSegments(in: range, type: .selection, options: .rangeNotRequired) { _, frame, _, _ in
+            rect = rect.union(frame)
+            return true
+        }
+        let origin = content.textContainerOrigin
+        return rect.isEmpty ? nil : rect.offsetBy(dx: origin.x, dy: origin.y)
+    }
+
+    func resize(_ scroll: NSScrollView, to frame: NSRect) {
+        // A user who scrolled sideways or changed the selection has left the hit.
+        let clip = scroll.contentView.bounds
+        let narrower = frame.width < scroll.frame.width
+        let follow = narrower && matchRect.map { $0.maxX > clip.minX && $0.minX < clip.maxX } == true
+        scroll.frame = frame
+        if follow { reveal(in: scroll) }
+    }
+
+    private func reveal(in scroll: NSScrollView) {
+        scroll.layoutSubtreeIfNeeded()
+        guard let rect = matchRect else { return }
+        let clip = scroll.contentView
+        var origin = clip.bounds.origin
+        if rect.maxX > clip.bounds.maxX { origin.x = rect.maxX - clip.bounds.width + 12 }
+        else if rect.minX < clip.bounds.minX { origin.x = rect.minX - 12 }
+        else { return }
+        // Only the inner clip moves. Never ask an ancestor to scroll on layout.
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
     }
 }
 
 private final class HorizontalScroll: NSScrollView {
+    // AppKit may shift an unselected text view during a live window drag.
+    private var savedOrigin: NSPoint?
+
+    override func viewWillStartLiveResize() {
+        if (documentView as? NSTextView)?.selectedRange().length == 0 {
+            savedOrigin = contentView.bounds.origin
+        }
+        super.viewWillStartLiveResize()
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        if let savedOrigin, (documentView as? NSTextView)?.selectedRange().length == 0 {
+            contentView.scroll(to: savedOrigin)
+        }
+        savedOrigin = nil
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
             nextResponder?.scrollWheel(with: event)
         } else {
+            savedOrigin = nil
             super.scrollWheel(with: event)
         }
     }

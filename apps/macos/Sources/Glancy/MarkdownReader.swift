@@ -39,11 +39,12 @@ final class ReadingText: NSTextView {
                 if let view = provider.view as? NSScrollView {
                     view.frame = rect
                     addSubview(view)
-                    attachment.content = view.documentView as? NSTextView
-                    DispatchQueue.main.async { [weak attachment] in attachment?.reveal() }
+                    attachment.mount(in: view)
                 }
             }
-            if let view = mounted[offset]?.view, view.frame != rect { view.frame = rect }
+            if let view = mounted[offset]?.view as? NSScrollView, view.frame != rect {
+                attachment.resize(view, to: rect)
+            }
         }
         for (index, provider) in mounted where !visible.contains(index) {
             provider.view?.removeFromSuperview()
@@ -79,7 +80,19 @@ final class MarkdownReader {
     #if GLANCY_BENCH
     let initialTextKit2: Bool
     private(set) var restoration = "initial"
+    var interceptResult: ((@escaping () -> Void) -> Void)?
     #endif
+    // Each window owns one reader. Replacing its model invalidates the same
+    // generation as changing the query or closing the window.
+    private enum Target {
+        case first
+        case restore(ReadingDocument, ReadingDocument.Hit)
+        case countOnly
+    }
+    private var pending: Target?
+    var searching: Bool { pending != nil }
+    var changed: (() -> Void)?
+    private(set) var query = ""
     private(set) var hits: [ReadingDocument.Hit] = []
     private(set) var current = -1
     private weak var highlighted: BlockAttachment?
@@ -113,10 +126,12 @@ final class MarkdownReader {
         text.visibleRect.minY / max(1, text.frame.height - view.contentSize.height)
     }
 
-    func topBlock() -> Int? {
+    private var topPosition: Int {
         let p = NSPoint(x: text.textContainerOrigin.x + 8, y: max(text.textContainerOrigin.y + 1, text.visibleRect.minY + 8))
-        return text.model?.index(at: text.characterIndexForInsertion(at: p))
+        return text.characterIndexForInsertion(at: p)
     }
+
+    func topBlock() -> Int? { text.model?.index(at: topPosition) }
 
     func rect(for range: NSRange) -> NSRect? {
         guard let window = text.window else { return nil }
@@ -131,13 +146,18 @@ final class MarkdownReader {
 
     func display(_ model: ReadingDocument, content: NSAttributedString) {
         let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
-        resetSearch()
+        var target = pending ?? .countOnly
+        if let old = text.model, hits.indices.contains(current) {
+            target = .restore(old, hits[current])
+        }
+        let selection = userSelection(in: model)
+        cancelSearch()
         #if GLANCY_BENCH
         text.didPaint = false
         #endif
         text.model = model
         text.textStorage?.setAttributedString(content)
-        text.setSelectedRange(NSRange(location: 0, length: 0))
+        text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         if let anchor {
             if let i = model.restore(anchor) {
@@ -153,6 +173,7 @@ final class MarkdownReader {
                 scroll(y: anchor.fraction * max(0, text.frame.height - view.contentSize.height))
             }
         }
+        if !query.isEmpty { request(target) }
     }
 
     func position(_ block: Block) {
@@ -168,7 +189,7 @@ final class MarkdownReader {
     }
 
     func unload() {
-        resetSearch()
+        cancelSearch()
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         text.model = nil
         view.documentView = nil
@@ -184,27 +205,82 @@ final class MarkdownReader {
         }
     }
 
-    func resetSearch() {
+    private var selectedHitRange: NSRange? {
+        guard hits.indices.contains(current), let model = text.model else { return nil }
+        let hit = hits[current]
+        let block = model.blocks[hit.block]
+        guard !block.embedded else { return nil }
+        return NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
+    }
+
+    private func userSelection(in model: ReadingDocument) -> NSRange? {
+        let range = text.selectedRange()
+        guard range.length > 0, range != selectedHitRange, let old = text.model,
+              let first = old.index(at: range.location),
+              let restored = model.restore(old.anchor(at: first, fraction: fraction)),
+              model.blocks[restored].text == old.blocks[first].text else { return nil }
+        let start = model.blocks[restored].range.location + range.location - old.blocks[first].range.location
+        let moved = NSRange(location: start, length: range.length)
+        guard let last = model.blocks.last, NSMaxRange(moved) <= NSMaxRange(last.range) + 1,
+              model.plainText(in: moved) == old.plainText(in: range) else { return nil }
+        return moved
+    }
+
+    private func cancelSearch() {
         generation += 1
         search.cancelAllOperations()
+        pending = nil
+        if text.selectedRange() == selectedHitRange {
+            text.setSelectedRange(NSRange(location: 0, length: 0))
+        }
         hits = []
         current = -1
         highlighted?.match = nil
-        text.setSelectedRange(NSRange(location: 0, length: 0))
+        highlighted = nil
     }
 
-    func find(_ query: String, autoJump: Bool = true, completion: @escaping () -> Void) {
-        resetSearch()
-        guard !query.isEmpty, let model = text.model else { completion(); return }
+    func find(_ query: String) {
+        cancelSearch()
+        self.query = query
+        request(.first)
+    }
+
+    private func request(_ target: Target) {
+        guard !query.isEmpty, let model = text.model else { changed?(); return }
+        pending = target
+        changed?()
         let request = generation
+        let origin = text.visibleRect.origin
+        let selection = text.selectedRange()
         let operation = BlockOperation()
-        operation.addExecutionBlock { [weak self, weak operation] in
+        operation.addExecutionBlock { [weak self, weak operation, query] in
             let hits = model.matches(query) { operation?.isCancelled != false }
-            DispatchQueue.main.async {
-                guard let self, self.generation == request else { return }
+            guard operation?.isCancelled == false else { return }
+            let index: Int?
+            switch target {
+            case .first: index = hits.indices.first
+            case let .restore(old, hit): index = model.restoredIndex(of: hit, from: old, in: hits)
+            case .countOnly: index = nil
+            }
+            let accept = { [weak self] in
+                guard let self, self.generation == request, let target = self.pending else { return }
+                self.pending = nil
                 self.hits = hits
-                if autoJump { self.step(1) }
-                completion()
+                defer { self.changed?() }
+                guard let index else { return }
+                self.current = index
+                guard self.text.selectedRange() == selection else { return }
+                if case .first = target, self.text.visibleRect.origin == origin {
+                    self.highlight(scroll: true)
+                } else if selection.length == 0 {
+                    self.highlight(scroll: false)
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                #if GLANCY_BENCH
+                if let intercept = self?.interceptResult { intercept(accept); return }
+                #endif
+                accept()
             }
         }
         search.addOperation(operation)
@@ -213,26 +289,39 @@ final class MarkdownReader {
     func step(_ direction: Int) {
         guard let model = text.model, !hits.isEmpty else { return }
         highlighted?.match = nil
-        if current == -1 && direction < 0 { current = 0 }
-        current = (current + direction + hits.count) % hits.count
+        highlighted = nil
+        if current < 0 {
+            let start = topPosition
+            let next = hits.firstIndex { hit in
+                let block = model.blocks[hit.block]
+                return block.range.location + (block.embedded ? 0 : hit.local.location) >= start
+            } ?? hits.count
+            current = (next + (direction < 0 ? hits.count - 1 : 0)) % hits.count
+        } else {
+            current = (current + direction + hits.count) % hits.count
+        }
+        highlight(scroll: true)
+    }
+
+    private func highlight(scroll: Bool) {
+        guard let model = text.model else { return }
         let hit = hits[current]
         let block = model.blocks[hit.block]
         if let attachment = attachment(block) {
             highlighted = attachment
+            attachment.match = hit.local
+            guard scroll else { return }
             text.setSelectedRange(NSRange(location: block.range.location, length: 0))
             text.scrollRangeToVisible(block.range)
             text.syncAttachments()
-            attachment.match = hit.local
-            DispatchQueue.main.async { [weak attachment] in attachment?.reveal() }
             // Taller blocks need vertical navigation in the outer view.
             let row = (block.text as NSString).substring(to: hit.local.location).filter { $0 == "\n" }.count
             if let rect = rect(for: block.range) {
                 text.scrollToVisible(NSRect(x: rect.minX, y: rect.minY + CGFloat(row) * 22, width: 1, height: 38))
             }
-        } else {
-            let range = NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
+        } else if let range = selectedHitRange {
             text.setSelectedRange(range)
-            text.scrollRangeToVisible(range)
+            if scroll { text.scrollRangeToVisible(range) }
         }
     }
 }

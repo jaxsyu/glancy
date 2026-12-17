@@ -56,6 +56,29 @@ let sibling = west.replacingOccurrences(of: "Old", with: "New")
 check(ReadingDocument(markdown: sibling + west).restore(twin) == 8, "use adjacent text for identical paths")
 let deleted = west.replacingOccurrences(of: "Twin", with: "Changed")
 check(ReadingDocument(markdown: east + deleted).restore(twin) == 6, "fall back within the original parent")
+
+func rematch(_ original: String, _ revised: String, _ index: Int = 0, word: String = "维护成本") -> Int? {
+    let old = ReadingDocument(markdown: original)
+    let hit = old.matches(word)[index]
+    let new = ReadingDocument(markdown: revised)
+    return new.restoredIndex(of: hit, from: old, in: new.matches(word))
+}
+let pair = "甲项维护成本，乙项维护成本"
+check(rematch("成本估算 · 维护成本", "导言\n\n成本估算 · 维护成本") == 0, "keep unique hit")
+check(rematch(pair, "丙项维护成本\n\n" + pair, 1) == 2, "renumber second local hit")
+check(rematch(pair, "🙂丙项维护成本，" + pair, 1) == 2, "shift inside UTF-16 paragraph")
+check(rematch(pair, "甲项维护成本", 1) == nil, "deleted local hit")
+check(rematch("乙项维护成本", "甲项维护成本") == nil, "different context at same offset")
+check(rematch(pair, pair + "\n\n" + pair, 1) == nil, "indistinguishable paragraphs")
+let repeats = "甲\n\n维护成本\n\n乙\n\n维护成本\n\n丙"
+check(rematch(repeats, "甲\n\n维护成本\n\n乙\n\n丙", 1) == nil, "do not adopt a surviving identical paragraph")
+check(rematch(repeats, "甲\n\n维护成本\n\n乙\n\n丙") == 0, "retain the surviving paragraph")
+check(rematch(west, east + west, word: "Twin") == 1, "match with full heading path")
+check(rematch(west, sibling + west, word: "Twin") == 1, "match with adjacent paragraphs")
+check(rematch(west, east + deleted, word: "Twin") == nil, "never use section fallback for hits")
+check(rematch(sample, "导言\n\n" + sample, word: "末列") == 0, "table local range")
+check(rematch(sample, "导言\n\n" + sample, word: "code") == 0, "code local range")
+
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
     check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")
 }

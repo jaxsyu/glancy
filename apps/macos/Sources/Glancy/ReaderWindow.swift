@@ -33,6 +33,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     var closed: (() -> Void)?
     #if GLANCY_BENCH
     private(set) var version = 0
+    var countLabel: String { count.stringValue }
     #endif
 
     init(url: URL, received: UInt64? = nil) {
@@ -74,6 +75,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             b.toolTip = title
             return b
         }
+        markdown?.changed = { [weak self] in self?.updateCount() }
         if let pdf {
             page.target = self
             page.action = #selector(jump)
@@ -152,9 +154,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
                     case let .pdf(doc):
                         self.pdf?.display(doc)
                         self.pageChanged()
-                    }
-                    if !self.field.stringValue.isEmpty {
-                        self.find(self.field.stringValue, autoJump: false)
+                        if !self.field.stringValue.isEmpty { self.find(self.field.stringValue) }
                     }
                     presentOnce()
                     #if GLANCY_BENCH
@@ -205,15 +205,21 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard control === field, commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        guard control === field else { return false }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), let markdown {
+            field.stringValue = ""
+            find("")
+            window?.makeFirstResponder(markdown.text)
+            return true
+        }
+        guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         step(NSEvent.modifierFlags.contains(.shift) ? -1 : 1)
         return true
     }
 
-    func find(_ query: String, autoJump: Bool = true) {
-        markdown?.find(query, autoJump: autoJump) { [weak self] in self?.updateCount() }
+    func find(_ query: String) {
+        markdown?.find(query)
         pdf?.find(query)
-        updateCount()
     }
 
     private func step(_ delta: Int) {
@@ -223,8 +229,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     private func updateCount() {
-        let total = markdown?.hits.count ?? pdf?.hits.count ?? 0
-        let index = markdown?.current ?? pdf?.current ?? -1
-        count.stringValue = field.stringValue.isEmpty ? "" : "\(index + 1) / \(total)"
+        if let md = markdown {
+            let total = md.hits.count
+            if md.query.isEmpty { count.stringValue = "" }
+            else if md.searching { count.stringValue = "查找中…" }
+            else if total == 0 { count.stringValue = "无匹配" }
+            else if md.current < 0 { count.stringValue = "共 \(total) 处" }
+            else { count.stringValue = "\(md.current + 1) / \(total)" }
+        } else if let pdf {
+            count.stringValue = field.stringValue.isEmpty ? "" : "\(pdf.current + 1) / \(pdf.hits.count)"
+        }
     }
 }

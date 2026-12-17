@@ -13,7 +13,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "out/Glancy.app"
+APP = ROOT / "out/GlancyBench.app"
 MD, PDF, HOT = "sample.md", "sample.pdf", "second.markdown"
 
 # Python 3.9 on Darwin may subtract its own process start from monotonic_ns.
@@ -240,7 +240,7 @@ class Driver:
         replace(revised + "\nolder\n")
         time.sleep(.04)
         saved = replace(revised)
-        ready = self.wait("ready")
+        ready = self.wait("updated")
         time.sleep(.25)
         current = self.state()
         duration = (ready["observed"] - saved) / 1e6
@@ -249,11 +249,11 @@ class Driver:
                    saved=saved, ms=duration, ready=ready, before=before, after=current)
         reduced = "\n".join(row for row in revised.split("\n") if not row.startswith("锚点段落"))
         replace(reduced)
-        self.wait("ready")
+        self.wait("updated")
         section = self.state()
         self.check("section", section["top"].startswith("第3节"), state=section)
         replace(reduced[:reduced.index("## 第3节")] + reduced[reduced.index("## 第4节"):])
-        self.wait("ready")
+        self.wait("updated")
         ratio = self.state()
         self.check("fraction", ratio["mode"] == "fraction" and abs(ratio["fraction"] - section["fraction"]) < .025,
                    state=ratio, previous=section["fraction"])
@@ -263,7 +263,7 @@ class Driver:
         self.check("failed read", failed["version"] == ratio["version"] and failed["warning"]
                    and failed["top"] == ratio["top"], state=failed, error=failure)
         path.write_text(source)
-        self.wait("ready")
+        self.wait("updated")
         self.check("rebound", not self.state()["warning"])
 
     def startup(self, count):
@@ -284,7 +284,22 @@ class Driver:
             self.stop()
             print(title, "median", statistics.median(times), "p95", sorted(times)[28] if count == 30 else "-", flush=True)
 
-    def stability(self, count):
+    def settled_state(self, name, trial, closed):
+        # Use the close acknowledgement as the origin, not the 350 ms poll.
+        time.sleep(max(0, 3 - (now() - closed) / 1e9))
+        sent = now()
+        state = self.state()
+        ping = (now() - sent) / 1e6
+        row = dict(file=name, trial=trial, closed=closed, state=state, rss=self.rss(),
+                   stateMs=ping, sinceCloseMs=(state["time"] - closed) / 1e6)
+        with (self.output / "checkpoints.jsonl").open("a") as log:
+            print(json.dumps(row, ensure_ascii=False, sort_keys=True), file=log)
+        # Inspect allocator totals only after recording the settled measurements.
+        with (self.output / f"{name}-{trial}.vmmap").open("w") as log:
+            sp.run(["/usr/bin/vmmap", "-summary", str(self.pid)], stdout=log, stderr=sp.STDOUT)
+        return row
+
+    def stability(self, count, checkpoints=False):
         for name, key in [("long.md", "EndMarker"), ("long.pdf", "LastPageToken")]:
             self.launch(MD, True)
             self.record("baseline", file=name, rss=self.rss())
@@ -302,7 +317,7 @@ class Driver:
                     jumped = found.get("visible", False) and found["fraction"] > .9
                 elapsed = (now() - start) / 1e6
                 used = self.rss()
-                self.send("close", name)
+                closed = self.send("close", name)["time"]
                 time.sleep(.35)
                 remaining = self.state()
                 ok = found.get("selection") == key and jumped and remaining["windows"] == 1
@@ -311,8 +326,17 @@ class Driver:
                 print(name, trial, ready["ms"], round(elapsed), ok, flush=True)
                 if not ok:
                     self.failures += 1
-            time.sleep(3)
-            self.record("settled", file=name, rss=self.rss(), state=self.state())
+                if checkpoints and trial % 20 == 0:
+                    point = self.settled_state(name, trial, closed)
+            if checkpoints:
+                self.record("settled", **point)
+                # Preserve final live allocations and stacks before the process exits.
+                with (self.output / f"{name}.heap").open("w") as log:
+                    sp.run(["/usr/bin/heap", "-s", "--noContent", str(self.pid)], stdout=log, stderr=sp.STDOUT)
+                sp.run(["/usr/bin/sample", str(self.pid), "1", "-file", str(self.output / f"{name}.sample")])
+            else:
+                time.sleep(3)
+                self.record("settled", file=name, rss=self.rss(), state=self.state())
             self.stop()
 
     def idle(self):
@@ -332,11 +356,15 @@ if __name__ == "__main__":
     parser.add_argument("group", choices=["functional", "startup", "stability", "idle", "all"])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--rounds", type=int)
+    parser.add_argument("--checkpoints", action="store_true", help="Sample 3 seconds after every 20th close")
     args = parser.parse_args()
+    if args.checkpoints and (args.group != "stability" or not args.rounds or args.rounds < 20 or args.rounds % 20):
+        parser.error("--checkpoints requires stability and --rounds in multiples of 20")
     args.out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as temp:
         driver = Driver(Path(temp), args.out)
-        driver.record("environment", skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
+        driver.record("environment", build=APP.name, checkpoints=args.checkpoints,
+                      skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
                       macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       power=info(["pmset", "-g", "batt"]), modes=info(["pmset", "-g", "custom"]),
                       samples=fingerprint(driver.data), executable=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest())
@@ -348,7 +376,7 @@ if __name__ == "__main__":
             if args.group in ["idle", "all"]:
                 driver.idle()
             if args.group in ["stability", "all"]:
-                driver.stability(args.rounds or 20)
+                driver.stability(args.rounds or 20, args.checkpoints)
         except Exception as exc:
             driver.record("failure", message=str(exc))
             raise

@@ -1,3 +1,4 @@
+#if GLANCY_BENCH
 import AppKit
 import PDFKit
 import ReaderCore
@@ -71,6 +72,7 @@ final class Probe {
             return
         }
         let version = reader.version
+        let isUpdate = version > 1
         let applied = DispatchTime.now().uptimeNanoseconds
         os_log("view applied %{public}llu", log: log, type: .default, applied)
         var frame = 0
@@ -79,7 +81,10 @@ final class Probe {
             frame += 1
             let scrollable: Bool
             if let md = reader.markdown {
-                scrollable = md.text.didPaint && md.text.frame.height > md.view.contentSize.height
+                // TextKit can update a fragment without calling NSTextView.draw again.
+                // Initial opens still require draw. Updates are checked against the
+                // visible text, captured window and a real page scroll by the driver.
+                scrollable = (isUpdate || md.text.didPaint) && md.text.frame.height > md.view.contentSize.height
             } else if let pdf = reader.pdf, let doc = pdf.view.documentView {
                 scrollable = pdf.pageNumber > 0 && doc.frame.height > pdf.view.bounds.height
             } else { scrollable = false }
@@ -87,14 +92,26 @@ final class Probe {
             let strokes = image.map(contrast) ?? -1
             let now = DispatchTime.now().uptimeNanoseconds
             os_log("window sample %{public}llu transitions %{public}d", log: log, type: .default, now, strokes)
-            if trace, let image { save(image, name: "\(reader.url.lastPathComponent)-\(version)-\(frame)") }
+            let name = "\(reader.url.lastPathComponent)-\(version)-\(frame)"
+            if trace, let image { save(image, name: name) }
             if strokes >= 22 || frame >= 150 {
                 var fields: [String: Any] = [
                     "start": start, "prepared": prepared, "applied": applied, "observed": now,
                     "frames": frame, "contrast": strokes, "scrollable": scrollable
                 ]
                 fields["received"] = received
-                self.emit(strokes >= 22 ? "ready" : "timeout", reader, fields)
+                if isUpdate, let md = reader.markdown {
+                    fields["drawCalled"] = md.text.didPaint
+                    if trace, image != nil { fields["image"] = name + ".png" }
+                    let text = md.text.string as NSString
+                    let marker = text.range(of: "VISIBLE [A-Za-z]+", options: .regularExpression)
+                    if marker.location != NSNotFound, let rect = md.rect(for: marker),
+                       !rect.isEmpty, md.text.visibleRect.contains(rect) {
+                        fields["visibleMarker"] = text.substring(with: marker)
+                    }
+                }
+                let event = isUpdate ? "updated" : "ready"
+                self.emit(strokes >= 22 ? event : "timeout", reader, fields)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(12), execute: check)
             }
@@ -167,6 +184,8 @@ final class Probe {
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()
+        case "pageDown": md?.text.scrollPageDown(nil)
+        case "pageUp": md?.text.scrollPageUp(nil)
         case "anchor":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
                 md.position(block)
@@ -246,3 +265,4 @@ final class Probe {
         emit(args[0], r, result)
     }
 }
+#endif

@@ -7,7 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         makeMenu()
+        #if GLANCY_BENCH
         Probe.shared?.install(self)
+        #endif
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -16,15 +18,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
+        #if GLANCY_BENCH
         let received = DispatchTime.now().uptimeNanoseconds
+        #endif
         for url in urls where url.isFileURL && ["md", "markdown", "pdf"].contains(url.pathExtension.lowercased()) {
             let key = url.standardizedFileURL
             if let controller = readers[key] {
                 controller.window?.makeKeyAndOrderFront(nil)
+                #if GLANCY_BENCH
                 Probe.shared?.focused(controller)
+                #endif
                 continue
             }
+            #if GLANCY_BENCH
             let controller = ReaderWindow(url: key, received: received)
+            #else
+            let controller = ReaderWindow(url: key)
+            #endif
             readers[key] = controller
             controller.closed = { [weak self] in self?.readers[key] = nil }
             if let window = controller.window {

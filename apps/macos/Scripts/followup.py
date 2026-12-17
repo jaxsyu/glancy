@@ -64,43 +64,36 @@ def saves(d):
             file.write_text(text)
         return now()
 
-    def check_frame(case, stamp, top, expected_version, name=MD):
-        image = None
-        try:
-            ready = d.wait("ready", timeout=.55)
-            observed = ready["observed"]
-        except TimeoutError:
-            # A glyph update can be visible without NSTextView.draw running again.
-            # Keep the probe failure and a separate, time-bounded image for human review.
-            previous = set(d.tmp.glob("check-*.png"))
-            snapshot = d.send("snapshot", name)
-            image, = set(d.tmp.glob("check-*.png")) - previous
-            observed = snapshot["time"]
-            d.record("manual-frame", case=case, snapshot=snapshot, image=image.name, ms=(observed-stamp)/1e6)
-            ready = d.wait(("ready", "timeout"))
-            if ready["event"] == "timeout":
-                d.record("probe-timeout", case=case, data=ready)
-                ready = None
-            assert snapshot["version"] == expected_version
-            print("Review image:", image.name, "for", case, flush=True)
+    def check_frame(case, stamp, top, expected_version, name=MD, marker=None):
+        update = d.wait("updated")
         time.sleep(.23)
         state = d.state(name)
-        latency = (observed - stamp) / 1e6
-        ok = (state["top"].startswith(top) and state["version"] == expected_version and
-              not state["warning"] and state["focused"] and 0 < latency < 1000)
-        d.check(case + (" state only" if image else ""), ok, saved=stamp, ms=latency, ready=ready, state=state)
+        upper_bound = (update["observed"] - stamp) / 1e6
+        # The image is evidence for visual inspection, not a timestamp for first paint.
+        ok = (update["version"] == expected_version == state["version"] and
+              (d.tmp / update["image"]).is_file() and state["top"].startswith(top) and
+              (marker is None or update.get("visibleMarker") == "VISIBLE " + marker) and
+              not state["warning"] and state["focused"] and 0 < upper_bound < 1000)
+        d.check(case, ok, saved=stamp, captureUpperMs=upper_bound, update=update, state=state)
         return state
 
     def version(label):
         return (f"# Added {label}\n\n" + original.replace("观测记录 3-7", f"VISIBLE {label} · 观测记录 3-7"))
 
     for i, label in enumerate("ABC", 2):
-        check_frame(label, write(version(label), label != "C"), anchor, i)
+        current = check_frame(label, write(version(label), label != "C"), anchor, i, marker=label)
+    d.send("pageDown")
+    down = d.state(condition=lambda s: s["top"] != current["top"] and s["fraction"] > current["fraction"])
+    d.send("pageUp")
+    back = d.state(condition=lambda s: s["top"].startswith(anchor))
+    d.check("C scroll", down["fraction"] > current["fraction"] and down["top"] != current["top"] and
+            back["top"].startswith(anchor) and back["fraction"] < down["fraction"] and
+            down["focused"] and back["focused"], down=down, back=back)
     first = write(version("early"))
     time.sleep(.04)
     second = write(version("final"))
     d.record("burst", intervalMs=(second-first)/1e6)
-    check_frame("coalesced", second, anchor, 5)
+    check_frame("coalesced", second, anchor, 5, marker="final")
 
     d.stop()
     # An inserted same-named sibling takes the old numeric index.
@@ -154,7 +147,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
         driver = Driver(Path(tmp), args.out)
-        driver.record("environment", hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
+        driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())

@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build/release out
 root=$PWD
+case "${1:-}" in
+    "") name=Glancy ;;
+    --bench) name=GlancyBench ;;
+    *) echo "Usage: $0 [--bench]" >&2; exit 2 ;;
+esac
+app="$root/out/$name.app"
 fetch() {
     local repo=$1 commit=$2 dir=.build/$1
     if [[ ! -d $dir ]]; then
@@ -30,11 +36,19 @@ fi
 swiftc "${flags[@]}" -module-name ReaderCore -parse-as-library -emit-module -emit-object "$root"/Sources/ReaderCore/*.swift -o ReaderCore.o
 ar rcs libReader.a *.o
 swiftc "${flags[@]}" "$root"/Tests/Checks/*.swift -L . -lReader -o Checks
-swiftc "${flags[@]}" "$root"/Sources/Glancy/*.swift -L . -lReader -o Glancy
-app="$root/out/Glancy.app"
+if [[ $name == GlancyBench ]]; then
+    flags+=(-D GLANCY_BENCH)
+fi
+swiftc "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
 mkdir -p "$app/Contents/"{MacOS,Resources}
-cp Glancy "$app/Contents/MacOS/"
+cp "$name" "$app/Contents/MacOS/Glancy"
 cp "$root/Info.plist" "$app/Contents/"
+if [[ $name == GlancyBench ]]; then
+    # Keep the instrumented app out of Finder's document handler list.
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.glancy.reader.bench' \
+        -c 'Set :CFBundleName GlancyBench' -c 'Delete :CFBundleDocumentTypes' \
+        -c 'Delete :UTImportedTypeDeclarations' "$app/Contents/Info.plist"
+fi
 cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

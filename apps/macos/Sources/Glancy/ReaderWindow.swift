@@ -31,9 +31,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private var presented = false
     private let loader = DispatchQueue(label: "org.glancy.read", qos: .userInitiated)
     var closed: (() -> Void)?
+    #if GLANCY_BENCH
     private(set) var version = 0
+    #endif
 
-    init(url: URL, received: UInt64) {
+    init(url: URL, received: UInt64? = nil) {
         self.url = url
         super.init(window: nil)
         monitor = FileMonitor(url) { [weak self] in self?.reload() }
@@ -125,10 +127,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private func reload(received: UInt64? = nil) {
         revision += 1
         let ticket = revision
+        #if GLANCY_BENCH
         let start = DispatchTime.now().uptimeNanoseconds
+        #endif
         loader.async { [weak self, url] in
             let result = autoreleasepool { Result { try Snapshot.read(url) } }
+            #if GLANCY_BENCH
             let prepared = DispatchTime.now().uptimeNanoseconds
+            #endif
             DispatchQueue.main.async {
                 guard let self, self.revision == ticket else { return }
                 func presentOnce() {
@@ -147,17 +153,21 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
                         self.pdf?.display(doc)
                         self.pageChanged()
                     }
-                    self.version += 1
                     if !self.field.stringValue.isEmpty {
                         self.find(self.field.stringValue, autoJump: false)
                     }
                     presentOnce()
+                    #if GLANCY_BENCH
+                    self.version += 1
                     Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
+                    #endif
                 case .failure(let error):
                     self.status.stringValue = error.localizedDescription
                     self.status.isHidden = false
                     presentOnce()
+                    #if GLANCY_BENCH
                     Probe.shared?.error(self)
+                    #endif
                 }
             }
         }

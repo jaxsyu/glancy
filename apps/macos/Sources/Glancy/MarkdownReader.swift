@@ -50,12 +50,16 @@ final class ReadingText: NSTextView {
             mounted[index] = nil
         }
     }
+    #if GLANCY_BENCH
     var didPaint = false
+    #endif
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         syncAttachments()
+        #if GLANCY_BENCH
         if model != nil && dirtyRect.intersects(visibleRect) { didPaint = true }
+        #endif
     }
 
     override func copy(_ sender: Any?) {
@@ -72,8 +76,10 @@ final class ReadingText: NSTextView {
 final class MarkdownReader {
     let view = NSScrollView()
     let text = ReadingText(usingTextLayoutManager: true)
+    #if GLANCY_BENCH
     let initialTextKit2: Bool
     private(set) var restoration = "initial"
+    #endif
     private(set) var hits: [ReadingDocument.Hit] = []
     private(set) var current = -1
     private weak var highlighted: BlockAttachment?
@@ -81,7 +87,9 @@ final class MarkdownReader {
     private var generation = 0
 
     init() {
+        #if GLANCY_BENCH
         initialTextKit2 = text.textLayoutManager != nil
+        #endif
         view.hasVerticalScroller = true
         view.hasHorizontalScroller = false
         view.horizontalScrollElasticity = .none
@@ -124,7 +132,9 @@ final class MarkdownReader {
     func display(_ model: ReadingDocument, content: NSAttributedString) {
         let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
         resetSearch()
+        #if GLANCY_BENCH
         text.didPaint = false
+        #endif
         text.model = model
         text.textStorage?.setAttributedString(content)
         text.setSelectedRange(NSRange(location: 0, length: 0))
@@ -132,10 +142,14 @@ final class MarkdownReader {
         if let anchor {
             if let i = model.restore(anchor) {
                 let block = model.blocks[i]
+                #if GLANCY_BENCH
                 restoration = "block"
+                #endif
                 position(block)
             } else {
+                #if GLANCY_BENCH
                 restoration = "fraction"
+                #endif
                 scroll(y: anchor.fraction * max(0, text.frame.height - view.contentSize.height))
             }
         }
@@ -160,7 +174,10 @@ final class MarkdownReader {
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
         // Retire reusable allocator pages after large TextKit snapshots go away.
-        if largeDocument && Probe.shared?.skipRelief != true {
+        #if GLANCY_BENCH
+        if Probe.shared?.skipRelief == true { return }
+        #endif
+        if largeDocument {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(100)) {
                 malloc_zone_pressure_relief(malloc_default_zone(), 0)
             }

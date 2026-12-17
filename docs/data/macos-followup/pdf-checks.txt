@@ -1,0 +1,5 @@
+highlight retained highlights 1
+highlight-action retained highlights 0
+highlight-additional retained highlights 0
+form rejected before display
+action rejected before display

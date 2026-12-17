@@ -2,7 +2,7 @@
 
 Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。当前分支仅验证 macOS 原生技术路线。
 
-[验证方案](docs/Glancy_macOS_PoC.md) · [实测结果和复测说明](docs/macos-poc-results.md)
+[验证方案](docs/Glancy_macOS_PoC.md) · [首轮实测](docs/macos-poc-results.md) · [补充验证与复测说明](docs/macos-poc-followup.md)
 
 ## 构建和运行
 
@@ -19,7 +19,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 构建脚本直接用 clang 和 swiftc 编译固定版本的 Swift Markdown 与 swift-cmark，生成本机架构的 Release 应用并进行本地签名。应用位于 `apps/macos/out/Glancy.app`。也可通过 Finder 的“打开方式”选择 Glancy，或按 ⌘O 选取文件。无需改动系统默认阅读器。
 
 - 按 ⌘F 查找，⌘G 或 ⇧⌘G 前后跳转，⌘C 复制。宽表格和代码可在块内横向滚动。
-- 在 PDF 页码框输入数字并回车跳页，使用放大镜按钮缩放。带主动内容或表单的 PDF 可能被拒绝，批注不显示。
+- 在 PDF 页码框输入数字并回车跳页，使用放大镜按钮缩放。带表单或打开动作的 PDF 会被拒绝。批注仅验证了无动作的静态高亮。
 - 只加载 UTF-8 Markdown 和本地相对路径位图，不执行脚本。文件更新后自动刷新，读取失败时保留上一版。
 
 ## 工程

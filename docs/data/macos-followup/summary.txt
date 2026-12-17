@@ -1,0 +1,57 @@
+release.jsonl 8597a90128c3bce4c81afecf6c224a8618445ec5d91607d6f70903c8afa423f2
+slow 23 ms 192.378417 spans [131.271667, 12.198583, 21.1665, 27.741667]
+regression.jsonl 43a3ebf33e7d28939ccebcd52b16e3d1009bb054c2e4548804a16a4ee5906d1b
+slow 26 ms 157.078375 spans [79.042291, 0.906125, 12.341542, 30.246292, 34.542125]
+hot.jsonl 43a3ebf33e7d28939ccebcd52b16e3d1009bb054c2e4548804a16a4ee5906d1b
+Group 1: median 127.193, P95 141.312, max 141.763, >150 0
+  stage medians [65.29, 0.761, 10.089, 52.518]
+Group 2: median 134.273, P95 146.286, max 146.462, >150 0
+  stage medians [68.244, 0.814, 10.404, 54.241]
+Group 3: median 137.093, P95 148.673, max 154.944, >150 1
+  stage medians [69.749, 0.838, 11.036, 55.837]
+  slow 27 154.944 [76.97, 0.979, 12.325, 64.671]
+before-stability.jsonl 8597a90128c3bce4c81afecf6c224a8618445ec5d91607d6f70903c8afa423f2
+  peak RSS/footprint [318.66, 96.89]
+long.md passed 100 max open/search/state [358.13, 142.23, 60.55]
+  after: first20 215.62, last20 241.76, last slope +3.906 MiB/round, last 278.36, settled 276.14, max 306.47
+  20-round groups [215.62, 256.69, 284.09, 253.2, 241.76]
+  footprintAfter: first20 59.92, last20 60.21, last slope +0.216 MiB/round, last 60.99, settled 38.02, max 66.32
+  20-round groups [59.92, 59.96, 62.67, 62.75, 60.21]
+  retained {('ReadingText',)} settled []
+  peak RSS/footprint [170.59, 122.28]
+long.pdf passed 100 max open/search/state [194.38, 187.67, 10.43]
+  after: first20 153.04, last20 156.84, last slope +0.928 MiB/round, last 155.17, settled 153.84, max 165.61
+  20-round groups [153.04, 153.66, 156.08, 153.54, 156.84]
+  footprintAfter: first20 63.10, last20 78.28, last slope -0.400 MiB/round, last 77.80, settled 64.86, max 85.05
+  20-round groups [63.1, 70.0, 69.8, 75.91, 78.28]
+  retained {('PassiveView',)} settled []
+stability.jsonl 43a3ebf33e7d28939ccebcd52b16e3d1009bb054c2e4548804a16a4ee5906d1b
+  peak RSS/footprint [413.75, 87.6]
+long.md passed 100 max open/search/state [329.95, 105.2, 20.65]
+  after: first20 253.43, last20 296.62, last slope -5.653 MiB/round, last 273.80, settled 271.50, max 403.66
+  20-round groups [253.43, 297.31, 338.65, 383.95, 296.62]
+  footprintAfter: first20 59.42, last20 64.18, last slope +0.133 MiB/round, last 64.36, settled 39.77, max 77.30
+  20-round groups [59.42, 59.75, 60.57, 61.69, 64.18]
+  retained {('ReadingText',)} settled []
+  peak RSS/footprint [206.53, 140.78]
+long.pdf passed 100 max open/search/state [192.99, 149.58, 8.21]
+  after: first20 177.72, last20 200.23, last slope -1.003 MiB/round, last 181.66, settled 181.66, max 201.41
+  20-round groups [177.72, 194.56, 200.13, 199.73, 200.23]
+  footprintAfter: first20 71.57, last20 75.39, last slope +0.578 MiB/round, last 86.57, settled 72.39, max 95.92
+  20-round groups [71.57, 73.0, 71.58, 74.07, 75.39]
+  retained {('PassiveView',)} settled []
+control.jsonl 43a3ebf33e7d28939ccebcd52b16e3d1009bb054c2e4548804a16a4ee5906d1b
+  peak RSS/footprint [350.64, 119.11]
+long.md passed 100 max open/search/state [447.51, 107.43, 13.65]
+  after: first20 300.00, last20 303.27, last slope +0.842 MiB/round, last 300.28, settled 298.08, max 347.23
+  20-round groups [300.0, 341.81, 265.52, 325.13, 303.27]
+  footprintAfter: first20 78.82, last20 86.31, last slope +0.265 MiB/round, last 93.22, settled 62.21, max 93.86
+  20-round groups [78.82, 84.75, 88.0, 81.92, 86.31]
+  retained {('ReadingText',)} settled []
+  peak RSS/footprint [199.38, 146.3]
+long.pdf passed 100 max open/search/state [191.04, 163.96, 13.57]
+  after: first20 177.47, last20 169.37, last slope +1.049 MiB/round, last 175.25, settled 175.25, max 193.44
+  20-round groups [177.47, 177.54, 173.11, 161.91, 169.37]
+  footprintAfter: first20 66.90, last20 79.64, last slope -0.017 MiB/round, last 79.80, settled 65.52, max 87.24
+  20-round groups [66.9, 72.32, 72.01, 78.8, 79.64]
+  retained {('PassiveView',)} settled []

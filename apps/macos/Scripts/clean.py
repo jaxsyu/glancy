@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
-GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity", "session", "pdf")
+GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity",
+          "session", "session-events", "pdf")
 MARK = ".glancy-result"
 OUTPUT = re.compile(
     r"raw\.jsonl|checkpoints\.jsonl|app\.log|long\.(md|pdf)(-\d+\.vmmap|\.heap|\.sample)|"

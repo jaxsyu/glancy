@@ -289,14 +289,17 @@ def continuity(d):
             and d.state(HOT).get("selection") == "English", state=reopened)
 
 
-def session(d):
+def session(d, system_open=False):
     path = d.data / MD
     source = path.read_text()
     d.launch(MD, True)
 
     def open_sample(name):
-        # Apple Events temporarily retain the pre-existing NSWindows. Exercise
-        # the same app open handler directly for deterministic lifetime checks.
+        # Compare the same lifetime assertions with and without AppKit's
+        # open-document event, which can retain pre-existing windows (MEM-02).
+        if system_open:
+            d.launch(name)
+            return
         d.send("openSample", PDF if name == MD else MD, name)
         assert d.wait("ready")["file"] == name
 
@@ -440,6 +443,10 @@ def session(d):
     time.sleep(3)  # Same quiet interval as stability checkpoints.
     released = d.state()
     d.check("closed objects released", not released["retained"], state=released)
+    if system_open and released["retained"]:
+        # Keep the 3 s failure. A later observation helps diagnose ownership.
+        time.sleep(30)
+        d.record("extended observation", state=d.state())
 
 
 def pdf_range(d):
@@ -471,7 +478,9 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=["hot", "saves", "continuity", "session", "pdf"])
+    groups = {"hot": hot, "saves": saves, "continuity": continuity, "session": session,
+              "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
+    parser.add_argument("group", choices=groups)
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
         driver = Driver(Path(tmp), output)
@@ -480,7 +489,7 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            {"hot": hot, "saves": saves, "continuity": continuity, "session": session, "pdf": pdf_range}[args.group](driver)
+            groups[args.group](driver)
         except Exception as exc:
             driver.record("failure", error=str(exc))
             raise

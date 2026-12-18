@@ -1,12 +1,12 @@
 # Glancy
 
-Glancy 是一款免费、开源的桌面只读阅读器，专注于快速打开和阅读 Markdown 与 PDF 文件。macOS 版已完成原生技术验证，进入工程开发阶段。当前分支已修复外部保存后丢失 Markdown 查找命中，以及缩窄窗口后看不到表格或代码命中的问题。
+免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证和首轮查找连续性改造，v1.0 开发中，尚未发布。
 
-开发依据见[架构设计](docs/Glancy_架构设计.md)。[首轮改造复测](docs/macos-search-continuity.md)记录了自动化检查和普通窗口验证结果，已知限制见[技术债清单](docs/TECH_DEBT.md)。
+[需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
 
-## 构建和运行
+## 构建和阅读
 
-在 Mac 上安装 Apple Command Line Tools。已实测 Swift 5.8.1、macOS 13.3 SDK 和 Apple Silicon。第一次构建需要 Git 访问 GitHub，运行和后续构建可离线进行。
+安装 Apple Command Line Tools。已验证 Apple Silicon、Swift 5.8.1 和 macOS 13.3 SDK。首次构建用 Git 从 GitHub 获取固定版本的 Swift Markdown 和 swift-cmark，之后可复用缓存。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
 
 ```sh
 cd apps/macos
@@ -16,30 +16,59 @@ cd apps/macos
 open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pdf"
 ```
 
-构建脚本直接用 clang 和 swiftc 编译固定版本的 Swift Markdown 与 swift-cmark，生成本机架构的 Release 应用并进行本地签名。应用位于 `apps/macos/out/Glancy.app`。也可通过 Finder 的“打开方式”选择 Glancy，或按 ⌘O 选取文件。无需改动系统默认阅读器。
+脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。也可在 Finder 选“打开方式”或按 ⌘O，无需更改默认程序。
 
-运行窗口或性能测试前，在 `apps/macos` 执行 `./Scripts/build.sh --bench`。测试脚本使用相同优化级别的 `out/GlancyBench.app`。普通 Release 不包含探针。生成样本后，可运行 `/usr/bin/python3 -B Scripts/followup.py continuity --out out/continuity` 检查查找连续性，重复运行时请指定新的输出目录。
+- ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
+- PDF 页码框回车跳页，放大镜按钮缩放。含表单或打开动作的文件会被拒绝，静态批注仅验证了无动作高亮。
 
-- 按 ⌘F 查找，⌘G 或 ⇧⌘G 前后跳转，⌘C 复制。宽表格和代码可在块内横向滚动。
-- 在 PDF 页码框输入数字并回车跳页，使用放大镜按钮缩放。带表单或打开动作的 PDF 会被拒绝。批注仅验证了无动作的静态高亮。
-- 只加载 UTF-8 Markdown 和本地相对路径位图，不执行脚本。文件更新后自动刷新，读取失败时保留上一版。
+## 测试
 
-## 工程
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。PDF 检查生成的辅助样本随临时目录自动清理。
 
-- `apps/macos/Sources/ReaderCore` 负责 Markdown 模型、查找、复制、位置恢复和文件监听。
-- `apps/macos/Sources/Glancy` 包含 AppKit 窗口、TextKit 2、PDFKit 和按需启用的实测探针。
-- `apps/macos/Tests` 包含 ReaderCore 核心检查和 PDF 保护检查。
-- `apps/macos/Scripts` 提供构建、样本生成、实机测试和统计脚本。
-- `docs/` 保存技术方案、结论、原始数据和部分窗口截图。
+```sh
+./Scripts/build.sh --bench
+/usr/bin/python3 -B Tests/Checks/test_outputs.py
+swiftc -O -whole-module-optimization -module-cache-path .build/modules \
+  Sources/Glancy/PDFReader.swift Tests/PDFChecks/main.swift -o .build/PDFChecks
+/usr/bin/python3 -B - <<'PY'
+from pathlib import Path
+import subprocess, sys, tempfile
+sys.path.insert(0, "Scripts")
+from followup_fixtures import create
+with tempfile.TemporaryDirectory(dir="out") as tmp:
+    create(Path(tmp))
+    subprocess.run([".build/PDFChecks", tmp], check=True)
+PY
+/usr/bin/python3 -B Scripts/bench.py functional
+/usr/bin/python3 -B Scripts/followup.py continuity
+/usr/bin/python3 -B Scripts/followup.py saves
+```
 
-## macOS 技术验证归档
+[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作。改稿仅用临时副本。
 
-| 阶段 | 任务与范围 | 实测结论 | 测试证据 |
-| --- | --- | --- | --- |
-| 首轮 | [验证方案](docs/Glancy_macOS_PoC.md) | [首轮报告](docs/macos-poc-results.md) | [首轮数据](docs/data/macos/) |
-| 补测 | [补测任务](docs/Glancy_macOS_PoC_Followup.md) | [补充报告](docs/macos-poc-followup.md) | [操作记录与数据](docs/data/macos-followup/) |
-| 收尾 | [整理任务](docs/Glancy_macOS_PoC_Closeout.md) | [收尾报告与当前复测命令](docs/macos-poc-closeout.md) | [收尾数据](docs/data/macos-closeout/) |
+## 结果与清理
 
-各阶段报告保留当时的构建标识和结论。当前复测从收尾报告开始。`Scripts/fixtures.sh` 生成长短文档，`Scripts/followup_fixtures.py` 生成交互及 PDF 保护样本，均在 `apps/macos` 下运行。
+`bench.py` 和 `followup.py` 不再接收 `--out`，统一写入 `out/tests/<组名>/`。同组重跑前清除清单匹配的上次成功输出，主记录为 `raw.jsonl`。测试与清理互斥。失败结果先排查，再显式清理。中断导致清单缺失、文件增改或出现符号链接时，先人工核对并移走需保留内容。请勿在运行目录存放个人文件。
 
-改稿仅针对临时副本。生成样本、构建产物及依赖缓存保留在本地。提交证据前检查日志路径、电源信息与截图元数据。公开归档已移除本机路径、电池设备标识和截图颜色配置中的显示器序列号，原始像素数据保持不变。
+```sh
+/usr/bin/python3 -B Scripts/clean.py
+/usr/bin/python3 -B Scripts/clean.py --group functional --apply
+# 排查完失败原因后，先预览，确认后在同一命令加 --apply
+/usr/bin/python3 -B Scripts/clean.py --group continuity --include-failed
+```
+
+默认预览各组可清理文件占用，省略 `--group` 并加 `--apply` 可清理全部已识别的成功结果。脚本只处理白名单组内清单和校验一致的测试输出，不清理应用、缓存或样本。
+
+## 目录与追踪范围
+
+| 位置 | 内容 |
+| --- | --- |
+| `apps/macos/Sources/` | ReaderCore 模型、查找、复制、位置恢复和监听，Glancy 原生窗口及阅读视图 |
+| `apps/macos/Scripts/` | 构建、样本生成、测试、统计和清理脚本 |
+| `apps/macos/Tests/` | Checks、PDFChecks 和 [Baselines](apps/macos/Tests/Baselines/) 精简基准。需要固定公开样本时才建 Tests/Fixtures |
+| `apps/macos/fixtures/` | 本地可再生样本，忽略 |
+| `apps/macos/.build/` | 依赖、模块缓存和编译中间产物，忽略 |
+| `apps/macos/out/` | 最新 Glancy.app、GlancyBench.app 与测试输出，忽略 |
+| `docs/` | prd 版本索引与需求、架构、技术债、reports 阶段结论 |
+
+除标明忽略的目录外，正式代码、脚本、测试资源和文档入库。临时协作、外部截图和原始采样放在根目录 `.tmp/`，用完清理。提交前核对路径、设备信息和截图元数据。

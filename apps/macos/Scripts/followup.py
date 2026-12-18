@@ -8,7 +8,7 @@ import statistics
 import tempfile
 import time
 
-from bench import APP, Driver, MD, HOT, fingerprint, info, now
+from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now
 from followup_fixtures import create
 
 
@@ -289,6 +289,107 @@ def continuity(d):
             and d.state(HOT).get("selection") == "English", state=reopened)
 
 
+def session(d):
+    path = d.data / MD
+    source = path.read_text()
+    d.launch(MD, True)
+
+    def held(name=MD):
+        assert d.state(name, lambda s: s["held"])["held"]
+
+    def prepare(data):
+        d.send("holdLoad")
+        path.write_bytes(data)
+        held()
+
+    def find(name, word):
+        d.send("find", name, word)
+        state = d.state(name, lambda s: s.get("selection") == word)
+        assert state.get("selection") == word
+        return state
+
+    d.send("focus")
+    find(MD, "English")
+    prepare(("Earlier\n\n" + source).encode())
+    path.write_text("Later\n\n" + source.replace("English", "Other"))
+    d.wait("updated")
+    d.send("release")
+    latest = d.state(condition=lambda s: s["count"] != "查找中…")
+    d.check("late success", latest["version"] == 2 and latest["count"] == "无匹配"
+            and not latest["warning"] and latest["focused"], state=latest)
+
+    prepare(b"\xff")
+    path.write_text(source)
+    d.wait("updated")
+    d.send("release")
+    recovered = d.state(condition=lambda s: s["count"] == "共 1 处")
+    d.check("late failure", recovered["version"] == 3 and not recovered["warning"]
+            and recovered["count"] == "共 1 处", state=recovered)
+
+    d.send("hold", MD, "English")
+    held()
+    path.write_bytes(b"")
+    d.wait("error")
+    d.send("release")
+    stale = d.state()
+    d.check("failed refresh keeps active search", stale["warning"] and stale["version"] == 3
+            and stale["focused"] and stale["count"] == "1 / 1" and stale.get("selection") == "English",
+            state=stale)
+    prepare(("Inserted\n\n" + source).encode())
+    d.send("anchor", MD, "锚点段落")
+    before = d.state()
+    d.send("release")
+    d.wait("updated")
+    moved = d.state(condition=lambda s: s["count"] == "1 / 1")
+    d.check("scroll before commit", moved["version"] == 4 and not moved["warning"] and moved["focused"]
+            and before["top"] == moved["top"] and moved["top"].startswith("锚点段落")
+            and moved.get("selection") == "English" and not moved["visible"], state=moved)
+
+    d.send("hold", MD, "观测记录")
+    held()
+    find(MD, "English")
+    find(MD, "观测记录")
+    d.send("next")
+    d.send("release")
+    current = d.state()
+    d.check("Markdown A-B-A", current["index"] == 1 and current.get("selection") == "观测记录", state=current)
+
+    d.launch(PDF)
+    find(PDF, "维护成本")
+    d.send("replayPDF", PDF)
+    held(PDF)
+    find(PDF, "72846")
+    find(PDF, "维护成本")
+    d.send("release", PDF)
+    page = d.state(PDF)
+    d.check("PDF A-B-A", page["count"] == "1 / 1" and page["hits"] == 1
+            and page["selection"] == "维护成本" and d.state()["index"] == 1, state=page)
+
+    prepare(source.encode())
+    closed = d.send("close")
+    path.write_text(source.replace("English", "Reopened"))
+    d.launch(MD)
+    find(MD, "Reopened")
+    d.send("release")
+    opened = d.state()
+    d.check("reopen before old commit", closed["detached"] and opened["windows"] == 2
+            and opened["version"] == 1 and opened.get("selection") == "Reopened"
+            and d.state(PDF)["selection"] == "维护成本", state=opened)
+
+    d.send("replayPDF", PDF)
+    held(PDF)
+    closed = d.send("close", PDF)
+    d.launch(PDF)
+    find(PDF, "72846")
+    d.send("release", PDF)
+    reopened = d.state(PDF)
+    d.check("PDF close and reopen", closed["detached"] and reopened["version"] == 1
+            and reopened["selection"] == "72846" and reopened["hits"] == 1, close=closed, state=reopened)
+    time.sleep(3)  # Same quiet interval as stability checkpoints.
+    released = d.state()
+    d.check("closed objects released", not released["retained"], state=released)
+
+
 def pdf_range(d):
     d.trace = True
     create(d.data)
@@ -318,7 +419,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=["hot", "saves", "continuity", "pdf"])
+    parser.add_argument("group", choices=["hot", "saves", "continuity", "session", "pdf"])
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
         driver = Driver(Path(tmp), output)
@@ -327,7 +428,7 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            {"hot": hot, "saves": saves, "continuity": continuity, "pdf": pdf_range}[args.group](driver)
+            {"hot": hot, "saves": saves, "continuity": continuity, "session": session, "pdf": pdf_range}[args.group](driver)
         except Exception as exc:
             driver.record("failure", error=str(exc))
             raise

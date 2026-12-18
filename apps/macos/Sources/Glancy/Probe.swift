@@ -173,10 +173,15 @@ final class Probe {
         case "close":
             closedObjects.add(r)
             closedObjects.add(r.window)
+            closedObjects.add(md)
+            closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
             closedObjects.add(r.pdf?.view)
             closedObjects.add(r.pdf?.view.document)
+            let document = pdf?.view.document
             r.window?.close()
+            result["detached"] = document?.delegate == nil && pdf?.view.document == nil
+                && md?.text.model == nil && md?.hits.isEmpty != false && pdf?.hits.isEmpty != false
         case "find":
             r.field.stringValue = arg
             r.find(arg)
@@ -189,6 +194,16 @@ final class Probe {
             }
             r.field.stringValue = arg
             r.find(arg)
+        case "holdLoad":
+            r.interceptLoad = { [weak self, weak r] commit in
+                r?.interceptLoad = nil
+                self?.heldResult = commit
+            }
+        case "replayPDF":
+            // Keep the original callback target, even across cancellation.
+            if let delegate = pdf?.view.document?.delegate, let match = pdf?.hits.first {
+                heldResult = { delegate.didMatchString?(match) }
+            }
         case "release":
             heldResult?()
             heldResult = nil

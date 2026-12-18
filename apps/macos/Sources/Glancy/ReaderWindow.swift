@@ -32,6 +32,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private let loader = DispatchQueue(label: "org.glancy.read", qos: .userInitiated)
     var closed: (() -> Void)?
     #if GLANCY_BENCH
+    var interceptLoad: ((@escaping () -> Void) -> Void)?
     private(set) var version = 0
     var countLabel: String { count.stringValue }
     #endif
@@ -137,7 +138,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             #if GLANCY_BENCH
             let prepared = DispatchTime.now().uptimeNanoseconds
             #endif
-            DispatchQueue.main.async {
+            let commit = { [weak self] in
                 guard let self, self.revision == ticket else { return }
                 func presentOnce() {
                     if !self.presented {
@@ -169,6 +170,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
                     Probe.shared?.error(self)
                     #endif
                 }
+            }
+            DispatchQueue.main.async { [weak self] in
+                #if GLANCY_BENCH
+                if let intercept = self?.interceptLoad { intercept(commit); return }
+                #endif
+                commit()
             }
         }
     }

@@ -1,6 +1,6 @@
 # Glancy · macOS 技术债
 
-[技术验证总结](reports/macos-validation.md)中的 MD-01、MD-02 已通过[首轮改造复测](reports/macos-search-continuity.md)。复测中新发现的 MD-03 与原有的 PDF-01、PERF-01、MEM-01 继续跟踪。外部保存仅操作临时副本。
+[技术验证总结](reports/macos-validation.md)中的 MD-01、MD-02 已通过[首轮改造复测](reports/macos-search-continuity.md)。MD-03、PDF-01、PERF-01、MEM-01 和阶段 C 发现的 MEM-02 继续跟踪。外部保存仅操作临时副本。
 
 ## MD-01 · 外部刷新后查找计数变成 0/1
 
@@ -26,9 +26,16 @@
 ## PERF-01 · Markdown 热打开未稳定达到目标
 
 - **已测超标。** M1、8 GiB、交流供电，专用优化构建保留一个 Markdown 窗口，用 `bench.py startup` 反复打开和关闭第二份 100 KiB 文档。收尾组 30 次有 7 次超过 150 ms，升序第 29 项为 169.394 ms。用户可能感到偶发延迟。普通 Release 未单独计时。[逐次数据](../apps/macos/Tests/Baselines/startup.csv) · [系统标记](https://github.com/jaxsyu/glancy/blob/49fae688456d50c101e868e8716db3affa1956e4/docs/data/macos-closeout/startup.log)
+- **阶段 C。** 主组 P95 为 140.778 ms，额外三组中第一组 150.294 ms，仍未稳定达标。[同机性能对比](reports/macos-search-continuity.md#同机性能对比)
 - **验收建议。** 使用相同条件和 `followup.py hot` 独立测 3 组，每组 30 次。分别检查 P95 ≤ 150 ms，保留超时次数及逐次投递、调度、准备、显示耗时。
 
 ## MEM-01 · 长文关闭后物理占用的长期趋势未明
 
 - **待定位。** 默认回收策略下保留一个窗口，使用 `bench.py stability --rounds 100 --checkpoints`。每 20 轮关闭后静置 3 秒。5 MiB Markdown 从第 20 轮的 38.03 MiB 连续升至第 100 轮的 51.64 MiB。500 页 PDF 末段从 71.72 回落至 69.39 MiB。两组共 10 个静置点均无被跟踪的已关闭对象残留。长时间阅读的占用上限仍未知，单组数据不足以认定泄漏。[静置点](../apps/macos/Tests/Baselines/checkpoints.csv) · [分配器](https://github.com/jaxsyu/glancy/blob/49fae688456d50c101e868e8716db3affa1956e4/docs/data/macos-closeout/allocator.txt) · [存活对象](https://github.com/jaxsyu/glancy/blob/49fae688456d50c101e868e8716db3affa1956e4/docs/data/macos-closeout/live.txt) · [线程栈](https://github.com/jaxsyu/glancy/blob/49fae688456d50c101e868e8716db3affa1956e4/docs/data/macos-closeout/stacks.txt)
-- **验收建议。** 同条件复测能否稳定回落或进入平台期。若持续增长，结合存活分配和历史分配栈定位。关闭后 350 ms 与 3 秒的样本分开分析，避免仅据 RSS 调整回收策略。
+- **阶段 C。** 同机 100 轮 Markdown 末次静置物理占用从基线 50.16 增至 73.10 MiB，存活堆分别为 26.07、26.24 MiB。两个构建的静置点均无已关闭会话相关对象残留。保留原回收策略，继续区分图形、分配器和应用对象的影响。[同机性能对比](reports/macos-search-continuity.md#同机性能对比)
+- **交叉复测。** [正反序对照](reports/macos-search-continuity.md#markdown-内存交叉对照)第 100 轮差值分别为 +5.39、−0.99 MiB，反序延长至 140 轮时为 +5.72 MiB，存活堆差 −0.06 MiB。原差距未稳定复现，24 个静置点均无旧对象。RSS 与分配器驻留波动明显，阶段 C 两次终点物理占用仍偏高。保留现有策略，长期平台待确认。若持续增长，继续区分图形、分配器碎片及存活分配，分别比较关闭后 350 ms 和 3 秒的数据。
+
+## MEM-02 · 系统连续打开文档后已关闭窗口仍可被跟踪
+
+- **已定位到系统开窗路径，保留跟踪。** `2fe3245` 和阶段 C 各连续关闭重开 60 次，应用内两组静置 3 秒均为零。系统组分别仍有 28、26 个窗口，静置至 90 秒数量不变。另两组继续打开第三份样本后均清零。两版都能追到 AppKit 打开文档事件持有的集合及后续自动释放池引用。阶段 C 旧窗口已解除内容视图和代理，无旧会话、正文、PDF 文档或监听器存活证据。现有证据不支持归因于会话重构，空闲释放上限仍未知。[四组对照与引用分析](reports/macos-search-continuity.md#系统开窗对照)
+- **复测方式。** 按 README 准备环境，在 `apps/macos` 运行 `/usr/bin/python3 -B Scripts/followup.py session-events`，与 `session` 组交叉比较。两组共用 3 秒零残留断言，系统组失败时再观察 30 秒，不改判结果。继续关注同等开窗速率下是否持续累积，尤其是重新持有正文或会话资源的情况。

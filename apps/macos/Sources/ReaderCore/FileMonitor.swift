@@ -20,12 +20,14 @@ public final class FileMonitor {
     }
 
     private let url: URL
+    private let invalidated: () -> Void
     private let changed: () -> Void
     private let queue = DispatchQueue(label: "org.glancy.events")
     private var file: DispatchSourceFileSystemObject?
     private var pending: DispatchWorkItem?
 
-    public init(_ url: URL, changed: @escaping () -> Void) {
+    public init(_ url: URL, invalidated: @escaping () -> Void = {}, changed: @escaping () -> Void) {
+        self.invalidated = invalidated
         self.url = url
         self.changed = changed
         queue.async { [weak self] in self?.bind(initial: true) }
@@ -66,6 +68,9 @@ public final class FileMonitor {
     }
 
     private func schedule() {
+        // A prepared candidate is obsolete immediately, even while we
+        // debounce the next read. Keep all session callbacks on main.
+        DispatchQueue.main.async { [weak self] in self?.invalidated() }
         pending?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.changed() }
         pending = item

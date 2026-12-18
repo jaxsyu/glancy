@@ -1,51 +1,33 @@
 import AppKit
 import PDFKit
-import ReaderCore
-
-private enum Snapshot {
-    case markdown(ReadingDocument, NSAttributedString)
-    case pdf(PDFDocument)
-
-    static func read(_ url: URL) throws -> Snapshot {
-        let data = try Data(contentsOf: url)
-        guard !data.isEmpty else { throw ReadError.empty }
-        if url.pathExtension.lowercased() == "pdf" { return .pdf(try PassivePDF.open(data)) }
-        guard let source = String(data: data, encoding: .utf8) else { throw ReadError.invalid }
-        let model = ReadingDocument(markdown: source)
-        guard !model.blocks.isEmpty else { throw ReadError.empty }
-        return .markdown(model, MarkdownStyle.render(model, file: url))
-    }
-}
 
 final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
-    let url: URL
-    private(set) var markdown: MarkdownReader?
-    private(set) var pdf: PDFReader?
+    let session: ReaderSession
+    var url: URL { session.url }
+    var markdown: MarkdownReader? { session.markdown }
+    var pdf: PDFReader? { session.pdf }
     let field = NSSearchField()
     let status = NSTextField(labelWithString: "")
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
-    private var monitor: FileMonitor?
-    private var revision = 0
     private var presented = false
-    private let loader = DispatchQueue(label: "org.glancy.read", qos: .userInitiated)
     var closed: (() -> Void)?
     #if GLANCY_BENCH
-    private(set) var version = 0
+    var version: Int { session.revision }
     var countLabel: String { count.stringValue }
     #endif
 
     init(url: URL, received: UInt64? = nil) {
-        self.url = url
+        session = ReaderSession(url: url, received: received)
         super.init(window: nil)
-        monitor = FileMonitor(url) { [weak self] in self?.reload() }
-        reload(received: received)
-        if url.pathExtension.lowercased() == "pdf" {
-            pdf = PDFReader()
-        } else {
-            markdown = MarkdownReader()
+        session.didLoad = { [weak self] error in self?.present(error) }
+        #if GLANCY_BENCH
+        session.measured = { [weak self] received, start, prepared in
+            guard let self else { return }
+            Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
         }
+        #endif
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
                          backing: .buffered, defer: false)
@@ -126,60 +108,39 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         window.initialFirstResponder = markdown?.text ?? pdf?.view
     }
 
-    private func reload(received: UInt64? = nil) {
-        revision += 1
-        let ticket = revision
-        #if GLANCY_BENCH
-        let start = DispatchTime.now().uptimeNanoseconds
-        #endif
-        loader.async { [weak self, url] in
-            let result = autoreleasepool { Result { try Snapshot.read(url) } }
-            #if GLANCY_BENCH
-            let prepared = DispatchTime.now().uptimeNanoseconds
-            #endif
-            DispatchQueue.main.async {
-                guard let self, self.revision == ticket else { return }
-                func presentOnce() {
-                    if !self.presented {
-                        self.presented = true
-                        self.window?.makeKeyAndOrderFront(nil)
-                    }
-                }
-                switch result {
-                case .success(let snapshot):
-                    self.status.isHidden = true
-                    switch snapshot {
-                    case let .markdown(model, content):
-                        self.markdown?.display(model, content: content)
-                    case let .pdf(doc):
-                        self.pdf?.display(doc)
-                        self.pageChanged()
-                        if !self.field.stringValue.isEmpty { self.find(self.field.stringValue) }
-                    }
-                    presentOnce()
-                    #if GLANCY_BENCH
-                    self.version += 1
-                    Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
-                    #endif
-                case .failure(let error):
-                    self.status.stringValue = error.localizedDescription
-                    self.status.isHidden = false
-                    presentOnce()
-                    #if GLANCY_BENCH
-                    Probe.shared?.error(self)
-                    #endif
-                }
+    private func present(_ error: Error?) {
+        status.stringValue = error?.localizedDescription ?? ""
+        let hidden = error == nil
+        if status.isHidden != hidden, let markdown {
+            markdown.preservePosition {
+                status.isHidden = hidden
+                window?.contentView?.layoutSubtreeIfNeeded()
             }
+        } else {
+            status.isHidden = hidden
         }
+        if error == nil { pageChanged() }
+        if !presented {
+            presented = true
+            window?.makeKeyAndOrderFront(nil)
+        }
+        #if GLANCY_BENCH
+        if error != nil { Probe.shared?.error(self) }
+        #endif
     }
 
     func windowWillClose(_ notification: Notification) {
-        revision += 1
-        monitor = nil
-        markdown?.unload()
-        pdf?.view.document?.cancelFindString()
-        pdf?.view.document = nil
+        if let pdf {
+            NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
+        }
+        session.close()
+        field.delegate = nil
+        window?.delegate = nil
+        window?.initialFirstResponder = nil
+        window?.makeFirstResponder(nil)
+        window?.contentView = nil
         closed?()
+        closed = nil
     }
 
     @objc func pageChanged() {
@@ -218,13 +179,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     func find(_ query: String) {
-        markdown?.find(query)
-        pdf?.find(query)
+        session.find(query)
     }
 
     private func step(_ delta: Int) {
-        markdown?.step(delta)
-        pdf?.step(delta)
+        session.step(delta)
         updateCount()
     }
 
@@ -237,7 +196,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             else if md.current < 0 { count.stringValue = "共 \(total) 处" }
             else { count.stringValue = "\(md.current + 1) / \(total)" }
         } else if let pdf {
-            count.stringValue = field.stringValue.isEmpty ? "" : "\(pdf.current + 1) / \(pdf.hits.count)"
+            if pdf.query.isEmpty { count.stringValue = "" }
+            else if pdf.current < 0 && !pdf.hits.isEmpty { count.stringValue = "共 \(pdf.hits.count) 处" }
+            else { count.stringValue = "\(pdf.current + 1) / \(pdf.hits.count)" }
         }
     }
 }

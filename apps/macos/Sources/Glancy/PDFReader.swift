@@ -72,15 +72,47 @@ final class PassiveView: PDFView {
     }
 }
 
-final class PDFReader: NSObject, PDFDocumentDelegate {
+final class PDFReader {
+    // PDFKit supplies a selection but no request ID. Give every search its
+    // own callback target, including consecutive searches for the same word.
+    private final class Search: NSObject, PDFDocumentDelegate {
+        weak var reader: PDFReader?
+        let query: String
+        let navigateToFirst: Bool
+
+        init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
+            self.query = query
+            self.reader = reader
+            self.navigateToFirst = navigateToFirst
+        }
+
+        func didMatchString(_ instance: PDFSelection) {
+            guard let reader, reader.search === self,
+                  let document = reader.view.document,
+                  instance.pages.first?.document === document,
+                  instance.string?.caseInsensitiveCompare(query) == .orderedSame else { return }
+            reader.hits.append(instance)
+            if reader.hits.count == 1 {
+                if navigateToFirst {
+                    reader.step(1)
+                } else if reader.view.currentPage === instance.pages.first, reader.view.currentSelection == nil {
+                    // Restore an on-page highlight without moving the viewport.
+                    reader.current = 0
+                    reader.view.setCurrentSelection(instance, animate: false)
+                }
+            }
+            reader.changed?()
+        }
+    }
+
     let view = PassiveView()
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
-    private var query = ""
+    private var search: Search?
+    var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
 
-    override init() {
-        super.init()
+    init() {
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.autoScales = true
@@ -89,9 +121,7 @@ final class PDFReader: NSObject, PDFDocumentDelegate {
 
     func display(_ pdf: PDFDocument) {
         let previous = pageNumber
-        view.document?.cancelFindString()
-        view.document?.delegate = nil
-        pdf.delegate = self
+        cancelSearch()
         view.document = pdf
         view.autoScales = true
         jump(min(max(previous, 1), pdf.pageCount))
@@ -108,28 +138,39 @@ final class PDFReader: NSObject, PDFDocumentDelegate {
         view.go(to: page)
     }
 
-    func find(_ string: String) {
-        query = ""
+    private func cancelSearch() {
+        search = nil
+        view.document?.delegate = nil
         view.document?.cancelFindString()
         hits = []
         current = -1
         view.clearSelection()
-        query = string
-        if !string.isEmpty { view.document?.beginFindString(string, withOptions: .caseInsensitive) }
-        changed?()
     }
 
-    func didMatchString(_ instance: PDFSelection) {
-        guard !query.isEmpty, instance.string?.caseInsensitiveCompare(query) == .orderedSame,
-              instance.pages.first?.document === view.document else { return }
-        hits.append(instance)
-        if current == -1 { step(1) }
+    func unload() {
+        changed = nil
+        cancelSearch()
+        view.document = nil
+    }
+
+    func find(_ string: String, navigateToFirst: Bool = true) {
+        cancelSearch()
+        if !string.isEmpty {
+            let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
+            search = request
+            view.document?.delegate = request
+            view.document?.beginFindString(string, withOptions: .caseInsensitive)
+        }
         changed?()
     }
 
     func step(_ direction: Int) {
         guard !hits.isEmpty else { return }
-        current = (current + direction + hits.count) % hits.count
+        if current < 0 {
+            current = direction > 0 ? 0 : hits.count - 1
+        } else {
+            current = (current + direction + hits.count) % hits.count
+        }
         let selection = hits[current]
         view.setCurrentSelection(selection, animate: false)
         view.go(to: selection)

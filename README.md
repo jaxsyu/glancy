@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml)
 
-免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证和首轮查找连续性改造，v1.0 开发中，尚未发布。
+免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证、查找连续性和独立阅读会话改造，v1.0 开发中，尚未发布。
 
 [需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
 
@@ -34,10 +34,12 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
 /usr/bin/python3 -B Scripts/followup.py continuity
+/usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves
+/usr/bin/python3 -B Scripts/followup.py pdf
 ```
 
-[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作。改稿仅用临时副本。
+`session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。它复用应用内打开入口，避免系统打开事件暂时持有旧窗口。另用 `/usr/bin/python3 -B Scripts/followup.py session-events` 复测系统路径，已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
 
 ## 持续集成
 

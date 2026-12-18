@@ -468,11 +468,12 @@ def pdf_refresh(d):
         pending.write_bytes(data)
         pending.replace(path)
 
-    def refreshed(label, version, page, hits=1):
+    def refreshed(label, version, page, hits=1, pages=50):
         d.wait("updated")
         state = finished(hits)
         d.check(label, state["version"] == version and not state["warning"]
-                and state["page"] == page, state=state)
+                and state["pages"] == pages and state["page"] == page
+                and not state["selection"] and state["count"] == f"共 {hits} 处", state=state)
 
     d.send("find", PDF, "维护成本")
     active = finished()
@@ -499,7 +500,7 @@ def pdf_refresh(d):
     d.check("PDF failed refresh after paging", failed["version"] == 3 and failed["warning"]
             and failed["page"] == 18, state=failed)
     replace((d.data / "long.pdf").read_bytes())
-    refreshed("PDF recovery after paging", 4, 18)
+    refreshed("PDF recovery after paging", 4, 18, pages=500)
     jump(200)
     replace(original)
     refreshed("PDF shortened to 50 pages", 5, 50)

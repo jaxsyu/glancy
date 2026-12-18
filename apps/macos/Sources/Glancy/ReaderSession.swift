@@ -115,7 +115,7 @@ final class ReaderSession {
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
             pdf.display(document)
-            if !query.isEmpty { pdf.find(query) }
+            if !query.isEmpty { pdf.find(query, navigateToFirst: false) }
         }
     }
 

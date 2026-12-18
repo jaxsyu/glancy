@@ -78,10 +78,12 @@ final class PDFReader {
     private final class Search: NSObject, PDFDocumentDelegate {
         weak var reader: PDFReader?
         let query: String
+        let navigateToFirst: Bool
 
-        init(_ query: String, reader: PDFReader) {
+        init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
             self.reader = reader
+            self.navigateToFirst = navigateToFirst
         }
 
         func didMatchString(_ instance: PDFSelection) {
@@ -90,7 +92,15 @@ final class PDFReader {
                   instance.pages.first?.document === document,
                   instance.string?.caseInsensitiveCompare(query) == .orderedSame else { return }
             reader.hits.append(instance)
-            if reader.current == -1 { reader.step(1) }
+            if reader.hits.count == 1 {
+                if navigateToFirst {
+                    reader.step(1)
+                } else if reader.view.currentPage === instance.pages.first, reader.view.currentSelection == nil {
+                    // Restore an on-page highlight without moving the viewport.
+                    reader.current = 0
+                    reader.view.setCurrentSelection(instance, animate: false)
+                }
+            }
             reader.changed?()
         }
     }
@@ -143,10 +153,10 @@ final class PDFReader {
         view.document = nil
     }
 
-    func find(_ string: String) {
+    func find(_ string: String, navigateToFirst: Bool = true) {
         cancelSearch()
         if !string.isEmpty {
-            let request = Search(string, reader: self)
+            let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
             search = request
             view.document?.delegate = request
             view.document?.beginFindString(string, withOptions: .caseInsensitive)
@@ -156,7 +166,11 @@ final class PDFReader {
 
     func step(_ direction: Int) {
         guard !hits.isEmpty else { return }
-        current = (current + direction + hits.count) % hits.count
+        if current < 0 {
+            current = direction > 0 ? 0 : hits.count - 1
+        } else {
+            current = (current + direction + hits.count) % hits.count
+        }
         let selection = hits[current]
         view.setCurrentSelection(selection, animate: false)
         view.go(to: selection)

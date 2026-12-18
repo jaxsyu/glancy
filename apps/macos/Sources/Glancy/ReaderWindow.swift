@@ -196,7 +196,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             else if md.current < 0 { count.stringValue = "共 \(total) 处" }
             else { count.stringValue = "\(md.current + 1) / \(total)" }
         } else if let pdf {
-            count.stringValue = pdf.query.isEmpty ? "" : "\(pdf.current + 1) / \(pdf.hits.count)"
+            if pdf.query.isEmpty { count.stringValue = "" }
+            else if pdf.current < 0 && !pdf.hits.isEmpty { count.stringValue = "共 \(pdf.hits.count) 处" }
+            else { count.stringValue = "\(pdf.current + 1) / \(pdf.hits.count)" }
         }
     }
 }

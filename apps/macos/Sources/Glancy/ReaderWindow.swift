@@ -184,8 +184,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         revision += 1
         monitor = nil
         markdown?.unload()
-        pdf?.view.document?.cancelFindString()
-        pdf?.view.document = nil
+        pdf?.unload()
         closed?()
     }
 

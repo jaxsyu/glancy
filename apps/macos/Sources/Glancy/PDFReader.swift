@@ -72,15 +72,37 @@ final class PassiveView: PDFView {
     }
 }
 
-final class PDFReader: NSObject, PDFDocumentDelegate {
+final class PDFReader {
+    // PDFKit supplies a selection but no request ID. Give every search its
+    // own callback target, including consecutive searches for the same word.
+    private final class Search: NSObject, PDFDocumentDelegate {
+        weak var reader: PDFReader?
+        let query: String
+
+        init(_ query: String, reader: PDFReader) {
+            self.query = query
+            self.reader = reader
+        }
+
+        func didMatchString(_ instance: PDFSelection) {
+            guard let reader, reader.search === self,
+                  let document = reader.view.document,
+                  instance.pages.first?.document === document,
+                  instance.string?.caseInsensitiveCompare(query) == .orderedSame else { return }
+            reader.hits.append(instance)
+            if reader.current == -1 { reader.step(1) }
+            reader.changed?()
+        }
+    }
+
     let view = PassiveView()
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
-    private var query = ""
+    private var search: Search?
+    var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
 
-    override init() {
-        super.init()
+    init() {
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.autoScales = true
@@ -89,9 +111,7 @@ final class PDFReader: NSObject, PDFDocumentDelegate {
 
     func display(_ pdf: PDFDocument) {
         let previous = pageNumber
-        view.document?.cancelFindString()
-        view.document?.delegate = nil
-        pdf.delegate = self
+        cancelSearch()
         view.document = pdf
         view.autoScales = true
         jump(min(max(previous, 1), pdf.pageCount))
@@ -108,22 +128,29 @@ final class PDFReader: NSObject, PDFDocumentDelegate {
         view.go(to: page)
     }
 
-    func find(_ string: String) {
-        query = ""
+    private func cancelSearch() {
+        search = nil
+        view.document?.delegate = nil
         view.document?.cancelFindString()
         hits = []
         current = -1
         view.clearSelection()
-        query = string
-        if !string.isEmpty { view.document?.beginFindString(string, withOptions: .caseInsensitive) }
-        changed?()
     }
 
-    func didMatchString(_ instance: PDFSelection) {
-        guard !query.isEmpty, instance.string?.caseInsensitiveCompare(query) == .orderedSame,
-              instance.pages.first?.document === view.document else { return }
-        hits.append(instance)
-        if current == -1 { step(1) }
+    func unload() {
+        changed = nil
+        cancelSearch()
+        view.document = nil
+    }
+
+    func find(_ string: String) {
+        cancelSearch()
+        if !string.isEmpty {
+            let request = Search(string, reader: self)
+            search = request
+            view.document?.delegate = request
+            view.document?.beginFindString(string, withOptions: .caseInsensitive)
+        }
         changed?()
     }
 

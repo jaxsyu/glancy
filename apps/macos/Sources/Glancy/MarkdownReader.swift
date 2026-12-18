@@ -145,7 +145,8 @@ final class MarkdownReader {
         view.reflectScrolledClipView(view.contentView)
     }
 
-    func display(_ model: ReadingDocument, content: NSAttributedString) {
+    func display(_ model: ReadingDocument, content: NSAttributedString) throws {
+        guard let storage = text.textStorage else { throw ReadError.invalid }
         let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
@@ -157,7 +158,7 @@ final class MarkdownReader {
         text.didPaint = false
         #endif
         text.model = model
-        text.textStorage?.setAttributedString(content)
+        storage.setAttributedString(content)
         text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         if let anchor {
@@ -190,7 +191,12 @@ final class MarkdownReader {
     }
 
     func unload() {
+        changed = nil
+        #if GLANCY_BENCH
+        interceptResult = nil
+        #endif
         cancelSearch()
+        query = ""
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         text.model = nil
         view.documentView = nil

@@ -294,6 +294,12 @@ def session(d):
     source = path.read_text()
     d.launch(MD, True)
 
+    def open_sample(name):
+        # Apple Events temporarily retain the pre-existing NSWindows. Exercise
+        # the same app open handler directly for deterministic lifetime checks.
+        d.send("openSample", PDF if name == MD else MD, name)
+        assert d.wait("ready")["file"] == name
+
     def held(name=MD):
         assert d.state(name, lambda s: s["held"])["held"]
 
@@ -345,6 +351,19 @@ def session(d):
             and before["top"] == moved["top"] and moved["top"].startswith("锚点段落")
             and moved.get("selection") == "English" and not moved["visible"], state=moved)
 
+    # Deliver the prepared result at invalidation, before the next read starts.
+    prepare(b"obsolete")
+    d.send("releaseOnChange")
+    path.write_bytes(b"")
+    d.wait("error")
+    blocked = d.state()
+    d.check("invalidated before debounce", not blocked["held"] and blocked["version"] == 4
+            and blocked["warning"] and blocked["top"] == moved["top"]
+            and blocked.get("selection") == "English", state=blocked)
+    path.write_text(source)
+    d.wait("updated")
+    assert d.state(condition=lambda s: s["count"] == "1 / 1")["count"] == "1 / 1"
+
     d.send("hold", MD, "观测记录")
     held()
     find(MD, "English")
@@ -354,7 +373,7 @@ def session(d):
     current = d.state()
     d.check("Markdown A-B-A", current["index"] == 1 and current.get("selection") == "观测记录", state=current)
 
-    d.launch(PDF)
+    open_sample(PDF)
     find(PDF, "维护成本")
     d.send("replayPDF", PDF)
     held(PDF)
@@ -365,10 +384,30 @@ def session(d):
     d.check("PDF A-B-A", page["count"] == "1 / 1" and page["hits"] == 1
             and page["selection"] == "维护成本" and d.state()["index"] == 1, state=page)
 
+    pdf = d.data / PDF
+    original = pdf.read_bytes()
+    d.send("replayPDF", PDF)
+    held(PDF)
+    pdf.write_bytes(b"")
+    d.wait("error")
+    failed = d.state(PDF)
+    d.check("PDF stale search", failed["version"] == 1 and failed["warning"]
+            and failed["selection"] == "维护成本" and failed["page"] == 42, state=failed)
+    pdf.write_bytes(original)
+    d.wait("updated")
+    d.send("release", PDF)
+    restored = d.state(PDF, lambda s: s["selection"] == "维护成本")
+    d.check("PDF recover and reject old match", restored["version"] == 2 and not restored["warning"]
+            and restored["hits"] == 1 and restored["selection"] == "维护成本"
+            and restored["page"] == 42, state=restored)
+    d.send("rapid", PDF, "维护成本")
+    rapid = d.state(PDF, lambda s: s["selection"] == "维护成本")
+    d.check("PDF rapid", rapid["hits"] == 1 and rapid["selection"] == "维护成本", state=rapid)
+
     prepare(source.encode())
     closed = d.send("close")
     path.write_text(source.replace("English", "Reopened"))
-    d.launch(MD)
+    open_sample(MD)
     find(MD, "Reopened")
     d.send("release")
     opened = d.state()
@@ -379,12 +418,22 @@ def session(d):
     d.send("replayPDF", PDF)
     held(PDF)
     closed = d.send("close", PDF)
-    d.launch(PDF)
+    open_sample(PDF)
     find(PDF, "72846")
     d.send("release", PDF)
     reopened = d.state(PDF)
     d.check("PDF close and reopen", closed["detached"] and reopened["version"] == 1
             and reopened["selection"] == "72846" and reopened["hits"] == 1, close=closed, state=reopened)
+    d.launch(MD, event="focused")
+    d.send("focus")
+    d.send("hold", MD, "Alpha")
+    held()
+    d.send("escape")
+    exited = d.state(condition=lambda s: not s["focused"])
+    d.send("release")
+    cleared = d.state()
+    d.check("exit during search", not exited["focused"] and not cleared["count"] and not cleared["hits"]
+            and not cleared["bodySelection"] and d.state(PDF)["selection"] == "72846", state=cleared)
     time.sleep(3)  # Same quiet interval as stability checkpoints.
     released = d.state()
     d.check("closed objects released", not released["retained"], state=released)

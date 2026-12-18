@@ -173,6 +173,8 @@ final class Probe {
         case "close":
             closedObjects.add(r)
             closedObjects.add(r.window)
+            closedObjects.add(r.session)
+            closedObjects.add(r.session.monitor)
             closedObjects.add(md)
             closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
@@ -180,7 +182,8 @@ final class Probe {
             closedObjects.add(r.pdf?.view.document)
             let document = pdf?.view.document
             r.window?.close()
-            result["detached"] = document?.delegate == nil && pdf?.view.document == nil
+            result["detached"] = r.session.monitor == nil && r.markdown == nil && r.pdf == nil
+                && document?.delegate == nil && pdf?.view.document == nil
                 && md?.text.model == nil && md?.hits.isEmpty != false && pdf?.hits.isEmpty != false
         case "find":
             r.field.stringValue = arg
@@ -195,9 +198,15 @@ final class Probe {
             r.field.stringValue = arg
             r.find(arg)
         case "holdLoad":
-            r.interceptLoad = { [weak self, weak r] commit in
-                r?.interceptLoad = nil
+            r.session.interceptLoad = { [weak self, weak r] commit in
+                r?.session.interceptLoad = nil
                 self?.heldResult = commit
+            }
+        case "releaseOnChange":
+            r.session.onInvalidation = { [weak self, weak r] in
+                r?.session.onInvalidation = nil
+                self?.heldResult?()
+                self?.heldResult = nil
             }
         case "replayPDF":
             // Keep the original callback target, even across cancellation.
@@ -207,6 +216,9 @@ final class Probe {
         case "release":
             heldResult?()
             heldResult = nil
+        case "openSample":
+            guard arg == "sample.md" || arg == "sample.pdf" else { return }
+            app.application(NSApp, open: [dir.appendingPathComponent("data").appendingPathComponent(arg)])
         case "reopen":
             r.window?.close()
             app.application(NSApp, open: [r.url])
@@ -216,6 +228,13 @@ final class Probe {
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()
+        case "escape":
+            if let window = r.window, let key = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+                NSApp.postEvent(key, atStart: false)
+            }
         case "width":
             if let w = r.window, let width = Double(arg) {
                 w.setContentSize(NSSize(width: width, height: w.contentView!.bounds.height))

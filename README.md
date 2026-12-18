@@ -48,12 +48,16 @@ PY
 
 ## 结果与清理
 
-`bench.py` 和 `followup.py` 不再接收 `--out`，统一写入 `out/tests/<组名>/`。同组重跑前清除清单匹配的上次成功输出，主记录为 `raw.jsonl`。测试与清理互斥。失败结果先排查，再显式清理。中断导致清单缺失、文件增改或出现符号链接时，先人工核对并移走需保留内容。请勿在运行目录存放个人文件。
+`bench.py` 和 `followup.py` 在 `out/tests/` 下按组运行，测试与清理共用文件锁。每次先写入 `.<组名>.pending/`，结束后校验文件并生成哈希清单。
+
+- 成功后才替换 `<组名>/` 中的上次成功结果，主记录为 `raw.jsonl`。
+- 失败时保留上次成功结果。非空证据写入 `<组名>.failed/`，只保留最近一份，重试成功后仍可排查。初始化失败且没有非空文件时自动清理临时目录。
+- 不在运行目录存放个人文件。遇到清单不符、符号链接，或异常中断遗留的 `.pending`、`.previous` 目录，先人工核对并移走需要保留的内容。
 
 ```sh
 /usr/bin/python3 -B Scripts/clean.py
 /usr/bin/python3 -B Scripts/clean.py --group functional --apply
-# 排查完失败原因后，先预览，确认后在同一命令加 --apply
+# 只清理指定组的失败证据，保留成功结果。先预览，确认后加 --apply
 /usr/bin/python3 -B Scripts/clean.py --group continuity --include-failed
 ```
 

@@ -110,7 +110,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
 
     private func present(_ error: Error?) {
         status.stringValue = error?.localizedDescription ?? ""
-        status.isHidden = error == nil
+        let hidden = error == nil
+        if status.isHidden != hidden, let markdown {
+            markdown.preservePosition {
+                status.isHidden = hidden
+                window?.contentView?.layoutSubtreeIfNeeded()
+            }
+        } else {
+            status.isHidden = hidden
+        }
         if error == nil { pageChanged() }
         if !presented {
             presented = true

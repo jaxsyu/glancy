@@ -362,7 +362,10 @@ def session(d):
             and blocked.get("selection") == "English", state=blocked)
     path.write_text(source)
     d.wait("updated")
-    assert d.state(condition=lambda s: s["count"] == "1 / 1")["count"] == "1 / 1"
+    resumed = d.state(condition=lambda s: s["count"] == "1 / 1")
+    d.check("recover after warning", resumed["count"] == "1 / 1" and resumed["version"] == 5
+            and resumed["top"] == moved["top"] and resumed["focused"] and not resumed["warning"]
+            and resumed.get("selection") == "English" and not resumed["visible"], state=resumed)
 
     d.send("hold", MD, "观测记录")
     held()

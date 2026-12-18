@@ -178,6 +178,17 @@ final class MarkdownReader {
         if !query.isEmpty { request(target) }
     }
 
+    // Showing the warning changes viewport height. TextKit may revise
+    // estimated fragment heights above the viewport during this layout.
+    func preservePosition(during layout: () -> Void) {
+        guard let top = topBlock() else { layout(); return }
+        layout()
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        if topBlock() != top, let block = text.model?.blocks[top] {
+            position(block)
+        }
+    }
+
     func position(_ block: Block) {
         let range = NSRange(location: block.range.location, length: 1)
         text.scrollRangeToVisible(range)

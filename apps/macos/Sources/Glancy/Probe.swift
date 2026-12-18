@@ -334,6 +334,7 @@ final class Probe {
             if let pdf {
                 result["page"] = pdf.pageNumber
                 result["pages"] = pdf.view.document?.pageCount
+                result["finding"] = pdf.view.document?.isFinding
                 result["zoom"] = pdf.view.scaleFactor
                 result["selection"] = pdf.view.currentSelection?.string ?? ""
                 result["hits"] = pdf.hits.count

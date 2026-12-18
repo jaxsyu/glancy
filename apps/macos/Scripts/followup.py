@@ -449,7 +449,75 @@ def session(d, system_open=False):
         d.record("extended observation", state=d.state())
 
 
+def pdf_refresh(d):
+    path = d.data / PDF
+    original = path.read_bytes()
+    d.launch(PDF, True)
+
+    def finished(hits=1):
+        state = d.state(PDF, lambda s: not s["finding"] and s["hits"] == hits, timeout=12)
+        assert not state["finding"] and state["hits"] == hits, state
+        return state
+
+    def jump(page):
+        d.send("jump", PDF, page)
+        assert d.state(PDF, lambda s: s["page"] == page)["page"] == page
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    def refreshed(label, version, page, hits=1):
+        d.wait("updated")
+        state = finished(hits)
+        d.check(label, state["version"] == version and not state["warning"]
+                and state["page"] == page, state=state)
+
+    d.send("find", PDF, "维护成本")
+    active = finished()
+    d.check("PDF active find", active["selection"] == "维护成本" and active["page"] == 42, state=active)
+    jump(18)
+    replace(original)
+    refreshed("PDF refresh after paging", 2, 18)
+    d.send("next", PDF)
+    resumed = finished()
+    d.check("PDF resume navigation", resumed["selection"] == "维护成本"
+            and resumed["page"] == 42, state=resumed)
+
+    d.send("holdLoad", PDF)
+    replace(original)
+    assert d.state(PDF, lambda s: s["held"])["held"]
+    jump(18)
+    d.send("release", PDF)
+    refreshed("PDF page during load", 3, 18)
+
+    jump(18)
+    replace(b"")
+    d.wait("error")
+    failed = finished()
+    d.check("PDF failed refresh after paging", failed["version"] == 3 and failed["warning"]
+            and failed["page"] == 18, state=failed)
+    replace((d.data / "long.pdf").read_bytes())
+    refreshed("PDF recovery after paging", 4, 18)
+    jump(200)
+    replace(original)
+    refreshed("PDF shortened to 50 pages", 5, 50)
+
+    d.send("find", PDF, "样本数量")
+    finished(49)
+    jump(42)  # The only page without this term.
+    replace(original)
+    refreshed("PDF multiple passive hits", 6, 42, 49)
+    for action, page in (("back", 50), ("next", 1)):
+        d.send(action, PDF)
+        state = finished(49)
+        d.check("PDF " + action, state["page"] == page and state["selection"] == "样本数量", state=state)
+    d.stop()
+
+
 def pdf_range(d):
+    pdf_refresh(d)
     d.trace = True
     create(d.data)
     for kind in ("text", "mixed", "highlight", "form", "action"):

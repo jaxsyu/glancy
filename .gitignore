@@ -20,3 +20,16 @@ __pycache__/
 *.mobileprovision
 *.provisionprofile
 *.log
+
+# 项目内临时协作、诊断与测试补丁，正式资源按目录追踪
+/.tmp/
+/docs/.tmp/
+/Glancy_*_tests.patch
+/docs/Glancy_*_tests.patch
+/.vscode/
+/.idea/
+/apps/macos/*.trace/
+/apps/macos/*.sample
+/apps/macos/*.vmmap
+/apps/macos/*.heap
+/apps/macos/*.crash

@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app=out/Glancy.app
+release=$app/Contents/MacOS/Glancy
+bench=out/GlancyBench.app/Contents/MacOS/Glancy
+fail() { echo "Release verification failed: $*" >&2; exit 1; }
+
+plutil -lint "$app/Contents/Info.plist"
+cmp Info.plist "$app/Contents/Info.plist"
+[[ -x $release ]] || fail "missing executable: $release"
+for resource in LICENSE.txt NOTICE.txt COPYING; do
+    [[ -s $app/Contents/Resources/$resource ]] || fail "missing or empty $resource"
+done
+codesign --verify --strict --verbose=2 "$app"
+codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc signature"
+
+# Require positive matches in Bench so a broken detector cannot silently pass.
+symbols=$(nm "$bench")
+markers=$(strings "$bench")
+for symbol in Glancy5Probe CGWindowListCreateImage; do
+    [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
+done
+[[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
+symbols=$(nm "$release")
+markers=$(strings "$release")
+[[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
+[[ $markers != *GLANCY_BENCH* && $markers != *GLANCY_TRACE* ]] || fail "test environment switch"

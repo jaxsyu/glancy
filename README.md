@@ -1,5 +1,7 @@
 # Glancy
 
+[![CI](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml)
+
 免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证和首轮查找连续性改造，v1.0 开发中，尚未发布。
 
 [需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
@@ -28,23 +30,22 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ```sh
 ./Scripts/build.sh --bench
 /usr/bin/python3 -B Tests/Checks/test_outputs.py
-swiftc -O -whole-module-optimization -module-cache-path .build/modules \
-  Sources/Glancy/PDFReader.swift Tests/PDFChecks/main.swift -o .build/PDFChecks
-/usr/bin/python3 -B - <<'PY'
-from pathlib import Path
-import subprocess, sys, tempfile
-sys.path.insert(0, "Scripts")
-from followup_fixtures import create
-with tempfile.TemporaryDirectory(dir="out") as tmp:
-    create(Path(tmp))
-    subprocess.run([".build/PDFChecks", tmp], check=True)
-PY
+/usr/bin/python3 -B Scripts/check_pdf.py
+./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py saves
 ```
 
 [技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作。改稿仅用临时副本。
+
+## 持续集成
+
+[GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR、main 推送和手动运行时使用 macOS 15 Apple Silicon。同一 PR 的新提交会取消旧运行。汇总检查名为 **Glancy CI**，所有必需步骤成功才通过。
+
+- 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
+- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks 和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本。
+- 仅缓存构建脚本固定版本的依赖源码，不上传应用或采样数据。窗口交互与性能验收在本地单独进行。Codex 原生审查独立于 CI，遵循[审查规则](AGENTS.md#code-review-rules)。
 
 ## 结果与清理
 

@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: macOS 15 (arm64)
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/macos
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Check documentation, required files and script syntax
+        id: scope
+        working-directory: .
+        run: |
+          /usr/bin/python3 -B .github/check_repo.py
+          # Compare the PR merge result with its base, including earlier PR commits.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test output lifecycle and cleanup safety
+        run: /usr/bin/python3 -B Tests/Checks/test_outputs.py -v
+
+      - name: Identify Apple toolchain
+        if: steps.scope.outputs.docs != 'true'
+        id: tools
+        run: |
+          uname -m | grep -x arm64
+          { sw_vers -productVersion; xcodebuild -version; swiftc --version; xcrun --show-sdk-version; } > "$RUNNER_TEMP/toolchain"
+          cat "$RUNNER_TEMP/toolchain"
+          echo "id=$(shasum -a 256 "$RUNNER_TEMP/toolchain" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned Swift dependency sources
+        if: steps.scope.outputs.docs != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/macos/.build/swift-markdown
+            apps/macos/.build/swift-cmark
+          key: sources-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.id }}-${{ hashFiles('apps/macos/Scripts/build.sh') }}
+
+      - name: Build Release
+        if: steps.scope.outputs.docs != 'true'
+        run: ./Scripts/build.sh
+
+      - name: Run ReaderCore checks
+        if: steps.scope.outputs.docs != 'true'
+        run: .build/release/Checks
+
+      - name: Run PDF protection checks
+        if: steps.scope.outputs.docs != 'true'
+        run: /usr/bin/python3 -B Scripts/check_pdf.py
+
+      - name: Build GlancyBench
+        if: steps.scope.outputs.docs != 'true'
+        run: ./Scripts/build.sh --bench
+
+      - name: Verify Release bundle, ad hoc signature and probe isolation
+        if: steps.scope.outputs.docs != 'true'
+        run: ./Scripts/check_release.sh
+
+  summary:
+    name: Glancy CI
+    needs: checks
+    if: always()
+    runs-on: macos-15
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "macOS checks: ${{ needs.checks.result }}"
+          test "${{ needs.checks.result }}" = success

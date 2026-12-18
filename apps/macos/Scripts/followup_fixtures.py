@@ -71,9 +71,13 @@ def pdf(kind):
     return output + f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
 
 
-def create(folder):
+def create_pdfs(folder):
     for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional"):
         (folder / f"{kind}.pdf").write_bytes(pdf(kind))
+
+
+def create(folder):
+    create_pdfs(folder)
     source = (ROOT / "fixtures/sample.md").read_text().split("## 第1节")[0]
     tail = "\n".join(f"\nRow {i:02} · Reading after the table.\n" for i in range(1, 34))
     for name in ("foreground.md", "finder.markdown"):

@@ -1,3 +1,0 @@
-foreground.md public.markdown Markdown Preview.app Glancy listed: false
-finder.markdown public.markdown Markdown Preview.app Glancy listed: false
-text.pdf com.adobe.pdf Preview.app Glancy listed: true

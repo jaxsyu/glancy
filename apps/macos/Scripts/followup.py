@@ -1,5 +1,6 @@
 """Reuse bench.Driver for Launch Services, clocks, probes and cleanup."""
 import argparse
+from clean import result_dir
 import hashlib
 from pathlib import Path
 import shutil
@@ -318,11 +319,9 @@ def pdf_range(d):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("group", choices=["hot", "saves", "continuity", "pdf"])
-    parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    args.out.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
-        driver = Driver(Path(tmp), args.out)
+    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
+        driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
@@ -336,7 +335,7 @@ if __name__ == "__main__":
             driver.stop()
             for pattern in ("*.png", "*.log"):
                 for path in driver.tmp.glob(pattern):
-                    shutil.copy(path, args.out)
+                    shutil.copy(path, output)
             driver.record("end", power=info(["pmset", "-g", "batt"]), failedChecks=driver.failures)
         if driver.failures:
             raise SystemExit(1)

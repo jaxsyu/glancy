@@ -1,5 +1,6 @@
 """External Launch Services driver. Only edits files in its own temporary tree."""
 import argparse
+from clean import result_dir
 import ctypes
 import hashlib
 import json
@@ -354,15 +355,13 @@ class Driver:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("group", choices=["functional", "startup", "stability", "idle", "all"])
-    parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--checkpoints", action="store_true", help="Sample 3 seconds after every 20th close")
     args = parser.parse_args()
     if args.checkpoints and (args.group != "stability" or not args.rounds or args.rounds < 20 or args.rounds % 20):
         parser.error("--checkpoints requires stability and --rounds in multiples of 20")
-    args.out.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as temp:
-        driver = Driver(Path(temp), args.out)
+    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as temp:
+        driver = Driver(Path(temp), output)
         driver.record("environment", build=APP.name, checkpoints=args.checkpoints,
                       skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
                       macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
@@ -383,7 +382,7 @@ if __name__ == "__main__":
         finally:
             for pattern in ("*.png", "*.log"):
                 for file in driver.tmp.glob(pattern):
-                    shutil.copy(file, args.out)
+                    shutil.copy(file, output)
             driver.record("end", power=info(["pmset", "-g", "batt"]), failedChecks=driver.failures)
             driver.stop()
         if driver.failures:

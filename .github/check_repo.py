@@ -1,0 +1,70 @@
+"""Check tracked documents and scripts from the repository root."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+
+root = Path.cwd()
+files = set(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1])
+errors = []
+for name in (
+    "README.md", "AGENTS.md", "CHANGELOG.md", "docs/prd/README.md",
+    "docs/prd/v1.0.md", "docs/Glancy_架构设计.md", "docs/TECH_DEBT.md",
+    ".github/workflows/ci.yml", "apps/macos/Info.plist", "apps/macos/Scripts/build.sh",
+    "apps/macos/Tests/Checks/main.swift", "apps/macos/Tests/PDFChecks/main.swift",
+    "apps/macos/Tests/Checks/test_outputs.py",
+):
+    if name not in files or not Path(name).is_file() or not Path(name).stat().st_size:
+        errors.append(f"{name}: missing or empty required file")
+
+
+def prose(path):
+    # Exclude fenced examples and inline code such as the PRD's sample PDF link.
+    fence = None
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        marker = line.lstrip()[:3]
+        if marker in ("```", "~~~"):
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+        elif fence is None:
+            yield number, re.sub(r"`[^`]*`", "", line)
+
+
+def anchors(path):
+    for _, line in prose(path):
+        heading = re.match(r"^#{1,6}\s+(.+)", line)
+        if heading:
+            yield re.sub(r"[^\w -]", "", heading[1].strip().lower()).replace(" ", "-")
+
+
+for name in sorted(files):
+    path = Path(name)
+    if path.suffix == ".sh":
+        subprocess.run(["bash", "-n", name], check=True)
+    elif path.suffix == ".py":
+        compile(path.read_bytes(), name, "exec")
+    elif path.suffix == ".md":
+        for number, line in prose(path):
+            for link in re.findall(r"\]\(([^)]+)\)", line):
+                url = urlsplit(link)
+                if url.scheme or url.netloc:
+                    continue
+                raw = unquote(url.path)
+                base = root if raw.startswith("/") else path.parent
+                target = (base / raw.lstrip("/") if raw else path).resolve()
+                if root not in target.parents and target != root:
+                    errors.append(f"{name}:{number}: outside repository: {link}")
+                    continue
+                rel = str(target.relative_to(root))
+                if not target.exists() or (rel not in files and rel != "." and
+                                           not any(f.startswith(rel + "/") for f in files)):
+                    errors.append(f"{name}:{number}: missing target: {link}")
+                elif url.fragment and target.suffix == ".md" and unquote(url.fragment) not in anchors(target):
+                    errors.append(f"{name}:{number}: missing heading: {link}")
+
+if errors:
+    sys.exit("\n".join(errors))
+print("Required files, Markdown links and script syntax OK")

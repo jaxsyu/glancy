@@ -62,6 +62,13 @@ enum MarkdownStyle {
             let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
             for (range, style) in block.spans {
                 switch style {
+                case .strikethrough:
+                    line.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                case .listMarker:
+                    if let style = (attrs[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+                        style.headIndent += ceil(line.attributedSubstring(from: range).size().width)
+                        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+                    }
                 case .bold: line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 16), range: range)
                 case .emphasis: line.addAttribute(.obliqueness, value: 0.18, range: range)
                 case .mono: line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), range: range)

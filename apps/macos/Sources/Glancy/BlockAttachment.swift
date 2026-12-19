@@ -50,6 +50,11 @@ final class BlockAttachment: NSTextAttachment {
             text.addAttributes([.attachment: image.attachment, .toolTip: image.label], range: NSRange(location: offset, length: 1))
         }
         if block.kind == .table {
+            for (range, style) in block.spans {
+                if case .strikethrough = style {
+                    text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                }
+            }
             let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
             text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 14), range: header)
             var offset = 0

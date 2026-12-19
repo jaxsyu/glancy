@@ -311,6 +311,55 @@ def unicode_images(d):
     d.stop()
 
 
+def html_images(d):
+    source = """# Field notes · HTML 图片
+
+<img src="sample.png" alt="独立色卡">
+
+内联🙂<img alt='子目录' src='图%20片/色卡.png' />正文
+
+| 颜色 | 内容 |
+| --- | --- |
+| <img src="inside.png" alt="表内"> | ~~旧值~~末列 |
+| <img src="alias.png" alt="越界"> | 外部 |
+
+- [x] ~~完成~~
+  - [ ] 待办
+
+<img src="gone.png" alt="缺图">
+
+<img src="https://example.invalid/r.png" alt="远程">
+
+<img src="sample.png" onerror="run()">
+
+<script>保留源码</script>
+
+""" + "正文仍可读。\n\n" * 60
+    path = d.data / MD
+    path.write_bytes(source.replace("\n", "\r\n").encode("utf-8-sig"))
+    d.launch(MD, True)
+    first = d.state()
+    d.check("HTML image policy", first["picture"] == [True] * 3 + [False] * 3 and not first["sheet"]
+            and all(word in x for word, x in zip(["未授权", "缺失", "远程"], first["imageReasons"][3:])),
+            state=first)
+    time.sleep(.15)
+    d.check("painted HTML cards", d.send("cards")["rows"] == 3)
+    copied = d.send("copy", MD, "Field notes~待办")["copy"]
+    d.check("HTML copy and read-only tasks", copied == "Field notes · HTML 图片\n独立色卡\n内联🙂子目录正文\n"
+            "颜色\t内容\n表内\t旧值末列\n越界\t外部\n☑  完成\n    ☐  待办", copied=copied)
+    d.send("chooseFixture")
+    granted = d.state(condition=lambda s: s["picture"][3])
+    d.check("HTML image grant", granted["picture"] == [True] * 4 + [False] * 2, state=granted)
+    d.send("find", MD, "保留源码")
+    d.state(condition=lambda s: s.get("selection") == "保留源码")
+    path.write_text("前言\n\n" + source)
+    d.wait("updated")
+    after = d.state(condition=lambda s: s.get("selection") == "保留源码")
+    d.check("HTML search and grant after LF refresh", after["picture"] == granted["picture"]
+            and after["hits"] == 1 and after["visible"], state=after)
+    d.stop()
+
+
 def images(d):
     card = d.data / "sample.png"
     folder = d.data / "图 片"
@@ -410,6 +459,7 @@ def images(d):
     d.check("released images and selection", not released["retained"], state=released)
     d.stop()
     unicode_images(d)
+    html_images(d)
 
 
 def session(d, system_open=False):

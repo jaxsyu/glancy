@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("Glancy").addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("文件")
         file.addItem(withTitle: "打开…", action: #selector(choose), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "选择文中图片…", action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")
         file.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = menu("编辑")
         edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")

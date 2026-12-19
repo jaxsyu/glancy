@@ -4,7 +4,7 @@ import Markdown
 /// All ranges use UTF-16 so the model, TextKit and pasteboard agree.
 public struct Block {
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
-    public enum Style { case bold, emphasis, mono, link, image(String) }
+    public enum Style { case bold, emphasis, mono, link, strikethrough, listMarker, image(source: ImageSource, alt: String) }
     public let kind: Kind
     public let text: String
     public let spans: [(NSRange, Style)]
@@ -13,13 +13,36 @@ public struct Block {
     public let range: NSRange
 
     public var embedded: Bool { kind == .table || kind == .code }
+
+    /// A table has one outer offset but its cells use the same local UTF-16
+    /// coordinates as an ordinary paragraph.
+    public func plainText(in range: NSRange) -> String {
+        let string = text as NSString
+        guard range.location >= 0, range.location <= string.length, range.length >= 0,
+              range.length <= string.length - range.location else { return "" }
+        let end = NSMaxRange(range)
+        var cursor = range.location
+        var result = ""
+        for (span, style) in spans {
+            guard case let .image(_, alt) = style, span.location >= cursor, span.location < end else { continue }
+            result += string.substring(with: NSRange(location: cursor, length: span.location - cursor)) + alt
+            cursor = NSMaxRange(span)
+        }
+        return result + string.substring(with: NSRange(location: cursor, length: end - cursor))
+    }
 }
 
 private struct InlineText {
     var text = ""
     var spans: [(NSRange, Block.Style)] = []
 
-    mutating func append(_ node: Markup) {
+    mutating func appendHTML(_ raw: String) {
+        guard let image = HTMLImage(raw) else { text += raw; return }
+        spans.append((NSRange(location: text.utf16.count, length: 1), .image(source: image.source, alt: image.alt)))
+        text += "\u{fffc}"
+    }
+
+    mutating func append(_ node: Markup, source: LiteralSource, dropping: Int = 0) {
         let start = text.utf16.count
         var style: Block.Style?
         switch node {
@@ -29,10 +52,22 @@ private struct InlineText {
         case is LineBreak: text += "\u{2028}"
         case let image as Image:
             text += "\u{fffc}"
-            style = .image(image.source ?? "")
-        case is InlineHTML: break
+            style = .image(source: ImageSource(image.source ?? ""), alt: image.plainText)
+        case let html as InlineHTML: appendHTML(html.rawHTML)
         default:
-            for child in node.children { append(child) }
+            let runs = source.runs(in: node)
+            var skip = 0
+            for (index, child) in node.children.enumerated() where index >= skip {
+                if let run = runs[index] {
+                    text += run.text.dropFirst(index == 0 ? dropping : 0)
+                    skip = run.end
+                } else if index == 0, dropping > 0, let first = child as? Text {
+                    text += first.string.dropFirst(dropping)
+                } else {
+                    append(child, source: source)
+                }
+            }
+            if node is Strikethrough { style = .strikethrough }
             if node is Strong { style = .bold }
             if node is Emphasis { style = .emphasis }
             if node is Link { style = .link }
@@ -42,6 +77,7 @@ private struct InlineText {
 }
 
 private struct Builder {
+    let source: LiteralSource
     var blocks: [Block] = []
     var headingPath: [String] = []
     var position = 0
@@ -60,34 +96,77 @@ private struct Builder {
         position += count + 1
     }
 
-    mutating func visit(_ node: Markup, prefix: String = "", inQuote: Bool = false, depth: Int = 0) {
+    mutating func build(_ document: Document) {
+        let displays = source.displays(in: document)
+        var skip = 0
+        for (index, child) in document.children.enumerated() where index >= skip {
+            if let display = displays[index] {
+                add(.paragraph, InlineText(text: display.text))
+                skip = display.end
+            } else {
+                visit(child)
+            }
+        }
+    }
+
+    mutating func visit(_ node: Markup, prefix: String = "", inQuote: Bool = false, depth: Int = 0, dropping: Int = 0) {
         switch node {
         case let table as Table:
             let rows = [table.head as Markup] + Array(table.body.children)
-            let lines = rows.map { row in
-                row.children.map { cell -> String in
-                    var result = InlineText()
-                    result.append(cell)
-                    return result.text
-                }.joined(separator: "\t")
+            var content = InlineText()
+            var offset = 0
+            for (rowIndex, row) in rows.enumerated() {
+                source.alignTableRow(row)
+                if rowIndex > 0 { content.text += "\n"; offset += 1 }
+                for (column, cell) in row.children.enumerated() {
+                    if column > 0 { content.text += "\t"; offset += 1 }
+                    var value = InlineText()
+                    value.append(cell, source: source)
+                    for (range, style) in value.spans {
+                        switch style {
+                        case .image, .strikethrough:
+                            content.spans.append((NSRange(location: offset + range.location, length: range.length), style))
+                        default: break
+                        }
+                    }
+                    content.text += value.text
+                    offset += value.text.utf16.count
+                }
             }
-            add(.table, InlineText(text: lines.joined(separator: "\n")))
+            add(.table, content)
         case let code as CodeBlock:
             add(.code, InlineText(text: code.code))
-        case is Heading, is Paragraph:
+        case is Heading, is Paragraph, is HTMLBlock:
             var content = InlineText(text: prefix)
-            content.append(node)
+            if !prefix.isEmpty { content.spans.append((NSRange(location: 0, length: prefix.utf16.count), .listMarker)) }
+            if let html = node as? HTMLBlock {
+                // cmark adds a trailing LF. The block separator already supplies one.
+                var raw = html.rawHTML
+                if raw.last == "\n" { raw.removeLast() }
+                content.appendHTML(raw)
+            } else {
+                content.append(node, source: source, dropping: dropping)
+            }
             let kind = (node as? Heading).map { Block.Kind.heading($0.level) }
             add(kind ?? (inQuote ? .quote : .paragraph), content)
-        case is UnorderedList, is OrderedList:
-            for (index, item) in node.children.enumerated() {
-                let marker = (node as? OrderedList).map { "\($0.startIndex + UInt(index)). " } ?? "•  "
-                visit(item, prefix: String(repeating: "    ", count: depth) + marker,
-                      inQuote: inQuote, depth: depth + 1)
+        case let list as ListItemContainer:
+            for (index, item) in list.listItems.enumerated() {
+                let number = (node as? OrderedList).map { "\($0.startIndex + UInt(index)). " }
+                let first = item.child(at: 0)
+                let task = source.task(item, first: first)
+                let box = task.box.map { $0 == .checked ? "☑  " : "☐  " }
+                let marker = String(repeating: "    ", count: depth)
+                    + (number ?? (box == nil ? "•  " : "")) + (box ?? "")
+                // A task can be empty or start with a sublist or fenced block.
+                let separate = !(first is Paragraph || first is Heading || first is HTMLBlock || first is BlockQuote)
+                if separate { add(inQuote ? .quote : .paragraph, InlineText(text: marker)) }
+                for (i, child) in item.children.enumerated() {
+                    let indent = i == 0 && !separate ? marker : String(repeating: " ", count: marker.count)
+                    visit(child, prefix: indent, inQuote: inQuote, depth: depth + 1, dropping: i == 0 ? task.skip : 0)
+                }
             }
         case is ThematicBreak:
             add(.quote, InlineText(text: "────────"))
-        case is HTMLBlock: break
         default:
             for (index, child) in node.children.enumerated() {
                 visit(child, prefix: index == 0 ? prefix : "", inQuote: inQuote || node is BlockQuote, depth: depth)
@@ -99,8 +178,8 @@ private struct Builder {
 public struct ReadingDocument {
     public let blocks: [Block]
     public init(markdown: String) {
-        var builder = Builder()
-        builder.visit(Document(parsing: markdown))
+        var builder = Builder(source: LiteralSource(markdown))
+        builder.build(Document(parsing: markdown))
         blocks = builder.blocks
     }
 
@@ -144,8 +223,9 @@ public struct ReadingDocument {
             if block.range.location >= NSMaxRange(selection) { break }
             let part = NSIntersectionRange(block.range, selection)
             if part.length > 0 {
-                result += block.embedded ? block.text : (block.text as NSString).substring(with:
-                    NSRange(location: part.location - block.range.location, length: part.length))
+                let local = block.embedded ? NSRange(location: 0, length: block.text.utf16.count)
+                    : NSRange(location: part.location - block.range.location, length: part.length)
+                result += block.plainText(in: local)
             }
             if NSLocationInRange(NSMaxRange(block.range), selection) && !result.hasSuffix("\n") { result += "\n" }
         }
@@ -267,14 +347,4 @@ public struct ReadingDocument {
         return candidates.max { rank($0) < rank($1) }
             ?? section.first { if case .heading = blocks[$0].kind { return true }; return false }
     }
-}
-
-public func localImage(_ source: String, relativeTo file: URL) -> URL? {
-    guard let path = source.removingPercentEncoding, !path.isEmpty, !path.hasPrefix("/"),
-          !path.contains(":"), !path.contains("\\"), !path.contains("\0") else { return nil }
-    let url = file.deletingLastPathComponent().appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
-    guard ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff"].contains(url.pathExtension.lowercased()),
-          (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-          (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true else { return nil }
-    return url
 }

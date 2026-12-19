@@ -1,7 +1,8 @@
 import AppKit
 import PDFKit
+import UniformTypeIdentifiers
 
-final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
+final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate, NSMenuItemValidation {
     let session: ReaderSession
     var url: URL { session.url }
     var markdown: MarkdownReader? { session.markdown }
@@ -141,6 +142,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         window?.contentView = nil
         closed?()
         closed = nil
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(chooseImage) || session.canChooseImage
+    }
+
+    @objc func chooseImage() {
+        guard let window else { return }
+        session.chooseImage { complete in
+            let panel = NSOpenPanel()
+            panel.message = "选择文中引用的原图，仅在当前阅读窗口中授权。"
+            panel.allowedContentTypes = [.png, .jpeg, .webP]
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.resolvesAliases = false
+            panel.beginSheetModal(for: window) { response in
+                complete(response == .OK ? panel.url : nil)
+            }
+        } mismatch: { [weak window] in
+            guard let window else { return }
+            let alert = NSAlert()
+            alert.messageText = ImageFailure.mismatch.rawValue
+            alert.beginSheetModal(for: window)
+        }
     }
 
     @objc func pageChanged() {

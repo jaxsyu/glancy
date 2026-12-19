@@ -1,5 +1,6 @@
 """Reuse bench.Driver for Launch Services, clocks, probes and cleanup."""
 import argparse
+import base64
 from clean import result_dir
 import hashlib
 from pathlib import Path
@@ -289,6 +290,178 @@ def continuity(d):
             and d.state(HOT).get("selection") == "English", state=reopened)
 
 
+def unicode_images(d):
+    # U+0301 can join the preceding slash into one Swift Character.
+    folder = d.data / "图"
+    folder.mkdir()
+    outside = d.tmp / "\u0301other"
+    outside.mkdir()
+    for image in [folder / "\u0301pic.png", folder / "Cafe\u0301.png", outside / "card.png"]:
+        shutil.copy(d.data / "sample.png", image)
+    (d.data / "linked.png").symlink_to("../\u0301other/card.png")
+    source = ("![组合](图/%CC%81pic.png)\n\n![重音](图/Cafe\u0301.png)\n\n"
+              "![父级](../%CC%81other/card.png)\n\n![链接](linked.png)\n\n")
+    (d.data / MD).write_text(source + "Unicode 路径测试，正文仍然可读。\n\n" * 60)
+    d.launch(MD, True)
+    state = d.state()
+    d.check("combining marks preserve local filenames", state["picture"][:2] == [True, True], state=state)
+    d.check("combining marks cannot hide a parent component",
+            state["picture"][2:] == [False, False] and all("未授权" in s for s in state["imageReasons"][2:])
+            and not state["sheet"], state=state)
+    d.stop()
+
+
+def html_images(d):
+    source = """# Field notes · HTML 图片
+
+<img src="sample.png" alt="独立色卡">
+
+内联🙂<img alt='子目录' src='图%20片/色卡.png' />正文
+
+| 颜色 | 内容 |
+| --- | --- |
+| <img src="inside.png" alt="表内"> | ~~旧值~~末列 |
+| <img src="alias.png" alt="越界"> | 外部 |
+
+- [x] ~~完成~~
+  - [ ] 待办
+
+<img src="gone.png" alt="缺图">
+
+<img src="https://example.invalid/r.png" alt="远程">
+
+<img src="sample.png" onerror="run()">
+
+<script>保留源码</script>
+
+""" + "正文仍可读。\n\n" * 60
+    path = d.data / MD
+    path.write_bytes(source.replace("\n", "\r\n").encode("utf-8-sig"))
+    d.launch(MD, True)
+    first = d.state()
+    d.check("HTML image policy", first["picture"] == [True] * 3 + [False] * 3 and not first["sheet"]
+            and all(word in x for word, x in zip(["未授权", "缺失", "远程"], first["imageReasons"][3:])),
+            state=first)
+    time.sleep(.15)
+    d.check("painted HTML cards", d.send("cards")["rows"] == 3)
+    copied = d.send("copy", MD, "Field notes~待办")["copy"]
+    d.check("HTML copy and read-only tasks", copied == "Field notes · HTML 图片\n独立色卡\n内联🙂子目录正文\n"
+            "颜色\t内容\n表内\t旧值末列\n越界\t外部\n☑  完成\n    ☐  待办", copied=copied)
+    d.send("chooseFixture")
+    granted = d.state(condition=lambda s: s["picture"][3])
+    d.check("HTML image grant", granted["picture"] == [True] * 4 + [False] * 2, state=granted)
+    d.send("find", MD, "保留源码")
+    d.state(condition=lambda s: s.get("selection") == "保留源码")
+    path.write_text("前言\n\n" + source)
+    d.wait("updated")
+    after = d.state(condition=lambda s: s.get("selection") == "保留源码")
+    d.check("HTML search and grant after LF refresh", after["picture"] == granted["picture"]
+            and after["hits"] == 1 and after["visible"], state=after)
+    d.stop()
+
+
+def images(d):
+    card = d.data / "sample.png"
+    folder = d.data / "图 片"
+    folder.mkdir()
+    shutil.copy(card, folder / "色卡.png")
+    (d.tmp / "more").mkdir()
+    shutil.copy(card, d.tmp / "more/outside.png")
+    shutil.copy(card, d.tmp / "more/wrong.png")
+    (d.data / "alias.png").symlink_to("../more/outside.png")
+    (d.data / "inside.png").symlink_to("图 片/色卡.png")
+    (d.data / "escape").symlink_to("../more")
+    (d.data / "cycle.png").symlink_to("cycle.png")
+    (d.data / "broken.png").write_bytes(b"broken")
+    shutil.copy(card, d.data / "denied.png")
+    (d.data / "denied.png").chmod(0)
+    (d.data / "folder.png").mkdir()
+    # One red pixel in lossless WebP.
+    (d.data / "tiny.webp").write_bytes(base64.b64decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA"))
+    info(["/usr/bin/sips", "-s", "format", "jpeg", str(card), "--out", str(d.data / "card.jpg")])
+    path = d.data / MD
+    source = """# Field notes · 图片与正文
+
+同目录 ![图一](sample.png)
+
+子目录 ![图二](图%20片/色卡.png)
+
+| 观测 | 说明 |
+| --- | --- |
+| ![图三](inside.png) | 色卡 |
+| ![外部](alias.png) | 目录外 |
+
+正文 ![父级](../more/outside.png)
+
+重复 ![越界](escape/outside.png)
+
+![缺图](gone.png) ![坏图](broken.png) ![远程](https://example.invalid/r.png)
+
+![格式](file.svg) ![循环](cycle.png) ![路径](/tmp/sample.png)
+
+![小图](tiny.webp) ![照片](card.jpg)
+
+![拒读](denied.png) ![目录](folder.png)
+
+""" + "读者仍能查看正文。\n\n" * 60
+    path.write_text(source)
+    d.launch(MD, True)
+    first = d.state()
+    expected = [True] * 3 + [False] * 9 + [True] * 2 + [False] * 2
+    reasons = first["imageReasons"]
+    d.check("automatic and denied images", first["picture"] == expected and not first["sheet"]
+            and all("未授权" in x for x in reasons[3:6]) and "未授权" in reasons[14] and "普通文件" in reasons[15]
+            and all(word in x for word, x in zip(["缺失", "解码", "远程", "格式", "循环", "路径"], reasons[6:12])),
+            state=first)
+    time.sleep(.15)
+    rows = d.send("cards")["rows"]
+    d.check("painted inline and table cards", rows == 4, rows=rows)
+    copied = d.send("copy", MD, "同目录~重复 ")["copy"]
+    d.check("copy alt across table", copied == "同目录 图一\n子目录 图二\n观测\t说明\n图三\t色卡\n外部\t目录外\n正文 父级\n重复 越界",
+            copied=copied)
+    d.send("chooseFixture", MD, "cancel")
+    assert d.send("chooseFixture", MD, "wrong")["mismatch"]
+    d.check("cancel and mismatch", d.state()["picture"] == first["picture"])
+    d.send("holdLoad")
+    d.send("chooseFixture")
+    assert d.state(condition=lambda s: s["held"])["held"]
+    path.write_text(source + "更新\n")
+    d.wait("updated")
+    d.send("release")
+    d.check("stale grant discarded", d.state()["picture"] == first["picture"])
+    d.send("chooseFixture")
+    granted = d.state(condition=lambda s: s["picture"][3])
+    expected[3:6] = [True] * 3
+    d.check("grant repeated references", granted["picture"] == expected, state=granted)
+    time.sleep(.15)
+    rows = d.send("cards")["rows"]
+    d.check("painted after grant", rows == 7, rows=rows)
+    path.write_text(source)
+    d.wait("updated")
+    d.check("grant survives refresh", d.state()["picture"] == expected)
+    (d.data / HOT).write_text(source)
+    d.send("openSample", MD, HOT)
+    assert d.wait("ready")["file"] == HOT
+    d.check("independent grants", d.state(HOT)["picture"] == first["picture"])
+    (d.tmp / "more/wrong.png").replace(d.tmp / "more/outside.png")
+    path.write_text(source + "替换\n")
+    d.wait("updated")
+    d.check("replacement revokes grant", d.state()["picture"] == first["picture"])
+    d.send("chooseFixture")
+    assert d.state(condition=lambda s: s["picture"] == expected)["picture"] == expected
+    assert d.send("trackImages")["tracked"] > len(expected)
+    d.send("close")
+    d.send("openSample", HOT, MD)
+    d.wait("ready")
+    d.check("reopen requires selection", d.state()["picture"] == first["picture"])
+    time.sleep(3)
+    released = d.state()
+    d.check("released images and selection", not released["retained"], state=released)
+    d.stop()
+    unicode_images(d)
+    html_images(d)
+
+
 def session(d, system_open=False):
     path = d.data / MD
     source = path.read_text()
@@ -547,11 +720,11 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"hot": hot, "saves": saves, "continuity": continuity, "session": session,
+    groups = {"images": images, "hot": hot, "saves": saves, "continuity": continuity, "session": session,
               "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as tmp:
+    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

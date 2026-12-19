@@ -3,10 +3,10 @@ import PDFKit
 import ReaderCore
 
 private enum Snapshot {
-    case markdown(ReadingDocument, NSAttributedString)
+    case markdown(ReadingDocument, MarkdownStyle.Content)
     case pdf(PDFDocument)
 
-    static func read(_ url: URL, task: Operation) throws -> Snapshot {
+    static func read(_ url: URL, grants: [String: ImageGrant], task: Operation) throws -> Snapshot {
         let data = try Data(contentsOf: url)
         if task.isCancelled { throw CancellationError() }
         guard !data.isEmpty else { throw ReadError.empty }
@@ -15,7 +15,7 @@ private enum Snapshot {
         let model = ReadingDocument(markdown: source)
         if task.isCancelled { throw CancellationError() }
         guard !model.blocks.isEmpty else { throw ReadError.empty }
-        return .markdown(model, MarkdownStyle.render(model, file: url))
+        return .markdown(model, try MarkdownStyle.render(model, file: url, grants: grants, task: task))
     }
 }
 
@@ -30,8 +30,13 @@ final class ReaderSession {
     private var closed = false
     private let loader = OperationQueue()
     private var load: BlockOperation?
+    private var imageTask: BlockOperation?
+    private var imageGrants: [String: ImageGrant] = [:]
+    private var imageTargets: [String: [MarkdownStyle.Target]] = [:]
+    var canChooseImage: Bool { !closed && load == nil && !imageTargets.isEmpty }
     var didLoad: ((Error?) -> Void)?
     #if GLANCY_BENCH
+    var selections: [ImageSelection] { imageGrants.values.map(\.selection) }
     var onInvalidation: (() -> Void)?
     var interceptLoad: ((@escaping () -> Void) -> Void)?
     var measured: ((UInt64?, UInt64, UInt64) -> Void)?
@@ -59,6 +64,8 @@ final class ReaderSession {
     }
 
     private func cancelLoad() {
+        imageTask?.cancel()
+        imageTask = nil
         load?.cancel()
         load = nil
     }
@@ -71,9 +78,9 @@ final class ReaderSession {
         #if GLANCY_BENCH
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
-        task.addExecutionBlock { [weak self, weak task, url] in
+        task.addExecutionBlock { [weak self, weak task, url, imageGrants] in
             guard let task else { return }
-            let result = autoreleasepool { Result { try Snapshot.read(url, task: task) } }
+            let result = autoreleasepool { Result { try Snapshot.read(url, grants: imageGrants, task: task) } }
             guard !task.isCancelled else { return }
             #if GLANCY_BENCH
             let prepared = DispatchTime.now().uptimeNanoseconds
@@ -111,11 +118,57 @@ final class ReaderSession {
         case let .markdown(model, content):
             guard let markdown else { throw ReadError.invalid }
             try markdown.display(model, content: content)
+            imageTargets = content.targets
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
             pdf.display(document)
             if !query.isEmpty { pdf.find(query, navigateToFirst: false) }
+        }
+    }
+
+    // Bind the panel response and the background read to the displayed version.
+    // A save, another selection or closing the window invalidates both stages.
+    func chooseImage(using choose: (@escaping (URL?) -> Void) -> Void, mismatch: @escaping () -> Void) {
+        guard canChooseImage else { return }
+        imageTask?.cancel()
+        let task = BlockOperation()
+        imageTask = task
+        choose { [weak self] url in
+            let selection = url.map(ImageSelection.init)
+            guard let self, self.imageTask === task else { return }
+            guard let selection else { self.imageTask = nil; return }
+            let targets = self.imageTargets
+            task.addExecutionBlock { [weak self, weak task] in
+                guard let task, !task.isCancelled else { return }
+                guard let path = ImageDirectory.canonical(selection.url), let offsets = targets[path] else {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.imageTask === task else { return }
+                        self.imageTask = nil
+                        mismatch()
+                    }
+                    return
+                }
+                let result = autoreleasepool { Result { try ImageGrant.read(path) } }
+                guard !task.isCancelled else { return }
+                let commit = { [weak self] in
+                    guard let self, self.imageTask === task else { return }
+                    self.imageTask = nil
+                    if case let .success((info, _)) = result {
+                        self.imageGrants[path] = ImageGrant(selection, info)
+                        self.imageTargets[path] = nil
+                    }
+                    let image = result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable }
+                    self.markdown?.displayImage(image, at: offsets)
+                }
+                DispatchQueue.main.async { [weak self] in
+                    #if GLANCY_BENCH
+                    if let intercept = self?.interceptLoad { intercept(commit); return }
+                    #endif
+                    commit()
+                }
+            }
+            self.loader.addOperation(task)
         }
     }
 
@@ -135,6 +188,8 @@ final class ReaderSession {
         guard !closed else { return }
         closed = true
         cancelLoad()
+        imageGrants.removeAll()
+        imageTargets.removeAll()
         monitor = nil
         didLoad = nil
         #if GLANCY_BENCH

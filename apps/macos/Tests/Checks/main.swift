@@ -34,7 +34,8 @@ let sample = """
 """
 let doc = ReadingDocument(markdown: sample)
 let blocks = doc.blocks
-check(blocks.count == 9, "skip active HTML")
+check(blocks.count == 10 && blocks[9].text == "<script>alert('ignore')</script>" && blocks[9].spans.isEmpty,
+      "show active HTML only as literal text")
 check(blocks[0].kind == .heading(2) && blocks[5].kind == .quote, "heading and quote")
 check(blocks[6].text == "3. ordered" && blocks[8].text.contains("•"), "list markers")
 check(doc.matches("BOLD").first?.local.location == 5, "UTF-16 after emoji")
@@ -56,6 +57,71 @@ let sibling = west.replacingOccurrences(of: "Old", with: "New")
 check(ReadingDocument(markdown: sibling + west).restore(twin) == 8, "use adjacent text for identical paths")
 let deleted = west.replacingOccurrences(of: "Twin", with: "Changed")
 check(ReadingDocument(markdown: east + deleted).restore(twin) == 6, "fall back within the original parent")
+
+func checkOutline() {
+    let document = ReadingDocument(markdown: """
+    前言🙂
+
+    # **方案**🙂
+    ### 同名
+
+    ~~~markdown
+    # 代码里的标题
+    ~~~
+
+    ###### 细节
+    #### 补充
+    ##### 备注
+    ## 同名
+
+    第一段
+
+    ## 同名
+
+    第二段
+
+    # 附录
+    """)
+    let blocks = document.blocks
+    let outline = MarkdownOutline(document)
+    let entries = outline.entries
+    check(entries.map(\.title) == ["方案🙂", "同名", "细节", "补充", "备注", "同名", "同名", "附录"],
+          "outline uses rendered heading text and ignores fenced code")
+    check(entries.map(\.level) == [1, 3, 6, 4, 5, 2, 2, 1], "preserve H1–H6 and skipped levels")
+    check(entries.map(\.parentIndex) == [nil, 0, 1, 1, 3, 0, 0, nil], "nearest shallower parent and sibling reset")
+    check(entries.map(\.occurrence) == [1, 1, 1, 1, 1, 2, 3, 1], "number repeated titles in reading order")
+    check(entries.map(\.block) == [1, 2, 4, 5, 6, 7, 9, 11], "distinct heading block targets")
+    check(entries.allSatisfy {
+        $0.range == blocks[$0.block].range && outline.currentSection(atBlock: $0.block) == $0
+            && outline.currentSection(atUTF16Offset: $0.range.location) == $0
+    }, "each heading starts its own section at its exact UTF-16 position")
+    check(outline.currentSection(atBlock: 0) == nil &&
+          outline.currentSection(atUTF16Offset: entries[0].range.location - 1) == nil, "preamble has no section")
+    check(outline.currentSection(atBlock: 3) == entries[1] &&
+          outline.currentSection(atUTF16Offset: entries[2].range.location - 1) == entries[1],
+          "code and the separator before the next heading stay in the preceding section")
+    check(outline.currentSection(atBlock: 8) == entries[5] &&
+          outline.currentSection(atUTF16Offset: blocks[10].range.location + 1) == entries[6],
+          "body text selects the correct identical sibling")
+    let finalNewline = NSMaxRange(blocks[11].range)
+    check(outline.currentSection(atUTF16Offset: finalNewline) == entries[7] &&
+          outline.currentSection(atUTF16Offset: finalNewline + 1) == nil, "final newline and end boundary")
+    check(outline.currentSection(atBlock: -1) == nil && outline.currentSection(atBlock: blocks.count) == nil &&
+          outline.currentSection(atUTF16Offset: -1) == nil && outline.currentSection(atUTF16Offset: NSNotFound) == nil,
+          "reject invalid outline positions")
+
+    let sampleOutline = MarkdownOutline(doc)
+    check(sampleOutline.entries.count == 1 && sampleOutline.entries[0].parentIndex == nil &&
+          sampleOutline.currentSection(atUTF16Offset: doc.blocks[2].range.location)?.block == 0 &&
+          sampleOutline.currentSection(atBlock: doc.blocks.count - 1)?.block == 0,
+          "initial H2 is a root covering the table and final paragraph")
+    for text in ["", "无标题\n\n    # 缩进代码"] {
+        let empty = MarkdownOutline(ReadingDocument(markdown: text))
+        check(empty.entries.isEmpty && empty.currentSection(atBlock: 0) == nil &&
+              empty.currentSection(atUTF16Offset: 0) == nil, "no section in empty or heading-free text")
+    }
+}
+checkOutline()
 
 func rematch(_ original: String, _ revised: String, _ index: Int = 0, word: String = "维护成本") -> Int? {
     let old = ReadingDocument(markdown: original)
@@ -113,6 +179,165 @@ check(rematch("甲" + prefix + "COST，乙" + prefix + "cost", "甲" + prefix + 
       "case-insensitive hits share the same context")
 
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
-    check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")
+    check([.invalid, .remote, .unsupported].contains(ImageSource(path)), "reject \(path)")
 }
+check(ImageSource("图/雨%20天.PNG") == .local("图/雨 天.PNG"), "encoded image path")
+check(ImageSource("../x.webp") == .local("../x.webp") && ImageSource("x.JPEG") == .local("x.JPEG"), "supported formats")
+check(ImageSource("https%3A//remote/a.jpg") == .remote && ImageSource("//host/a.png") == .remote, "remote images")
+check(ImageSource("https:%CC%81a.png") == .remote && ImageSource("//%CC%81host/a.png") == .remote,
+      "combining marks preserve remote delimiters")
+for path in ["", "a%00.png", "a%5Cb.png", "data:image/png,x", "a%XX.jpg", "/tmp/a.png",
+             "%2F%CC%81a.png", "a%5C%CC%81b.png", "file:%CC%81a.png"] {
+    check(ImageSource(path) == .invalid, "invalid image path")
+}
+check(ImageSource("a.gif") == .unsupported, "unsupported format")
+let pictures = ReadingDocument(markdown: """
+前🙂![第一张](a.png)**中![第二张](b.jpg)后**
+
+| 图片 | 说明 |
+| --- | --- |
+| 🙂![色卡](图.webp) | ![缺失](gone.png)尾 |
+""")
+let body = pictures.blocks[0], table = pictures.blocks[1]
+check(pictures.plainText(in: body.range) == "前🙂第一张中第二张后", "copy image alt with nested emphasis")
+check(pictures.plainText(in: NSRange(location: 3, length: 1)) == "第一张", "copy only one image")
+check(table.range.length == 1 && pictures.plainText(in: table.range) == "图片\t说明\n🙂色卡\t缺失尾", "copy table alt")
+let cell = (table.text as NSString).range(of: "🙂\u{fffc}")
+check(table.plainText(in: cell) == "🙂色卡", "copy within table")
+check(pictures.plainText(in: NSUnionRange(body.range, table.range)) == "前🙂第一张中第二张后\n图片\t说明\n🙂色卡\t缺失尾",
+      "copy images across blocks")
+
+func checkSyntax() {
+    let source = #"""
+    # 计划🙂
+
+    3. [X] ~~已**完成**~~
+       - [ ] 待办🙂
+         1. 子项
+
+            续段
+    4. 后续
+
+    > - [x] 引用任务
+
+    前🙂 ~~删除~~ 后 `~~保留~~`
+
+    | 版本 | 内容 |
+    | --- | --- |
+    | 🙂~~旧~~ | <img alt='图' src="a.png"/>末列 |
+
+    ~~~mermaid
+    graph TD
+        A --> B["~~原文~~"]
+    # 非标题
+    ~~~
+
+    ~~~math
+      \sum_{i=1}^n i
+    ~~~
+
+    **行内** $a *b* + \{x\} -- c$ 和 \(x_1 + \[y\]\) ~~尾部~~
+
+    $$
+      \begin{aligned}
+        a &= b \\
+        c &= \{x_{i}^2\}
+      \end{aligned}
+    $$
+
+    \[
+      x *y* z
+    \]
+
+    ## 末节
+    """#
+    let base = ReadingDocument(markdown: source)
+    let b = base.blocks
+    check(b[1...5].map(\.text) == ["3. ☑  已完成", "    ☐  待办🙂", "        1. 子项", "           续段", "4. 后续"]
+          && b[6].kind == .quote && b[6].text == "☑  引用任务", "ordered tasks, nested items and continuation indent")
+    func struck(_ block: Block) -> [String] {
+        block.spans.compactMap { range, style in
+            guard case .strikethrough = style else { return nil }
+            return (block.text as NSString).substring(with: range)
+        }
+    }
+    check(struck(b[1]) == ["已完成"] && struck(b[7]) == ["删除"] && b[7].text.hasSuffix("~~保留~~"),
+          "strikethrough spans survive nesting and skip inline code")
+    check(struck(b[8]) == ["旧"] && base.plainText(in: b[8].range) == "版本\t内容\n🙂旧\t图末列",
+          "table strike and HTML image use local UTF-16 offsets")
+    check(base.plainText(in: b[9].range) == "graph TD\n    A --> B[\"~~原文~~\"]\n# 非标题\n"
+          && base.plainText(in: b[10].range) == "  \\sum_{i=1}^n i\n", "literal Mermaid and math code blocks")
+    check(b[11].text == #"行内 $a *b* + \{x\} -- c$ 和 \(x_1 + \[y\]\) 尾部"# && struck(b[11]) == ["尾部"],
+          "inline math preserves escapes and operators alongside Markdown")
+    let display = String(source[source.range(of: "$$")!.lowerBound..<source.range(of: "\n\n##")!.lowerBound])
+    check(base.plainText(in: NSUnionRange(b[12].range, b[13].range)) == display.replacingOccurrences(of: "\n\n", with: "\n"),
+          "display math preserves indentation, line breaks and delimiters")
+    check(MarkdownOutline(base).entries.map(\.title) == ["计划🙂", "末节"], "no outline entries from literal content")
+    for bom in ["", "\u{feff}"] {
+        for newline in ["\n", "\r\n"] {
+            let bytes = Data((bom + source.replacingOccurrences(of: "\n", with: newline)).utf8)
+            let copy = ReadingDocument(markdown: String(data: bytes, encoding: .utf8)!)
+            check(copy.blocks.map(\.text) == b.map(\.text) && copy.blocks.map(\.range) == b.map(\.range)
+                  && MarkdownOutline(copy).entries == MarkdownOutline(base).entries, "UTF-8 with/without BOM, LF/CRLF")
+        }
+    }
+    let continuation = ReadingDocument(markdown: "开头\n  <b>hello</b> 完\n\n- [ ] 任务\n  $x *y* z$ end")
+    check(continuation.blocks.map(\.text) == ["开头 <b>hello</b> 完", "☐  任务 $x *y* z$ end"],
+          "adjust inline source columns for extra indentation and list continuation")
+    let escaped = ReadingDocument(markdown: "| 列 |\n| -- |\n  | xxx \\| <i>abc</i> $x *y* z$ 末尾 |")
+    check(escaped.blocks.first?.text == "列\nxxx | <i>abc</i> $x *y* z$ 末尾",
+          "escaped table pipes do not shift later HTML and formula boundaries")
+    let tasks = ReadingDocument(markdown: "- [ ] 保留 [x] 示例\n- [x] \n- [ ]\n> - [X] **引用**\n> - \\[x] 字面")
+    check(tasks.blocks.map(\.text) == ["☐  保留 [x] 示例", "☑  ", "☐  ", "☑  引用", "•  [x] 字面"],
+          "only an unescaped leading task marker determines state, including empty items")
+    check(ReadingDocument(markdown: "价格 $5 **苹果** $10").blocks.first?.text == "价格 $5 苹果 $10",
+          "currency amounts do not hide Markdown")
+    let mixed = "**头** $x *y* z$ 和 $1 *2* 3$ **尾**"
+    check(ReadingDocument(markdown: mixed).blocks.first?.text == "头 $x *y* z$ 和 $1 *2* 3$ 尾",
+          "adjacent formulas sharing a text node")
+    let split = "$$\n  a *b* c\n\n# 非标题\n\n  x -- y\n$$"
+    let literal = ReadingDocument(markdown: split)
+    check(literal.blocks.map(\.text) == [split] && MarkdownOutline(literal).entries.isEmpty,
+          "blank lines and Markdown blocks inside display math stay verbatim")
+    let changed = ReadingDocument(markdown: "导言\n\n" + source)
+    for word in ["待办🙂", "末列", "graph TD", #"\{x_{i}^2\}"#] {
+        let hit = base.matches(word)[0]
+        check(changed.restore(base.anchor(at: hit.block, fraction: 0.5)) == hit.block + 1
+              && changed.restoredIndex(of: hit, from: base, in: changed.matches(word)) == 0, "restore anchor and hit " + word)
+    }
+}
+checkSyntax()
+
+func checkHTML() {
+    let document = ReadingDocument(markdown: """
+    <IMG ALT='色卡🙂' src = "图%20片/卡.PNG" />
+
+    前🙂<img src='a.jpg' alt="内联">后
+
+    <img src="https://example.invalid/r.png" alt="远程">
+    """)
+    let b = document.blocks
+    func picture(_ index: Int, _ offset: Int, _ source: ImageSource, _ alt: String) -> Bool {
+        guard b.indices.contains(index), b[index].spans.count == 1,
+              case let .image(actual, label) = b[index].spans[0].1 else { return false }
+        return actual == source && label == alt && b[index].spans[0].0 == NSRange(location: offset, length: 1)
+    }
+    check(picture(0, 0, .local("图 片/卡.PNG"), "色卡🙂") && picture(1, 3, .local("a.jpg"), "内联")
+          && picture(2, 0, .remote, "远程"), "single img shares Markdown image classification")
+    check(document.plainText(in: NSUnionRange(b[0].range, b[2].range)) == "色卡🙂\n前🙂内联后\n远程", "HTML image copy")
+    for raw in [
+        "<div>\n<img src='a.png'>\n**仍可读**\n</div>", "<!-- 注释 -->", "<script>if (a < b) x++</script>",
+        "前 <span>**保留**<img src='a.png'></span> 后", "前 <b>内容</b> 后",
+        "前 <img src='a.png'> <img src='b.png'> 后", "前 <i><i>嵌套</i><img src='a.png'></i> 后",
+        "<img src='a.png'><img src='b.png'>", "<img src='a.png'>\n<img src='b.png'>",
+        "<img src='a.png' onerror='run()'>", "<img src='a.png' style='display:none'>",
+        "<img src='a.png' SRC='b.png'>", "<img alt='无路径'>", "<img src='javascript:run()'>",
+        "<img src='data:image/png,x'>", "<img src='file:///tmp/a.png'>", "<img src='a.png' srcset='r.png'>"
+    ] {
+        let doc = ReadingDocument(markdown: raw)
+        check(doc.blocks.count == 1 && doc.blocks[0].spans.isEmpty && doc.plainText(in: doc.blocks[0].range) == raw
+              && doc.matches(raw).count == 1, "literal HTML " + raw)
+    }
+}
+checkHTML()
 print("\(passed) checks passed")

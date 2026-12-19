@@ -5,7 +5,8 @@ import ReaderCore
 final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
     let block: Block
-    private let height: CGFloat
+    private var height: CGFloat
+    private(set) var images: [Int: Illustration]
     private(set) weak var content: NSTextView?
     private var match: NSRange?
     private var savedOffset: CGFloat?
@@ -25,14 +26,80 @@ final class BlockAttachment: NSTextAttachment {
         }
     }
 
-    init(_ block: Block) {
+    init(_ block: Block, images: [Int: Illustration]) {
+        self.images = images
         self.block = block
         let rows = block.text.split(separator: "\n", omittingEmptySubsequences: false).count
         height = 22 + CGFloat(max(1, rows)) * 22
         super.init(data: nil, ofType: Self.type)
+        if !images.isEmpty { height = ceil(styledText().size().height) + 22 }
         // ReadingText explicitly mounts a single provider per visible fragment.
         allowsTextAttachmentView = false
         image = NSImage(size: NSSize(width: 1, height: 1))
+    }
+
+    private func styledText() -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 22
+        if images.isEmpty { paragraph.maximumLineHeight = 22 }
+        let font: NSFont = block.kind == .table ? .systemFont(ofSize: 14) : .monospacedSystemFont(ofSize: 13, weight: .regular)
+        let text = NSMutableAttributedString(string: block.text, attributes: [
+            .font: font, .foregroundColor: NSColor.labelColor
+        ])
+        for (offset, image) in images {
+            text.addAttributes([.attachment: image.attachment, .toolTip: image.label], range: NSRange(location: offset, length: 1))
+        }
+        if block.kind == .table {
+            for (range, style) in block.spans {
+                if case .strikethrough = style {
+                    text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                }
+            }
+            let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
+            text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 14), range: header)
+            var offset = 0
+            var widths: [CGFloat] = []
+            for row in block.text.components(separatedBy: "\n") {
+                for (i, value) in row.components(separatedBy: "\t").enumerated() {
+                    if i == widths.count { widths.append(0) }
+                    let range = NSRange(location: offset, length: value.utf16.count)
+                    widths[i] = max(widths[i], ceil(text.attributedSubstring(from: range).size().width) + 36)
+                    offset = NSMaxRange(range) + 1
+                }
+            }
+            var x: CGFloat = 0
+            paragraph.tabStops = widths.map { width in
+                x += width
+                return NSTextTab(textAlignment: .left, location: x)
+            }
+        } else {
+            paragraph.tabStops = []
+            paragraph.defaultTabInterval = 32
+        }
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    func populate(_ inner: NSTextView) {
+        let text = styledText()
+        let size = text.size()
+        inner.frame = NSRect(x: 0, y: 0, width: ceil(size.width) + 46, height: ceil(size.height) + 20)
+        inner.textStorage?.setAttributedString(text)
+    }
+
+    func releaseImages() { images.removeAll() }
+
+    func replaceImage(at offset: Int, with result: Result<NSImage, ImageFailure>) {
+        guard let old = images[offset] else { return }
+        images[offset] = Illustration(result, alt: old.alt)
+        if let content {
+            let selection = content.selectedRange()
+            populate(content)
+            content.setSelectedRange(selection)
+            height = content.frame.height + 2
+        } else {
+            height = ceil(styledText().size().height) + 22
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -131,6 +198,16 @@ private final class HorizontalScroll: NSScrollView {
     }
 }
 
+private final class BlockText: NSTextView {
+    var block: Block?
+
+    override func copy(_ sender: Any?) {
+        guard let block, selectedRange().length > 0 else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(block.plainText(in: selectedRange()), forType: .string)
+    }
+}
+
 final class BlockProvider: NSTextAttachmentViewProvider {
     override func loadView() {
         guard let attachment = textAttachment as? BlockAttachment else { return }
@@ -144,7 +221,8 @@ final class BlockProvider: NSTextAttachmentViewProvider {
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 6
 
-        let inner = NSTextView(usingTextLayoutManager: true)
+        let inner = BlockText(usingTextLayoutManager: true)
+        inner.block = block
         inner.isEditable = false
         inner.isSelectable = true
         inner.drawsBackground = false
@@ -153,37 +231,7 @@ final class BlockProvider: NSTextAttachmentViewProvider {
         inner.isVerticallyResizable = false
         inner.textContainer?.widthTracksTextView = false
         inner.textContainer?.containerSize = NSSize(width: 1_000_000, height: 10_000_000)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 22
-        paragraph.maximumLineHeight = 22
-        let font: NSFont = block.kind == .table ? .systemFont(ofSize: 14) : .monospacedSystemFont(ofSize: 13, weight: .regular)
-        if block.kind == .table {
-            var widths: [CGFloat] = []
-            for row in block.text.components(separatedBy: "\n") {
-                for (i, value) in row.components(separatedBy: "\t").enumerated() {
-                    if i == widths.count { widths.append(0) }
-                    widths[i] = max(widths[i], ceil((value as NSString).size(withAttributes: [.font: font]).width) + 36)
-                }
-            }
-            var x: CGFloat = 0
-            paragraph.tabStops = widths.map { width in
-                x += width
-                return NSTextTab(textAlignment: .left, location: x)
-            }
-        } else {
-            paragraph.tabStops = []
-            paragraph.defaultTabInterval = 32
-        }
-        let text = NSMutableAttributedString(string: block.text, attributes: [
-            .paragraphStyle: paragraph, .font: font, .foregroundColor: NSColor.labelColor
-        ])
-        if block.kind == .table {
-            let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
-            text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 14), range: header)
-        }
-        let size = text.size()
-        inner.frame = NSRect(x: 0, y: 0, width: ceil(size.width) + 46, height: ceil(size.height) + 20)
-        inner.textStorage?.setAttributedString(text)
+        attachment.populate(inner)
         scroll.documentView = inner
         view = scroll
     }

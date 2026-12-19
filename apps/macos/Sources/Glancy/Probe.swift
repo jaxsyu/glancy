@@ -152,6 +152,34 @@ final class Probe {
         try? png?.write(to: dir.appendingPathComponent(name + ".png"))
     }
 
+    // Count separate rows of the four-colour fixture in the actual window.
+    // A decoded bitmap in text storage alone does not prove it was painted.
+    private func visibleCards(_ image: CGImage) -> Int {
+        let width = image.width
+        guard let context = CGContext(data: nil, width: width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: image.height))
+        defer { withExtendedLifetime(context) {} }
+        let colors = [(32, 83, 95), (63, 147, 142), (240, 186, 99), (203, 94, 78)]
+        var rows = 0
+        var previous = false
+        for y in 0..<image.height {
+            let found = stride(from: 0, to: image.width - 165, by: 12).contains { x in
+                colors.enumerated().allSatisfy { index, rgb in
+                    let p = (y * width + x + 55 * index) * 4
+                    return abs(Int(pixels[p]) - rgb.0) < 28
+                        && abs(Int(pixels[p + 1]) - rgb.1) < 28
+                        && abs(Int(pixels[p + 2]) - rgb.2) < 28
+                }
+            }
+            if found && !previous { rows += 1 }
+            previous = found
+        }
+        return rows
+    }
+
     private func command() {
         guard let cmd = try? String(contentsOf: dir.appendingPathComponent("command"), encoding: .utf8),
               let app else { return }
@@ -217,7 +245,7 @@ final class Probe {
             heldResult?()
             heldResult = nil
         case "openSample":
-            guard arg == "sample.md" || arg == "sample.pdf" else { return }
+            guard ["sample.md", "sample.pdf", "second.markdown"].contains(arg) else { return }
             app.application(NSApp, open: [dir.appendingPathComponent("data").appendingPathComponent(arg)])
         case "reopen":
             r.window?.close()
@@ -279,6 +307,27 @@ final class Probe {
                 }
             }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "trackImages":
+            for selection in r.session.selections { closedObjects.add(selection) }
+            func track(_ item: Illustration) {
+                closedObjects.add(item)
+                closedObjects.add(item.attachment.image)
+            }
+            if let md {
+                md.inlineImages.values.forEach(track)
+                for block in md.text.model?.blocks ?? [] where block.kind == .table {
+                    md.attachment(block)?.images.values.forEach(track)
+                }
+            }
+            result["tracked"] = closedObjects.count
+        case "cards":
+            if let window = r.window, let image = capture(window) { result["rows"] = visibleCards(image) }
+        case "chooseFixture":
+            let selected = arg == "wrong" ? "wrong.png" : "outside.png"
+            r.session.chooseImage { complete in
+                complete(arg == "cancel" ? nil : dir.appendingPathComponent("more").appendingPathComponent(selected))
+            } mismatch: { [weak self] in self?.emit("chooseFixture", nil, ["mismatch": true]) }
+            if arg == "wrong" { return }
         case "snapshot":
             if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
         case "state":
@@ -302,15 +351,27 @@ final class Probe {
                 result["bodySelection"] = md.text.selectedRange().length
                 result["height"] = md.text.frame.height
                 result["hasTable"] = doc.blocks.contains { $0.kind == .table }
-                result["picture"] = doc.blocks.flatMap { block in
-                    block.spans.compactMap { range, style -> Bool? in
-                        if case .image = style {
-                            return md.text.textStorage?.attribute(.attachment, at: range.location + block.range.location,
-                                                                  effectiveRange: nil) != nil
+                var pictures: [Bool] = []
+                var reasons: [String] = []
+                for block in doc.blocks {
+                    for (range, style) in block.spans {
+                        guard case .image = style else { continue }
+                        let attachment: Illustration?
+                        if block.embedded {
+                            attachment = md.attachment(block)?.images[range.location]
+                        } else {
+                            let offset = block.range.location + range.location
+                            let value = md.text.textStorage?.attribute(.attachment, at: offset, effectiveRange: nil)
+                            let item = md.inlineImages[offset]
+                            attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
-                        return nil
+                        pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil)
+                        reasons.append(attachment.map { $0.failure?.rawValue ?? "" } ?? "附件缺失")
                     }
                 }
+                result["picture"] = pictures
+                result["imageReasons"] = reasons
+                result["sheet"] = r.window?.attachedSheet != nil
                 if md.hits.indices.contains(md.current) {
                     let hit = md.hits[md.current]
                     let block = doc.blocks[hit.block]

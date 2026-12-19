@@ -33,7 +33,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links` 和 `navigation` 首次启动时会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench

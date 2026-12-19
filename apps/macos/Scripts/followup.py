@@ -709,6 +709,12 @@ def files(d):
             and remaining["version"] == 10 and not remaining["retained"], state=remaining)
 
 
+def in_front(window):
+    # A background app can report a first ordered window even on another Space.
+    return (window["front"] and window["active"] and window["onActiveSpace"]
+            and window["key"] and window["main"])
+
+
 def links(d):
     md, pdf, second = "方案.md", "报告.pdf", "说明 (一).MaRkDown"
     folder = d.data / "资料"
@@ -761,7 +767,7 @@ def links(d):
         d.check("position " + title, state["top"] == title and state["afterTK2"], state=state)
         return state
 
-    d.launch(md, True)
+    d.launch(md, True, foreground=True)
     initial = d.state(md)
     d.check("no automatic actions", not initial["sheet"] and initial["windows"] == 1 and not initial["handoffs"])
     assert d.send("clickLink", md, "表中链接").get("activated")
@@ -779,7 +785,9 @@ def links(d):
     original = top("成本估算")
     assert d.send("clickLink", md, "查看报告").get("activated")
     opened = d.wait("ready")
-    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2)
+    report = d.send("navigation", pdf)
+    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2 and in_front(report),
+            state=report)
     d.send("enterPage", pdf, 42)
     page = d.state(pdf, lambda s: s["page"] == 42)
     d.send("find", pdf, "维护成本")
@@ -789,14 +797,17 @@ def links(d):
             and match["selection"] == "维护成本" and number == "72846", state=match)
     for _ in range(4):
         d.send("activate", md)
-        assert d.send("navigation", md)["front"]
+        source_window = d.send("navigation", md)
+        assert in_front(source_window), source_window
         assert d.send("clickLink", md, "查看报告").get("activated")
-        # Native mouse tracking can deliver a focus callback before returning.
-        same = d.state(pdf, lambda s: d.send("navigation", pdf)["front"])
-        same.update(d.send("navigation", pdf))
+        # The focus callback can arrive during mouse tracking. Sample reading state
+        # after the window becomes key, then verify it is still in front.
+        d.state(pdf, lambda _: in_front(d.send("navigation", pdf)))
+        same = {**d.state(pdf), **d.send("navigation", pdf)}
         d.check("reuse report and reading state", same["file"] == pdf and same["windows"] == 2
                 and same["window"] == page["window"] and same["page"] == 42 and same["hits"] == match["hits"]
-                and same["front"], state=same, page=page)
+                and same["count"] == match["count"] == "1 / 1" and same["selection"] == number
+                and same["bodyFocused"] and in_front(same), state=same, page=page)
     closed = d.send("close", pdf)
     returned = top("成本估算")
     d.check("T04 continue reading", closed["detached"] and returned["windows"] == 1
@@ -875,7 +886,7 @@ def navigation(d):
     (d.data / "拒绝.txt").write_text("unsupported")
     (d.data / "其他.png").write_bytes(b"")
     before = fingerprint(d.data), fingerprint(other)
-    empty = d.launch("", True, event="empty")
+    empty = d.launch("", True, event="empty", foreground=True)
     d.check("empty launch", empty["windows"] == 0 and empty["visible"] and empty["keyboard"]
             and empty["button"] == "打开文件", state=empty)
     text = d.send("drop", "", "text")
@@ -909,7 +920,7 @@ def navigation(d):
             and second["subtitle"].endswith("/more") and not second["count"], first=first, second=second)
     d.launch(md, event="focused")
     again = window("data/" + md)
-    d.check("refocus preserves reading and search", again["front"] and again["focused"]
+    d.check("refocus preserves reading and search", in_front(again) and again["focused"]
             and again["index"] == 1 and again["windows"] == 3 and again["fraction"] > 0
             and all(initial[k] == again[k] for k in ("window", "version", "width", "top", "count", "selection")),
             before=initial, after=again)
@@ -920,14 +931,14 @@ def navigation(d):
     assert d.state(HOT, lambda s: s["held"])["held"]
     d.launch(HOT, event="focused")
     loading = window(HOT)
-    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and loading["front"]
+    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and in_front(loading)
             and loading["windows"] == 3 and loading["window"] == pending["window"], state=loading)
     d.launch(pdf, event="focused")
     d.send("release", pdf)
     assert d.wait("ready")["file"] == HOT
     loaded, final = window(HOT), window(pdf)
     d.check("late completion keeps PDF in front", loaded["window"] == loading["window"] and loaded["version"] == 1
-            and final["front"] and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
+            and in_front(final) and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
     # This time the first read is still hidden when a newer request arrives.
     assert d.send("close", HOT)["detached"]
     d.send("holdOpen", pdf, HOT)
@@ -935,7 +946,7 @@ def navigation(d):
     d.launch(md, event="focused")
     d.send("release", md)
     assert d.wait("ready")["file"] == HOT
-    d.check("background first read does not steal focus", window(md)["front"] and not window(HOT)["front"])
+    d.check("background first read does not steal focus", in_front(window(md)) and not window(HOT)["front"])
     closed = d.send("close", md)
     d.launch(md)
     reopened = d.state(md)

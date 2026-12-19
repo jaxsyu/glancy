@@ -111,8 +111,11 @@ class Driver:
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
-    def launch(self, name, cold=False, event="ready", folder=None):
-        cmd = ["/usr/bin/open", "-g", "-a", str(APP)]
+    def launch(self, name, cold=False, event="ready", folder=None, *, foreground=False):
+        cmd = ["/usr/bin/open"]
+        if not foreground:
+            cmd.append("-g")
+        cmd += ["-a", str(APP)]
         if cold:
             assert not self.pid
             cmd += ["-n", "--env", f"GLANCY_BENCH_DIR={self.tmp}", "--stderr", str(self.tmp / "app.log")]

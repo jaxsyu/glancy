@@ -325,6 +325,10 @@ final class Probe {
         case "recheck": r.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: r.window))
         case "navigation":
             result["front"] = NSApp.orderedWindows.first === r.window
+            result["active"] = NSApp.isActive
+            result["onActiveSpace"] = r.window?.isOnActiveSpace
+            result["key"] = r.window?.isKeyWindow
+            result["main"] = r.window?.isMainWindow
             result["subtitle"] = r.window?.subtitle
             result["empty"] = app.emptyWindow != nil
             if let root = r.window?.contentView {

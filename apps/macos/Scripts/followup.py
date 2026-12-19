@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now
-from followup_fixtures import create, create_text_pdfs
+from followup_fixtures import create, create_text_pdfs, sizes
 
 
 def hot(d):
@@ -1105,6 +1105,137 @@ def session(d, system_open=False):
         d.record("extended observation", state=d.state())
 
 
+def pdf_anchors(d):
+    sheets = [(600, 900, 0), (1000, 460, 0), (560, 800, 90), (600, 900, 180), (720, 420, 270)]
+    (d.data / "mixed-sizes.pdf").write_bytes(sizes(sheets))
+
+    def marker():
+        return d.send("pdfMarker", name, f"{page} {x} {y}")["xy"]
+
+    def scroll(dx, dy):
+        d.send("pdfScroll", name, f"{dx} {dy}")
+        time.sleep(.15)
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    def settled():
+        frame = d.wait(("updated", "timeout"))
+        time.sleep(.2)
+        state = d.state(name, lambda s: not s["finding"])
+        d.check(f"PDF painted {page} {mode} v{frame['version']}", frame["event"] == "updated", frame=frame)
+        return state
+
+    def stable(a, b):
+        return max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1
+
+    # Center of the raster on page 42, then red squares on landscape and rotated sheets.
+    for page, mode in ((42, "width"), (42, "page"), (42, "manual"), (2, "page"),
+                       (3, "manual"), (4, "manual"), (5, "width")):
+        if page == 42:
+            name, x, y, rotation = PDF, 177, 361, 0
+        else:
+            w, h, rotation = sheets[page - 1]
+            name, x, y = "mixed-sizes.pdf", w * .45, h * .55
+        path = d.data / name
+        original = path.read_bytes()
+        d.launch(name, True)
+        d.send("enterPage", name, page)
+        if mode == "page":
+            d.send("fitPage", name)
+        elif mode == "manual":
+            for _ in range(2 if page == 42 else 3):
+                d.send("zoom", name)
+        time.sleep(.15)
+        mx, my = marker()
+        # At high magnification keep the raster and a printed line in the frame.
+        target_y = 545 if page == 42 and mode == "manual" else 268
+        scroll(mx - 240 if mode == "manual" else 0, my - target_y)
+        states = [d.state(name)]
+        points = [marker()]
+        for i in range(3):
+            data = original + f"\n% save {i}\n".encode()
+            if i == 1:
+                path.write_bytes(data)
+            else:
+                replace(data)
+            states.append(settled())
+            points.append(marker())
+        vw, vh = states[0]["area"]
+        ok = (0 < points[0][0] < vw and 0 < points[0][1] < vh
+              and all(stable(points[0], p) for p in points)
+              and all(s["page"] == page and s["rotation"] == rotation and s["zoomMode"] == mode
+                      and abs(s["zoom"] - states[0]["zoom"]) < .0001 and s["version"] == version
+                      and not s["controls"]["hint"] and not s["warning"] for version, s in enumerate(states, 1)))
+        d.check(f"PDF anchor {page} {mode} {rotation}", ok, xy=points, states=states)
+        if page == 3:
+            # The same normalized mark moves from a rotated sheet to a different page size.
+            mx, my = marker()
+            scroll(mx - vw / 2, my - vh / 2)
+            before = marker()
+            revised = sheets.copy()
+            revised[2] = (880, 660, 180)
+            replace(sizes(revised))
+            changed = settled()
+            x, y = 880 * .45, 660 * .55
+            after = marker()
+            d.check("PDF normalized point across size and rotation", changed["rotation"] == 180
+                    and changed["page"] == 3 and changed["zoomMode"] == mode
+                    and abs(changed["zoom"] - states[0]["zoom"]) < .0001
+                    and not changed["controls"]["hint"] and stable(before, after), xy=[before, after], state=changed)
+        if page == 5:
+            # A much shorter last sheet leaves no scroll range below the target.
+            revised = sheets.copy()
+            revised[4] = (1000, 460, 0)
+            replace(sizes(revised))
+            clamped = settled()
+            d.check("PDF constrained last sheet", clamped["page"] == 5 and clamped["zoomMode"] == mode
+                    and "无法精确恢复" in clamped["controls"]["hint"], state=clamped)
+        d.stop()
+
+    name, page, x, y, mode = PDF, 42, 177, 361, "width"
+    path = d.data / name
+    original = path.read_bytes()
+    d.launch(name, True)
+    d.send("enterPage", name, 18)
+    d.send("holdLoad", name)
+    replace(original)
+    loading = d.state(name, lambda s: s["held"] and s["warning"])
+    assert loading["held"] and loading["warning"]
+    d.send("focus", name)
+    d.send("find", name, "维护成本")
+    found = d.state(name, lambda s: s.get("matchVisible") and not s["finding"])
+    assert found["page"] == 42 and found.get("matchVisible")
+    scroll(0, marker()[1] - 268)
+    before = marker()
+    d.send("release", name)
+    updated = settled()
+    after = marker()
+    d.check("PDF search then scroll during replacement", updated["page"] == 42 and updated["focused"]
+            and updated["count"] == "1 / 1" and not updated.get("matchVisible")
+            and stable(before, after), xy=[before, after], state=updated)
+    replace(b"incomplete")
+    d.wait("error")
+    time.sleep(.2)
+    failed = d.state(name)
+    old = marker()
+    d.check("PDF failed refresh retains point", failed["warning"] and failed["version"] == updated["version"]
+            and failed["page"] == 42 and failed["zoom"] == updated["zoom"] and failed["count"] == "1 / 1"
+            and stable(after, old), xy=[after, old], state=failed)
+    replace(original)
+    recovered = settled()
+    restored = marker()
+    d.check("PDF recovery retains point", not recovered["warning"] and recovered["page"] == 42
+            and stable(after, restored), xy=[after, restored], state=recovered)
+    d.send("next", name)
+    selected = d.state(name, lambda s: s.get("matchVisible"))
+    d.check("PDF explicit find after recovery", selected.get("matchVisible")
+            and selected["selection"] == "维护成本", state=selected)
+    d.stop()
+
+
 def pdf_refresh(d):
     path = d.data / PDF
     original = path.read_bytes()
@@ -1551,11 +1682,12 @@ def pdf_range(d):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
-              "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range}
+              "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
+              "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(
-            prefix="glancy-bench-", dir=output.parent if args.group in ("images", "anchors") else "/private/tmp") as tmp:
+            prefix="glancy-bench-", dir=output.parent if args.group in ("images", "anchors", "pdf-anchors") else "/private/tmp") as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

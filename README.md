@@ -48,11 +48,14 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves
 /usr/bin/python3 -B Scripts/followup.py pdf
+/usr/bin/python3 -B Scripts/followup.py pdf-anchors
 ```
 
 `functional` 在独立只读目录验证两种格式的查找、复制、重新读取和关闭，另查 Markdown 阅读位置和 PDF 缩放跳页。对比前后的目录清单、文件大小、修改时间和 SHA-256。T03 改稿使用另一套可写临时副本。`files` 验证空文件、权限和编码异常、文件移走、监听恢复、重试、取消和迟到回调。
 
 `pdf` 组用自制样本验证页码边界、无效输入、三级书签与页内位置、外部目标拦截、换版和查找连续性。混排样本覆盖横竖页、不同纸张尺寸及 90°、270° 旋转，检查三种缩放模式、窄窗、刷新与多窗口隔离。还会检查关闭释放、扫描图像、静态高亮与主动内容保护。
+
+`pdf-anchors` 组在第 42 页测量图片中心相对正文视口的位置，混排样本用红色方块标记同一页内位置。三次刷新依次使用原子替换、原地写入、原子替换。页面和布局不变时，横纵坐标与首次保存前各相差不超过 1 pt。另测旋转与纸张尺寸变化、页尾滚动受限、刷新期间查找和滚动，以及读取失败后恢复。
 
 T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射、复制受限、需要密码、截断文件和未知格式。权限样本由 Core Graphics 在测试临时目录生成。窗口组用独立剪贴板核对纯文本复制和拒绝复制时的原内容，验证重试、取消外部打开及其他窗口的查找状态。无桌面时可用 `Scripts/check_pdf.py` 检查解析、文本层和保护策略。
 

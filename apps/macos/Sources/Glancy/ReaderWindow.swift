@@ -251,6 +251,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         }
         if !hidden || !notice.isHidden {
             if let markdown { markdown.preservePosition(during: layout) }
+            else if let pdf { pdf.preservePosition(during: layout) }
             else { layout() }
         }
         if state == .ready, let markdown {
@@ -267,7 +268,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             updateZoom()
             outlineButton.isEnabled = pdf.hasBookmarks
             outlineButton.toolTip = outlineButton.isEnabled ? "书签目录" : "此 PDF 没有内嵌书签"
-            showPageHint(pdf.shortened ? "页数已减少，已转到最后一页" : "")
+            switch pdf.restoration {
+            case .lastPage: showPageHint("页数已减少，已转到最后一页")
+            case .approximate: showPageHint("无法精确恢复，已定位到原页附近")
+            case .exact: showPageHint("")
+            }
         }
         if !presented {
             presented = true

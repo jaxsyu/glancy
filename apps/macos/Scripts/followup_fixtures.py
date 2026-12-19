@@ -140,9 +140,10 @@ def bookmarks(short=False):
     return assemble(objects)
 
 
-def sizes():
+def sizes(anchor_pages=None):
     # Distinct corners and inset frames expose cropping and orientation errors.
-    pages = [(600, 900, 0), (1000, 460, 0), (480, 800, 90), (360, 540, 0), (720, 420, 270)]
+    pages = anchor_pages or [(600, 900, 0), (1000, 460, 0), (480, 800, 90), (360, 540, 0), (720, 420, 270)]
+    assert len(pages) == 5
     kids = " ".join(f"{4 + i * 2} 0 R" for i in range(len(pages)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Outlines 14 0 R >>",
@@ -155,8 +156,14 @@ def sizes():
         content = (f"0.1 0.45 0.5 RG 3 w 6 6 {w-12} {h-12} re S\n"
                    f"0.9 0.3 0.1 rg 12 {h-36} 24 24 re f 0.1 0.3 0.7 rg {w-36} 12 24 24 re f\n"
                    f"0 g BT /F1 18 Tf 44 {h-60} Td (Sheet {i+1} - {w} x {h} - Rotation {rotation}) Tj ET\n")
-        content += "\n".join(f"BT /F1 13 Tf 44 {y} Td (Reading the original page at line {j}) Tj ET"
-                             for j, y in enumerate(range(h-110, 40, -42), 1))
+        if anchor_pages:
+            # Dense columns and a known marker remain identifiable when turned sideways.
+            content += "".join(f"BT /F1 12 Tf {x} {y} Td (Column {x} - Reading at {y}) Tj ET\n"
+                               for x in range(30, w-125, 158) for y in range(h-90, 24, -18))
+            content += f"0.8 0.1 0.1 rg {w*.45-6} {h*.55-6} 12 12 re f\n"
+        else:
+            content += "\n".join(f"BT /F1 13 Tf 44 {y} Td (Reading the original page at line {j}) Tj ET"
+                                 for j, y in enumerate(range(h-110, 40, -42), 1))
         objects.append(stream(content.encode()))
     objects.extend([
         b"<< /Type /Outlines /First 15 0 R /Last 15 0 R /Count 1 >>",

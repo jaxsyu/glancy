@@ -105,6 +105,18 @@ final class PassiveView: PDFView {
 final class PDFReader {
     enum ZoomMode: Int { case width, page, manual }
 
+    // One-based page, unit page coordinates and an offset in viewport points.
+    // No PDFKit objects survive a replacement.
+    struct Anchor {
+        let page: Int
+        let point: CGPoint?  // Page-only fallback when the clip has no usable intersection.
+        let viewportOffset: CGPoint
+        let zoomMode: ZoomMode
+        let manualScale: CGFloat?
+    }
+
+    enum Restoration { case exact, lastPage, approximate }
+
     enum TextLayer {
         case available, empty, failed
 
@@ -191,7 +203,7 @@ final class PDFReader {
     private var adjusting = false
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
-    private(set) var shortened = false
+    private(set) var restoration = Restoration.exact
     private var search: Search?
     private(set) var textLayer: TextLayer?
     var searching: Bool { search?.running == true }
@@ -209,33 +221,73 @@ final class PDFReader {
     }
 
     func display(_ pdf: PDFDocument) {
-        let previous = pageNumber
-        let scale = view.scaleFactor
-        let visible = view.currentDestination?.point
-        let oldBounds = view.currentPage?.bounds(for: view.displayBox)
-        let oldRotation = view.currentPage?.rotation
-        shortened = previous > pdf.pageCount
+        let anchor = captureAnchor()
         cancelSearch()
         textLayer = nil
-        guard let page = pdf.page(at: min(max(previous, 1), pdf.pageCount) - 1) else { return }
         adjusting = true
         view.document = pdf
-        if zoomMode == .manual, view.scaleFactor != scale { view.scaleFactor = scale }
         adjusting = false
-        // A bookmark may have been selected while the replacement was loading.
-        // Keep the visible point only when the same page geometry is available.
-        if !shortened, previous > 0, let visible, zoomMode != .page,
-           let oldBounds, oldBounds == page.bounds(for: view.displayBox), oldRotation == page.rotation,
-           (oldBounds.minY...oldBounds.maxY).contains(visible.y) {
-            navigate(to: page, point: visible)
+        if let anchor {
+            restoration = restoreAnchor(anchor)
         } else {
-            navigate(to: page)
+            jump(1)
+            restoration = .exact
         }
     }
 
     var viewport: NSRect {
         guard let clip = view.documentView?.enclosingScrollView?.contentView else { return view.bounds }
         return view.convert(clip.bounds, from: clip)
+    }
+
+    func captureAnchor() -> Anchor? {
+        let number = pageNumber
+        guard number > 0, let page = view.currentPage else { return nil }
+        let box = page.bounds(for: view.displayBox)
+        let area = viewport
+        let visible = area.intersection(view.convert(box, from: page))
+        let scale = zoomMode == .manual ? view.scaleFactor : nil
+        guard !visible.isEmpty, !box.isEmpty else {
+            return Anchor(page: number, point: nil, viewportOffset: .zero, zoomMode: zoomMode, manualScale: scale)
+        }
+        // Use the visible part of this page even when the viewport spans several pages.
+        // PDFKit inverts the page rotation here and reapplies it on restore.
+        let center = CGPoint(x: visible.midX, y: visible.midY)
+        let local = view.convert(center, to: page)
+        let point = CGPoint(x: (local.x - box.minX) / box.width, y: (local.y - box.minY) / box.height)
+        let offset = CGPoint(x: center.x - area.midX, y: area.maxY - center.y)
+        return Anchor(page: number, point: point, viewportOffset: offset, zoomMode: zoomMode, manualScale: scale)
+    }
+
+    func restoreAnchor(_ anchor: Anchor) -> Restoration {
+        guard let doc = view.document, doc.pageCount > 0 else { return .approximate }
+        let number = min(max(1, anchor.page), doc.pageCount)
+        guard let page = doc.page(at: number - 1) else { return .approximate }
+        search?.navigateToFirst = false
+        adjusting = true
+        defer { adjusting = false }
+        zoomMode = anchor.zoomMode
+        if zoomMode == .manual, let scale = anchor.manualScale, scale.isFinite, scale > 0,
+           view.scaleFactor != scale { view.scaleFactor = scale }
+        fit(page)
+        if number == anchor.page, place(anchor, on: page), view.currentPage === page { return .exact }
+        if view.currentPage !== page || number != anchor.page || anchor.point == nil {
+            view.go(to: page)
+            align(page)
+        }
+        return anchor.page > number ? .lastPage : .approximate
+    }
+
+    private func place(_ anchor: Anchor, on page: PDFPage) -> Bool {
+        let box = page.bounds(for: view.displayBox)
+        let area = viewport
+        guard let unit = anchor.point, !box.isEmpty, !area.isEmpty else { return false }
+        let local = CGPoint(x: box.minX + unit.x * box.width, y: box.minY + unit.y * box.height)
+        let point = view.convert(local, from: page)
+        let target = CGPoint(x: area.midX + anchor.viewportOffset.x, y: area.maxY - anchor.viewportOffset.y)
+        scroll(dx: point.x - target.x, dy: point.y - target.y)
+        let actual = view.convert(local, from: page)
+        return abs(actual.x - target.x) <= 1 && abs(actual.y - target.y) <= 1
     }
 
     @discardableResult
@@ -259,7 +311,6 @@ final class PDFReader {
     // PDFKit can retain the previous horizontal offset in a mixed-size document.
     // Correct only the necessary axes without adding resize events to page history.
     private func align(_ page: PDFPage) {
-        guard let content = view.documentView else { return }
         let frame = view.convert(page.bounds(for: view.displayBox), from: page)
         let area = viewport
         let center = zoomMode != .manual || frame.width <= area.width || !frame.intersects(area)
@@ -270,8 +321,24 @@ final class PDFReader {
         } else if view.currentPage !== page {
             dy = frame.maxY < area.midY ? frame.maxY - area.maxY : frame.minY - area.minY
         }
-        guard abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        scroll(dx: dx, dy: dy)
+    }
+
+    private func scroll(dx: CGFloat, dy: CGFloat) {
+        guard let content = view.documentView, dx.isFinite, dy.isFinite, abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        let area = viewport
         content.scroll(content.convert(NSPoint(x: area.minX + dx, y: area.minY + dy), from: view))
+    }
+
+    // A loading or error banner changes the clip height. Keep the latest point
+    // relative to its top edge, without reissuing navigation or cancelling a find.
+    func preservePosition(during layout: () -> Void) {
+        guard let anchor = captureAnchor(), let page = view.currentPage else { layout(); return }
+        adjusting = true
+        defer { adjusting = false }
+        layout()
+        fit(page)
+        if !place(anchor, on: page) { align(page) }
     }
 
     // Scale and reposition as a single operation. PDFKit can synchronously

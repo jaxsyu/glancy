@@ -387,6 +387,25 @@ final class Probe {
             if dimensions.count == 2 {
                 r.window?.setContentSize(NSSize(width: dimensions[0], height: dimensions[1]))
             }
+        case "pdfMarker":
+            // Measure a fixture point against the actual clip, independent of the reader's anchor.
+            let values = arg.split(separator: " ").compactMap { Double($0) }
+            if let pdf, values.count == 3, let page = pdf.view.document?.page(at: Int(values[0]) - 1),
+               let clip = pdf.view.documentView?.enclosingScrollView?.contentView {
+                let point = pdf.view.convert(NSPoint(x: values[1], y: values[2]), from: page)
+                let local = pdf.view.convert(point, to: nil)
+                let area = clip.convert(clip.bounds, to: nil)
+                result["xy"] = [local.x - area.minX, area.maxY - local.y]
+            }
+        case "pdfScroll":
+            let delta = arg.split(separator: " ").compactMap { Double($0) }
+            if let scroll = pdf?.view.documentView?.enclosingScrollView, delta.count == 2 {
+                let clip = scroll.contentView
+                let area = clip.convert(clip.bounds, to: nil)
+                let moved = clip.convert(area.offsetBy(dx: delta[0], dy: -delta[1]), from: nil)
+                clip.scroll(to: clip.constrainBoundsRect(moved).origin)
+                scroll.reflectScrolledClipView(clip)
+            }
         case "scrollLeft":
             if let md, md.hits.indices.contains(md.current),
                let block = md.text.model?.blocks[md.hits[md.current].block] {

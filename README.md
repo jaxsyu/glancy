@@ -36,6 +36,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ```sh
 ./Scripts/build.sh --bench
 /usr/bin/python3 -B Tests/Checks/test_outputs.py
+/usr/bin/python3 -B Scripts/check_history.py
 /usr/bin/python3 -B Scripts/check_pdf.py
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
@@ -52,6 +53,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ```
 
 `functional` 在独立只读目录验证两种格式的查找、复制、重新读取和关闭，另查 Markdown 阅读位置和 PDF 缩放跳页。对比前后的目录清单、文件大小、修改时间和 SHA-256。T03 改稿使用另一套可写临时副本。`files` 验证空文件、权限和编码异常、文件移走、监听恢复、重试、取消和迟到回调。
+
+`check_history.py` 使用内存密钥和 `out/tests/` 下的独立临时数据库，检查双格式重开、记录字段与落盘字节、写入合并、清除代次、损坏和写入失败。无需桌面。已构建 GlancyBench 后，可在本机运行 `/usr/bin/python3 -B Scripts/check_history.py --bench --keychain`。它用相同的优化和本地签名方式编译测试程序，创建唯一的临时钥匙串项，跨进程验证恢复第 42 页，再删除该项并检查清理结果。两个命令都不访问应用的正式记录。D8.1 尚未接入阅读窗口。
 
 `pdf` 组用自制样本验证页码边界、无效输入、三级书签与页内位置、外部目标拦截、换版和查找连续性。混排样本覆盖横竖页、不同纸张尺寸及 90°、270° 旋转，检查三种缩放模式、窄窗、刷新与多窗口隔离。还会检查关闭释放、扫描图像、静态高亮与主动内容保护。
 
@@ -72,7 +75,7 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 [GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR、main 推送和手动运行时使用 macOS 15 Apple Silicon。同一 PR 的新提交会取消旧运行。汇总检查名为 **Glancy CI**，所有必需步骤成功才通过。
 
 - 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
-- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks 和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本。
+- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
 - 仅缓存构建脚本固定版本的依赖源码，不上传应用或采样数据。窗口交互与性能验收在本地单独进行。Codex 原生审查独立于 CI，遵循[审查规则](AGENTS.md#code-review-rules)。
 
 ## 结果与清理
@@ -98,7 +101,7 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 | --- | --- |
 | `apps/macos/Sources/` | ReaderCore 模型、查找、复制、位置恢复和监听，Glancy 原生窗口及阅读视图 |
 | `apps/macos/Scripts/` | 构建、样本生成、测试、统计和清理脚本 |
-| `apps/macos/Tests/` | Checks、PDFChecks 和 [Baselines](apps/macos/Tests/Baselines/) 精简基准。需要固定公开样本时才建 Tests/Fixtures |
+| `apps/macos/Tests/` | Checks、HistoryChecks、PDFChecks 和 [Baselines](apps/macos/Tests/Baselines/) 精简基准。需要固定公开样本时才建 Tests/Fixtures |
 | `apps/macos/fixtures/` | 本地可再生样本，忽略 |
 | `apps/macos/.build/` | 依赖、模块缓存和编译中间产物，忽略 |
 | `apps/macos/out/` | 最新 Glancy.app、GlancyBench.app 与测试输出，忽略 |

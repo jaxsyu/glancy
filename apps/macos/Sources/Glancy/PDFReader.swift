@@ -103,7 +103,8 @@ final class PassiveView: PDFView {
 }
 
 final class PDFReader {
-    enum ZoomMode: Int { case width, page, manual }
+    // Raw values are part of the v1 reading position format.
+    enum ZoomMode: Int { case width = 0, page = 1, manual = 2 }
 
     // One-based page, unit page coordinates and an offset in viewport points.
     // No PDFKit objects survive a replacement.

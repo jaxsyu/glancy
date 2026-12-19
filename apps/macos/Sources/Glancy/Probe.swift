@@ -299,10 +299,16 @@ final class Probe {
                 }
                 result["dropTarget"] = view === root
             }
-        case "heading":
+        case "heading", "holdHeading", "outline":
             let menu = r.outlineMenu()
             let index = menu.indexOfItem(withTitle: arg)
-            if index >= 0 { menu.performActionForItem(at: index) }
+            if args[0] == "outline" {
+                result["titles"] = menu.items.map(\.title)
+                result["levels"] = menu.items.map(\.indentationLevel)
+            } else if index >= 0 {
+                if args[0] == "holdHeading" { heldResult = { menu.performActionForItem(at: index) } }
+                else { menu.performActionForItem(at: index) }
+            }
             result["index"] = index
         case "activate": r.focus()
         case "link", "clickLink":
@@ -345,7 +351,7 @@ final class Probe {
                 window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel)
             }
         case "openSample", "holdOpen":
-            guard ["sample.md", "sample.pdf", "second.markdown"].contains(arg) else { return }
+            guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }
             let url = dir.appendingPathComponent("data").appendingPathComponent(arg)
             app.openDocuments([url])
             guard args[0] == "holdOpen" else { break }
@@ -395,6 +401,17 @@ final class Probe {
                 md.position(block)
             }
         case "enterPage": r.enterPage(arg)
+        case "abandonPage": r.abandonPage(arg)
+        case "turnPage": r.turnPage(arg == "next")
+        case "findThenNavigate":
+            r.field.stringValue = "Page 3"
+            r.find(r.field.stringValue)
+            if arg == "next" { r.turnPage(true) }
+            else {
+                let menu = r.outlineMenu()
+                let index = menu.indexOfItem(withTitle: arg)
+                if index >= 0 { menu.performActionForItem(at: index) }
+            }
         case "jump": pdf?.jump(Int(arg) ?? 0)
         case "zoom": r.enlarge()
         case "copy":
@@ -509,6 +526,10 @@ final class Probe {
             }
             if let pdf {
                 result["page"] = pdf.pageNumber
+                result["controls"] = r.pageControls
+                if let page = pdf.view.currentPage {
+                    result["pageTop"] = pdf.view.convert(pdf.view.bounds, to: page).maxY
+                }
                 result["pages"] = pdf.view.document?.pageCount
                 result["finding"] = pdf.view.document?.isFinding
                 result["zoom"] = pdf.view.scaleFactor

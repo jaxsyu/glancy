@@ -1062,10 +1062,118 @@ def pdf_refresh(d):
     d.stop()
 
 
+def pdf_navigation(d):
+    name = "bookmarks.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    d.launch(PDF, True)
+    d.send("enterPage", PDF, 42)
+    plain = d.state(PDF)["controls"]
+    d.check("PDF without bookmarks", not plain["outline"] and "没有内嵌书签" in plain["tooltip"])
+    d.send("openSample", PDF, name)
+    assert d.wait("ready")["file"] == name
+
+    def check_page(label, page, total=4, top=None):
+        state = d.state(name)
+        controls = state["controls"]
+        d.check(label, state["page"] == page and state["pages"] == total
+                and controls["input"] == str(page) and controls["total"] == f"/ {total}"
+                and controls["previous"] == (page > 1) and controls["next"] == (page < total)
+                and (top is None or abs(state["pageTop"] - top) < 2), state=state)
+        return state
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    first = check_page("PDF first page", 1)
+    menu = d.send("outline", name)
+    d.check("PDF bookmark order", first["controls"]["outline"]
+            and menu["titles"] == ["Part I", "Detail", "Off page", "Appendix", "Missing",
+                                   "Website", "Remote", "Broken", "Bottom"]
+            and menu["levels"] == [0, 1, 2, 1, 0, 0, 0, 0, 0], menu=menu)
+    d.send("turnPage", name, "previous")
+    check_page("PDF before first", 1)
+    d.send("turnPage", name, "next")
+    check_page("PDF next page", 2)
+    d.send("abandonPage", name, "42")
+    discarded = check_page("PDF discard unsubmitted page", 2)
+    d.check("PDF Tab to search", discarded["focused"], state=discarded)
+    d.send("enterPage", name, "4")
+    check_page("PDF last page", 4)
+    d.send("turnPage", name, "next")
+    check_page("PDF beyond last", 4)
+    d.send("turnPage", name, "previous")
+    check_page("PDF previous page", 3)
+    d.send("heading", name, "Detail")
+    detail = check_page("PDF XYZ position", 2, top=580)
+    d.check("PDF ignores bookmark zoom", detail["zoom"] == first["zoom"])
+    for value in ("0", "-1", "5", "3xyz", "1.5", "+1", "", "9" * 30):
+        d.send("enterPage", name, value)
+        state = d.state(name)
+        d.check("PDF invalid input " + repr(value), "1 到 4" in state["controls"]["hint"]
+                and state["controls"]["input"] == "2" and state["page"] == 2
+                and state["pageTop"] == detail["pageTop"], state=state)
+    for title in ("Missing", "Website", "Remote", "Broken", "Off page"):
+        d.send("heading", name, title)
+        state = d.state(name)
+        d.check("PDF unavailable " + title, "没有可用" in state["controls"]["hint"]
+                and not state["handoffs"] and state["windows"] == 2 and state["page"] == 2
+                and state["pageTop"] == detail["pageTop"], state=state)
+    d.send("heading", name, "Bottom")
+    bottom = check_page("PDF bottom page", 3)
+    d.check("PDF bottom visible", 30 <= bottom["pageTop"] < 450, state=bottom)
+    d.send("heading", name, "Appendix")
+    check_page("PDF local GoTo FitH only", 4, top=720)
+
+    for action in ("next", "Detail"):
+        d.send("heading", name, "Part I")
+        d.send("findThenNavigate", name, action)
+        state = d.state(name, lambda s: not s["finding"] and s["hits"] == 12)
+        d.check("PDF pending find " + action, state["page"] == 2 and state["count"] == "共 12 处"
+                and not state["selection"], state=state)
+        d.send("next", name)
+        check_page("PDF resume after " + action, 3)
+    d.send("holdLoad", name)
+    replace(original)
+    assert d.state(name, lambda s: s["held"])["held"]
+    d.send("heading", name, "Detail")
+    d.send("release", name)
+    d.wait("updated")
+    check_page("PDF bookmark during reload", 2, top=580)
+    replace(b"invalid")
+    d.wait("error")
+    d.send("heading", name, "Appendix")
+    failed = check_page("PDF retained destination", 4, top=720)
+    d.check("PDF retained menu on failure", failed["warning"] and failed["version"] == 2
+            and d.send("outline", name)["titles"] == menu["titles"], state=failed)
+    d.send("holdHeading", name, "Part I")
+    assert d.state(name)["held"]
+    replace((d.data / "short.pdf").read_bytes())
+    d.wait("updated")
+    d.send("release", name)
+    short = check_page("PDF stale menu and shrink", 2, total=2)
+    d.check("PDF refreshed menu", not short["warning"] and "最后一页" in short["controls"]["hint"]
+            and d.send("outline", name)["titles"] == ["Revised"], state=short)
+    d.send("heading", name, "Revised")
+    check_page("PDF revised destination", 1, total=2)
+    replace((d.data / PDF).read_bytes())
+    d.wait("updated")
+    d.check("PDF removed bookmarks and window isolation", not d.state(name)["controls"]["outline"]
+            and d.state(PDF)["page"] == 42)
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF bookmark release", closed["detached"] and not released["retained"], state=released)
+    d.stop()
+
+
 def pdf_range(d):
     pdf_refresh(d)
-    d.trace = True
     create(d.data)
+    pdf_navigation(d)
+    d.trace = True
     for kind in ("text", "mixed", "highlight", "form", "action"):
         name = f"{kind}.pdf"
         protected = kind in ("form", "action")
@@ -1077,6 +1185,10 @@ def pdf_range(d):
             snapshot, = d.tmp.glob("check-*.png")
             snapshot.rename(d.tmp / f"{kind}-blocked.png")
         else:
+            if kind == "text":
+                controls = d.state(name)["controls"]
+                d.check("PDF single page", not controls["previous"] and not controls["next"]
+                        and controls["input"] == "1" and controls["total"] == "/ 1", controls=controls)
             d.send("find", name, "Budget")
             match = d.state(name, lambda s: s.get("selection") == "Budget")
             value = d.send("copy", name, "72846")["copy"]

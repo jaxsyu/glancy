@@ -58,6 +58,50 @@ def pdf(kind):
         b"/Resources << /Font << /F1 4 0 R >> " + images + b" >> " + annotations + b" >>",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(page), *extra,
     ]
+    return assemble(objects)
+
+
+def bookmarks(short=False):
+    count = 2 if short else 4
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /Outlines 12 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i in range(4):
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 1200] /Contents {5 + i * 2} 0 R "
+                       "/Resources << /Font << /F1 3 0 R >> >> >>".encode())
+        lines = [f"BT /F1 20 Tf 50 {y} Td (Reading notes - Page {i+1} - Section {j}) Tj ET"
+                 for j, y in enumerate(range(1120, 0, -100), 1)]
+        objects.append(stream("\n".join(lines).encode()))
+    if short:
+        objects.extend([
+            b"<< /Type /Outlines /First 13 0 R /Last 13 0 R /Count 1 >>",
+            b"<< /Parent 12 0 R /Title (Revised) /Dest [4 0 R /Fit] >>",
+        ])
+    else:
+        objects.extend([
+            b"<< /Type /Outlines /First 13 0 R /Last 20 0 R /Count 9 >>",
+            b"<< /Parent 12 0 R /Title (Part I) /First 14 0 R /Last 15 0 R /Count 3 "
+            b"/Next 16 0 R /Dest [4 0 R /Fit] >>",
+            b"<< /Parent 13 0 R /Title (Detail) /Next 15 0 R /Dest [6 0 R /XYZ 0 580 2] "
+            b"/First 21 0 R /Last 21 0 R /Count 1 >>",
+            b"<< /Parent 13 0 R /Title (Appendix) /Prev 14 0 R /A << /S /GoTo /D [10 0 R /FitH 720] "
+            b"/Next << /S /Named /N /FirstPage >> >> >>",
+            b"<< /Parent 12 0 R /Title (Missing) /Prev 13 0 R /Next 17 0 R >>",
+            b"<< /Parent 12 0 R /Title (Website) /Prev 16 0 R /Next 18 0 R "
+            b"/A << /S /URI /URI (https://example.invalid/) >> >>",
+            b"<< /Parent 12 0 R /Title (Remote) /Prev 17 0 R /Next 19 0 R "
+            b"/A << /S /GoToR /F (other.pdf) /D [0 /Fit] >> >>",
+            b"<< /Parent 12 0 R /Title (Broken) /Prev 18 0 R /Next 20 0 R /Dest [99 0 R /Fit] >>",
+            b"<< /Parent 12 0 R /Title (Bottom) /Prev 19 0 R /Dest [8 0 R /XYZ null 30 null] >>",
+            b"<< /Parent 14 0 R /Title (Off page) /Dest [8 0 R /XYZ 0 -90 null] >>",
+        ])
+    return assemble(objects)
+
+
+def assemble(objects):
     output = b"%PDF-1.4\n"
     offsets = []
     for i, obj in enumerate(objects, 1):
@@ -72,6 +116,8 @@ def pdf(kind):
 
 
 def create_pdfs(folder):
+    (folder / "bookmarks.pdf").write_bytes(bookmarks())
+    (folder / "short.pdf").write_bytes(bookmarks(short=True))
     for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional"):
         (folder / f"{kind}.pdf").write_bytes(pdf(kind))
 

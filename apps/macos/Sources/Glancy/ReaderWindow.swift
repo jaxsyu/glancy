@@ -13,6 +13,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private let action = NSButton(title: "重试", target: nil, action: nil)
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
+    private lazy var outlineButton = button("list.bullet", "目录", #selector(showOutline(_:)))
+    private lazy var previousPage = button("chevron.left", "上一页", #selector(turnPageButton(_:)))
+    private lazy var nextPage = button("chevron.right", "下一页", #selector(turnPageButton(_:)))
+    private weak var pageHint: NSTextField?
     private let count = NSTextField(labelWithString: "")
     private(set) weak var opener: AppDelegate?
     private var presented = false
@@ -25,6 +29,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     func enterPage(_ value: String) {
         page.stringValue = value
         page.sendAction(page.action, to: page.target)
+    }
+    func abandonPage(_ value: String) {
+        page.selectText(nil)
+        page.currentEditor()?.string = value
+        page.currentEditor()?.insertTab(nil)
+    }
+    func turnPage(_ forward: Bool) { (forward ? nextPage : previousPage).performClick(nil) }
+    var pageControls: [String: Any] {
+        ["input": page.stringValue, "total": pages.stringValue, "hint": pageHint?.stringValue ?? "",
+         "previous": previousPage.isEnabled, "next": nextPage.isEnabled,
+         "outline": outlineButton.isEnabled, "tooltip": outlineButton.toolTip ?? ""]
     }
     func clickNotice() { action.performClick(nil) }
     #endif
@@ -63,32 +78,37 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
 
     required init?(coder: NSCoder) { nil }
 
+    private func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
+        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: title)!,
+                         target: self, action: action)
+        b.bezelStyle = .texturedRounded
+        b.toolTip = title
+        return b
+    }
+
     private func installControls(_ window: NSWindow) {
         guard let root = window.contentView, let reader: NSView = markdown?.view ?? pdf?.view else { return }
         let bar = NSStackView()
         bar.spacing = 6
         bar.orientation = .horizontal
-        func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: title)!,
-                             target: self, action: action)
-            b.bezelStyle = .texturedRounded
-            b.toolTip = title
-            return b
-        }
-        if let markdown {
-            markdown.changed = { [weak self] in self?.updateCount() }
-            bar.addArrangedSubview(button("list.bullet", "目录", #selector(showOutline(_:))))
-        }
+        markdown?.changed = { [weak self] in self?.updateCount() }
+        bar.addArrangedSubview(outlineButton)
         if let pdf {
+            bar.addArrangedSubview(previousPage)
             page.target = self
             page.action = #selector(jump)
+            page.delegate = self
             page.alignment = .center
+            page.setAccessibilityLabel("当前页")
             page.widthAnchor.constraint(equalToConstant: 46).isActive = true
             page.toolTip = "输入页码并回车"
             bar.addArrangedSubview(page)
             bar.addArrangedSubview(pages)
+            bar.addArrangedSubview(nextPage)
             bar.addArrangedSubview(button("minus.magnifyingglass", "缩小", #selector(shrink)))
             bar.addArrangedSubview(button("plus.magnifyingglass", "放大", #selector(enlarge)))
+            outlineButton.isEnabled = false
+            pageChanged()
             pdf.changed = { [weak self] in self?.updateCount() }
             NotificationCenter.default.addObserver(self, selector: #selector(pageChanged),
                                                    name: .PDFViewPageChanged, object: pdf.view)
@@ -100,7 +120,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         bar.addArrangedSubview(count)
         field.placeholderString = "查找"
         field.delegate = self
-        field.widthAnchor.constraint(equalToConstant: 174).isActive = true
+        let searchWidth = field.widthAnchor.constraint(equalToConstant: 174)
+        searchWidth.priority = .defaultHigh
+        searchWidth.isActive = true
+        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         bar.addArrangedSubview(field)
         bar.addArrangedSubview(button("chevron.up", "上一个", #selector(previous)))
         bar.addArrangedSubview(button("chevron.down", "下一个", #selector(nextMatch)))
@@ -132,6 +155,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             reader.trailingAnchor.constraint(equalTo: root.trailingAnchor)
         ])
         window.initialFirstResponder = markdown?.text ?? pdf?.view
+        if pdf != nil { window.recalculateKeyViewLoop() }
     }
 
     func focus() {
@@ -195,7 +219,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             if let markdown { markdown.preservePosition(during: layout) }
             else { layout() }
         }
-        if state == .ready { pageChanged() }
+        if state == .ready, let pdf {
+            pageChanged()
+            outlineButton.isEnabled = pdf.hasBookmarks
+            outlineButton.toolTip = outlineButton.isEnabled ? "书签目录" : "此 PDF 没有内嵌书签"
+            showPageHint(pdf.shortened ? "页数已减少，已转到最后一页" : "")
+        }
         if !presented {
             presented = true
             opener?.present(self)
@@ -252,14 +281,49 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
 
     @objc func pageChanged() {
         guard let pdf else { return }
-        if page.currentEditor() == nil { page.integerValue = pdf.pageNumber }
-        pages.stringValue = "/ \(pdf.view.document?.pageCount ?? 0)"
+        let number = pdf.pageNumber
+        if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
+        pages.stringValue = "/ \(pdf.pageCount)"
+        page.isEnabled = pdf.pageCount > 0
+        previousPage.isEnabled = number > 1
+        nextPage.isEnabled = number > 0 && number < pdf.pageCount
+    }
+
+    // Keep transient feedback out of the layout, including when a failed
+    // refresh already has a persistent warning and a retry button.
+    func showPageHint(_ message: String) {
+        pageHint?.removeFromSuperview()
+        guard !message.isEmpty, let root = window?.contentView, let pdf else { return }
+        let hint = NSTextField(labelWithString: message)
+        hint.drawsBackground = true
+        hint.backgroundColor = .windowBackgroundColor
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(hint)
+        hint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14).isActive = true
+        hint.topAnchor.constraint(equalTo: pdf.view.topAnchor).isActive = true
+        pageHint = hint
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak hint] in hint?.removeFromSuperview() }
+    }
+
+    @objc private func turnPageButton(_ sender: NSButton) {
+        guard let pdf else { return }
+        window?.makeFirstResponder(pdf.view)
+        if pdf.jump(pdf.pageNumber + (sender === nextPage ? 1 : -1)) { showPageHint("") }
+        pageChanged()
     }
 
     @objc func jump() {
-        window?.makeFirstResponder(pdf?.view)
-        pdf?.jump(page.integerValue)
+        guard let pdf else { return }
+        let input = page.stringValue
+        window?.makeFirstResponder(pdf.view)
+        showPageHint(pdf.jump(input: input) ? "" : "请输入 1 到 \(pdf.pageCount) 之间的整数页码")
         pageChanged()
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        // AppKit still owns the field editor during this notification.
+        guard obj.object as? NSTextField === page else { return }
+        DispatchQueue.main.async { [weak self] in self?.pageChanged() }
     }
 
     @objc func enlarge() { pdf?.view.zoomIn(nil) }
@@ -273,6 +337,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if control === page, commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            window?.makeFirstResponder(pdf?.view)
+            return true
+        }
         guard control === field else { return false }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)), let markdown {
             field.stringValue = ""

@@ -80,7 +80,7 @@ final class PDFReader {
     private final class Search: NSObject, PDFDocumentDelegate {
         weak var reader: PDFReader?
         let query: String
-        let navigateToFirst: Bool
+        var navigateToFirst: Bool
 
         init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
@@ -110,6 +110,7 @@ final class PDFReader {
     let view = PassiveView()
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
+    private(set) var shortened = false
     private var search: Search?
     var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
@@ -123,21 +124,138 @@ final class PDFReader {
 
     func display(_ pdf: PDFDocument) {
         let previous = pageNumber
+        let visible = view.currentDestination?.point
+        let oldBounds = view.currentPage?.bounds(for: view.displayBox)
+        let oldRotation = view.currentPage?.rotation
+        shortened = previous > pdf.pageCount
         cancelSearch()
         view.document = pdf
         view.autoScales = true
-        jump(min(max(previous, 1), pdf.pageCount))
+        // A bookmark may have been selected while the replacement was loading.
+        // Keep the visible point only when the same page geometry is available.
+        if !shortened, previous > 0, let visible, let page = pdf.page(at: previous - 1),
+           let oldBounds, oldBounds == page.bounds(for: view.displayBox), oldRotation == page.rotation,
+           (oldBounds.minY...oldBounds.maxY).contains(visible.y) {
+            position(page, at: visible)
+        } else {
+            jump(min(max(previous, 1), pageCount))
+        }
     }
+
+    var pageCount: Int { view.document?.pageCount ?? 0 }
 
     var pageNumber: Int {
-        guard let doc = view.document, let page = view.currentPage else { return 0 }
-        return doc.index(for: page) + 1
+        guard let doc = view.document, let page = view.currentPage, page.document === doc else { return 0 }
+        let index = doc.index(for: page)
+        return (0..<pageCount).contains(index) ? index + 1 : 0
     }
 
-    func jump(_ number: Int) {
+    @discardableResult
+    func jump(_ number: Int) -> Bool {
         guard let doc = view.document, number > 0, number <= doc.pageCount,
-              let page = doc.page(at: number - 1) else { return }
+              let page = doc.page(at: number - 1) else { return false }
+        // Continue collecting matches, but a pending first hit no longer owns the viewport.
+        search?.navigateToFirst = false
         view.go(to: page)
+        return true
+    }
+
+    func jump(input: String) -> Bool {
+        guard input.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(input) else { return false }
+        return jump(number)
+    }
+
+    // Check only the root link on first display. Let PDFKit resolve the tree
+    // and its named destinations when the reader actually opens the menu.
+    var hasBookmarks: Bool {
+        var outline: CGPDFDictionaryRef?
+        guard let catalog = view.document?.documentRef?.catalog,
+              CGPDFDictionaryGetDictionary(catalog, "Outlines", &outline), let outline else { return false }
+        return CGPDFDictionaryGetDictionary(outline, "First", nil)
+    }
+
+    func forEachBookmark(_ visit: (PDFOutline, Int) -> Void) {
+        guard let root = view.document?.outlineRoot else { return }
+        var stack = [(root, 0)]
+        while let (parent, index) = stack.popLast() {
+            guard index < parent.numberOfChildren else { continue }
+            stack.append((parent, index + 1))
+            if let child = parent.child(at: index) {
+                visit(child, stack.count - 1)
+                stack.append((child, 0))
+            }
+        }
+    }
+
+    func jump(bookmark: PDFOutline) -> Bool {
+        // Read only local destinations. Never perform the source action or its chain.
+        guard let doc = view.document, bookmark.document === doc,
+              let destination = bookmark.destination, let page = destination.page,
+              page.document === doc, (0..<doc.pageCount).contains(doc.index(for: page)) else { return false }
+        var point = destination.point
+        let bounds = page.bounds(for: view.displayBox)
+        let unset = kPDFDestinationUnspecifiedValue
+        if point.x == unset && point.y == unset, let fit = fitPoint(bookmark, in: doc) { point = fit }
+        guard point.x == unset || (bounds.minX...bounds.maxX).contains(point.x),
+              point.y == unset || (bounds.minY...bounds.maxY).contains(point.y) else { return false }
+        search?.navigateToFirst = false
+        if point.x == unset && point.y == unset {
+            view.go(to: page)
+        } else {
+            let target = NSPoint(x: point.x == unset ? bounds.minX : point.x,
+                                 y: point.y == unset ? bounds.maxY : point.y)
+            position(page, at: target)
+        }
+        return true
+    }
+
+    private func position(_ page: PDFPage, at point: NSPoint) {
+        // PDFKit reports the page at the viewport midpoint. Keep that midpoint
+        // on the target page even when a bookmark is near its bottom edge.
+        let bounds = page.bounds(for: view.displayBox)
+        let height = view.convert(view.bounds, to: page).height
+        let top = min(bounds.maxY, max(point.y, bounds.minY + height / 2 + 1))
+        view.go(to: PDFDestination(page: page, at: NSPoint(x: point.x, y: top)))
+    }
+
+    // PDFKit exposes the page but leaves both point components unspecified
+    // for FitH/FitV. Read only the selected entry's explicit coordinates.
+    private func fitPoint(_ bookmark: PDFOutline, in document: PDFDocument) -> NSPoint? {
+        var path: [Int] = []
+        var node = bookmark
+        while let parent = node.parent {
+            path.append(node.index)
+            node = parent
+        }
+        var item: CGPDFDictionaryRef?
+        guard let catalog = document.documentRef?.catalog,
+              CGPDFDictionaryGetDictionary(catalog, "Outlines", &item) else { return nil }
+        for index in path.reversed() {
+            for sibling in 0...index {
+                guard let current = item,
+                      CGPDFDictionaryGetDictionary(current, sibling == 0 ? "First" : "Next", &item) else { return nil }
+            }
+        }
+        var array: CGPDFArrayRef?
+        var action: CGPDFDictionaryRef?
+        guard let item else { return nil }
+        if !CGPDFDictionaryGetArray(item, "Dest", &array),
+           CGPDFDictionaryGetDictionary(item, "A", &action), let action {
+            CGPDFDictionaryGetArray(action, "D", &array)
+        }
+        var name: UnsafePointer<CChar>?
+        var value: CGPDFReal = 0
+        guard let array, CGPDFArrayGetName(array, 1, &name), let name,
+              CGPDFArrayGetNumber(array, 2, &value) else { return nil }
+        switch String(cString: name) {
+        case "FitH", "FitBH": return NSPoint(x: kPDFDestinationUnspecifiedValue, y: value)
+        case "FitV", "FitBV": return NSPoint(x: value, y: kPDFDestinationUnspecifiedValue)
+        case "FitR":
+            var top: CGPDFReal = 0
+            guard CGPDFArrayGetNumber(array, 5, &top) else { return nil }
+            return NSPoint(x: value, y: top)
+        default: return nil
+        }
     }
 
     private func cancelSearch() {

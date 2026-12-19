@@ -178,6 +178,31 @@ check(rematch("甲" + prefix + "COST，乙" + prefix + "cost", "甲" + prefix + 
       "case-insensitive hits share the same context")
 
 for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
-    check(localImage(path, relativeTo: URL(fileURLWithPath: "/tmp/test.md")) == nil, "reject \(path)")
+    check([.invalid, .remote, .unsupported].contains(ImageSource(path)), "reject \(path)")
 }
+check(ImageSource("图/雨%20天.PNG") == .local("图/雨 天.PNG"), "encoded image path")
+check(ImageSource("../x.webp") == .local("../x.webp") && ImageSource("x.JPEG") == .local("x.JPEG"), "supported formats")
+check(ImageSource("https%3A//remote/a.jpg") == .remote && ImageSource("//host/a.png") == .remote, "remote images")
+check(ImageSource("https:%CC%81a.png") == .remote && ImageSource("//%CC%81host/a.png") == .remote,
+      "combining marks preserve remote delimiters")
+for path in ["", "a%00.png", "a%5Cb.png", "data:image/png,x", "a%XX.jpg", "/tmp/a.png",
+             "%2F%CC%81a.png", "a%5C%CC%81b.png", "file:%CC%81a.png"] {
+    check(ImageSource(path) == .invalid, "invalid image path")
+}
+check(ImageSource("a.gif") == .unsupported, "unsupported format")
+let pictures = ReadingDocument(markdown: """
+前🙂![第一张](a.png)**中![第二张](b.jpg)后**
+
+| 图片 | 说明 |
+| --- | --- |
+| 🙂![色卡](图.webp) | ![缺失](gone.png)尾 |
+""")
+let body = pictures.blocks[0], table = pictures.blocks[1]
+check(pictures.plainText(in: body.range) == "前🙂第一张中第二张后", "copy image alt with nested emphasis")
+check(pictures.plainText(in: NSRange(location: 3, length: 1)) == "第一张", "copy only one image")
+check(table.range.length == 1 && pictures.plainText(in: table.range) == "图片\t说明\n🙂色卡\t缺失尾", "copy table alt")
+let cell = (table.text as NSString).range(of: "🙂\u{fffc}")
+check(table.plainText(in: cell) == "🙂色卡", "copy within table")
+check(pictures.plainText(in: NSUnionRange(body.range, table.range)) == "前🙂第一张中第二张后\n图片\t说明\n🙂色卡\t缺失尾",
+      "copy images across blocks")
 print("\(passed) checks passed")

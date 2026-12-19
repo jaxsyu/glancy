@@ -4,6 +4,10 @@ import ReaderCore
 final class ReadingText: NSTextView {
     var model: ReadingDocument? {
         didSet {
+            for block in embedded where !block.spans.isEmpty {
+                let value = textStorage?.attribute(.attachment, at: block.range.location, effectiveRange: nil)
+                (value as? BlockAttachment)?.releaseImages()
+            }
             for item in mounted.values { item.view?.removeFromSuperview() }
             mounted.removeAll()
             embedded = model?.blocks.filter { $0.embedded } ?? []
@@ -145,7 +149,9 @@ final class MarkdownReader {
         view.reflectScrolledClipView(view.contentView)
     }
 
-    func display(_ model: ReadingDocument, content: NSAttributedString) throws {
+    private(set) var inlineImages: [Int: Illustration] = [:]
+
+    func display(_ model: ReadingDocument, content: MarkdownStyle.Content) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
         let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
         var target = pending ?? .countOnly
@@ -158,7 +164,8 @@ final class MarkdownReader {
         text.didPaint = false
         #endif
         text.model = model
-        storage.setAttributedString(content)
+        inlineImages = content.inlineImages
+        storage.setAttributedString(content.text)
         text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         if let anchor {
@@ -176,6 +183,28 @@ final class MarkdownReader {
             }
         }
         if !query.isEmpty { request(target) }
+    }
+
+    func displayImage(_ result: Result<NSImage, ImageFailure>, at targets: [MarkdownStyle.Target]) {
+        guard let storage = text.textStorage else { return }
+        preservePosition {
+            storage.beginEditing()
+            for target in targets {
+                let offset = target.offset
+                if let cell = target.cell,
+                   let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
+                    table.replaceImage(at: cell, with: result)
+                    storage.edited(.editedAttributes, range: NSRange(location: offset, length: 1), changeInLength: 0)
+                    continue
+                }
+                guard let old = inlineImages[offset] else { continue }
+                let item = Illustration(result, alt: old.alt)
+                inlineImages[offset] = item
+                storage.addAttributes([.attachment: item.attachment, .toolTip: item.label],
+                                      range: NSRange(location: offset, length: 1))
+            }
+            storage.endEditing()
+        }
     }
 
     // Showing the warning changes viewport height. TextKit may revise
@@ -209,6 +238,7 @@ final class MarkdownReader {
         cancelSearch()
         query = ""
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
+        inlineImages.removeAll()
         text.model = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())

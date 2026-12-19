@@ -4,7 +4,7 @@ import Markdown
 /// All ranges use UTF-16 so the model, TextKit and pasteboard agree.
 public struct Block {
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
-    public enum Style { case bold, emphasis, mono, link, image(String) }
+    public enum Style { case bold, emphasis, mono, link, image(source: ImageSource, alt: String) }
     public let kind: Kind
     public let text: String
     public let spans: [(NSRange, Style)]
@@ -13,6 +13,23 @@ public struct Block {
     public let range: NSRange
 
     public var embedded: Bool { kind == .table || kind == .code }
+
+    /// A table has one outer offset but its cells use the same local UTF-16
+    /// coordinates as an ordinary paragraph.
+    public func plainText(in range: NSRange) -> String {
+        let string = text as NSString
+        guard range.location >= 0, range.location <= string.length, range.length >= 0,
+              range.length <= string.length - range.location else { return "" }
+        let end = NSMaxRange(range)
+        var cursor = range.location
+        var result = ""
+        for (span, style) in spans {
+            guard case let .image(_, alt) = style, span.location >= cursor, span.location < end else { continue }
+            result += string.substring(with: NSRange(location: cursor, length: span.location - cursor)) + alt
+            cursor = NSMaxRange(span)
+        }
+        return result + string.substring(with: NSRange(location: cursor, length: end - cursor))
+    }
 }
 
 private struct InlineText {
@@ -29,7 +46,7 @@ private struct InlineText {
         case is LineBreak: text += "\u{2028}"
         case let image as Image:
             text += "\u{fffc}"
-            style = .image(image.source ?? "")
+            style = .image(source: ImageSource(image.source ?? ""), alt: image.plainText)
         case is InlineHTML: break
         default:
             for child in node.children { append(child) }
@@ -64,14 +81,24 @@ private struct Builder {
         switch node {
         case let table as Table:
             let rows = [table.head as Markup] + Array(table.body.children)
-            let lines = rows.map { row in
-                row.children.map { cell -> String in
-                    var result = InlineText()
-                    result.append(cell)
-                    return result.text
-                }.joined(separator: "\t")
+            var content = InlineText()
+            var offset = 0
+            for (rowIndex, row) in rows.enumerated() {
+                if rowIndex > 0 { content.text += "\n"; offset += 1 }
+                for (column, cell) in row.children.enumerated() {
+                    if column > 0 { content.text += "\t"; offset += 1 }
+                    var value = InlineText()
+                    value.append(cell)
+                    for (range, style) in value.spans {
+                        if case .image = style {
+                            content.spans.append((NSRange(location: offset + range.location, length: range.length), style))
+                        }
+                    }
+                    content.text += value.text
+                    offset += value.text.utf16.count
+                }
             }
-            add(.table, InlineText(text: lines.joined(separator: "\n")))
+            add(.table, content)
         case let code as CodeBlock:
             add(.code, InlineText(text: code.code))
         case is Heading, is Paragraph:
@@ -144,8 +171,9 @@ public struct ReadingDocument {
             if block.range.location >= NSMaxRange(selection) { break }
             let part = NSIntersectionRange(block.range, selection)
             if part.length > 0 {
-                result += block.embedded ? block.text : (block.text as NSString).substring(with:
-                    NSRange(location: part.location - block.range.location, length: part.length))
+                let local = block.embedded ? NSRange(location: 0, length: block.text.utf16.count)
+                    : NSRange(location: part.location - block.range.location, length: part.length)
+                result += block.plainText(in: local)
             }
             if NSLocationInRange(NSMaxRange(block.range), selection) && !result.hasSuffix("\n") { result += "\n" }
         }
@@ -267,14 +295,4 @@ public struct ReadingDocument {
         return candidates.max { rank($0) < rank($1) }
             ?? section.first { if case .heading = blocks[$0].kind { return true }; return false }
     }
-}
-
-public func localImage(_ source: String, relativeTo file: URL) -> URL? {
-    guard let path = source.removingPercentEncoding, !path.isEmpty, !path.hasPrefix("/"),
-          !path.contains(":"), !path.contains("\\"), !path.contains("\0") else { return nil }
-    let url = file.deletingLastPathComponent().appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
-    guard ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff"].contains(url.pathExtension.lowercased()),
-          (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-          (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true else { return nil }
-    return url
 }

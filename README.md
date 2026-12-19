@@ -33,6 +33,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/check_pdf.py
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
+/usr/bin/python3 -B Scripts/followup.py images
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves

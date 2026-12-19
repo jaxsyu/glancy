@@ -9,6 +9,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     var pdf: PDFReader? { session.pdf }
     let field = NSSearchField()
     let status = NSTextField(labelWithString: "")
+    private let notice = NSStackView()
+    private let action = NSButton(title: "重试", target: nil, action: nil)
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
@@ -17,6 +19,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     #if GLANCY_BENCH
     var version: Int { session.revision }
     var countLabel: String { count.stringValue }
+    var noticeButton: String { notice.isHidden || action.isHidden ? "" : action.title }
+    func clickNotice() { action.performClick(nil) }
     #endif
 
     init(url: URL) {
@@ -26,7 +30,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
 
     func start(opener: AppDelegate, received: UInt64?) {
         self.opener = opener
-        session.didLoad = { [weak self] error in self?.present(error) }
+        session.didChange = { [weak self] state in self?.present(state) }
         #if GLANCY_BENCH
         session.measured = { [weak self] received, start, prepared in
             guard let self else { return }
@@ -94,7 +98,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         status.textColor = .systemOrange
         status.lineBreakMode = .byTruncatingMiddle
         status.isHidden = true
-        let top = NSStackView(views: [bar, status])
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        action.target = self
+        notice.addArrangedSubview(status)
+        notice.addArrangedSubview(action)
+        notice.isHidden = true
+        let top = NSStackView(views: [bar, notice])
         top.orientation = .vertical
         top.alignment = .leading
         top.spacing = 6
@@ -107,7 +116,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             top.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
             top.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
             bar.widthAnchor.constraint(equalTo: top.widthAnchor),
-            status.widthAnchor.constraint(lessThanOrEqualTo: top.widthAnchor),
+            notice.widthAnchor.constraint(lessThanOrEqualTo: top.widthAnchor),
             reader.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
             reader.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             reader.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -119,29 +128,73 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     func focus() {
         guard let window else { return }
         if !window.isVisible && session.revision == 0 && status.isHidden {
-            status.stringValue = "正在加载…"
-            status.isHidden = false
+            present(.loading)
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func present(_ error: Error?) {
-        status.stringValue = error?.localizedDescription ?? ""
-        let hidden = error == nil
-        if status.isHidden != hidden, let markdown {
-            markdown.preservePosition {
-                status.isHidden = hidden
-                window?.contentView?.layoutSubtreeIfNeeded()
-            }
-        } else {
-            status.isHidden = hidden
+    func windowDidBecomeKey(_ notification: Notification) {
+        session.monitor?.recheck()
+    }
+
+    @objc private func cancelReading() {
+        guard session.state == .loading else { return }
+        if session.revision == 0 { window?.close() }
+        else { session.cancelRefresh() }
+    }
+
+    @objc private func retryReading() {
+        if session.state != .loading { session.retryRead() }
+    }
+
+    private func present(_ state: ReaderSession.State) {
+        let message: String
+        let title: String
+        switch state {
+        case .loading:
+            message = session.revision == 0 ? "正在加载…" : "正在更新，当前显示上次读取的内容"
+            title = "取消"
+        case .ready:
+            message = ""
+            title = ""
+        case .empty:
+            message = "此文件暂无内容，等待外部写入"
+            title = ""
+        case .emptyUpdate:
+            message = "文件现在为空，当前显示上次读取的内容"
+            title = "查看空版本"
+        case .cancelled:
+            message = "已取消更新，当前显示上次读取的内容"
+            title = "重试"
+        case .failed(let reason):
+            message = session.revision == 0 ? reason : "文件更新失败，当前显示上次读取的内容。" + reason
+            title = "重试"
         }
-        if error == nil { pageChanged() }
+        let hidden = message.isEmpty
+        func layout() {
+            status.stringValue = message
+            status.toolTip = message
+            action.action = state == .loading ? #selector(cancelReading) : #selector(retryReading)
+            action.title = title
+            action.isHidden = title.isEmpty
+            status.isHidden = hidden
+            notice.isHidden = hidden
+            window?.contentView?.layoutSubtreeIfNeeded()
+        }
+        if !hidden || !notice.isHidden {
+            if let markdown { markdown.preservePosition(during: layout) }
+            else { layout() }
+        }
+        if state == .ready { pageChanged() }
         opener?.present(self)
         opener = nil
         #if GLANCY_BENCH
-        if error != nil { Probe.shared?.error(self) }
+        switch state {
+        case .empty: Probe.shared?.emptyDocument(self)
+        case .failed, .emptyUpdate: Probe.shared?.error(self)
+        default: break
+        }
         #endif
     }
 

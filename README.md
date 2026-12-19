@@ -22,6 +22,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 - ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
 - PDF 页码框回车跳页，放大镜按钮缩放。含表单或打开动作的文件会被拒绝，静态批注仅验证了无动作高亮。
+- 首次打开空 Markdown 可等待写入。刷新失败或原件移走时仍可阅读旧版，恢复文件后可点「重试」。文件持续为空时，点「查看空版本」才会切换。取消首次加载会关闭该窗口，取消刷新则继续显示旧版。
 
 ## 测试
 
@@ -33,6 +34,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/check_pdf.py
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
+/usr/bin/python3 -B Scripts/followup.py files
 /usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py images
 /usr/bin/python3 -B Scripts/followup.py continuity
@@ -40,6 +42,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py saves
 /usr/bin/python3 -B Scripts/followup.py pdf
 ```
+
+`functional` 在独立只读目录验证两种格式的查找、复制、重新读取和关闭，另查 Markdown 阅读位置和 PDF 缩放跳页。对比前后的目录清单、文件大小、修改时间和 SHA-256。T03 改稿使用另一套可写临时副本。`files` 验证空文件、权限和编码异常、文件移走、监听恢复、重试、取消和迟到回调。
 
 `navigation` 组用系统打开事件和独立粘贴板验证空启动、直接打开、混合拖放、同名文档、加载中重复打开与窗口隔离。手动复核时，可从 Finder 将 Markdown、PDF 和不支持的文件一起拖到正文，再用 ⌘O 选择同一组文件。确认有效文档各有一个窗口，重复打开保留位置，提示中列出失败项。
 

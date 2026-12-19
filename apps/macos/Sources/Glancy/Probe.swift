@@ -68,6 +68,10 @@ final class Probe {
                             "keyboard": button?.keyEquivalent == "\r"])
     }
 
+    func emptyDocument(_ reader: ReaderWindow) {
+        emit("emptyDocument", reader, ["reason": reader.status.stringValue])
+    }
+
     func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
     func focused(_ reader: ReaderWindow) { emit("focused", reader) }
 
@@ -271,6 +275,9 @@ final class Probe {
         case "release":
             heldResult?()
             heldResult = nil
+        case "reload": r.session.retryRead()
+        case "notice": r.clickNotice()
+        case "recheck": r.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: r.window))
         case "navigation":
             result["front"] = NSApp.orderedWindows.first === r.window
             result["subtitle"] = r.window?.subtitle
@@ -392,6 +399,9 @@ final class Probe {
             result["focused"] = r.field.currentEditor() != nil
             result["count"] = r.countLabel
             result["warning"] = !r.status.isHidden
+            result["message"] = r.status.stringValue
+            result["action"] = r.noticeButton
+            result["attempts"] = r.session.attempts
             result["window"] = r.window?.windowNumber
             if let md, let doc = md.text.model {
                 result["beforeTK2"] = md.initialTextKit2

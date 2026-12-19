@@ -46,6 +46,7 @@ enum MarkdownStyle {
         let output = NSMutableAttributedString()
         let body = attributes(for: .paragraph)
         for block in document.blocks {
+            if task.isCancelled { throw CancellationError() }
             if block.embedded {
                 var images: [Int: Illustration] = [:]
                 for (range, style) in block.spans {

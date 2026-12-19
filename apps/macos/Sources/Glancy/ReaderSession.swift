@@ -2,44 +2,65 @@ import AppKit
 import PDFKit
 import ReaderCore
 
+private enum FileIssue: Error {
+    case changed, encoding, emptyUpdate
+}
+
 private enum Snapshot {
     case markdown(ReadingDocument, MarkdownStyle.Content)
     case pdf(PDFDocument)
 
-    static func read(_ url: URL, grants: [String: ImageGrant], task: Operation) throws -> Snapshot {
+    static func read(_ url: URL, grants: [String: ImageGrant], task: Operation, allowEmpty: Bool) throws -> Snapshot {
+        let before = try FileMonitor.Stamp(at: url)
         let data = try Data(contentsOf: url)
         if task.isCancelled { throw CancellationError() }
-        guard !data.isEmpty else { throw ReadError.empty }
-        if url.pathExtension.lowercased() == "pdf" { return .pdf(try PassivePDF.open(data)) }
-        guard let source = String(data: data, encoding: .utf8) else { throw ReadError.invalid }
-        let model = ReadingDocument(markdown: source)
-        if task.isCancelled { throw CancellationError() }
-        guard !model.blocks.isEmpty else { throw ReadError.empty }
-        return .markdown(model, try MarkdownStyle.render(model, file: url, grants: grants, task: task))
+        guard data.count == before.length, try FileMonitor.Stamp(at: url) == before else { throw FileIssue.changed }
+        let snapshot: Snapshot
+        if url.pathExtension.lowercased() == "pdf" {
+            guard !data.isEmpty else { throw ReadError.empty }
+            snapshot = .pdf(try PassivePDF.open(data, task: task))
+        } else {
+            guard let source = String(data: data, encoding: .utf8) else { throw FileIssue.encoding }
+            let model = ReadingDocument(markdown: source)
+            if task.isCancelled { throw CancellationError() }
+            guard allowEmpty || !model.blocks.isEmpty else { throw FileIssue.emptyUpdate }
+            snapshot = .markdown(model, try MarkdownStyle.render(model, file: url, grants: grants, task: task))
+        }
+        // Parsing and image preparation can outlast another save.
+        guard try FileMonitor.Stamp(at: url) == before else { throw FileIssue.changed }
+        return snapshot
     }
 }
 
 /// Main-thread owner of one window's reading lifetime. Callbacks bind weakly
 /// to this instance, never to a path that could be reopened by another session.
 final class ReaderSession {
+    enum State: Equatable {
+        case loading, ready, empty, emptyUpdate, cancelled, failed(String)
+    }
+
     let url: URL
     private(set) var markdown: MarkdownReader?
     private(set) var pdf: PDFReader?
     private(set) var revision = 0
     private(set) var monitor: FileMonitor?
+    private(set) var state = State.loading
     private var closed = false
     private let loader = OperationQueue()
     private var load: BlockOperation?
+    private var retry: DispatchWorkItem?
+    private var progress: DispatchWorkItem?
     private var imageTask: BlockOperation?
     private var imageGrants: [String: ImageGrant] = [:]
     private var imageTargets: [String: [MarkdownStyle.Target]] = [:]
-    var canChooseImage: Bool { !closed && load == nil && !imageTargets.isEmpty }
-    var didLoad: ((Error?) -> Void)?
+    var canChooseImage: Bool { !closed && state != .loading && !imageTargets.isEmpty }
+    var didChange: ((State) -> Void)?
     #if GLANCY_BENCH
     var selections: [ImageSelection] { imageGrants.values.map(\.selection) }
     var onInvalidation: (() -> Void)?
     var interceptLoad: ((@escaping () -> Void) -> Void)?
     var measured: ((UInt64?, UInt64, UInt64) -> Void)?
+    private(set) var attempts = 0
     #endif
 
     init(url: URL) {
@@ -50,14 +71,16 @@ final class ReaderSession {
 
     func start(received: UInt64?) {
         monitor = FileMonitor(url, invalidated: { [weak self] in
-            self?.cancelLoad()
+            self?.beginLoading()
             #if GLANCY_BENCH
             self?.onInvalidation?()
             #endif
         }, changed: { [weak self] in
-            self?.reload()
+            guard let self, self.state == .loading else { return }
+            self.reload()
         })
         // Overlap file preparation with construction of the native views.
+        beginLoading()
         reload(received: received)
         if url.pathExtension.lowercased() == "pdf" {
             pdf = PDFReader()
@@ -67,23 +90,66 @@ final class ReaderSession {
     }
 
     private func cancelLoad() {
+        retry?.cancel()
+        retry = nil
         imageTask?.cancel()
         imageTask = nil
         load?.cancel()
         load = nil
     }
 
-    private func reload(received: UInt64? = nil) {
+    private func beginLoading() {
+        guard !closed else { return }
+        cancelLoad()
+        state = .loading
+        // Keep fast opens and saves free of intermediate UI. A continuous
+        // burst shares one deadline even when individual tasks are cancelled.
+        guard progress == nil else { return }
+        let item = DispatchWorkItem { [weak self] in self?.didChange?(.loading) }
+        progress = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(320), execute: item)
+    }
+
+    private func finish(_ result: State) {
+        progress?.cancel()
+        progress = nil
+        state = result
+        didChange?(result)
+    }
+
+    func cancelRefresh() {
+        guard !closed, state == .loading else { return }
+        cancelLoad()
+        finish(.cancelled)
+    }
+
+    func retryRead() {
+        guard !closed else { return }
+        if state == .emptyUpdate {
+            // This explicit action confirms an empty version, but still read
+            // the path again in case the writer has finished since the prompt.
+            beginLoading()
+            reload(showEmpty: true)
+        } else {
+            monitor?.recheck(force: true)
+        }
+    }
+
+    private func reload(received: UInt64? = nil, showEmpty: Bool = false, attempt: Int = 0) {
         guard !closed else { return }
         cancelLoad()
         let task = BlockOperation()
         load = task
+        let allowEmpty = revision == 0 || markdown?.text.model?.blocks.isEmpty == true || showEmpty
         #if GLANCY_BENCH
+        attempts += 1
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
         task.addExecutionBlock { [weak self, weak task, url, imageGrants] in
             guard let task else { return }
-            let result = autoreleasepool { Result { try Snapshot.read(url, grants: imageGrants, task: task) } }
+            let result = autoreleasepool {
+                Result { try Snapshot.read(url, grants: imageGrants, task: task, allowEmpty: allowEmpty) }
+            }
             guard !task.isCancelled else { return }
             #if GLANCY_BENCH
             let prepared = DispatchTime.now().uptimeNanoseconds
@@ -96,12 +162,13 @@ final class ReaderSession {
                 do {
                     try self.display(result.get())
                     self.revision += 1
-                    self.didLoad?(nil)
+                    let empty = self.markdown?.text.model?.blocks.isEmpty == true
+                    self.finish(empty ? .empty : .ready)
                     #if GLANCY_BENCH
-                    self.measured?(received, start, prepared)
+                    if !empty { self.measured?(received, start, prepared) }
                     #endif
                 } catch {
-                    self.didLoad?(error)
+                    self.failed(error, attempt: attempt)
                 }
             }
             DispatchQueue.main.async { [weak self] in
@@ -112,6 +179,39 @@ final class ReaderSession {
             }
         }
         loader.addOperation(task)
+    }
+
+    private func failed(_ error: Error, attempt: Int) {
+        let reason: String
+        switch error {
+        case FileIssue.changed, FileIssue.emptyUpdate, ReadError.empty:
+            // Confirm an empty update before offering it. Never replace the
+            // old document automatically, even after all retries expire.
+            let delays = [180, 400]
+            if attempt < delays.count {
+                let item = DispatchWorkItem { [weak self] in self?.reload(attempt: attempt + 1) }
+                retry = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt]), execute: item)
+                return
+            }
+            if case FileIssue.emptyUpdate = error { finish(.emptyUpdate); return }
+            reason = "文件尚未写入完成"
+        case FileIssue.encoding:
+            reason = "无法识别文本编码，仅支持 UTF-8"
+        case let error as ReadError:
+            reason = error.localizedDescription
+        case let error as POSIXError where error.code == .ENOENT || error.code == .ENOTDIR:
+            reason = revision == 0 ? "找不到文件" : "原文件已不可用"
+        case let error as CocoaError where error.code == .fileReadNoSuchFile:
+            reason = revision == 0 ? "找不到文件" : "原文件已不可用"
+        case let error as POSIXError where error.code == .EACCES || error.code == .EPERM:
+            reason = "没有读取权限"
+        case let error as CocoaError where error.code == .fileReadNoPermission:
+            reason = "没有读取权限"
+        default:
+            reason = "无法读取文件"
+        }
+        finish(.failed(reason))
     }
 
     private func display(_ snapshot: Snapshot) throws {
@@ -194,7 +294,9 @@ final class ReaderSession {
         imageGrants.removeAll()
         imageTargets.removeAll()
         monitor = nil
-        didLoad = nil
+        progress?.cancel()
+        progress = nil
+        didChange = nil
         #if GLANCY_BENCH
         onInvalidation = nil
         interceptLoad = nil

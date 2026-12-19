@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import statistics
@@ -462,6 +463,133 @@ def images(d):
     html_images(d)
 
 
+def files(d):
+    path = d.data / MD
+    original = path.read_bytes()
+    path.write_bytes(b"")
+    empty = d.launch(MD, True, event=("emptyDocument", "error"))
+    d.check("initial empty Markdown", empty["event"] == "emptyDocument"
+            and "此文件暂无内容" in empty["reason"], result=empty)
+    path.write_bytes(original)
+    d.wait("updated")
+    path.write_bytes(b"\xff")
+    error = d.wait("error")
+    d.check("invalid UTF-8 keeps previous version", "UTF-8" in error["reason"]
+            and "上次读取" in error["reason"] and d.state()["top"].startswith("阅读实验"), result=error)
+    path.write_bytes(original)
+    d.wait("updated")
+    path.rename(d.data / "moved.md")
+    missing = d.wait("error")
+    d.check("moved original", "原文件已不可用" in missing["reason"]
+            and not path.exists() and d.state()["top"].startswith("阅读实验"), result=missing)
+
+    # Let the bounded rebind attempts expire, then recover by activating
+    # the document. A read-only recheck of unchanged metadata must do no work.
+    time.sleep(7.25)
+    old = d.state()
+    (d.data / "moved.md").rename(path)
+    time.sleep(.55)
+    d.check("missing path stops polling", d.state()["attempts"] == old["attempts"]
+            and old["action"] == "重试" and old["version"] == 3, state=old)
+    d.send("recheck")
+    d.wait("updated")
+    restored = d.state()
+    d.send("recheck")
+    time.sleep(.4)
+    d.check("reactivate only if changed", restored["version"] == 4 and not restored["warning"]
+            and restored["attempts"] == d.state()["attempts"], state=restored)
+
+    # Atomic replacement with the same length and modification time.
+    pending = path.with_suffix(".pending")
+    pending.write_bytes(original.replace(b"English", b"Updated"))
+    stamp = path.stat().st_mtime_ns
+    os.utime(pending, ns=(stamp, stamp))
+    pending.replace(path)
+    d.wait("updated")
+    d.send("find", MD, "Updated")
+    match = d.state(condition=lambda s: s.get("selection") == "Updated")
+    d.check("replacement identity", match["version"] == 5 and match.get("selection") == "Updated", state=match)
+    path.write_bytes(b"intermediate\n\n" + original)
+    time.sleep(.16)
+    path.write_bytes(original)
+    saved = fingerprint(d.data)
+    d.wait("updated")
+    time.sleep(.3)
+    final = d.state()
+    d.check("subsequent burst commits only final write", final["version"] == 6
+            and final["count"] == "无匹配" and fingerprint(d.data) == saved, state=final)
+
+    path.chmod(0)
+    denied = d.wait("error")
+    failed = d.state()
+    d.check("permission lost", "没有读取权限" in denied["reason"] and "上次读取" in denied["reason"]
+            and failed["version"] == 6 and failed["action"] == "重试", state=failed)
+    path.chmod(0o644)
+    d.wait("updated")
+    d.send("find", MD, "English")
+    assert d.state(condition=lambda s: s.get("selection") == "English").get("selection") == "English"
+    path.write_bytes(b"")
+    d.wait("error")
+    blank = d.state()
+    d.check("empty update needs confirmation", blank["version"] == 7 and blank["action"] == "查看空版本"
+            and blank.get("selection") == "English", state=blank)
+    d.send("notice")
+    d.wait("emptyDocument")
+    viewed = d.state()
+    d.check("view confirmed empty version", viewed["version"] == 8 and not viewed["hits"]
+            and not viewed.get("top") and not viewed["action"], state=viewed)
+    path.write_bytes(original)
+    d.wait("updated")
+
+    d.send("holdLoad")
+    path.write_bytes(original.replace(b"English", b"Changed"))
+    loading = d.state(condition=lambda s: s["held"] and s["action"] == "取消")
+    assert loading["held"] and loading["action"] == "取消"
+    d.send("notice")
+    d.send("release")
+    cancelled = d.state()
+    d.check("cancel refresh rejects delayed result", cancelled["version"] == 9 and cancelled["hits"] == 1
+            and cancelled["action"] == "重试" and "取消" in cancelled["message"], state=cancelled)
+    d.send("notice")
+    d.wait("updated")
+    retried = d.state(condition=lambda s: s["count"] == "无匹配")
+    d.check("manual retry", retried["version"] == 10 and not retried["warning"]
+            and retried["count"] == "无匹配", state=retried)
+
+    d.send("holdOpen", MD, HOT)
+    opening = d.state(HOT, lambda s: s["held"] and s["action"] == "取消")
+    assert opening["held"] and opening["action"] == "取消"
+    d.launch(MD, event="focused")
+    closed = d.send("notice", HOT)
+    d.send("release")
+    d.check("cancel slow first read", closed["windows"] == 1 and d.state()["version"] == 10, state=closed)
+    other = d.data / HOT
+    content = other.read_bytes()
+    other.unlink()
+    d.send("openSample", MD, HOT)
+    first = d.wait("error")
+    d.check("missing on first open", "找不到文件" in first["reason"] and "上次读取" not in first["reason"]
+            and d.state(HOT)["action"] == "重试" and not other.exists(), result=first)
+    other.write_bytes(content)
+    d.wait("ready")
+    assert d.send("close", HOT)["detached"]
+    other.chmod(0)
+    d.send("openSample", MD, HOT)
+    first = d.wait("error")
+    d.check("permission denied on first open", "没有读取权限" in first["reason"]
+            and first["version"] == 0 and d.state(HOT)["action"] == "重试", result=first)
+    other.chmod(0o644)
+    d.send("notice", HOT)
+    d.wait("ready")
+    other.unlink()
+    d.wait("error")
+    closed = d.send("close", HOT)
+    time.sleep(3)
+    remaining = d.state()
+    d.check("close during missing-file retries", closed["detached"] and remaining["windows"] == 1
+            and remaining["version"] == 10 and not remaining["retained"], state=remaining)
+
+
 def navigation(d):
     def window(name):
         return {**d.state(name), **d.send("navigation", name)}
@@ -811,7 +939,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"navigation": navigation, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"files": files, "navigation": navigation, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()

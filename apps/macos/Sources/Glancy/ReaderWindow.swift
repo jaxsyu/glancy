@@ -19,6 +19,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private lazy var zoomMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     private weak var pageHint: NSTextField?
     private let count = NSTextField(labelWithString: "")
+    private lazy var textNotice = NSTextField(labelWithString: "")
     private(set) weak var opener: AppDelegate?
     private var presented = false
     var pendingHeading: String?
@@ -26,6 +27,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     #if GLANCY_BENCH
     var version: Int { session.revision }
     var countLabel: String { count.stringValue }
+    var pdfTextNotice: String { pdf == nil || textNotice.isHidden ? "" : textNotice.stringValue }
     var noticeButton: String { notice.isHidden || action.isHidden ? "" : action.title }
     func enterPage(_ value: String) {
         page.stringValue = value
@@ -124,6 +126,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             outlineButton.isEnabled = false
             pageChanged()
             pdf.changed = { [weak self] in self?.updateCount() }
+            pdf.copyFailed = { [weak self] in self?.showPageHint("无法复制所选文本") }
             NotificationCenter.default.addObserver(self, selector: #selector(pdfPageChanged),
                                                    name: .PDFViewPageChanged, object: pdf.view)
             NotificationCenter.default.addObserver(self, selector: #selector(pdfScaleChanged),
@@ -157,6 +160,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         notice.addArrangedSubview(action)
         notice.isHidden = true
         let top = NSStackView(views: [bar, notice])
+        if pdf != nil {
+            textNotice.isHidden = true
+            textNotice.textColor = .secondaryLabelColor
+            top.addArrangedSubview(textNotice)
+        }
         top.orientation = .vertical
         top.alignment = .leading
         top.spacing = 6
@@ -222,7 +230,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             message = "已取消更新，当前显示上次读取的内容"
             title = "重试"
         case .failed(let reason):
-            message = session.revision == 0 ? reason : "文件更新失败，当前显示上次读取的内容。" + reason
+            if session.revision > 0 {
+                message = "文件更新失败，当前显示上次读取的内容。" + reason
+            } else {
+                message = pdf == nil ? reason : reason + " 可从「文件」菜单用其他应用打开。"
+            }
             title = "重试"
         }
         let hidden = message.isEmpty
@@ -242,6 +254,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         }
         if state == .ready, let pdf {
             pageChanged()
+            updateCount()
             zoomMenu.isEnabled = true
             updateZoom()
             outlineButton.isEnabled = pdf.hasBookmarks
@@ -388,10 +401,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             return true
         }
         guard control === field else { return false }
-        if commandSelector == #selector(NSResponder.cancelOperation(_:)), let markdown {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             field.stringValue = ""
             find("")
-            window?.makeFirstResponder(markdown.text)
+            window?.makeFirstResponder(markdown?.text ?? pdf?.view)
             return true
         }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
@@ -417,9 +430,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             else if md.current < 0 { count.stringValue = "共 \(total) 处" }
             else { count.stringValue = "\(md.current + 1) / \(total)" }
         } else if let pdf {
-            if pdf.query.isEmpty { count.stringValue = "" }
-            else if pdf.current < 0 && !pdf.hits.isEmpty { count.stringValue = "共 \(pdf.hits.count) 处" }
-            else { count.stringValue = "\(pdf.current + 1) / \(pdf.hits.count)" }
+            var message = ""
+            var value = ""
+            if pdf.view.document?.allowsCopying == false {
+                message = "此 PDF 限制复制，无法查找或复制文本。"
+            } else if !pdf.query.isEmpty, pdf.view.document != nil {
+                if pdf.searching && pdf.hits.isEmpty { value = "查找中…" }
+                else if !pdf.hits.isEmpty {
+                    value = pdf.current < 0 ? "共 \(pdf.hits.count) 处" : "\(pdf.current + 1) / \(pdf.hits.count)"
+                } else if pdf.textLayer == .empty { message = "此文档没有可搜索的文本" }
+                else if pdf.textLayer == .failed { message = "文本提取失败，可继续阅读页面。" }
+                else { value = "无匹配" }
+            }
+            count.stringValue = value
+            if textNotice.stringValue != message {
+                textNotice.stringValue = message
+                textNotice.isHidden = message.isEmpty
+            }
         }
     }
 }

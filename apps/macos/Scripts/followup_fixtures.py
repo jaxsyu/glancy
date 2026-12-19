@@ -1,5 +1,6 @@
-"""Small synthetic PDF matrix with the same text layer in each case."""
+"""Synthetic PDFs for passive reading, navigation, text and permissions."""
 from pathlib import Path
+import subprocess
 import sys
 import zlib
 
@@ -11,7 +12,7 @@ def stream(data, attributes=b""):
             + data + b"\nendstream")
 
 
-def raster():
+def raster(scale=1):
     # A deliberately image-only line reading SCAN 314. No hidden text or OCR.
     glyphs = {
         "S": "1111 1000 1111 0001 1111", "C": "1111 1000 1000 1000 1111",
@@ -19,14 +20,16 @@ def raster():
         " ": "0000 0000 0000 0000 0000", "3": "1111 0001 0111 0001 1111",
         "1": "0010 0110 0010 0010 0111", "4": "1001 1001 1111 0001 0001",
     }
-    pixels = bytes(16 if bit == "1" else 243 for row in range(5) for char in "SCAN 314"
-                   for bit in glyphs[char].split()[row] + "0")
-    return stream(zlib.compress(pixels), b"/Type /XObject /Subtype /Image /Width 40 /Height 5 "
-                  b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")
+    pixels = bytes(16 if bit == "1" else 243 for row in range(5) for _ in range(scale) for char in "SCAN 314"
+                   for bit in glyphs[char].split()[row] + "0" for _ in range(scale))
+    size = b"/Width %d /Height %d" % (40 * scale, 5 * scale)
+    return stream(zlib.compress(pixels), b"/Type /XObject /Subtype /Image " + size +
+                  b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")
 
 
 def pdf(kind):
     catalog = b""
+    mapping = b""
     annotations = b""
     images = b""
     extra = []
@@ -51,14 +54,50 @@ def pdf(kind):
                  b"/Rect [60 490 260 520] /P 3 0 R /F 4 >>"]
     elif kind == "action":
         catalog = b"/OpenAction << /S /Named /N /FirstPage >>"
+    elif kind == "unreadable":
+        # Visible glyphs with only replacement characters in the Unicode map.
+        mapping = b"/ToUnicode 6 0 R"
+        page = b"BT /F1 24 Tf 60 620 Td (AAAAAAAAAAAA) Tj ET"
+        extra = [stream(b"""/CIDInit /ProcSet findresource begin
+12 dict begin begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Glancy def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfchar <41> <FFFD> endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end""")]
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R " + catalog + b" >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
         b"/Resources << /Font << /F1 4 0 R >> " + images + b" >> " + annotations + b" >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(page), *extra,
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " + mapping + b">>", stream(page), *extra,
     ]
     return assemble(objects)
+
+
+def scanned(text_after=False):
+    image = b"q 200 0 0 25 60 620 cm /Scan Do Q\nq 200 0 0 25 300 620 cm /Scan Do Q"
+    text = b"BT /F1 24 Tf 60 620 Td (Budget 72846) Tj ET"
+    return assemble([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+        b"/Resources << /XObject << /Scan 7 0 R >> >> >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R "
+        b"/Resources << /XObject << /Scan 7 0 R >> /Font << /F1 8 0 R >> >> >>",
+        stream(image), stream(text if text_after else image), raster(scale=8),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ])
+
+
+def create_text_pdfs(folder):
+    (folder / "scan.pdf").write_bytes(scanned())
+    (folder / "scan-first.pdf").write_bytes(scanned(text_after=True))
+    (folder / "unreadable.pdf").write_bytes(pdf("unreadable"))
+    (folder / "damaged.pdf").write_bytes(pdf("text")[:64])
+    (folder / "unknown.pdf").write_bytes(b"Not a PDF")
+    subprocess.run(["swift", "-module-cache-path", str(ROOT / ".build/modules"),
+                    str(ROOT / "Tests/PDFChecks/Permissions.swift"), str(folder.resolve())], check=True)
 
 
 def bookmarks(short=False):
@@ -162,3 +201,4 @@ if __name__ == "__main__":
     base = Path(sys.argv[1])
     base.mkdir(parents=True, exist_ok=False)
     create(base)
+    create_text_pdfs(base)

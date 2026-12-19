@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now
-from followup_fixtures import create
+from followup_fixtures import create, create_text_pdfs
 
 
 def hot(d):
@@ -1295,11 +1295,116 @@ def session_events(d):
     pdf_zoom(d, system_open=True)
 
 
+def pdf_text(d):
+    create_text_pdfs(d.data)
+    name = "scan-first.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    d.launch(name, True)
+
+    def finished():
+        state = d.state(name, lambda s: not s["finding"])
+        assert not state["finding"], state
+        return state
+
+    def replace(data):
+        update = path.with_suffix(".pending")
+        update.write_bytes(data)
+        update.replace(path)
+        d.wait("updated")
+        return finished()
+
+    initial = d.state(name)
+    d.check("PDF lazy text check", initial["page"] == 1 and not initial["checkedText"])
+    d.send("focus", name)
+    started = d.send("find", name, "absent")
+    missed = finished()
+    d.check("PDF miss after scanned cover", started["count"] == "查找中…" and missed["count"] == "无匹配"
+            and missed["checkedText"] and not missed["textNotice"] and missed["focused"], state=missed)
+    d.send("find", name, "bUdGeT")
+    hit = finished()
+    copied = d.send("copySelection", name)
+    d.check("PDF text after scanned cover", hit["count"] == "1 / 1" and hit["page"] == 2
+            and hit["selection"] == "Budget" and copied["copy"] == "Budget" and copied["plain"],
+            state=hit, copied=copied)
+    d.send("replayPDF", name)
+    d.send("zoom", name)
+    scan = replace((d.data / "scan.pdf").read_bytes())
+    d.send("release", name)
+    late = finished()
+    d.check("PDF scan after refresh", scan["textNotice"] == "此文档没有可搜索的文本"
+            and scan["page"] == 2 and scan["zoomMode"] == "manual" and not scan["hits"]
+            and not late["selection"] and late["textNotice"] == scan["textNotice"], state=late)
+    d.send("turnPage", name, "previous")
+    d.send("zoomOut", name)
+    d.send("find", name, "314")
+    first = finished()
+    d.check("PDF scan remains readable", first["page"] == 1 and first["zoom"] < scan["zoom"]
+            and first["textNotice"] == scan["textNotice"] and not first["hits"]
+            and d.send("copySelection", name)["copy"] == "unchanged", state=first)
+    failed = replace((d.data / "unreadable.pdf").read_bytes())
+    d.check("PDF unreadable Unicode mapping", "文本提取失败" in failed["textNotice"]
+            and not failed["hits"] and failed["pages"] == 1, state=failed)
+    d.send("copy", name, "\ufffd")
+    d.check("PDF invalid selection preserves pasteboard", d.send("copySelection", name)["copy"] == "unchanged"
+            and "无法复制" in d.state(name)["controls"]["hint"])
+    restricted = replace((d.data / "restricted.pdf").read_bytes())
+    d.send("find", name, "Budget")
+    denied = finished()
+    d.check("PDF restricted read only", not restricted["allowsCopy"] and "限制复制" in denied["textNotice"]
+            and not denied["hits"] and not denied["checkedText"] and not denied["selection"]
+            and d.send("copySelection", name)["copy"] == "unchanged", state=denied)
+    restored = replace(original)
+    d.check("PDF permissions reset on refresh", restored["allowsCopy"] and not restored["textNotice"]
+            and restored["count"] == "共 1 处" and restored["page"] == 1, state=restored)
+    d.send("next", name)
+    d.send("focus", name)
+    d.send("escape", name)
+    exited = d.state(name, lambda s: not s["focused"])
+    d.check("PDF exit restores focus", exited["bodyFocused"] and not exited["focused"]
+            and not exited["count"] and not exited["hits"] and not exited["selection"]
+            and exited["page"] == 2, state=exited)
+    d.send("openSample", name, PDF)
+    assert d.wait("ready")["file"] == PDF
+    d.send("find", PDF, "维护成本")
+    assert d.state(PDF, lambda s: s["selection"] == "维护成本")["page"] == 42
+    d.send("find", name, "nothing")
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF text release", closed["detached"] and not released["retained"], state=released)
+
+    for file, reason in [("locked.pdf", "加密"), ("damaged.pdf", "损坏"), ("unknown.pdf", "暂不支持")]:
+        error = d.launch(file, event="error")
+        state = d.state(file)
+        d.check("PDF " + file, reason in error["reason"] and "其他应用" in error["reason"]
+                and not state["version"] and state["action"] == "重试" and not state["handoffs"], state=state)
+        if file == "locked.pdf":
+            d.send("handoff", file)
+            assert d.state(file, lambda s: s["sheet"])["sheet"]
+            sheet = d.send("dismiss", file)
+            d.check("PDF cancel external open", file in sheet["labels"] and not d.state(file)["handoffs"], sheet=sheet)
+        if file == "damaged.pdf":
+            d.send("notice", file)
+            d.check("PDF retry damaged", reason in d.wait("error")["reason"])
+            (d.data / file).write_bytes(original)
+            d.wait("ready")
+            recovered = d.state(file)
+            d.check("PDF repair", recovered["version"] == 1 and recovered["pages"] == 2
+                    and not recovered["warning"], state=recovered)
+        d.send("close", file)
+    other = d.state(PDF)
+    d.check("PDF errors isolated", other["page"] == 42 and other["selection"] == "维护成本"
+            and other["count"] == "1 / 1" and not other["warning"] and other["windows"] == 1, state=other)
+    d.stop()
+
+
 def pdf_range(d):
     pdf_refresh(d)
     create(d.data)
     pdf_navigation(d)
     pdf_zoom(d)
+    pdf_text(d)
     d.trace = True
     for kind in ("text", "mixed", "highlight", "form", "action"):
         name = f"{kind}.pdf"
@@ -1308,6 +1413,9 @@ def pdf_range(d):
         d.record("open", kind=kind, sha256=hashlib.sha256((d.data/name).read_bytes()).hexdigest(), **result)
         if protected:
             d.check(kind, "主动内容" in result["reason"] and result["version"] == 0)
+            reason = "表单" if kind == "form" else "文档动作"
+            d.check(kind + " explanation", reason in result["reason"] and "其他应用" in result["reason"]
+                    and not d.state(name)["handoffs"])
             d.send("snapshot", name)
             snapshot, = d.tmp.glob("check-*.png")
             snapshot.rename(d.tmp / f"{kind}-blocked.png")

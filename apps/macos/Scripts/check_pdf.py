@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from followup_fixtures import ROOT, create_pdfs
+from followup_fixtures import ROOT, create_pdfs, create_text_pdfs
 
 tests = ROOT / "out/tests"
 tests.mkdir(parents=True, exist_ok=True)
@@ -13,4 +13,5 @@ with tempfile.TemporaryDirectory(prefix="pdf-", dir=tests) as tmp:
                     ".build/modules", "Sources/Glancy/PDFReader.swift",
                     "Tests/PDFChecks/main.swift", "-o", binary], cwd=ROOT, check=True)
     create_pdfs(Path(tmp))
+    create_text_pdfs(Path(tmp))
     subprocess.run([binary, tmp], check=True)

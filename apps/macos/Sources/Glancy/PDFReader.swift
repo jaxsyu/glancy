@@ -2,10 +2,13 @@ import AppKit
 import PDFKit
 
 enum ReadError: LocalizedError {
-    case invalid, active, empty
+    case invalid, empty, locked, damaged, unsupported, active(String)
     var errorDescription: String? {
         switch self {
-        case .active: return "文档包含主动内容，已停止打开。"
+        case .locked: return "PDF 已加密，需要密码才能打开。"
+        case .damaged: return "PDF 结构损坏或文件不完整。"
+        case .unsupported: return "无法识别或暂不支持此 PDF 格式。"
+        case .active(let reason): return "PDF 含\(reason)，为防止执行主动内容，已停止打开。"
         case .invalid: return "无法读取文档，请检查文件格式和权限。"
         case .empty: return "文件暂时为空，等待更新。"
         }
@@ -16,24 +19,33 @@ enum ReadError: LocalizedError {
 /// scripts or open actions, and detach interactive annotations in memory.
 enum PassivePDF {
     static func open(_ data: Data, task: Operation? = nil) throws -> PDFDocument {
-        guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source),
-              let root = pdf.catalog, pdf.isUnlocked, pdf.numberOfPages > 0 else { throw ReadError.invalid }
+        guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source) else {
+            if data.starts(with: "%PDF-".utf8), data.range(of: Data("%%EOF".utf8), options: .backwards) == nil {
+                throw ReadError.damaged
+            }
+            throw ReadError.unsupported
+        }
+        if pdf.isEncrypted && !pdf.isUnlocked { throw ReadError.locked }
+        guard pdf.isUnlocked, let root = pdf.catalog, pdf.numberOfPages > 0 else { throw ReadError.unsupported }
         func contains(_ dict: CGPDFDictionaryRef, _ keys: [String]) -> Bool {
             keys.contains { CGPDFDictionaryGetObject(dict, $0, nil) }
         }
         var names: CGPDFDictionaryRef?
-        if contains(root, ["AA", "OpenAction", "AcroForm"]) { throw ReadError.active }
+        if contains(root, ["AcroForm"]) { throw ReadError.active("表单") }
+        if contains(root, ["AA", "OpenAction"]) { throw ReadError.active("文档动作") }
         if CGPDFDictionaryGetDictionary(root, "Names", &names), let names,
-           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active }
+           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active("脚本或嵌入文件") }
         for n in 1...pdf.numberOfPages {
             if task?.isCancelled == true { throw CancellationError() }
-            guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.invalid }
-            if contains(dict, ["AA"]) { throw ReadError.active }
+            guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.damaged }
+            if contains(dict, ["AA"]) { throw ReadError.active("页面动作") }
         }
-        guard let result = PDFDocument(data: data), !result.isLocked, result.pageCount > 0 else { throw ReadError.invalid }
+        guard let result = PDFDocument(data: data) else { throw ReadError.unsupported }
+        if result.isLocked { throw ReadError.locked }
+        guard result.pageCount > 0 else { throw ReadError.unsupported }
         for i in 0..<result.pageCount {
             if task?.isCancelled == true { throw CancellationError() }
-            guard let page = result.page(at: i) else { throw ReadError.invalid }
+            guard let page = result.page(at: i) else { throw ReadError.damaged }
             for annotation in page.annotations {
                 let highlight = staticHighlight(annotation)
                 page.removeAnnotation(annotation)
@@ -79,14 +91,42 @@ final class PassiveView: PDFView {
     }
 
     func writePlainText(to pasteboard: NSPasteboard) {
-        guard document?.allowsCopying == true, let string = currentSelection?.string else { return }
+        guard let document, document.allowsCopying, let selection = currentSelection,
+              selection.pages.first?.document === document else { return }
+        guard let string = selection.string, PDFReader.TextLayer.classify(string) != .failed else {
+            reader?.copyFailed?()
+            return
+        }
         pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
+        if !pasteboard.setString(string, forType: .string) { reader?.copyFailed?() }
     }
 }
 
 final class PDFReader {
     enum ZoomMode: Int { case width, page, manual }
+
+    enum TextLayer {
+        case available, empty, failed
+
+        static func inspect(_ page: PDFPage?) -> TextLayer {
+            guard let page else { return .failed }
+            guard page.numberOfCharacters > 0 else { return .empty }
+            guard let text = page.string else { return .failed }
+            return classify(text)
+        }
+
+        static func classify(_ text: String) -> TextLayer {
+            guard !text.isEmpty else { return .failed }
+            var result = TextLayer.empty
+            for scalar in text.unicodeScalars where !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if scalar != "\u{FFFD}", scalar != "\u{FFFF}", !CharacterSet.controlCharacters.contains(scalar) {
+                    return .available
+                }
+                result = .failed
+            }
+            return result
+        }
+    }
 
     // PDFKit supplies a selection but no request ID. Give every search its
     // own callback target, including consecutive searches for the same word.
@@ -94,6 +134,7 @@ final class PDFReader {
         weak var reader: PDFReader?
         let query: String
         var navigateToFirst: Bool
+        var running = false
 
         init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
@@ -102,10 +143,12 @@ final class PDFReader {
         }
 
         func didMatchString(_ instance: PDFSelection) {
-            guard let reader, reader.search === self,
+            guard running, let reader, reader.search === self,
                   let document = reader.view.document,
                   instance.pages.first?.document === document,
-                  instance.string?.caseInsensitiveCompare(query) == .orderedSame else { return }
+                  let text = instance.string, text.caseInsensitiveCompare(query) == .orderedSame,
+                  TextLayer.classify(text) != .failed else { return }
+            reader.textLayer = .available
             reader.hits.append(instance)
             if reader.hits.count == 1 {
                 if navigateToFirst {
@@ -118,6 +161,29 @@ final class PDFReader {
             }
             reader.changed?()
         }
+
+        func documentDidEndDocumentFind(_ notification: Notification) {
+            guard running, let reader, reader.search === self,
+                  let document = notification.object as? PDFDocument,
+                  reader.view.document === document, !document.isFinding else { return }
+            finish(at: 0)
+        }
+
+        // Image-only pages may have no page-find notification. Check only
+        // after a miss, yielding between pages and keeping no extracted text.
+        private func finish(at index: Int) {
+            guard running, let reader, reader.search === self, let document = reader.view.document else { return }
+            if reader.textLayer == nil {
+                let layer = TextLayer.inspect(document.page(at: index))
+                if layer == .empty, index + 1 < document.pageCount {
+                    DispatchQueue.main.async { [weak self] in self?.finish(at: index + 1) }
+                    return
+                }
+                reader.textLayer = layer
+            }
+            running = false
+            reader.changed?()
+        }
     }
 
     let view = PassiveView()
@@ -127,8 +193,11 @@ final class PDFReader {
     private(set) var current = -1
     private(set) var shortened = false
     private var search: Search?
+    private(set) var textLayer: TextLayer?
+    var searching: Bool { search?.running == true }
     var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
+    var copyFailed: (() -> Void)?
 
     init() {
         view.displayMode = .singlePageContinuous
@@ -147,6 +216,7 @@ final class PDFReader {
         let oldRotation = view.currentPage?.rotation
         shortened = previous > pdf.pageCount
         cancelSearch()
+        textLayer = nil
         guard let page = pdf.page(at: min(max(previous, 1), pdf.pageCount) - 1) else { return }
         adjusting = true
         view.document = pdf
@@ -396,6 +466,7 @@ final class PDFReader {
     func unload() {
         view.reader = nil
         changed = nil
+        copyFailed = nil
         cancelSearch()
         view.document = nil
     }
@@ -405,8 +476,11 @@ final class PDFReader {
         if !string.isEmpty {
             let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
             search = request
-            view.document?.delegate = request
-            view.document?.beginFindString(string, withOptions: .caseInsensitive)
+            if let document = view.document, document.allowsCopying, textLayer != .empty {
+                request.running = true
+                document.delegate = request
+                document.beginFindString(string, withOptions: .caseInsensitive)
+            }
         }
         changed?()
     }

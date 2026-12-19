@@ -257,6 +257,7 @@ final class Probe {
         case "find":
             r.field.stringValue = arg
             r.find(arg)
+            if pdf != nil { result["count"] = r.countLabel }
         case "rapid":
             for word in ["记录", "Notes", "Station", arg] { r.field.stringValue = word; r.find(word) }
         case "hold":
@@ -434,7 +435,8 @@ final class Probe {
                     md.text.writePlainText(to: pasteboard)
                 }
             }
-            if let pdf, let page = pdf.view.currentPage, let text = page.string as NSString? {
+            if let pdf, pdf.view.document?.allowsCopying == true,
+               let page = pdf.view.currentPage, let text = page.string as NSString? {
                 let range = text.range(of: arg)
                 if range.location != NSNotFound {
                     pdf.view.currentSelection = page.selection(for: range)
@@ -442,6 +444,15 @@ final class Probe {
                 }
             }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "copySelection":
+            pasteboard.clearContents()
+            pasteboard.setString("unchanged", forType: .string)
+            pdf?.view.writePlainText(to: pasteboard)
+            result["copy"] = pasteboard.string(forType: .string) ?? ""
+            // AppKit also publishes the legacy alias of public.utf8-plain-text.
+            result["plain"] = pasteboard.types?.allSatisfy {
+                $0 == .string || $0.rawValue == "NSStringPboardType"
+            } == true && pasteboard.types?.contains(.string) == true
         case "trackImages":
             for selection in r.session.selections { closedObjects.add(selection) }
             func track(_ item: Illustration) {
@@ -477,6 +488,7 @@ final class Probe {
             result["action"] = r.noticeButton
             result["attempts"] = r.session.attempts
             result["window"] = r.window?.windowNumber
+            result["sheet"] = r.window?.attachedSheet != nil
             if let md, let doc = md.text.model {
                 result["beforeTK2"] = md.initialTextKit2
                 result["afterTK2"] = md.text.textLayoutManager != nil
@@ -512,7 +524,6 @@ final class Probe {
                 }
                 result["picture"] = pictures
                 result["imageReasons"] = reasons
-                result["sheet"] = r.window?.attachedSheet != nil
                 if md.hits.indices.contains(md.current) {
                     let hit = md.hits[md.current]
                     let block = doc.blocks[hit.block]
@@ -535,6 +546,10 @@ final class Probe {
             }
             if let pdf {
                 result["page"] = pdf.pageNumber
+                result["textNotice"] = r.pdfTextNotice
+                result["bodyFocused"] = r.window?.firstResponder === pdf.view
+                result["allowsCopy"] = pdf.view.document?.allowsCopying
+                result["checkedText"] = pdf.textLayer != nil
                 result["controls"] = r.pageControls
                 result["zoomMode"] = String(describing: pdf.zoomMode)
                 if let page = pdf.view.currentPage {
@@ -549,9 +564,9 @@ final class Probe {
                     }
                 }
                 result["pages"] = pdf.view.document?.pageCount
-                result["finding"] = pdf.view.document?.isFinding
+                result["finding"] = pdf.searching || pdf.view.document?.isFinding == true
                 result["zoom"] = pdf.view.scaleFactor
-                result["selection"] = pdf.view.currentSelection?.string ?? ""
+                result["selection"] = pdf.view.document?.allowsCopying == true ? pdf.view.currentSelection?.string ?? "" : ""
                 result["hits"] = pdf.hits.count
             }
         default: break

@@ -1169,10 +1169,137 @@ def pdf_navigation(d):
     d.stop()
 
 
+def pdf_zoom(d, system_open=False):
+    name = "sizes.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    # Width and height after rotation, independent of PDFKit's fitted scale.
+    sizes = [(600, 900, 0), (1000, 460, 0), (800, 480, 90), (360, 540, 0), (420, 720, 270)]
+    d.launch(name, True)
+
+    def check(label, page, mode, scale=None, width=None):
+        state = d.state(name, lambda s: s["page"] == page and s["zoomMode"] == mode
+                        and (width is None or abs(s["area"][0] - width) < 1))
+        x, y, w, h = state["pageRect"]
+        vw, vh = state["area"]
+        pw, ph, rotation = sizes[page - 1]
+        valid = (state["page"] == page and state["controls"]["input"] == str(page)
+                 and state["zoomMode"] == mode and state["rotation"] == rotation
+                 and abs(w / pw - state["zoom"]) < .001 and abs(h / ph - state["zoom"]) < .001
+                 and (width is None or abs(vw - width) < 1))
+        if mode == "manual":
+            valid &= x < vw and x + w > 0 and y < vh and y + h > 0
+            if scale is not None:
+                valid &= abs(scale - state["zoom"]) < .0001
+        else:
+            valid &= x >= -1 and x + w <= vw + 1 and y < vh and y + h > 0
+            if mode == "page":
+                valid &= y >= -1 and y + h <= vh + 1 and max(w / vw, h / vh) > .96
+            else:
+                valid &= w / vw > .96
+        d.check(label, valid, state=state)
+        return state["zoom"]
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    check("PDF default width", 1, "width")
+    d.send("nativeNext", name)
+    check("PDF native next refits", 2, "width")
+    for page in (3, 4, 5):
+        d.send("turnPage", name, "next")
+        check(f"PDF width sheet {page}", page, "width")
+    d.send("fitPage", name)
+    check("PDF fit rotated portrait", 5, "page")
+    for page in (4, 3, 2, 1):
+        d.send("enterPage", name, page)
+        check(f"PDF whole sheet {page}", page, "page")
+    d.send("heading", name, "Landscape")
+    check("PDF fit bookmarked sheet", 2, "page")
+    for size in ("540x710", "900x400", "860x710"):
+        d.send("size", name, size)
+        check("PDF fit " + size, 2, "page", width=int(size.split("x")[0]))
+    d.send("find", name, "Sheet 3")
+    found = d.state(name, lambda s: s.get("matchVisible") and not s["finding"])
+    d.check("PDF rotated hit visible", found.get("matchVisible") and found["selection"] == "Sheet 3", state=found)
+    check("PDF fit search result", 3, "page")
+    replace(original)
+    d.wait("updated")
+    check("PDF retain fit on refresh", 3, "page")
+    d.send("find", name, "Sheet 4")
+    assert d.state(name, lambda s: s.get("matchVisible") and s["page"] == 4).get("matchVisible")
+    d.send("fitWidth", name)
+    check("PDF fit width on selected hit", 4, "width")
+    d.check("PDF visible hit after zoom", d.state(name).get("matchVisible"))
+    d.send("enterPage", name, 3)
+    d.send("size", name, "540x610")
+    width = check("PDF narrow width", 3, "width", width=540)
+    d.send("zoom", name)
+    enlarged = check("PDF zoom in", 3, "manual")
+    d.send("size", name, "980x670")
+    check("PDF retain manual on resize", 3, "manual", enlarged, 980)
+    d.send("zoomOut", name)
+    smaller = check("PDF zoom out", 3, "manual")
+    d.check("PDF manual direction", enlarged > width and smaller < enlarged)
+    d.send("enterPage", name, 4)
+    check("PDF retain manual on jump", 4, "manual", smaller)
+    replace(b"invalid")
+    d.wait("error")
+    check("PDF retain manual on failure", 4, "manual", smaller)
+    replace(original)
+    d.wait("updated")
+    check("PDF retain manual on recovery", 4, "manual", smaller)
+    if system_open:
+        d.launch(PDF)
+    else:
+        d.send("openSample", name, PDF)
+        assert d.wait("ready")["file"] == PDF
+    d.send("fitPage", PDF)
+    other = d.state(PDF)
+    d.send("heading", name, "Landscape")
+    check("PDF independent manual bookmark", 2, "manual", smaller)
+    d.send("fitWidth", name)
+    check("PDF resume width", 2, "width")
+    d.send("holdLoad", name)
+    replace((d.data / "short.pdf").read_bytes())
+    assert d.state(name, lambda s: s["held"])["held"]
+    d.send("enterPage", name, 5)
+    d.send("fitPage", name)
+    d.send("release", name)
+    d.wait("updated")
+    short = d.state(name)
+    x, y, w, h = short["pageRect"]
+    vw, vh = short["area"]
+    d.check("PDF refit new geometry after shrink", short["page"] == short["pages"] == 2
+            and short["zoomMode"] == "page" and x >= -1 and y >= -1 and x+w <= vw+1 and y+h <= vh+1
+            and h > vh * .96 and abs(w/h - 612/1200) < .001, state=short)
+    after = d.state(PDF)
+    d.check("PDF independent fit window", other["zoomMode"] == after["zoomMode"] == "page"
+            and other["zoom"] == after["zoom"] and after["page"] == 1, state=after)
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF release after zoom and refit", closed["detached"] and not released["retained"], state=released)
+    if system_open and released["retained"]:
+        time.sleep(30)
+        d.record("PDF extended observation", state=d.state(PDF))
+    d.stop()
+
+
+def session_events(d):
+    session(d, system_open=True)
+    d.stop()
+    create(d.data)
+    pdf_zoom(d, system_open=True)
+
+
 def pdf_range(d):
     pdf_refresh(d)
     create(d.data)
     pdf_navigation(d)
+    pdf_zoom(d)
     d.trace = True
     for kind in ("text", "mixed", "highlight", "form", "action"):
         name = f"{kind}.pdf"
@@ -1205,7 +1332,7 @@ def pdf_range(d):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
-              "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
+              "session": session, "session-events": session_events, "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:

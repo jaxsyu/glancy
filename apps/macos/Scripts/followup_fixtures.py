@@ -101,6 +101,31 @@ def bookmarks(short=False):
     return assemble(objects)
 
 
+def sizes():
+    # Distinct corners and inset frames expose cropping and orientation errors.
+    pages = [(600, 900, 0), (1000, 460, 0), (480, 800, 90), (360, 540, 0), (720, 420, 270)]
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(len(pages)))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /Outlines 14 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, (w, h, rotation) in enumerate(pages):
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Rotate {rotation} "
+                       f"/Contents {5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>".encode())
+        content = (f"0.1 0.45 0.5 RG 3 w 6 6 {w-12} {h-12} re S\n"
+                   f"0.9 0.3 0.1 rg 12 {h-36} 24 24 re f 0.1 0.3 0.7 rg {w-36} 12 24 24 re f\n"
+                   f"0 g BT /F1 18 Tf 44 {h-60} Td (Sheet {i+1} - {w} x {h} - Rotation {rotation}) Tj ET\n")
+        content += "\n".join(f"BT /F1 13 Tf 44 {y} Td (Reading the original page at line {j}) Tj ET"
+                             for j, y in enumerate(range(h-110, 40, -42), 1))
+        objects.append(stream(content.encode()))
+    objects.extend([
+        b"<< /Type /Outlines /First 15 0 R /Last 15 0 R /Count 1 >>",
+        b"<< /Parent 14 0 R /Title (Landscape) /Dest [6 0 R /Fit] >>",
+    ])
+    return assemble(objects)
+
+
 def assemble(objects):
     output = b"%PDF-1.4\n"
     offsets = []
@@ -116,6 +141,7 @@ def assemble(objects):
 
 
 def create_pdfs(folder):
+    (folder / "sizes.pdf").write_bytes(sizes())
     (folder / "bookmarks.pdf").write_bytes(bookmarks())
     (folder / "short.pdf").write_bytes(bookmarks(short=True))
     for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional"):

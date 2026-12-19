@@ -381,6 +381,11 @@ final class Probe {
             if let w = r.window, let width = Double(arg) {
                 w.setContentSize(NSSize(width: width, height: w.contentView!.bounds.height))
             }
+        case "size":
+            let dimensions = arg.split(separator: "x").compactMap { Double($0) }
+            if dimensions.count == 2 {
+                r.window?.setContentSize(NSSize(width: dimensions[0], height: dimensions[1]))
+            }
         case "scrollLeft":
             if let md, md.hits.indices.contains(md.current),
                let block = md.text.model?.blocks[md.hits[md.current].block] {
@@ -414,6 +419,10 @@ final class Probe {
             }
         case "jump": pdf?.jump(Int(arg) ?? 0)
         case "zoom": r.enlarge()
+        case "zoomOut": r.shrink()
+        case "fitWidth": r.selectZoom(.width)
+        case "fitPage": r.selectZoom(.page)
+        case "nativeNext": pdf?.view.goToNextPage(nil)
         case "copy":
             pasteboard.clearContents()
             if let md, let doc = md.text.model {
@@ -527,8 +536,17 @@ final class Probe {
             if let pdf {
                 result["page"] = pdf.pageNumber
                 result["controls"] = r.pageControls
+                result["zoomMode"] = String(describing: pdf.zoomMode)
                 if let page = pdf.view.currentPage {
                     result["pageTop"] = pdf.view.convert(pdf.view.bounds, to: page).maxY
+                    let rect = pdf.view.convert(page.bounds(for: pdf.view.displayBox), from: page)
+                    let area = pdf.viewport
+                    result["pageRect"] = [rect.minX - area.minX, rect.minY - area.minY, rect.width, rect.height]
+                    result["area"] = [area.width, area.height]
+                    result["rotation"] = page.rotation
+                    if let selection = pdf.view.currentSelection, selection.pages.contains(page) {
+                        result["matchVisible"] = area.intersects(pdf.view.convert(selection.bounds(for: page), from: page))
+                    }
                 }
                 result["pages"] = pdf.view.document?.pageCount
                 result["finding"] = pdf.view.document?.isFinding

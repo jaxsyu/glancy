@@ -16,6 +16,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private lazy var outlineButton = button("list.bullet", "目录", #selector(showOutline(_:)))
     private lazy var previousPage = button("chevron.left", "上一页", #selector(turnPageButton(_:)))
     private lazy var nextPage = button("chevron.right", "下一页", #selector(turnPageButton(_:)))
+    private lazy var zoomMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     private weak var pageHint: NSTextField?
     private let count = NSTextField(labelWithString: "")
     private(set) weak var opener: AppDelegate?
@@ -36,6 +37,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         page.currentEditor()?.insertTab(nil)
     }
     func turnPage(_ forward: Bool) { (forward ? nextPage : previousPage).performClick(nil) }
+    func selectZoom(_ mode: PDFReader.ZoomMode) {
+        zoomMenu.selectItem(at: mode.rawValue)
+        zoomMenu.sendAction(zoomMenu.action, to: zoomMenu.target)
+    }
     var pageControls: [String: Any] {
         ["input": page.stringValue, "total": pages.stringValue, "hint": pageHint?.stringValue ?? "",
          "previous": previousPage.isEnabled, "next": nextPage.isEnabled,
@@ -89,7 +94,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private func installControls(_ window: NSWindow) {
         guard let root = window.contentView, let reader: NSView = markdown?.view ?? pdf?.view else { return }
         let bar = NSStackView()
-        bar.spacing = 6
+        bar.spacing = pdf == nil ? 6 : 4
         bar.orientation = .horizontal
         markdown?.changed = { [weak self] in self?.updateCount() }
         bar.addArrangedSubview(outlineButton)
@@ -106,12 +111,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             bar.addArrangedSubview(pages)
             bar.addArrangedSubview(nextPage)
             bar.addArrangedSubview(button("minus.magnifyingglass", "缩小", #selector(shrink)))
+            zoomMenu.addItems(withTitles: ["适合宽度", "适合页面", "手动"])
+            zoomMenu.target = self
+            zoomMenu.action = #selector(selectZoomMode)
+            zoomMenu.toolTip = "PDF 缩放模式"
+            zoomMenu.setAccessibilityLabel("PDF 缩放模式")
+            zoomMenu.controlSize = .small
+            zoomMenu.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            zoomMenu.isEnabled = false
+            bar.addArrangedSubview(zoomMenu)
             bar.addArrangedSubview(button("plus.magnifyingglass", "放大", #selector(enlarge)))
             outlineButton.isEnabled = false
             pageChanged()
             pdf.changed = { [weak self] in self?.updateCount() }
-            NotificationCenter.default.addObserver(self, selector: #selector(pageChanged),
+            NotificationCenter.default.addObserver(self, selector: #selector(pdfPageChanged),
                                                    name: .PDFViewPageChanged, object: pdf.view)
+            NotificationCenter.default.addObserver(self, selector: #selector(pdfScaleChanged),
+                                                   name: .PDFViewScaleChanged, object: pdf.view)
         }
         let spacer = NSView()
         bar.addArrangedSubview(spacer)
@@ -121,7 +137,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         field.placeholderString = "查找"
         field.delegate = self
         let searchWidth = field.widthAnchor.constraint(equalToConstant: 174)
-        searchWidth.priority = .defaultHigh
+        if pdf != nil {
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            searchWidth.priority = .init(500)
+        } else {
+            searchWidth.priority = .defaultHigh
+        }
         searchWidth.isActive = true
         field.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         bar.addArrangedSubview(field)
@@ -221,6 +242,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         }
         if state == .ready, let pdf {
             pageChanged()
+            zoomMenu.isEnabled = true
+            updateZoom()
             outlineButton.isEnabled = pdf.hasBookmarks
             outlineButton.toolTip = outlineButton.isEnabled ? "书签目录" : "此 PDF 没有内嵌书签"
             showPageHint(pdf.shortened ? "页数已减少，已转到最后一页" : "")
@@ -242,6 +265,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     func windowWillClose(_ notification: Notification) {
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
+            NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdf.view)
         }
         opener = nil
         if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
@@ -279,7 +303,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         }
     }
 
-    @objc func pageChanged() {
+    @objc private func pdfPageChanged() {
+        pdf?.pageDidChange()
+        pageChanged()
+    }
+
+    func pageChanged() {
         guard let pdf else { return }
         let number = pdf.pageNumber
         if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
@@ -326,8 +355,25 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         DispatchQueue.main.async { [weak self] in self?.pageChanged() }
     }
 
-    @objc func enlarge() { pdf?.view.zoomIn(nil) }
-    @objc func shrink() { pdf?.view.zoomOut(nil) }
+    private func updateZoom() {
+        guard let pdf else { return }
+        zoomMenu.selectItem(at: pdf.zoomMode.rawValue)
+        if pdf.zoomMode == .manual {
+            zoomMenu.selectedItem?.title = String(format: "手动 %.0f%%", pdf.view.scaleFactor * 100)
+        } else {
+            zoomMenu.item(at: PDFReader.ZoomMode.manual.rawValue)?.title = "手动"
+        }
+    }
+    @objc private func pdfScaleChanged() {
+        if pdf?.scaleDidChange() == true { updateZoom() }
+    }
+    @objc private func selectZoomMode() {
+        guard let mode = PDFReader.ZoomMode(rawValue: zoomMenu.indexOfSelectedItem) else { return }
+        pdf?.setZoomMode(mode)
+        updateZoom()
+    }
+    @objc func enlarge() { pdf?.zoom(inward: true); updateZoom() }
+    @objc func shrink() { pdf?.zoom(inward: false); updateZoom() }
     @objc func focusSearch() { field.selectText(nil) }
     @objc func nextMatch() { step(1) }
     @objc func previous() { step(-1) }

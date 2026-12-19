@@ -61,6 +61,17 @@ enum PassivePDF {
 }
 
 final class PassiveView: PDFView {
+    weak var reader: PDFReader?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size, let reader, let page = currentPage else {
+            super.setFrameSize(newSize)
+            return
+        }
+        // Capture the page before PDFKit moves the viewport midpoint.
+        reader.adjustLayout(keeping: page) { super.setFrameSize(newSize) }
+    }
+
     override func perform(_ action: PDFAction) {}
 
     override func copy(_ sender: Any?) {
@@ -75,6 +86,8 @@ final class PassiveView: PDFView {
 }
 
 final class PDFReader {
+    enum ZoomMode: Int { case width, page, manual }
+
     // PDFKit supplies a selection but no request ID. Give every search its
     // own callback target, including consecutive searches for the same word.
     private final class Search: NSObject, PDFDocumentDelegate {
@@ -108,6 +121,8 @@ final class PDFReader {
     }
 
     let view = PassiveView()
+    private(set) var zoomMode = ZoomMode.width
+    private var adjusting = false
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
     private(set) var shortened = false
@@ -118,28 +133,125 @@ final class PDFReader {
     init() {
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.autoScales = true
+        // In continuous mode PDFKit's autoScales fits the widest page.
+        view.autoScales = false
         view.enableDataDetectors = false
+        view.reader = self
     }
 
     func display(_ pdf: PDFDocument) {
         let previous = pageNumber
+        let scale = view.scaleFactor
         let visible = view.currentDestination?.point
         let oldBounds = view.currentPage?.bounds(for: view.displayBox)
         let oldRotation = view.currentPage?.rotation
         shortened = previous > pdf.pageCount
         cancelSearch()
+        guard let page = pdf.page(at: min(max(previous, 1), pdf.pageCount) - 1) else { return }
+        adjusting = true
         view.document = pdf
-        view.autoScales = true
+        if zoomMode == .manual, view.scaleFactor != scale { view.scaleFactor = scale }
+        adjusting = false
         // A bookmark may have been selected while the replacement was loading.
         // Keep the visible point only when the same page geometry is available.
-        if !shortened, previous > 0, let visible, let page = pdf.page(at: previous - 1),
+        if !shortened, previous > 0, let visible, zoomMode != .page,
            let oldBounds, oldBounds == page.bounds(for: view.displayBox), oldRotation == page.rotation,
            (oldBounds.minY...oldBounds.maxY).contains(visible.y) {
-            position(page, at: visible)
+            navigate(to: page, point: visible)
         } else {
-            jump(min(max(previous, 1), pageCount))
+            navigate(to: page)
         }
+    }
+
+    var viewport: NSRect {
+        guard let clip = view.documentView?.enclosingScrollView?.contentView else { return view.bounds }
+        return view.convert(clip.bounds, from: clip)
+    }
+
+    @discardableResult
+    private func fit(_ page: PDFPage) -> Bool {
+        guard zoomMode != .manual else { return false }
+        let box = page.bounds(for: view.displayBox)
+        let rotated = page.rotation % 180 != 0
+        let margins = view.pageBreakMargins
+        let width = (rotated ? box.height : box.width) + margins.left + margins.right
+        let height = (rotated ? box.width : box.height) + margins.top + margins.bottom
+        let available = viewport
+        guard width > 0, height > 0, available.width > 0, available.height > 0 else { return false }
+        let horizontal = available.width / width
+        let target = zoomMode == .width ? horizontal : min(horizontal, available.height / height)
+        guard target.isFinite, target > 0, abs(view.scaleFactor - target) > 0.00001 else { return false }
+        if target < view.minScaleFactor { view.minScaleFactor = target }
+        view.scaleFactor = target
+        return true
+    }
+
+    // PDFKit can retain the previous horizontal offset in a mixed-size document.
+    // Correct only the necessary axes without adding resize events to page history.
+    private func align(_ page: PDFPage) {
+        guard let content = view.documentView else { return }
+        let frame = view.convert(page.bounds(for: view.displayBox), from: page)
+        let area = viewport
+        let center = zoomMode != .manual || frame.width <= area.width || !frame.intersects(area)
+        let dx = center ? frame.midX - area.midX : 0
+        var dy: CGFloat = 0
+        if frame.height <= area.height {
+            dy = frame.midY - area.midY
+        } else if view.currentPage !== page {
+            dy = frame.maxY < area.midY ? frame.maxY - area.maxY : frame.minY - area.minY
+        }
+        guard abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        content.scroll(content.convert(NSPoint(x: area.minX + dx, y: area.minY + dy), from: view))
+    }
+
+    // Scale and reposition as a single operation. PDFKit can synchronously
+    // report intermediate page and scale changes from either step.
+    fileprivate func adjustLayout(keeping page: PDFPage, _ change: () -> Void) {
+        guard !adjusting else { change(); return }
+        adjusting = true
+        defer { adjusting = false }
+        // Keep a visible hit in view, but never pull the reader back to an
+        // off-screen result or to a selection on another page.
+        var match: NSRect?
+        if hits.indices.contains(current), let selection = view.currentSelection,
+           selection.pages.contains(page) {
+            let rect = selection.bounds(for: page)
+            if viewport.intersects(view.convert(rect, from: page)) { match = rect }
+        }
+        change()
+        fit(page)
+        align(page)
+        if let match, let content = view.documentView {
+            let rect = view.convert(match, from: page)
+            if !viewport.intersects(rect) { content.scrollToVisible(content.convert(rect, from: view)) }
+        }
+    }
+
+    func pageDidChange() {
+        guard !adjusting, zoomMode != .manual, let page = view.currentPage else { return }
+        adjusting = true
+        defer { adjusting = false }
+        if fit(page) { align(page) }
+    }
+
+    func setZoomMode(_ mode: ZoomMode) {
+        guard let page = view.currentPage else { return }
+        adjustLayout(keeping: page) { zoomMode = mode }
+    }
+
+    func zoom(inward: Bool) {
+        guard let page = view.currentPage else { return }
+        adjustLayout(keeping: page) {
+            zoomMode = .manual
+            if inward { view.zoomIn(nil) } else { view.zoomOut(nil) }
+        }
+    }
+
+    func scaleDidChange() -> Bool {
+        // Track native pinch zoom as well as the toolbar buttons.
+        guard !adjusting, view.document != nil else { return false }
+        zoomMode = .manual
+        return true
     }
 
     var pageCount: Int { view.document?.pageCount ?? 0 }
@@ -154,9 +266,7 @@ final class PDFReader {
     func jump(_ number: Int) -> Bool {
         guard let doc = view.document, number > 0, number <= doc.pageCount,
               let page = doc.page(at: number - 1) else { return false }
-        // Continue collecting matches, but a pending first hit no longer owns the viewport.
-        search?.navigateToFirst = false
-        view.go(to: page)
+        navigate(to: page)
         return true
     }
 
@@ -198,15 +308,31 @@ final class PDFReader {
         if point.x == unset && point.y == unset, let fit = fitPoint(bookmark, in: doc) { point = fit }
         guard point.x == unset || (bounds.minX...bounds.maxX).contains(point.x),
               point.y == unset || (bounds.minY...bounds.maxY).contains(point.y) else { return false }
-        search?.navigateToFirst = false
         if point.x == unset && point.y == unset {
-            view.go(to: page)
+            navigate(to: page)
         } else {
             let target = NSPoint(x: point.x == unset ? bounds.minX : point.x,
                                  y: point.y == unset ? bounds.maxY : point.y)
-            position(page, at: target)
+            navigate(to: page, point: target)
         }
         return true
+    }
+
+    private func navigate(to page: PDFPage, point: NSPoint? = nil, selection: PDFSelection? = nil) {
+        // Continue collecting matches, but a pending first hit no longer owns the viewport.
+        search?.navigateToFirst = false
+        adjusting = true
+        defer { adjusting = false }
+        fit(page)
+        if let selection {
+            view.setCurrentSelection(selection, animate: false)
+            view.go(to: selection)
+        } else if let point, zoomMode != .page {
+            position(page, at: point)
+        } else {
+            view.go(to: page)
+        }
+        align(page)
     }
 
     private func position(_ page: PDFPage, at point: NSPoint) {
@@ -268,6 +394,7 @@ final class PDFReader {
     }
 
     func unload() {
+        view.reader = nil
         changed = nil
         cancelSearch()
         view.document = nil
@@ -292,7 +419,7 @@ final class PDFReader {
             current = (current + direction + hits.count) % hits.count
         }
         let selection = hits[current]
-        view.setCurrentSelection(selection, animate: false)
-        view.go(to: selection)
+        guard let page = selection.pages.first else { return }
+        navigate(to: page, selection: selection)
     }
 }

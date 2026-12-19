@@ -234,9 +234,11 @@ public struct ReadingDocument {
 
     public struct Anchor {
         let block: Block
-        let index: Int
+        public let index: Int
         let previous: String?
         let next: String?
+        public let localOffset: Int
+        public let viewportOffset: Double
         public let fraction: Double
     }
 
@@ -244,9 +246,11 @@ public struct ReadingDocument {
         blocks.indices.contains(index) ? blocks[index].text : nil
     }
 
-    public func anchor(at index: Int, fraction: Double) -> Anchor {
-        Anchor(block: blocks[index], index: index, previous: neighbor(index - 1),
-               next: neighbor(index + 1), fraction: fraction)
+    public func anchor(at index: Int, localOffset: Int = 0, viewportOffset: Double = 0, fraction: Double) -> Anchor {
+        let block = blocks[index]
+        return Anchor(block: block, index: index, previous: neighbor(index - 1), next: neighbor(index + 1),
+                      localOffset: min(max(0, localOffset), block.range.length - 1),
+                      viewportOffset: viewportOffset, fraction: min(1, max(0, fraction)))
     }
 
     /// Unlike a reading anchor, a hit must not fall back to a heading or a nearby index.
@@ -332,19 +336,40 @@ public struct ReadingDocument {
         return best
     }
 
-    /// A nil result instructs the scroll view to use the saved reading fraction.
-    public func restore(_ anchor: Anchor) -> Int? {
+    public enum Destination: Equatable {
+        case block(Int), section(Int), fraction
+    }
+
+    public func restore(_ anchor: Anchor) -> Destination {
         let reference = anchor.block
-        let named = blocks.indices.filter { blocks[$0].section == reference.section }
-        let samePath = named.filter { blocks[$0].headingPath == reference.headingPath }
-        let section = samePath.isEmpty ? named : samePath
-        let candidates = section.filter { blocks[$0].text == reference.text && blocks[$0].kind == reference.kind }
-        func rank(_ index: Int) -> (Int, Int) {
-            let previous = neighbor(index - 1) == anchor.previous ? 1 : 0
-            let next = neighbor(index + 1) == anchor.next ? 1 : 0
-            return (previous + next, -abs(index - anchor.index))
+        var heading: Int?
+        var headingRank = 0
+        var best: Int?
+        var rank = (-1, 0, 0)
+        // Inserting an ancestor can change the path but leave the chapter intact.
+        func scope(_ block: Block) -> Int {
+            if block.headingPath == reference.headingPath { return 2 }
+            return block.section == reference.section ? 1 : 0
         }
-        return candidates.max { rank($0) < rank($1) }
-            ?? section.first { if case .heading = blocks[$0].kind { return true }; return false }
+        for (index, block) in blocks.enumerated() {
+            if case .heading = block.kind, scope(block) > headingRank {
+                heading = index
+                headingRank = scope(block)
+            }
+            guard block.kind == reference.kind, block.text == reference.text else { continue }
+            let chapter = scope(block)
+            let previous = anchor.previous != nil && neighbor(index - 1) == anchor.previous ? 1 : 0
+            let next = anchor.next != nil && neighbor(index + 1) == anchor.next ? 1 : 0
+            // A changed heading needs evidence from the surrounding paragraphs.
+            guard chapter > 0 || previous + next > 0 else { continue }
+            let score = (chapter, previous + next, -abs(index - anchor.index))
+            if score > rank {
+                rank = score
+                best = index
+            }
+        }
+        if let best, rank.0 >= headingRank { return .block(best) }
+        if let heading { return .section(heading) }
+        return .fraction
     }
 }

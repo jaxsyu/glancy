@@ -27,6 +27,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     #if GLANCY_BENCH
     var version: Int { session.revision }
     var countLabel: String { count.stringValue }
+    var positionHint: String { pageHint?.stringValue ?? "" }
     var pdfTextNotice: String { pdf == nil || textNotice.isHidden ? "" : textNotice.stringValue }
     var noticeButton: String { notice.isHidden || action.isHidden ? "" : action.title }
     func enterPage(_ value: String) {
@@ -252,6 +253,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             if let markdown { markdown.preservePosition(during: layout) }
             else { layout() }
         }
+        if state == .ready, let markdown {
+            switch markdown.restoration {
+            case .section: showPageHint("原段落已变更，已定位到所在章节")
+            case .fraction: showPageHint("未找到原位置，已按阅读比例定位")
+            default: showPageHint("")
+            }
+        }
         if state == .ready, let pdf {
             pageChanged()
             updateCount()
@@ -335,14 +343,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     // refresh already has a persistent warning and a retry button.
     func showPageHint(_ message: String) {
         pageHint?.removeFromSuperview()
-        guard !message.isEmpty, let root = window?.contentView, let pdf else { return }
+        guard !message.isEmpty, let root = window?.contentView else { return }
         let hint = NSTextField(labelWithString: message)
         hint.drawsBackground = true
         hint.backgroundColor = .windowBackgroundColor
         hint.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(hint)
         hint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14).isActive = true
-        hint.topAnchor.constraint(equalTo: pdf.view.topAnchor).isActive = true
+        if let pdf {
+            hint.topAnchor.constraint(equalTo: pdf.view.topAnchor).isActive = true
+        } else {
+            hint.bottomAnchor.constraint(equalTo: root.bottomAnchor).isActive = true
+        }
         pageHint = hint
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak hint] in hint?.removeFromSuperview() }
     }

@@ -402,6 +402,17 @@ final class Probe {
             }
         case "pageDown": md?.text.scrollPageDown(nil)
         case "pageUp": md?.text.scrollPageUp(nil)
+        case "measure":
+            if let md, let window = r.window {
+                let range = (md.text.string as NSString).range(of: arg)
+                if range.location != NSNotFound {
+                    let rect = md.text.firstRect(forCharacterRange: range, actualRange: nil)
+                    let clip = md.view.contentView
+                    let local = clip.convert(window.convertFromScreen(rect), from: nil)
+                    result["y"] = local.minY - clip.bounds.minY
+                    result["visible"] = clip.bounds.intersects(local)
+                }
+            }
         case "anchor":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
                 md.position(block)
@@ -495,7 +506,13 @@ final class Probe {
                 result["fraction"] = md.fraction
                 result["topBlock"] = md.topBlock()
                 result["top"] = md.topBlock().map { String(doc.blocks[$0].text.prefix(36)) }
-                result["mode"] = md.restoration
+                result["hint"] = r.positionHint
+                switch md.restoration {
+                case .block: result["mode"] = "block"
+                case .section: result["mode"] = "section"
+                case .fraction: result["mode"] = "fraction"
+                case nil: result["mode"] = "initial"
+                }
                 result["hits"] = md.hits.count
                 result["index"] = md.current
                 result["width"] = md.text.frame.width

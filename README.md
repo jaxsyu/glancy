@@ -43,6 +43,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py links
 /usr/bin/python3 -B Scripts/followup.py images
+/usr/bin/python3 -B Scripts/followup.py anchors
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves
@@ -54,6 +55,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 `pdf` 组用自制样本验证页码边界、无效输入、三级书签与页内位置、外部目标拦截、换版和查找连续性。混排样本覆盖横竖页、不同纸张尺寸及 90°、270° 旋转，检查三种缩放模式、窄窗、刷新与多窗口隔离。还会检查关闭释放、扫描图像、静态高亮与主动内容保护。
 
 T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射、复制受限、需要密码、截断文件和未知格式。权限样本由 Core Graphics 在测试临时目录生成。窗口组用独立剪贴板核对纯文本复制和拒绝复制时的原内容，验证重试、取消外部打开及其他窗口的查找状态。无桌面时可用 `Scripts/check_pdf.py` 检查解析、文本层和保护策略。
+
+`anchors` 组在 580 pt 窗口中分别原地写入和原子替换临时副本。每次刷新后测量标题与正文视口上缘的距离，与首次保存前相比误差须在 1 pt 内。同时验证长段落、图片加载、删除段落和章节，以及刷新期间的滚动、跳转与选区。
 
 `navigation` 组用系统打开事件和独立粘贴板验证空启动、直接打开、混合拖放、同名文档、加载中重复打开与窗口隔离。手动复核时，可从 Finder 将 Markdown、PDF 和不支持的文件一起拖到正文，再用 ⌘O 选择同一组文件。确认有效文档各有一个窗口，重复打开保留位置，提示中列出失败项。
 

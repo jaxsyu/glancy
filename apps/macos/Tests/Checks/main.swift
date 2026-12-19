@@ -46,17 +46,33 @@ check(doc.plainText(in: span) == "跨段🙂 bold\nA\tB\n1\t末列\n下一段", 
 check(doc.plainText(in: blocks[4].range) == "    print(\"Code\")\n", "copy code indentation")
 let anchor = doc.anchor(at: 3, fraction: 0.33)
 let moved = ReadingDocument(markdown: "# Intro\n\ntext\n\n" + sample)
-check(moved.restore(anchor) == 5, "restore paragraph after insertion")
-check(ReadingDocument(markdown: "## Chapter 1\n\nother").restore(anchor) == 0, "section fallback")
-check(ReadingDocument(markdown: "# Replacement").restore(anchor) == nil, "fraction fallback")
+check(moved.restore(anchor) == .block(5), "restore paragraph after insertion")
+check(ReadingDocument(markdown: "## Chapter 1\n\nother").restore(anchor) == .section(0), "section fallback")
+check(ReadingDocument(markdown: "# Replacement").restore(anchor) == .fraction, "fraction fallback")
 let west = "# West\n\n## Notes\n\nOld\n\nTwin\n\nNext\n\n"
 let twin = ReadingDocument(markdown: west).anchor(at: 3, fraction: 0.2)
 let east = west.replacingOccurrences(of: "West", with: "East")
-check(ReadingDocument(markdown: east + west).restore(twin) == 8, "prefer original parent under repeated headings")
+check(ReadingDocument(markdown: east + west).restore(twin) == .block(8), "prefer original parent under repeated headings")
 let sibling = west.replacingOccurrences(of: "Old", with: "New")
-check(ReadingDocument(markdown: sibling + west).restore(twin) == 8, "use adjacent text for identical paths")
+check(ReadingDocument(markdown: sibling + west).restore(twin) == .block(8), "use adjacent text for identical paths")
 let deleted = west.replacingOccurrences(of: "Twin", with: "Changed")
-check(ReadingDocument(markdown: east + deleted).restore(twin) == 6, "fall back within the original parent")
+check(ReadingDocument(markdown: east + deleted).restore(twin) == .section(6), "fall back within the original parent")
+
+let line = doc.anchor(at: 1, localOffset: 5, viewportOffset: -7.5, fraction: 0.42)
+check(moved.restore(line) == .block(3) && line.localOffset == 5 && line.viewportOffset == -7.5
+      && line.fraction == 0.42, "retain UTF-16 and signed viewport offsets")
+let tableAnchor = doc.anchor(at: 2, localOffset: 12, viewportOffset: -32, fraction: 1.2)
+check(tableAnchor.localOffset == 0 && tableAnchor.fraction == 1, "clamp outer attachment offset and overscroll")
+check(ReadingDocument(markdown: "").restore(line) == .fraction, "empty destination")
+let repeated = ReadingDocument(markdown: "# Notes\n\na\n\nTwin\n\nb\n\nc\n\nTwin\n\nd")
+let secondTwin = repeated.anchor(at: 5, fraction: 0.5)
+check(ReadingDocument(markdown: "# Notes\n\nc\n\nTwin\n\nd\n\na\n\nTwin\n\nb").restore(secondTwin) == .block(2),
+      "neighbors outrank numeric position within one section")
+let preamble = ReadingDocument(markdown: "original\n\nnext").anchor(at: 0, fraction: 0)
+check(ReadingDocument(markdown: "# Added\n\noriginal\n\nnext").restore(preamble) == .block(1),
+      "a new heading above the original paragraph preserves its neighboring text")
+check(ReadingDocument(markdown: "# Other\n\nTwin\n\nunrelated").restore(twin) == .fraction,
+      "an unrelated duplicate cannot replace a deleted section")
 
 func checkOutline() {
     let document = ReadingDocument(markdown: """
@@ -302,7 +318,7 @@ func checkSyntax() {
     let changed = ReadingDocument(markdown: "导言\n\n" + source)
     for word in ["待办🙂", "末列", "graph TD", #"\{x_{i}^2\}"#] {
         let hit = base.matches(word)[0]
-        check(changed.restore(base.anchor(at: hit.block, fraction: 0.5)) == hit.block + 1
+        check(changed.restore(base.anchor(at: hit.block, fraction: 0.5)) == .block(hit.block + 1)
               && changed.restoredIndex(of: hit, from: base, in: changed.matches(word)) == 0, "restore anchor and hit " + word)
     }
 }

@@ -115,6 +115,117 @@ def saves(d):
     d.stop()
 
 
+def anchors(d):
+    path = d.data / MD
+    sample = path.read_text().split("## 第1节")[0]
+    tail = "".join(f"短段 {i}\n\n" for i in range(36))
+
+    def save(text, atomic=True):
+        if atomic:
+            pending = path.with_suffix(".pending")
+            pending.write_text(text)
+            pending.replace(path)
+        else:
+            path.write_text(text)
+        d.wait("updated")
+        time.sleep(.2)
+        return d.state(condition=lambda s: s["count"] != "查找中…")
+
+    def measure(marker):
+        point = d.send("measure", MD, marker)
+        assert point.get("visible"), point
+        return point["y"]
+
+    for mode in ("in-place", "atomic"):
+        content = sample + tail
+        path.write_text(content)
+        d.launch(MD, True)
+        d.send("width", MD, 580)
+        d.send("focus")
+        d.send("find", MD, "表格末列值")
+        assert d.state(condition=lambda s: s.get("fullyVisible")).get("fullyVisible")
+        d.send("panX", MD, 120)
+        time.sleep(.2)
+        states = [d.state()]
+        positions = [measure("Field notes")]
+        for i in range(4):
+            content += f"附注 {i}\n\n"
+            states.append(save(content, mode == "atomic"))
+            positions.append(measure("Field notes"))
+        d.check("MD-03 " + mode, all(abs(y - positions[0]) <= 1 for y in positions)
+                and all(s["version"] == v and s["viewport"] == 580 and s["focused"]
+                        and s["count"] == "1 / 1" and s.get("selection") == "表格末列值"
+                        and abs(s["offset"] - 120) < 1 and not s["visible"]
+                        for v, s in enumerate(states, 1)), y=positions, states=states)
+        d.stop()
+
+    # One paragraph with explicit line breaks, much taller than the viewport.
+    body = "  \n".join(f"第{i}行 · 阅读位置 🙂" for i in range(110)) + "\n\n"
+    chapter = "# 第三节\n\n" + body
+    prefix = tail + "![色卡](../more/outside.png)\n\n"
+    suffix = "# 附录\n\n" + tail
+    (d.tmp / "more").mkdir()
+    shutil.copy(d.data / "sample.png", d.tmp / "more/outside.png")
+    path.write_text(prefix + chapter + suffix)
+    d.launch(MD, True)
+    d.send("anchor", MD, "第0行")
+    time.sleep(.2)
+    d.send("holdLoad")
+    path.write_text("新增段落\n\n" + prefix + chapter + suffix)
+    assert d.state(condition=lambda s: s["held"])["held"]
+    d.send("pageDown")
+    time.sleep(.2)
+    marker = "第34行"
+    before = measure(marker)
+    d.send("release")
+    d.wait("updated")
+    time.sleep(.2)
+    after = measure(marker)
+    d.check("scroll in long paragraph before commit", abs(after - before) <= 1, y=[before, after])
+    initial = d.state()
+    d.send("chooseFixture")
+    granted = d.state(condition=lambda s: s["picture"] == [True])
+    time.sleep(.2)
+    loaded = measure(marker)
+    d.check("image above viewport", initial["picture"] == [False] and granted["picture"] == [True]
+            and abs(loaded - after) <= 1, y=[after, loaded])
+    positions = [loaded]
+    for i in range(3):
+        save("前文\n\n" * (i + 1) + prefix + chapter + suffix)
+        positions.append(measure(marker))
+    d.check("long paragraph drift", all(abs(y - before) <= 1 for y in positions), y=positions)
+    section = save(prefix + "# 第三节\n\n替换内容\n\n" + suffix)
+    d.check("deleted paragraph", section["top"] == "第三节" and "章节" in section["hint"], state=section)
+    ratio = save(prefix + suffix)
+    d.check("deleted chapter", abs(ratio["fraction"] - section["fraction"]) < .025
+            and "比例" in ratio["hint"], state=ratio)
+    d.send("holdLoad")
+    path.write_text("插入\n\n" + prefix + suffix)
+    assert d.state(condition=lambda s: s["held"])["held"]
+    assert d.send("heading", MD, "附录")["index"] >= 0
+    d.send("copy", MD, "附录")
+    y = measure("附录")
+    d.send("release")
+    d.wait("updated")
+    time.sleep(.2)
+    final = d.state()
+    d.check("new jump and selection", abs(measure("附录") - y) <= 1 and final["bodySelection"] == 2
+            and not final["hint"], state=final)
+    d.send("anchor", MD, "插入")
+    d.send("hold", MD, "插入")
+    assert d.state(condition=lambda s: s["held"])["held"]
+    d.send("heading", MD, "附录")
+    d.send("copy", MD, "附录")
+    y = measure("附录")
+    save("更新\n\n插入\n\n" + prefix + suffix)
+    d.send("release")
+    time.sleep(.15)
+    late = d.state()
+    d.check("pending search across save respects new selection", late["count"] == "1 / 1"
+            and late["selection"] == "附录" and late["top"] == "附录"
+            and abs(measure("附录") - y) <= 1, state=late)
+
+
 def continuity(d):
     path = d.data / MD
     source = path.read_text()
@@ -1440,10 +1551,11 @@ def pdf_range(d):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
-              "session": session, "session-events": session_events, "pdf": pdf_range}
+              "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:
+    with result_dir(args.group) as output, tempfile.TemporaryDirectory(
+            prefix="glancy-bench-", dir=output.parent if args.group in ("images", "anchors") else "/private/tmp") as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

@@ -69,6 +69,10 @@ jobs:
         if: steps.scope.outputs.docs != 'true'
         run: .build/release/Checks
 
+      - name: Run isolated reading history checks
+        if: steps.scope.outputs.docs != 'true'
+        run: /usr/bin/python3 -B Scripts/check_history.py
+
       - name: Run PDF protection checks
         if: steps.scope.outputs.docs != 'true'
         run: /usr/bin/python3 -B Scripts/check_pdf.py

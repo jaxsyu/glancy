@@ -234,19 +234,49 @@ public struct ReadingDocument {
 
     public struct Anchor {
         let block: Block
-        let index: Int
+        public let index: Int
         let previous: String?
         let next: String?
+        public let localOffset: Int
+        public let viewportOffset: Double
         public let fraction: Double
+
+        public func position(digest: Digest) -> Position {
+            Position(block: digest(block.kind, block.text), path: block.headingPath.map { digest(nil, $0) },
+                     previous: previous.map { digest(nil, $0) }, next: next.map { digest(nil, $0) },
+                     index: index, localOffset: localOffset, viewportOffset: viewportOffset, fraction: fraction)
+        }
+    }
+
+    /// The caller supplies the document-specific digest. Only the target includes its block kind.
+    public typealias Digest = (Block.Kind?, String) -> Data
+
+    public struct Position: Codable, Equatable {
+        fileprivate let block: Data
+        fileprivate let path: [Data]
+        fileprivate let previous: Data?
+        fileprivate let next: Data?
+        public let index: Int
+        public let localOffset: Int
+        public let viewportOffset: Double
+        public let fraction: Double
+
+        public func isValid(digestSize: Int) -> Bool {
+            index >= 0 && localOffset >= 0 && viewportOffset.isFinite && (0...1).contains(fraction)
+                && path.count <= 6 && block.count == digestSize && path.allSatisfy { $0.count == digestSize }
+                && (previous == nil || previous?.count == digestSize) && (next == nil || next?.count == digestSize)
+        }
     }
 
     private func neighbor(_ index: Int) -> String? {
         blocks.indices.contains(index) ? blocks[index].text : nil
     }
 
-    public func anchor(at index: Int, fraction: Double) -> Anchor {
-        Anchor(block: blocks[index], index: index, previous: neighbor(index - 1),
-               next: neighbor(index + 1), fraction: fraction)
+    public func anchor(at index: Int, localOffset: Int = 0, viewportOffset: Double = 0, fraction: Double) -> Anchor {
+        let block = blocks[index]
+        return Anchor(block: block, index: index, previous: neighbor(index - 1), next: neighbor(index + 1),
+                      localOffset: min(max(0, localOffset), block.range.length - 1),
+                      viewportOffset: viewportOffset, fraction: min(1, max(0, fraction)))
     }
 
     /// Unlike a reading anchor, a hit must not fall back to a heading or a nearby index.
@@ -332,19 +362,73 @@ public struct ReadingDocument {
         return best
     }
 
-    /// A nil result instructs the scroll view to use the saved reading fraction.
-    public func restore(_ anchor: Anchor) -> Int? {
+    public enum Destination: Equatable {
+        case block(Int), section(Int), fraction
+    }
+
+    public func restore(_ anchor: Anchor) -> Destination {
         let reference = anchor.block
-        let named = blocks.indices.filter { blocks[$0].section == reference.section }
-        let samePath = named.filter { blocks[$0].headingPath == reference.headingPath }
-        let section = samePath.isEmpty ? named : samePath
-        let candidates = section.filter { blocks[$0].text == reference.text && blocks[$0].kind == reference.kind }
-        func rank(_ index: Int) -> (Int, Int) {
-            let previous = neighbor(index - 1) == anchor.previous ? 1 : 0
-            let next = neighbor(index + 1) == anchor.next ? 1 : 0
-            return (previous + next, -abs(index - anchor.index))
+        return restore(index: anchor.index, matches: { $0.kind == reference.kind && $0.text == reference.text },
+                       scope: { block in
+            if block.headingPath == reference.headingPath { return 2 }
+            return block.section == reference.section ? 1 : 0
+        }, context: { index in
+            let previous = anchor.previous != nil && neighbor(index - 1) == anchor.previous ? 1 : 0
+            let next = anchor.next != nil && neighbor(index + 1) == anchor.next ? 1 : 0
+            return previous + next
+        })
+    }
+
+    public func restore(_ position: Position, digest: Digest) -> Destination {
+        guard position.index >= 0 else { return .fraction }
+        func identify(_ text: String) -> Data { digest(nil, text) }
+        func matches(_ block: Block) -> Bool { digest(block.kind, block.text) == position.block }
+        func scope(_ block: Block) -> Int {
+            let path = block.headingPath.map(identify)
+            if path == position.path { return 2 }
+            return path.last == position.path.last ? 1 : 0
         }
-        return candidates.max { rank($0) < rank($1) }
-            ?? section.first { if case .heading = blocks[$0].kind { return true }; return false }
+        func context(_ index: Int) -> Int {
+            let previous = position.previous != nil && neighbor(index - 1).map(identify) == position.previous ? 1 : 0
+            let next = position.next != nil && neighbor(index + 1).map(identify) == position.next ? 1 : 0
+            return previous + next
+        }
+        // This is already the maximum possible D7 score. Avoid hashing an unchanged document.
+        let index = position.index
+        if blocks.indices.contains(index), matches(blocks[index]), scope(blocks[index]) == 2,
+           neighbor(index - 1).map(identify) == position.previous, neighbor(index + 1).map(identify) == position.next {
+            return .block(index)
+        }
+        return restore(index: index, matches: matches, scope: scope, context: context)
+    }
+
+    private func restore(index original: Int, matches: (Block) -> Bool, scope: (Block) -> Int,
+                         context: (Int) -> Int) -> Destination {
+        var heading: Int?
+        var headingRank = 0
+        var best: Int?
+        var rank = (-1, 0, 0)
+        for (index, block) in blocks.enumerated() {
+            if case .heading = block.kind, headingRank < 2 {
+                let chapter = scope(block)
+                if chapter > headingRank {
+                    heading = index
+                    headingRank = chapter
+                }
+            }
+            guard matches(block) else { continue }
+            let chapter = scope(block)
+            let neighbors = context(index)
+            // A changed heading needs evidence from the surrounding paragraphs.
+            guard chapter > 0 || neighbors > 0 else { continue }
+            let score = (chapter, neighbors, -abs(index - original))
+            if score > rank {
+                rank = score
+                best = index
+            }
+        }
+        if let best, rank.0 >= headingRank { return .block(best) }
+        if let heading { return .section(heading) }
+        return .fraction
     }
 }

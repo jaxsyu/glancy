@@ -2,10 +2,13 @@ import AppKit
 import PDFKit
 
 enum ReadError: LocalizedError {
-    case invalid, active, empty
+    case invalid, empty, locked, damaged, unsupported, active(String)
     var errorDescription: String? {
         switch self {
-        case .active: return "文档包含主动内容，已停止打开。"
+        case .locked: return "PDF 已加密，需要密码才能打开。"
+        case .damaged: return "PDF 结构损坏或文件不完整。"
+        case .unsupported: return "无法识别或暂不支持此 PDF 格式。"
+        case .active(let reason): return "PDF 含\(reason)，为防止执行主动内容，已停止打开。"
         case .invalid: return "无法读取文档，请检查文件格式和权限。"
         case .empty: return "文件暂时为空，等待更新。"
         }
@@ -16,24 +19,33 @@ enum ReadError: LocalizedError {
 /// scripts or open actions, and detach interactive annotations in memory.
 enum PassivePDF {
     static func open(_ data: Data, task: Operation? = nil) throws -> PDFDocument {
-        guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source),
-              let root = pdf.catalog, pdf.isUnlocked, pdf.numberOfPages > 0 else { throw ReadError.invalid }
+        guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source) else {
+            if data.starts(with: "%PDF-".utf8), data.range(of: Data("%%EOF".utf8), options: .backwards) == nil {
+                throw ReadError.damaged
+            }
+            throw ReadError.unsupported
+        }
+        if pdf.isEncrypted && !pdf.isUnlocked { throw ReadError.locked }
+        guard pdf.isUnlocked, let root = pdf.catalog, pdf.numberOfPages > 0 else { throw ReadError.unsupported }
         func contains(_ dict: CGPDFDictionaryRef, _ keys: [String]) -> Bool {
             keys.contains { CGPDFDictionaryGetObject(dict, $0, nil) }
         }
         var names: CGPDFDictionaryRef?
-        if contains(root, ["AA", "OpenAction", "AcroForm"]) { throw ReadError.active }
+        if contains(root, ["AcroForm"]) { throw ReadError.active("表单") }
+        if contains(root, ["AA", "OpenAction"]) { throw ReadError.active("文档动作") }
         if CGPDFDictionaryGetDictionary(root, "Names", &names), let names,
-           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active }
+           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active("脚本或嵌入文件") }
         for n in 1...pdf.numberOfPages {
             if task?.isCancelled == true { throw CancellationError() }
-            guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.invalid }
-            if contains(dict, ["AA"]) { throw ReadError.active }
+            guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.damaged }
+            if contains(dict, ["AA"]) { throw ReadError.active("页面动作") }
         }
-        guard let result = PDFDocument(data: data), !result.isLocked, result.pageCount > 0 else { throw ReadError.invalid }
+        guard let result = PDFDocument(data: data) else { throw ReadError.unsupported }
+        if result.isLocked { throw ReadError.locked }
+        guard result.pageCount > 0 else { throw ReadError.unsupported }
         for i in 0..<result.pageCount {
             if task?.isCancelled == true { throw CancellationError() }
-            guard let page = result.page(at: i) else { throw ReadError.invalid }
+            guard let page = result.page(at: i) else { throw ReadError.damaged }
             for annotation in page.annotations {
                 let highlight = staticHighlight(annotation)
                 page.removeAnnotation(annotation)
@@ -61,6 +73,17 @@ enum PassivePDF {
 }
 
 final class PassiveView: PDFView {
+    weak var reader: PDFReader?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size, let reader, let page = currentPage else {
+            super.setFrameSize(newSize)
+            return
+        }
+        // Capture the page before PDFKit moves the viewport midpoint.
+        reader.adjustLayout(keeping: page) { super.setFrameSize(newSize) }
+    }
+
     override func perform(_ action: PDFAction) {}
 
     override func copy(_ sender: Any?) {
@@ -68,19 +91,63 @@ final class PassiveView: PDFView {
     }
 
     func writePlainText(to pasteboard: NSPasteboard) {
-        guard document?.allowsCopying == true, let string = currentSelection?.string else { return }
+        guard let document, document.allowsCopying, let selection = currentSelection,
+              selection.pages.first?.document === document else { return }
+        guard let string = selection.string, PDFReader.TextLayer.classify(string) != .failed else {
+            reader?.copyFailed?()
+            return
+        }
         pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
+        if !pasteboard.setString(string, forType: .string) { reader?.copyFailed?() }
     }
 }
 
 final class PDFReader {
+    // Raw values are part of the v1 reading position format.
+    enum ZoomMode: Int { case width = 0, page = 1, manual = 2 }
+
+    // One-based page, unit page coordinates and an offset in viewport points.
+    // No PDFKit objects survive a replacement.
+    struct Anchor {
+        let page: Int
+        let point: CGPoint?  // Page-only fallback when the clip has no usable intersection.
+        let viewportOffset: CGPoint
+        let zoomMode: ZoomMode
+        let manualScale: CGFloat?
+    }
+
+    enum Restoration { case exact, lastPage, approximate }
+
+    enum TextLayer {
+        case available, empty, failed
+
+        static func inspect(_ page: PDFPage?) -> TextLayer {
+            guard let page else { return .failed }
+            guard page.numberOfCharacters > 0 else { return .empty }
+            guard let text = page.string else { return .failed }
+            return classify(text)
+        }
+
+        static func classify(_ text: String) -> TextLayer {
+            guard !text.isEmpty else { return .failed }
+            var result = TextLayer.empty
+            for scalar in text.unicodeScalars where !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if scalar != "\u{FFFD}", scalar != "\u{FFFF}", !CharacterSet.controlCharacters.contains(scalar) {
+                    return .available
+                }
+                result = .failed
+            }
+            return result
+        }
+    }
+
     // PDFKit supplies a selection but no request ID. Give every search its
     // own callback target, including consecutive searches for the same word.
     private final class Search: NSObject, PDFDocumentDelegate {
         weak var reader: PDFReader?
         let query: String
-        let navigateToFirst: Bool
+        var navigateToFirst: Bool
+        var running = false
 
         init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
@@ -89,10 +156,12 @@ final class PDFReader {
         }
 
         func didMatchString(_ instance: PDFSelection) {
-            guard let reader, reader.search === self,
+            guard running, let reader, reader.search === self,
                   let document = reader.view.document,
                   instance.pages.first?.document === document,
-                  instance.string?.caseInsensitiveCompare(query) == .orderedSame else { return }
+                  let text = instance.string, text.caseInsensitiveCompare(query) == .orderedSame,
+                  TextLayer.classify(text) != .failed else { return }
+            reader.textLayer = .available
             reader.hits.append(instance)
             if reader.hits.count == 1 {
                 if navigateToFirst {
@@ -105,39 +174,366 @@ final class PDFReader {
             }
             reader.changed?()
         }
+
+        func documentDidEndDocumentFind(_ notification: Notification) {
+            guard running, let reader, reader.search === self,
+                  let document = notification.object as? PDFDocument,
+                  reader.view.document === document, !document.isFinding else { return }
+            finish(at: 0)
+        }
+
+        // Image-only pages may have no page-find notification. Check only
+        // after a miss, yielding between pages and keeping no extracted text.
+        private func finish(at index: Int) {
+            guard running, let reader, reader.search === self, let document = reader.view.document else { return }
+            if reader.textLayer == nil {
+                let layer = TextLayer.inspect(document.page(at: index))
+                if layer == .empty, index + 1 < document.pageCount {
+                    DispatchQueue.main.async { [weak self] in self?.finish(at: index + 1) }
+                    return
+                }
+                reader.textLayer = layer
+            }
+            running = false
+            reader.changed?()
+        }
     }
 
     let view = PassiveView()
+    private(set) var zoomMode = ZoomMode.width
+    private var adjusting = false
     private(set) var hits: [PDFSelection] = []
     private(set) var current = -1
+    private(set) var restoration = Restoration.exact
     private var search: Search?
+    private(set) var textLayer: TextLayer?
+    var searching: Bool { search?.running == true }
     var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
+    var copyFailed: (() -> Void)?
 
     init() {
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.autoScales = true
+        // In continuous mode PDFKit's autoScales fits the widest page.
+        view.autoScales = false
         view.enableDataDetectors = false
+        view.reader = self
     }
 
-    func display(_ pdf: PDFDocument) {
-        let previous = pageNumber
-        cancelSearch()
-        view.document = pdf
-        view.autoScales = true
-        jump(min(max(previous, 1), pdf.pageCount))
+    func resume(_ anchor: Anchor) {
+        // PDFKit can still report page 1 after a long clip scroll. Establish
+        // the page first, even if the history lookup finished after display.
+        if let pdf = view.document, pdf.pageCount > 0, anchor.page > 1,
+           let page = pdf.page(at: min(anchor.page, pdf.pageCount) - 1) {
+            adjusting = true
+            view.go(to: page)
+            adjusting = false
+        }
+        restoration = restoreAnchor(anchor)
     }
+
+    func display(_ pdf: PDFDocument, initial: Anchor? = nil) {
+        let anchor = captureAnchor()
+        cancelSearch()
+        textLayer = nil
+        adjusting = true
+        view.document = pdf
+        adjusting = false
+        if let initial {
+            resume(initial)
+        } else if let anchor {
+            restoration = restoreAnchor(anchor)
+        } else {
+            jump(1)
+            restoration = .exact
+        }
+    }
+
+    var viewport: NSRect {
+        guard let clip = view.documentView?.enclosingScrollView?.contentView else { return view.bounds }
+        return view.convert(clip.bounds, from: clip)
+    }
+
+    func captureAnchor() -> Anchor? {
+        let number = pageNumber
+        guard number > 0, let page = view.currentPage else { return nil }
+        let box = page.bounds(for: view.displayBox)
+        let area = viewport
+        let visible = area.intersection(view.convert(box, from: page))
+        let scale = zoomMode == .manual ? view.scaleFactor : nil
+        guard !visible.isEmpty, !box.isEmpty else {
+            return Anchor(page: number, point: nil, viewportOffset: .zero, zoomMode: zoomMode, manualScale: scale)
+        }
+        // Use the visible part of this page even when the viewport spans several pages.
+        // PDFKit inverts the page rotation here and reapplies it on restore.
+        let center = CGPoint(x: visible.midX, y: visible.midY)
+        let local = view.convert(center, to: page)
+        let point = CGPoint(x: (local.x - box.minX) / box.width, y: (local.y - box.minY) / box.height)
+        let offset = CGPoint(x: center.x - area.midX, y: area.maxY - center.y)
+        return Anchor(page: number, point: point, viewportOffset: offset, zoomMode: zoomMode, manualScale: scale)
+    }
+
+    func restoreAnchor(_ anchor: Anchor) -> Restoration {
+        guard let doc = view.document, doc.pageCount > 0 else { return .approximate }
+        let number = min(max(1, anchor.page), doc.pageCount)
+        guard let page = doc.page(at: number - 1) else { return .approximate }
+        search?.navigateToFirst = false
+        adjusting = true
+        defer { adjusting = false }
+        zoomMode = anchor.zoomMode
+        if zoomMode == .manual, let scale = anchor.manualScale, scale.isFinite, scale > 0,
+           view.scaleFactor != scale { view.scaleFactor = scale }
+        fit(page)
+        if number == anchor.page, place(anchor, on: page), view.currentPage === page { return .exact }
+        if view.currentPage !== page || number != anchor.page || anchor.point == nil {
+            view.go(to: page)
+            align(page)
+        }
+        return anchor.page > number ? .lastPage : .approximate
+    }
+
+    private func place(_ anchor: Anchor, on page: PDFPage) -> Bool {
+        let box = page.bounds(for: view.displayBox)
+        let area = viewport
+        guard let unit = anchor.point, !box.isEmpty, !area.isEmpty else { return false }
+        let local = CGPoint(x: box.minX + unit.x * box.width, y: box.minY + unit.y * box.height)
+        let point = view.convert(local, from: page)
+        let target = CGPoint(x: area.midX + anchor.viewportOffset.x, y: area.maxY - anchor.viewportOffset.y)
+        scroll(dx: point.x - target.x, dy: point.y - target.y)
+        let actual = view.convert(local, from: page)
+        return abs(actual.x - target.x) <= 1 && abs(actual.y - target.y) <= 1
+    }
+
+    @discardableResult
+    private func fit(_ page: PDFPage) -> Bool {
+        guard zoomMode != .manual else { return false }
+        let box = page.bounds(for: view.displayBox)
+        let rotated = page.rotation % 180 != 0
+        let margins = view.pageBreakMargins
+        let width = (rotated ? box.height : box.width) + margins.left + margins.right
+        let height = (rotated ? box.width : box.height) + margins.top + margins.bottom
+        let available = viewport
+        guard width > 0, height > 0, available.width > 0, available.height > 0 else { return false }
+        let horizontal = available.width / width
+        let target = zoomMode == .width ? horizontal : min(horizontal, available.height / height)
+        guard target.isFinite, target > 0, abs(view.scaleFactor - target) > 0.00001 else { return false }
+        if target < view.minScaleFactor { view.minScaleFactor = target }
+        view.scaleFactor = target
+        return true
+    }
+
+    // PDFKit can retain the previous horizontal offset in a mixed-size document.
+    // Correct only the necessary axes without adding resize events to page history.
+    private func align(_ page: PDFPage) {
+        let frame = view.convert(page.bounds(for: view.displayBox), from: page)
+        let area = viewport
+        let center = zoomMode != .manual || frame.width <= area.width || !frame.intersects(area)
+        let dx = center ? frame.midX - area.midX : 0
+        var dy: CGFloat = 0
+        if frame.height <= area.height {
+            dy = frame.midY - area.midY
+        } else if view.currentPage !== page {
+            dy = frame.maxY < area.midY ? frame.maxY - area.maxY : frame.minY - area.minY
+        }
+        scroll(dx: dx, dy: dy)
+    }
+
+    private func scroll(dx: CGFloat, dy: CGFloat) {
+        guard let content = view.documentView, dx.isFinite, dy.isFinite, abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        let area = viewport
+        content.scroll(content.convert(NSPoint(x: area.minX + dx, y: area.minY + dy), from: view))
+    }
+
+    // A loading or error banner changes the clip height. Keep the latest point
+    // relative to its top edge, without reissuing navigation or cancelling a find.
+    func preservePosition(during layout: () -> Void) {
+        guard let anchor = captureAnchor(), let page = view.currentPage else { layout(); return }
+        adjusting = true
+        defer { adjusting = false }
+        layout()
+        fit(page)
+        if !place(anchor, on: page) { align(page) }
+    }
+
+    // Scale and reposition as a single operation. PDFKit can synchronously
+    // report intermediate page and scale changes from either step.
+    fileprivate func adjustLayout(keeping page: PDFPage, _ change: () -> Void) {
+        guard !adjusting else { change(); return }
+        adjusting = true
+        defer { adjusting = false }
+        // Keep a visible hit in view, but never pull the reader back to an
+        // off-screen result or to a selection on another page.
+        var match: NSRect?
+        if hits.indices.contains(current), let selection = view.currentSelection,
+           selection.pages.contains(page) {
+            let rect = selection.bounds(for: page)
+            if viewport.intersects(view.convert(rect, from: page)) { match = rect }
+        }
+        change()
+        fit(page)
+        align(page)
+        if let match, let content = view.documentView {
+            let rect = view.convert(match, from: page)
+            if !viewport.intersects(rect) { content.scrollToVisible(content.convert(rect, from: view)) }
+        }
+    }
+
+    func pageDidChange() {
+        guard !adjusting, zoomMode != .manual, let page = view.currentPage else { return }
+        adjusting = true
+        defer { adjusting = false }
+        if fit(page) { align(page) }
+    }
+
+    func setZoomMode(_ mode: ZoomMode) {
+        guard let page = view.currentPage else { return }
+        adjustLayout(keeping: page) { zoomMode = mode }
+    }
+
+    func zoom(inward: Bool) {
+        guard let page = view.currentPage else { return }
+        adjustLayout(keeping: page) {
+            zoomMode = .manual
+            if inward { view.zoomIn(nil) } else { view.zoomOut(nil) }
+        }
+    }
+
+    func scaleDidChange() -> Bool {
+        // Track native pinch zoom as well as the toolbar buttons.
+        guard !adjusting, view.document != nil else { return false }
+        zoomMode = .manual
+        return true
+    }
+
+    var pageCount: Int { view.document?.pageCount ?? 0 }
 
     var pageNumber: Int {
-        guard let doc = view.document, let page = view.currentPage else { return 0 }
-        return doc.index(for: page) + 1
+        guard let doc = view.document, let page = view.currentPage, page.document === doc else { return 0 }
+        let index = doc.index(for: page)
+        return (0..<pageCount).contains(index) ? index + 1 : 0
     }
 
-    func jump(_ number: Int) {
+    @discardableResult
+    func jump(_ number: Int) -> Bool {
         guard let doc = view.document, number > 0, number <= doc.pageCount,
-              let page = doc.page(at: number - 1) else { return }
-        view.go(to: page)
+              let page = doc.page(at: number - 1) else { return false }
+        navigate(to: page)
+        return true
+    }
+
+    func jump(input: String) -> Bool {
+        guard input.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(input) else { return false }
+        return jump(number)
+    }
+
+    // Check only the root link on first display. Let PDFKit resolve the tree
+    // and its named destinations when the reader actually opens the menu.
+    var hasBookmarks: Bool {
+        var outline: CGPDFDictionaryRef?
+        guard let catalog = view.document?.documentRef?.catalog,
+              CGPDFDictionaryGetDictionary(catalog, "Outlines", &outline), let outline else { return false }
+        return CGPDFDictionaryGetDictionary(outline, "First", nil)
+    }
+
+    func forEachBookmark(_ visit: (PDFOutline, Int) -> Void) {
+        guard let root = view.document?.outlineRoot else { return }
+        var stack = [(root, 0)]
+        while let (parent, index) = stack.popLast() {
+            guard index < parent.numberOfChildren else { continue }
+            stack.append((parent, index + 1))
+            if let child = parent.child(at: index) {
+                visit(child, stack.count - 1)
+                stack.append((child, 0))
+            }
+        }
+    }
+
+    func jump(bookmark: PDFOutline) -> Bool {
+        // Read only local destinations. Never perform the source action or its chain.
+        guard let doc = view.document, bookmark.document === doc,
+              let destination = bookmark.destination, let page = destination.page,
+              page.document === doc, (0..<doc.pageCount).contains(doc.index(for: page)) else { return false }
+        var point = destination.point
+        let bounds = page.bounds(for: view.displayBox)
+        let unset = kPDFDestinationUnspecifiedValue
+        if point.x == unset && point.y == unset, let fit = fitPoint(bookmark, in: doc) { point = fit }
+        guard point.x == unset || (bounds.minX...bounds.maxX).contains(point.x),
+              point.y == unset || (bounds.minY...bounds.maxY).contains(point.y) else { return false }
+        if point.x == unset && point.y == unset {
+            navigate(to: page)
+        } else {
+            let target = NSPoint(x: point.x == unset ? bounds.minX : point.x,
+                                 y: point.y == unset ? bounds.maxY : point.y)
+            navigate(to: page, point: target)
+        }
+        return true
+    }
+
+    private func navigate(to page: PDFPage, point: NSPoint? = nil, selection: PDFSelection? = nil) {
+        // Continue collecting matches, but a pending first hit no longer owns the viewport.
+        search?.navigateToFirst = false
+        adjusting = true
+        defer { adjusting = false }
+        fit(page)
+        if let selection {
+            view.setCurrentSelection(selection, animate: false)
+            view.go(to: selection)
+        } else if let point, zoomMode != .page {
+            position(page, at: point)
+        } else {
+            view.go(to: page)
+        }
+        align(page)
+    }
+
+    private func position(_ page: PDFPage, at point: NSPoint) {
+        // PDFKit reports the page at the viewport midpoint. Keep that midpoint
+        // on the target page even when a bookmark is near its bottom edge.
+        let bounds = page.bounds(for: view.displayBox)
+        let height = view.convert(view.bounds, to: page).height
+        let top = min(bounds.maxY, max(point.y, bounds.minY + height / 2 + 1))
+        view.go(to: PDFDestination(page: page, at: NSPoint(x: point.x, y: top)))
+    }
+
+    // PDFKit exposes the page but leaves both point components unspecified
+    // for FitH/FitV. Read only the selected entry's explicit coordinates.
+    private func fitPoint(_ bookmark: PDFOutline, in document: PDFDocument) -> NSPoint? {
+        var path: [Int] = []
+        var node = bookmark
+        while let parent = node.parent {
+            path.append(node.index)
+            node = parent
+        }
+        var item: CGPDFDictionaryRef?
+        guard let catalog = document.documentRef?.catalog,
+              CGPDFDictionaryGetDictionary(catalog, "Outlines", &item) else { return nil }
+        for index in path.reversed() {
+            for sibling in 0...index {
+                guard let current = item,
+                      CGPDFDictionaryGetDictionary(current, sibling == 0 ? "First" : "Next", &item) else { return nil }
+            }
+        }
+        var array: CGPDFArrayRef?
+        var action: CGPDFDictionaryRef?
+        guard let item else { return nil }
+        if !CGPDFDictionaryGetArray(item, "Dest", &array),
+           CGPDFDictionaryGetDictionary(item, "A", &action), let action {
+            CGPDFDictionaryGetArray(action, "D", &array)
+        }
+        var name: UnsafePointer<CChar>?
+        var value: CGPDFReal = 0
+        guard let array, CGPDFArrayGetName(array, 1, &name), let name,
+              CGPDFArrayGetNumber(array, 2, &value) else { return nil }
+        switch String(cString: name) {
+        case "FitH", "FitBH": return NSPoint(x: kPDFDestinationUnspecifiedValue, y: value)
+        case "FitV", "FitBV": return NSPoint(x: value, y: kPDFDestinationUnspecifiedValue)
+        case "FitR":
+            var top: CGPDFReal = 0
+            guard CGPDFArrayGetNumber(array, 5, &top) else { return nil }
+            return NSPoint(x: value, y: top)
+        default: return nil
+        }
     }
 
     private func cancelSearch() {
@@ -150,7 +546,9 @@ final class PDFReader {
     }
 
     func unload() {
+        view.reader = nil
         changed = nil
+        copyFailed = nil
         cancelSearch()
         view.document = nil
     }
@@ -160,8 +558,11 @@ final class PDFReader {
         if !string.isEmpty {
             let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
             search = request
-            view.document?.delegate = request
-            view.document?.beginFindString(string, withOptions: .caseInsensitive)
+            if let document = view.document, document.allowsCopying, textLayer != .empty {
+                request.running = true
+                document.delegate = request
+                document.beginFindString(string, withOptions: .caseInsensitive)
+            }
         }
         changed?()
     }
@@ -174,7 +575,7 @@ final class PDFReader {
             current = (current + direction + hits.count) % hits.count
         }
         let selection = hits[current]
-        view.setCurrentSelection(selection, animate: false)
-        view.go(to: selection)
+        guard let page = selection.pages.first else { return }
+        navigate(to: page, selection: selection)
     }
 }

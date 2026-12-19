@@ -8,6 +8,7 @@ for name in ["highlight", "highlight-action", "highlight-additional", "form", "a
         let document = try PassivePDF.open(data)
         precondition(!protected)
         guard let page = document.page(at: 0) else { fatalError("Missing page") }
+        precondition(page.string?.contains("Budget 72846") == true)
         if name == "highlight" {
             precondition(page.annotations.count == 1)
             let mark = page.annotations[0]
@@ -21,4 +22,28 @@ for name in ["highlight", "highlight-action", "highlight-additional", "form", "a
         precondition(protected)
         print(name, "rejected before display")
     }
+}
+
+for name in ["scan", "scan-first", "unreadable", "restricted", "locked", "damaged", "unknown"] {
+    let data = try Data(contentsOf: root.appendingPathComponent(name + ".pdf"))
+    do {
+        let document = try PassivePDF.open(data)
+        switch name {
+        case "scan", "scan-first":
+            precondition(document.pageCount == 2 && PDFReader.TextLayer.inspect(document.page(at: 0)) == .empty)
+            precondition(PDFReader.TextLayer.inspect(document.page(at: 1)) == (name == "scan" ? .empty : .available))
+        case "unreadable":
+            precondition(PDFReader.TextLayer.inspect(document.page(at: 0)) == .failed)
+        case "restricted":
+            precondition(!document.isLocked && !document.allowsCopying && document.pageCount == 1)
+        default: fatalError("Unexpectedly opened \(name)")
+        }
+    } catch ReadError.locked {
+        precondition(name == "locked")
+    } catch ReadError.damaged {
+        precondition(name == "damaged")
+    } catch ReadError.unsupported {
+        precondition(name == "unknown")
+    }
+    print(name, "verified")
 }

@@ -107,13 +107,13 @@ final class MarkdownReader {
     let text = ReadingText(usingTextLayoutManager: true)
     #if GLANCY_BENCH
     let initialTextKit2: Bool
-    private(set) var restoration = "initial"
     var interceptResult: ((@escaping () -> Void) -> Void)?
     #endif
+    private(set) var restoration: ReadingDocument.Destination?
     // Each window owns one reader. Replacing its model invalidates the same
     // generation as changing the query or closing the window.
     private enum Target {
-        case first
+        case first(origin: NSPoint, selection: NSRange)
         case restore(ReadingDocument, ReadingDocument.Hit, manualOffset: CGFloat?)
         case countOnly
     }
@@ -185,9 +185,51 @@ final class MarkdownReader {
 
     private(set) var inlineImages: [Int: Illustration] = [:]
 
+    func captureAnchor() -> ReadingDocument.Anchor? {
+        guard let model = text.model, !model.blocks.isEmpty else { return nil }
+        let point = topPosition
+        guard let index = model.index(at: point) else { return nil }
+        let block = model.blocks[index].range
+        // The insertion point can land on the separator after a wrapped line or attachment.
+        let location = min(point, NSMaxRange(block) - 1)
+        guard let bounds = rect(for: NSRange(location: location, length: 1)) else { return nil }
+        return model.anchor(at: index, localOffset: location - block.location,
+                            viewportOffset: bounds.minY - text.visibleRect.minY, fraction: fraction)
+    }
+
+    func restoreAnchor(_ anchor: ReadingDocument.Anchor) -> ReadingDocument.Destination {
+        guard let model = text.model else { return .fraction }
+        let destination = model.restore(anchor)
+        place(destination, localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset, fraction: anchor.fraction)
+        return destination
+    }
+
+    func resume(_ marker: ReadingDocument.Position, at destination: ReadingDocument.Destination) {
+        restoration = destination
+        place(destination, localOffset: marker.localOffset, viewportOffset: marker.viewportOffset, fraction: marker.fraction)
+    }
+
+    private func place(_ destination: ReadingDocument.Destination, localOffset: Int, viewportOffset: Double, fraction: Double) {
+        guard let model = text.model else { return }
+        switch destination {
+        case .block(let index):
+            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset)
+        case .section(let index):
+            position(model.blocks[index])
+        case .fraction:
+            // TextKit refines its height estimate as the destination enters the viewport.
+            let height = text.frame.height
+            scroll(y: fraction * max(0, height - view.contentSize.height))
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            if text.frame.height != height {
+                scroll(y: fraction * max(0, text.frame.height - view.contentSize.height))
+            }
+        }
+    }
+
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
-        let anchor = topBlock().flatMap { text.model?.anchor(at: $0, fraction: fraction) }
+        let anchor = captureAnchor()
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
             target = .restore(old, hits[current], manualOffset: highlighted?.manualOffset)
@@ -203,20 +245,7 @@ final class MarkdownReader {
         storage.setAttributedString(content.text)
         text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
-        if let anchor {
-            if let i = model.restore(anchor) {
-                let block = model.blocks[i]
-                #if GLANCY_BENCH
-                restoration = "block"
-                #endif
-                position(block)
-            } else {
-                #if GLANCY_BENCH
-                restoration = "fraction"
-                #endif
-                scroll(y: anchor.fraction * max(0, text.frame.height - view.contentSize.height))
-            }
-        }
+        restoration = anchor.map(restoreAnchor)
         if !query.isEmpty { request(target) }
     }
 
@@ -242,23 +271,23 @@ final class MarkdownReader {
         }
     }
 
-    // Showing the warning changes viewport height. TextKit may revise
-    // estimated fragment heights above the viewport during this layout.
+    // Images and warnings change geometry without changing the block mapping.
     func preservePosition(during layout: () -> Void) {
-        guard let top = topBlock() else { layout(); return }
+        guard let anchor = captureAnchor(), let model = text.model else { layout(); return }
         layout()
-        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-        if topBlock() != top, let block = text.model?.blocks[top] {
-            position(block)
-        }
+        position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    func position(_ block: Block) {
-        let range = NSRange(location: block.range.location, length: 1)
+    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double = 3) {
+        let offset = min(localOffset, block.range.length - 1)
+        let range = NSRange(location: block.range.location + offset, length: 1)
         text.scrollRangeToVisible(range)
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-        if let bounds = rect(for: range) { scroll(y: bounds.minY - 3) }
+        if let bounds = rect(for: range) {
+            // Only intentional block-start navigation uses the original top spacing.
+            scroll(y: bounds.minY - viewportOffset)
+        }
     }
 
     func attachment(_ block: Block) -> BlockAttachment? {
@@ -301,8 +330,7 @@ final class MarkdownReader {
         let range = text.selectedRange()
         guard range.length > 0, range != selectedHitRange, let old = text.model,
               let first = old.index(at: range.location),
-              let restored = model.restore(old.anchor(at: first, fraction: fraction)),
-              model.blocks[restored].text == old.blocks[first].text else { return nil }
+              case .block(let restored) = model.restore(old.anchor(at: first, fraction: fraction)) else { return nil }
         let start = model.blocks[restored].range.location + range.location - old.blocks[first].range.location
         let moved = NSRange(location: start, length: range.length)
         guard let last = model.blocks.last, NSMaxRange(moved) <= NSMaxRange(last.range) + 1,
@@ -326,7 +354,8 @@ final class MarkdownReader {
     func find(_ query: String) {
         cancelSearch()
         self.query = query
-        request(.first)
+        // Keep the starting intent even if a save restarts this unfinished query.
+        request(.first(origin: text.visibleRect.origin, selection: text.selectedRange()))
     }
 
     private func request(_ target: Target) {
@@ -334,7 +363,6 @@ final class MarkdownReader {
         pending = target
         changed?()
         let request = generation
-        let origin = text.visibleRect.origin
         let selection = text.selectedRange()
         let operation = BlockOperation()
         operation.addExecutionBlock { [weak self, weak operation, query] in
@@ -354,7 +382,8 @@ final class MarkdownReader {
                 guard let index else { return }
                 self.current = index
                 guard self.text.selectedRange() == selection else { return }
-                if case .first = target, self.text.visibleRect.origin == origin {
+                if case let .first(origin, originalSelection) = target,
+                   self.text.visibleRect.origin == origin, selection == originalSelection {
                     self.highlight(scroll: true)
                 } else if selection.length == 0 {
                     var offset: CGFloat?

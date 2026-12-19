@@ -20,19 +20,25 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
+- 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
+- 在「Glancy」菜单取消勾选「记住阅读位置」会清空本地记录并停止保存。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
 - ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
 - 点 Markdown 窗口左上角的目录或文内标题链接可跳到对应章节。相同锚点按顺序追加 `-1`、`-2`。点击同目录或子目录内的 Markdown、PDF 相对链接会打开独立窗口，已打开的文档会回到原窗口。目录外文件请用 ⌘O 主动选择。
 - 点击网页链接会显示实际网址，确认后交给默认浏览器。「文件 → 用其他应用打开…」可选择其他应用打开当前原件。
-- PDF 页码框回车跳页，放大镜按钮缩放。含表单或打开动作的文件会被拒绝，静态批注仅验证了无动作高亮。
+- PDF 用页码框两侧的箭头翻页，或输入页码后回车。输入无效时提示范围并保留原位置。左上角目录列出内嵌书签，只能跳到本文件内的目标。无书签时按钮置灰，悬停可查看原因。
+- PDF 默认「适合宽度」。在两个放大镜按钮之间选择「适合页面」可看到当前整页。点放大或缩小会切换到「手动」并显示百分比。手动比例在调整窗口时保持不变，也可直接选择「手动」固定当前比例。各窗口独立缩放，文件刷新保留模式。
+- PDF 可查找文本层，按 Esc 取消查找并回到正文。选中文字后用 ⌘C 复制纯文本。文档禁止复制时可继续阅读，查找和复制不可用。扫描封面不影响后续文字查找，纯扫描件可翻页、缩放，不做 OCR。
+- 需要密码、损坏或暂不支持的 PDF 会提示原因，可重试或使用「文件 → 用其他应用打开…」。含表单或打开动作的 PDF 仍会被拒绝，静态批注仅验证了无动作高亮。
 - 首次打开空 Markdown 可等待写入。刷新失败或原件移走时仍可阅读旧版，恢复文件后可点「重试」。文件持续为空时，点「查看空版本」才会切换。取消首次加载会关闭该窗口，取消刷新则继续显示旧版。
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links` 和 `navigation` 首次启动时会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
 /usr/bin/python3 -B Tests/Checks/test_outputs.py
+/usr/bin/python3 -B Scripts/check_history.py
 /usr/bin/python3 -B Scripts/check_pdf.py
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
@@ -40,26 +46,44 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py links
 /usr/bin/python3 -B Scripts/followup.py images
+/usr/bin/python3 -B Scripts/followup.py anchors
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves
 /usr/bin/python3 -B Scripts/followup.py pdf
+/usr/bin/python3 -B Scripts/followup.py pdf-anchors
+/usr/bin/python3 -B Scripts/followup.py history
+/usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 
 `functional` 在独立只读目录验证两种格式的查找、复制、重新读取和关闭，另查 Markdown 阅读位置和 PDF 缩放跳页。对比前后的目录清单、文件大小、修改时间和 SHA-256。T03 改稿使用另一套可写临时副本。`files` 验证空文件、权限和编码异常、文件移走、监听恢复、重试、取消和迟到回调。
 
+`check_history.py` 使用内存密钥和 `out/tests/` 下的独立临时数据库，检查双格式重开、记录字段与落盘字节、写入合并、清除代次、损坏和写入失败。无需桌面。已构建 GlancyBench 后，可在本机运行 `/usr/bin/python3 -B Scripts/check_history.py --bench --keychain`。它用相同的优化和本地签名方式编译测试程序，创建唯一的临时钥匙串项，跨进程验证恢复第 42 页，再删除该项并检查清理结果。两个命令都不访问应用的正式记录。
+
+`pdf` 组用自制样本验证页码边界、无效输入、三级书签与页内位置、外部目标拦截、换版和查找连续性。混排样本覆盖横竖页、不同纸张尺寸及 90°、270° 旋转，检查三种缩放模式、窄窗、刷新与多窗口隔离。还会检查关闭释放、扫描图像、静态高亮与主动内容保护。
+
+`pdf-anchors` 组在第 42 页测量图片中心相对正文视口的位置，混排样本用红色方块标记同一页内位置。三次刷新依次使用原子替换、原地写入、原子替换。页面和布局不变时，横纵坐标与首次保存前各相差不超过 1 pt。另测旋转与纸张尺寸变化、页尾滚动受限、刷新期间查找和滚动，以及读取失败后恢复。
+
+T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射、复制受限、需要密码、截断文件和未知格式。权限样本由 Core Graphics 在测试临时目录生成。窗口组用独立剪贴板核对纯文本复制和拒绝复制时的原内容，验证重试、取消外部打开及其他窗口的查找状态。无桌面时可用 `Scripts/check_pdf.py` 检查解析、文本层和保护策略。
+
+`anchors` 组在 580 pt 窗口中分别原地写入和原子替换临时副本。每次刷新后测量标题与正文视口上缘的距离，与首次保存前相比误差须在 1 pt 内。同时验证长段落、图片加载、删除段落和章节，以及刷新期间的滚动、跳转与选区。
+
 `navigation` 组用系统打开事件和独立粘贴板验证空启动、直接打开、混合拖放、同名文档、加载中重复打开与窗口隔离。手动复核时，可从 Finder 将 Markdown、PDF 和不支持的文件一起拖到正文，再用 ⌘O 选择同一组文件。确认有效文档各有一个窗口，重复打开保留位置，提示中列出失败项。
 
-`links` 组用临时方案和报告验证目录、链接、跨窗口核对第 42 页、返回方案后刷新及异常恢复。网页与应用选择使用原生对话框，GlancyBench 在交给系统前截获请求，核对目标并模拟启动失败，不访问网页或启动其他应用。跨会话恢复尚未覆盖。
+`links` 组用临时方案和报告验证目录、链接、跨窗口核对第 42 页、返回方案后刷新及异常恢复。网页与应用选择使用原生对话框，GlancyBench 在交给系统前截获请求，核对目标并模拟启动失败，不访问网页或启动其他应用。跨会话部分由 `history` 组覆盖。
 
-`session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。它复用应用内打开入口，避免系统打开事件暂时持有旧窗口。另用 `/usr/bin/python3 -B Scripts/followup.py session-events` 复测系统路径，已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
+`history` 组验证 T04、T06，包括关窗重开、退出重启、使用原生菜单开关和清除、写锁失败提示、旧窗口迟到写入、被动更新和用户操作优先。检查实际数据库、测试样本及回环地址是否收到远程图片或脚本请求。窗口测试使用本组临时目录和独立钥匙串项，结束后清理。
+
+`history-startup` 使用同一 GlancyBench 构建比较无记录和已有记录的 Markdown 冷开、热开及 PDF 冷开。热开另留一个 Markdown 窗口。预先初始化测试目录和钥匙串，每组 30 次。目标为 Markdown 文首或“锚点段落 3-6”，PDF 第 1 或 42 页。截图采样要求目标位置正确、正文文字区域对比度达标且可以滚动。
+
+`session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。会话和 PDF 缩放的关窗检查都通过应用内入口打开第二个窗口。用 `/usr/bin/python3 -B Scripts/followup.py session-events` 对两组场景复测系统打开路径，已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
 
 ## 持续集成
 
 [GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR、main 推送和手动运行时使用 macOS 15 Apple Silicon。同一 PR 的新提交会取消旧运行。汇总检查名为 **Glancy CI**，所有必需步骤成功才通过。
 
 - 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
-- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks 和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本。
+- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
 - 仅缓存构建脚本固定版本的依赖源码，不上传应用或采样数据。窗口交互与性能验收在本地单独进行。Codex 原生审查独立于 CI，遵循[审查规则](AGENTS.md#code-review-rules)。
 
 ## 结果与清理
@@ -85,7 +109,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 | --- | --- |
 | `apps/macos/Sources/` | ReaderCore 模型、查找、复制、位置恢复和监听，Glancy 原生窗口及阅读视图 |
 | `apps/macos/Scripts/` | 构建、样本生成、测试、统计和清理脚本 |
-| `apps/macos/Tests/` | Checks、PDFChecks 和 [Baselines](apps/macos/Tests/Baselines/) 精简基准。需要固定公开样本时才建 Tests/Fixtures |
+| `apps/macos/Tests/` | Checks、HistoryChecks、PDFChecks 和 [Baselines](apps/macos/Tests/Baselines/) 精简基准。需要固定公开样本时才建 Tests/Fixtures |
 | `apps/macos/fixtures/` | 本地可再生样本，忽略 |
 | `apps/macos/.build/` | 依赖、模块缓存和编译中间产物，忽略 |
 | `apps/macos/out/` | 最新 Glancy.app、GlancyBench.app 与测试输出，忽略 |

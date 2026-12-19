@@ -7,11 +7,11 @@ import os
 from pathlib import Path
 import shutil
 import statistics
-import tempfile
 import time
 
-from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now
-from followup_fixtures import create
+from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
+from history import history, history_startup
+from followup_fixtures import create, create_text_pdfs, sizes
 
 
 def hot(d):
@@ -113,6 +113,125 @@ def saves(d):
     d.check("correct owner", before["top"].startswith("Twin paragraph") and repeated["fraction"] > .45,
             before=before, after=repeated)
     d.stop()
+
+
+def start_without_history(d, name):
+    # Independent refresh/zoom cases use the same paths and expect the
+    # default position and scale. A new process alone no longer resets them.
+    assert d.pid is None and d.tmp.name.startswith("glancy-bench-")
+    (d.tmp / "history/positions.sqlite").unlink(missing_ok=True)
+    d.launch(name, True)
+
+
+def anchors(d):
+    path = d.data / MD
+    sample = path.read_text().split("## 第1节")[0]
+    tail = "".join(f"短段 {i}\n\n" for i in range(36))
+
+    def save(text, atomic=True):
+        if atomic:
+            pending = path.with_suffix(".pending")
+            pending.write_text(text)
+            pending.replace(path)
+        else:
+            path.write_text(text)
+        d.wait("updated")
+        time.sleep(.2)
+        return d.state(condition=lambda s: s["count"] != "查找中…")
+
+    def measure(marker):
+        point = d.send("measure", MD, marker)
+        assert point.get("visible"), point
+        return point["y"]
+
+    for mode in ("in-place", "atomic"):
+        content = sample + tail
+        path.write_text(content)
+        start_without_history(d, MD)
+        d.send("width", MD, 580)
+        d.send("focus")
+        d.send("find", MD, "表格末列值")
+        assert d.state(condition=lambda s: s.get("fullyVisible")).get("fullyVisible")
+        d.send("panX", MD, 120)
+        time.sleep(.2)
+        states = [d.state()]
+        positions = [measure("Field notes")]
+        for i in range(4):
+            content += f"附注 {i}\n\n"
+            states.append(save(content, mode == "atomic"))
+            positions.append(measure("Field notes"))
+        d.check("MD-03 " + mode, all(abs(y - positions[0]) <= 1 for y in positions)
+                and all(s["version"] == v and s["viewport"] == 580 and s["focused"]
+                        and s["count"] == "1 / 1" and s.get("selection") == "表格末列值"
+                        and abs(s["offset"] - 120) < 1 and not s["visible"]
+                        for v, s in enumerate(states, 1)), y=positions, states=states)
+        d.stop()
+
+    # One paragraph with explicit line breaks, much taller than the viewport.
+    body = "  \n".join(f"第{i}行 · 阅读位置 🙂" for i in range(110)) + "\n\n"
+    chapter = "# 第三节\n\n" + body
+    prefix = tail + "![色卡](../more/outside.png)\n\n"
+    suffix = "# 附录\n\n" + tail
+    (d.tmp / "more").mkdir()
+    shutil.copy(d.data / "sample.png", d.tmp / "more/outside.png")
+    path.write_text(prefix + chapter + suffix)
+    d.launch(MD, True)
+    d.send("anchor", MD, "第0行")
+    time.sleep(.2)
+    d.send("holdLoad")
+    path.write_text("新增段落\n\n" + prefix + chapter + suffix)
+    assert d.state(condition=lambda s: s["held"])["held"]
+    d.send("pageDown")
+    time.sleep(.2)
+    marker = "第34行"
+    before = measure(marker)
+    d.send("release")
+    d.wait("updated")
+    time.sleep(.2)
+    after = measure(marker)
+    d.check("scroll in long paragraph before commit", abs(after - before) <= 1, y=[before, after])
+    initial = d.state()
+    d.send("chooseFixture")
+    granted = d.state(condition=lambda s: s["picture"] == [True])
+    time.sleep(.2)
+    loaded = measure(marker)
+    d.check("image above viewport", initial["picture"] == [False] and granted["picture"] == [True]
+            and abs(loaded - after) <= 1, y=[after, loaded])
+    positions = [loaded]
+    for i in range(3):
+        save("前文\n\n" * (i + 1) + prefix + chapter + suffix)
+        positions.append(measure(marker))
+    d.check("long paragraph drift", all(abs(y - before) <= 1 for y in positions), y=positions)
+    section = save(prefix + "# 第三节\n\n替换内容\n\n" + suffix)
+    d.check("deleted paragraph", section["top"] == "第三节" and "章节" in section["hint"], state=section)
+    ratio = save(prefix + suffix)
+    d.check("deleted chapter", abs(ratio["fraction"] - section["fraction"]) < .025
+            and "比例" in ratio["hint"], state=ratio)
+    d.send("holdLoad")
+    path.write_text("插入\n\n" + prefix + suffix)
+    assert d.state(condition=lambda s: s["held"])["held"]
+    assert d.send("heading", MD, "附录")["index"] >= 0
+    d.send("copy", MD, "附录")
+    y = measure("附录")
+    d.send("release")
+    d.wait("updated")
+    time.sleep(.2)
+    final = d.state()
+    d.check("new jump and selection", abs(measure("附录") - y) <= 1 and final["bodySelection"] == 2
+            and not final["hint"], state=final)
+    d.send("anchor", MD, "插入")
+    d.send("hold", MD, "插入")
+    assert d.state(condition=lambda s: s["held"])["held"]
+    d.send("heading", MD, "附录")
+    d.send("copy", MD, "附录")
+    y = measure("附录")
+    save("更新\n\n插入\n\n" + prefix + suffix)
+    d.send("release")
+    time.sleep(.15)
+    late = d.state()
+    d.check("pending search across save respects new selection", late["count"] == "1 / 1"
+            and late["selection"] == "附录" and late["top"] == "附录"
+            and abs(measure("附录") - y) <= 1, state=late)
 
 
 def continuity(d):
@@ -590,6 +709,12 @@ def files(d):
             and remaining["version"] == 10 and not remaining["retained"], state=remaining)
 
 
+def in_front(window):
+    # A background app can report a first ordered window even on another Space.
+    return (window["front"] and window["active"] and window["onActiveSpace"]
+            and window["key"] and window["main"])
+
+
 def links(d):
     md, pdf, second = "方案.md", "报告.pdf", "说明 (一).MaRkDown"
     folder = d.data / "资料"
@@ -642,7 +767,7 @@ def links(d):
         d.check("position " + title, state["top"] == title and state["afterTK2"], state=state)
         return state
 
-    d.launch(md, True)
+    d.launch(md, True, foreground=True)
     initial = d.state(md)
     d.check("no automatic actions", not initial["sheet"] and initial["windows"] == 1 and not initial["handoffs"])
     assert d.send("clickLink", md, "表中链接").get("activated")
@@ -660,7 +785,9 @@ def links(d):
     original = top("成本估算")
     assert d.send("clickLink", md, "查看报告").get("activated")
     opened = d.wait("ready")
-    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2)
+    report = d.send("navigation", pdf)
+    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2 and in_front(report),
+            state=report)
     d.send("enterPage", pdf, 42)
     page = d.state(pdf, lambda s: s["page"] == 42)
     d.send("find", pdf, "维护成本")
@@ -670,14 +797,17 @@ def links(d):
             and match["selection"] == "维护成本" and number == "72846", state=match)
     for _ in range(4):
         d.send("activate", md)
-        assert d.send("navigation", md)["front"]
+        source_window = d.send("navigation", md)
+        assert in_front(source_window), source_window
         assert d.send("clickLink", md, "查看报告").get("activated")
-        # Native mouse tracking can deliver a focus callback before returning.
-        same = d.state(pdf, lambda s: d.send("navigation", pdf)["front"])
-        same.update(d.send("navigation", pdf))
+        # The focus callback can arrive during mouse tracking. Sample reading state
+        # after the window becomes key, then verify it is still in front.
+        d.state(pdf, lambda _: in_front(d.send("navigation", pdf)))
+        same = {**d.state(pdf), **d.send("navigation", pdf)}
         d.check("reuse report and reading state", same["file"] == pdf and same["windows"] == 2
                 and same["window"] == page["window"] and same["page"] == 42 and same["hits"] == match["hits"]
-                and same["front"], state=same, page=page)
+                and same["count"] == match["count"] == "1 / 1" and same["selection"] == number
+                and same["bodyFocused"] and in_front(same), state=same, page=page)
     closed = d.send("close", pdf)
     returned = top("成本估算")
     d.check("T04 continue reading", closed["detached"] and returned["windows"] == 1
@@ -756,7 +886,7 @@ def navigation(d):
     (d.data / "拒绝.txt").write_text("unsupported")
     (d.data / "其他.png").write_bytes(b"")
     before = fingerprint(d.data), fingerprint(other)
-    empty = d.launch("", True, event="empty")
+    empty = d.launch("", True, event="empty", foreground=True)
     d.check("empty launch", empty["windows"] == 0 and empty["visible"] and empty["keyboard"]
             and empty["button"] == "打开文件", state=empty)
     text = d.send("drop", "", "text")
@@ -790,7 +920,7 @@ def navigation(d):
             and second["subtitle"].endswith("/more") and not second["count"], first=first, second=second)
     d.launch(md, event="focused")
     again = window("data/" + md)
-    d.check("refocus preserves reading and search", again["front"] and again["focused"]
+    d.check("refocus preserves reading and search", in_front(again) and again["focused"]
             and again["index"] == 1 and again["windows"] == 3 and again["fraction"] > 0
             and all(initial[k] == again[k] for k in ("window", "version", "width", "top", "count", "selection")),
             before=initial, after=again)
@@ -801,14 +931,14 @@ def navigation(d):
     assert d.state(HOT, lambda s: s["held"])["held"]
     d.launch(HOT, event="focused")
     loading = window(HOT)
-    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and loading["front"]
+    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and in_front(loading)
             and loading["windows"] == 3 and loading["window"] == pending["window"], state=loading)
     d.launch(pdf, event="focused")
     d.send("release", pdf)
     assert d.wait("ready")["file"] == HOT
     loaded, final = window(HOT), window(pdf)
     d.check("late completion keeps PDF in front", loaded["window"] == loading["window"] and loaded["version"] == 1
-            and final["front"] and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
+            and in_front(final) and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
     # This time the first read is still hidden when a newer request arrives.
     assert d.send("close", HOT)["detached"]
     d.send("holdOpen", pdf, HOT)
@@ -816,7 +946,7 @@ def navigation(d):
     d.launch(md, event="focused")
     d.send("release", md)
     assert d.wait("ready")["file"] == HOT
-    d.check("background first read does not steal focus", window(md)["front"] and not window(HOT)["front"])
+    d.check("background first read does not steal focus", in_front(window(md)) and not window(HOT)["front"])
     closed = d.send("close", md)
     d.launch(md)
     reopened = d.state(md)
@@ -994,6 +1124,137 @@ def session(d, system_open=False):
         d.record("extended observation", state=d.state())
 
 
+def pdf_anchors(d):
+    sheets = [(600, 900, 0), (1000, 460, 0), (560, 800, 90), (600, 900, 180), (720, 420, 270)]
+    (d.data / "mixed-sizes.pdf").write_bytes(sizes(sheets))
+
+    def marker():
+        return d.send("pdfMarker", name, f"{page} {x} {y}")["xy"]
+
+    def scroll(dx, dy):
+        d.send("pdfScroll", name, f"{dx} {dy}")
+        time.sleep(.15)
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    def settled():
+        frame = d.wait(("updated", "timeout"))
+        time.sleep(.2)
+        state = d.state(name, lambda s: not s["finding"])
+        d.check(f"PDF painted {page} {mode} v{frame['version']}", frame["event"] == "updated", frame=frame)
+        return state
+
+    def stable(a, b):
+        return max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1
+
+    # Center of the raster on page 42, then red squares on landscape and rotated sheets.
+    for page, mode in ((42, "width"), (42, "page"), (42, "manual"), (2, "page"),
+                       (3, "manual"), (4, "manual"), (5, "width")):
+        if page == 42:
+            name, x, y, rotation = PDF, 177, 361, 0
+        else:
+            w, h, rotation = sheets[page - 1]
+            name, x, y = "mixed-sizes.pdf", w * .45, h * .55
+        path = d.data / name
+        original = path.read_bytes()
+        start_without_history(d, name)
+        d.send("enterPage", name, page)
+        if mode == "page":
+            d.send("fitPage", name)
+        elif mode == "manual":
+            for _ in range(2 if page == 42 else 3):
+                d.send("zoom", name)
+        time.sleep(.15)
+        mx, my = marker()
+        # At high magnification keep the raster and a printed line in the frame.
+        target_y = 545 if page == 42 and mode == "manual" else 268
+        scroll(mx - 240 if mode == "manual" else 0, my - target_y)
+        states = [d.state(name)]
+        points = [marker()]
+        for i in range(3):
+            data = original + f"\n% save {i}\n".encode()
+            if i == 1:
+                path.write_bytes(data)
+            else:
+                replace(data)
+            states.append(settled())
+            points.append(marker())
+        vw, vh = states[0]["area"]
+        ok = (0 < points[0][0] < vw and 0 < points[0][1] < vh
+              and all(stable(points[0], p) for p in points)
+              and all(s["page"] == page and s["rotation"] == rotation and s["zoomMode"] == mode
+                      and abs(s["zoom"] - states[0]["zoom"]) < .0001 and s["version"] == version
+                      and not s["controls"]["hint"] and not s["warning"] for version, s in enumerate(states, 1)))
+        d.check(f"PDF anchor {page} {mode} {rotation}", ok, xy=points, states=states)
+        if page == 3:
+            # The same normalized mark moves from a rotated sheet to a different page size.
+            mx, my = marker()
+            scroll(mx - vw / 2, my - vh / 2)
+            before = marker()
+            revised = sheets.copy()
+            revised[2] = (880, 660, 180)
+            replace(sizes(revised))
+            changed = settled()
+            x, y = 880 * .45, 660 * .55
+            after = marker()
+            d.check("PDF normalized point across size and rotation", changed["rotation"] == 180
+                    and changed["page"] == 3 and changed["zoomMode"] == mode
+                    and abs(changed["zoom"] - states[0]["zoom"]) < .0001
+                    and not changed["controls"]["hint"] and stable(before, after), xy=[before, after], state=changed)
+        if page == 5:
+            # A much shorter last sheet leaves no scroll range below the target.
+            revised = sheets.copy()
+            revised[4] = (1000, 460, 0)
+            replace(sizes(revised))
+            clamped = settled()
+            d.check("PDF constrained last sheet", clamped["page"] == 5 and clamped["zoomMode"] == mode
+                    and "无法精确恢复" in clamped["controls"]["hint"], state=clamped)
+        d.stop()
+
+    name, page, x, y, mode = PDF, 42, 177, 361, "width"
+    path = d.data / name
+    original = path.read_bytes()
+    start_without_history(d, name)
+    d.send("enterPage", name, 18)
+    d.send("holdLoad", name)
+    replace(original)
+    loading = d.state(name, lambda s: s["held"] and s["warning"])
+    assert loading["held"] and loading["warning"]
+    d.send("focus", name)
+    d.send("find", name, "维护成本")
+    found = d.state(name, lambda s: s.get("matchVisible") and not s["finding"])
+    assert found["page"] == 42 and found.get("matchVisible")
+    scroll(0, marker()[1] - 268)
+    before = marker()
+    d.send("release", name)
+    updated = settled()
+    after = marker()
+    d.check("PDF search then scroll during replacement", updated["page"] == 42 and updated["focused"]
+            and updated["count"] == "1 / 1" and not updated.get("matchVisible")
+            and stable(before, after), xy=[before, after], state=updated)
+    replace(b"incomplete")
+    d.wait("error")
+    time.sleep(.2)
+    failed = d.state(name)
+    old = marker()
+    d.check("PDF failed refresh retains point", failed["warning"] and failed["version"] == updated["version"]
+            and failed["page"] == 42 and failed["zoom"] == updated["zoom"] and failed["count"] == "1 / 1"
+            and stable(after, old), xy=[after, old], state=failed)
+    replace(original)
+    recovered = settled()
+    restored = marker()
+    d.check("PDF recovery retains point", not recovered["warning"] and recovered["page"] == 42
+            and stable(after, restored), xy=[after, restored], state=recovered)
+    d.send("next", name)
+    selected = d.state(name, lambda s: s.get("matchVisible"))
+    d.check("PDF explicit find after recovery", selected.get("matchVisible")
+            and selected["selection"] == "维护成本", state=selected)
+    d.stop()
+
+
 def pdf_refresh(d):
     path = d.data / PDF
     original = path.read_bytes()
@@ -1062,10 +1323,350 @@ def pdf_refresh(d):
     d.stop()
 
 
+def pdf_navigation(d):
+    name = "bookmarks.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    d.launch(PDF, True)
+    d.send("enterPage", PDF, 42)
+    plain = d.state(PDF)["controls"]
+    d.check("PDF without bookmarks", not plain["outline"] and "没有内嵌书签" in plain["tooltip"])
+    d.send("openSample", PDF, name)
+    assert d.wait("ready")["file"] == name
+
+    def check_page(label, page, total=4, top=None):
+        state = d.state(name)
+        controls = state["controls"]
+        d.check(label, state["page"] == page and state["pages"] == total
+                and controls["input"] == str(page) and controls["total"] == f"/ {total}"
+                and controls["previous"] == (page > 1) and controls["next"] == (page < total)
+                and (top is None or abs(state["pageTop"] - top) < 2), state=state)
+        return state
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    first = check_page("PDF first page", 1)
+    menu = d.send("outline", name)
+    d.check("PDF bookmark order", first["controls"]["outline"]
+            and menu["titles"] == ["Part I", "Detail", "Off page", "Appendix", "Missing",
+                                   "Website", "Remote", "Broken", "Bottom"]
+            and menu["levels"] == [0, 1, 2, 1, 0, 0, 0, 0, 0], menu=menu)
+    d.send("turnPage", name, "previous")
+    check_page("PDF before first", 1)
+    d.send("turnPage", name, "next")
+    check_page("PDF next page", 2)
+    d.send("abandonPage", name, "42")
+    discarded = check_page("PDF discard unsubmitted page", 2)
+    d.check("PDF Tab to search", discarded["focused"], state=discarded)
+    d.send("enterPage", name, "4")
+    check_page("PDF last page", 4)
+    d.send("turnPage", name, "next")
+    check_page("PDF beyond last", 4)
+    d.send("turnPage", name, "previous")
+    check_page("PDF previous page", 3)
+    d.send("heading", name, "Detail")
+    detail = check_page("PDF XYZ position", 2, top=580)
+    d.check("PDF ignores bookmark zoom", detail["zoom"] == first["zoom"])
+    for value in ("0", "-1", "5", "3xyz", "1.5", "+1", "", "9" * 30):
+        d.send("enterPage", name, value)
+        state = d.state(name)
+        d.check("PDF invalid input " + repr(value), "1 到 4" in state["controls"]["hint"]
+                and state["controls"]["input"] == "2" and state["page"] == 2
+                and state["pageTop"] == detail["pageTop"], state=state)
+    for title in ("Missing", "Website", "Remote", "Broken", "Off page"):
+        d.send("heading", name, title)
+        state = d.state(name)
+        d.check("PDF unavailable " + title, "没有可用" in state["controls"]["hint"]
+                and not state["handoffs"] and state["windows"] == 2 and state["page"] == 2
+                and state["pageTop"] == detail["pageTop"], state=state)
+    d.send("heading", name, "Bottom")
+    bottom = check_page("PDF bottom page", 3)
+    d.check("PDF bottom visible", 30 <= bottom["pageTop"] < 450, state=bottom)
+    d.send("heading", name, "Appendix")
+    check_page("PDF local GoTo FitH only", 4, top=720)
+
+    for action in ("next", "Detail"):
+        d.send("heading", name, "Part I")
+        d.send("findThenNavigate", name, action)
+        state = d.state(name, lambda s: not s["finding"] and s["hits"] == 12)
+        d.check("PDF pending find " + action, state["page"] == 2 and state["count"] == "共 12 处"
+                and not state["selection"], state=state)
+        d.send("next", name)
+        check_page("PDF resume after " + action, 3)
+    d.send("holdLoad", name)
+    replace(original)
+    assert d.state(name, lambda s: s["held"])["held"]
+    d.send("heading", name, "Detail")
+    d.send("release", name)
+    d.wait("updated")
+    check_page("PDF bookmark during reload", 2, top=580)
+    replace(b"invalid")
+    d.wait("error")
+    d.send("heading", name, "Appendix")
+    failed = check_page("PDF retained destination", 4, top=720)
+    d.check("PDF retained menu on failure", failed["warning"] and failed["version"] == 2
+            and d.send("outline", name)["titles"] == menu["titles"], state=failed)
+    d.send("holdHeading", name, "Part I")
+    assert d.state(name)["held"]
+    replace((d.data / "short.pdf").read_bytes())
+    d.wait("updated")
+    d.send("release", name)
+    short = check_page("PDF stale menu and shrink", 2, total=2)
+    d.check("PDF refreshed menu", not short["warning"] and "最后一页" in short["controls"]["hint"]
+            and d.send("outline", name)["titles"] == ["Revised"], state=short)
+    d.send("heading", name, "Revised")
+    check_page("PDF revised destination", 1, total=2)
+    replace((d.data / PDF).read_bytes())
+    d.wait("updated")
+    d.check("PDF removed bookmarks and window isolation", not d.state(name)["controls"]["outline"]
+            and d.state(PDF)["page"] == 42)
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF bookmark release", closed["detached"] and not released["retained"], state=released)
+    d.stop()
+
+
+def pdf_zoom(d, system_open=False):
+    name = "sizes.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    # Width and height after rotation, independent of PDFKit's fitted scale.
+    sizes = [(600, 900, 0), (1000, 460, 0), (800, 480, 90), (360, 540, 0), (420, 720, 270)]
+    start_without_history(d, name)
+
+    def check(label, page, mode, scale=None, width=None):
+        state = d.state(name, lambda s: s["page"] == page and s["zoomMode"] == mode
+                        and (width is None or abs(s["area"][0] - width) < 1))
+        x, y, w, h = state["pageRect"]
+        vw, vh = state["area"]
+        pw, ph, rotation = sizes[page - 1]
+        valid = (state["page"] == page and state["controls"]["input"] == str(page)
+                 and state["zoomMode"] == mode and state["rotation"] == rotation
+                 and abs(w / pw - state["zoom"]) < .001 and abs(h / ph - state["zoom"]) < .001
+                 and (width is None or abs(vw - width) < 1))
+        if mode == "manual":
+            valid &= x < vw and x + w > 0 and y < vh and y + h > 0
+            if scale is not None:
+                valid &= abs(scale - state["zoom"]) < .0001
+        else:
+            valid &= x >= -1 and x + w <= vw + 1 and y < vh and y + h > 0
+            if mode == "page":
+                valid &= y >= -1 and y + h <= vh + 1 and max(w / vw, h / vh) > .96
+            else:
+                valid &= w / vw > .96
+        d.check(label, valid, state=state)
+        return state["zoom"]
+
+    def replace(data):
+        pending = path.with_suffix(".pending")
+        pending.write_bytes(data)
+        pending.replace(path)
+
+    check("PDF default width", 1, "width")
+    d.send("nativeNext", name)
+    check("PDF native next refits", 2, "width")
+    for page in (3, 4, 5):
+        d.send("turnPage", name, "next")
+        check(f"PDF width sheet {page}", page, "width")
+    d.send("fitPage", name)
+    check("PDF fit rotated portrait", 5, "page")
+    for page in (4, 3, 2, 1):
+        d.send("enterPage", name, page)
+        check(f"PDF whole sheet {page}", page, "page")
+    d.send("heading", name, "Landscape")
+    check("PDF fit bookmarked sheet", 2, "page")
+    for size in ("540x710", "900x400", "860x710"):
+        d.send("size", name, size)
+        check("PDF fit " + size, 2, "page", width=int(size.split("x")[0]))
+    d.send("find", name, "Sheet 3")
+    found = d.state(name, lambda s: s.get("matchVisible") and not s["finding"])
+    d.check("PDF rotated hit visible", found.get("matchVisible") and found["selection"] == "Sheet 3", state=found)
+    check("PDF fit search result", 3, "page")
+    replace(original)
+    d.wait("updated")
+    check("PDF retain fit on refresh", 3, "page")
+    d.send("find", name, "Sheet 4")
+    assert d.state(name, lambda s: s.get("matchVisible") and s["page"] == 4).get("matchVisible")
+    d.send("fitWidth", name)
+    check("PDF fit width on selected hit", 4, "width")
+    d.check("PDF visible hit after zoom", d.state(name).get("matchVisible"))
+    d.send("enterPage", name, 3)
+    d.send("size", name, "540x610")
+    width = check("PDF narrow width", 3, "width", width=540)
+    d.send("zoom", name)
+    enlarged = check("PDF zoom in", 3, "manual")
+    d.send("size", name, "980x670")
+    check("PDF retain manual on resize", 3, "manual", enlarged, 980)
+    d.send("zoomOut", name)
+    smaller = check("PDF zoom out", 3, "manual")
+    d.check("PDF manual direction", enlarged > width and smaller < enlarged)
+    d.send("enterPage", name, 4)
+    check("PDF retain manual on jump", 4, "manual", smaller)
+    replace(b"invalid")
+    d.wait("error")
+    check("PDF retain manual on failure", 4, "manual", smaller)
+    replace(original)
+    d.wait("updated")
+    check("PDF retain manual on recovery", 4, "manual", smaller)
+    if system_open:
+        d.launch(PDF)
+    else:
+        d.send("openSample", name, PDF)
+        assert d.wait("ready")["file"] == PDF
+    d.send("fitPage", PDF)
+    other = d.state(PDF)
+    d.send("heading", name, "Landscape")
+    check("PDF independent manual bookmark", 2, "manual", smaller)
+    d.send("fitWidth", name)
+    check("PDF resume width", 2, "width")
+    d.send("holdLoad", name)
+    replace((d.data / "short.pdf").read_bytes())
+    assert d.state(name, lambda s: s["held"])["held"]
+    d.send("enterPage", name, 5)
+    d.send("fitPage", name)
+    d.send("release", name)
+    d.wait("updated")
+    short = d.state(name)
+    x, y, w, h = short["pageRect"]
+    vw, vh = short["area"]
+    d.check("PDF refit new geometry after shrink", short["page"] == short["pages"] == 2
+            and short["zoomMode"] == "page" and x >= -1 and y >= -1 and x+w <= vw+1 and y+h <= vh+1
+            and h > vh * .96 and abs(w/h - 612/1200) < .001, state=short)
+    after = d.state(PDF)
+    d.check("PDF independent fit window", other["zoomMode"] == after["zoomMode"] == "page"
+            and other["zoom"] == after["zoom"] and after["page"] == 1, state=after)
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF release after zoom and refit", closed["detached"] and not released["retained"], state=released)
+    if system_open and released["retained"]:
+        time.sleep(30)
+        d.record("PDF extended observation", state=d.state(PDF))
+    d.stop()
+
+
+def session_events(d):
+    session(d, system_open=True)
+    d.stop()
+    create(d.data)
+    pdf_zoom(d, system_open=True)
+
+
+def pdf_text(d):
+    create_text_pdfs(d.data)
+    name = "scan-first.pdf"
+    path = d.data / name
+    original = path.read_bytes()
+    d.launch(name, True)
+
+    def finished():
+        state = d.state(name, lambda s: not s["finding"])
+        assert not state["finding"], state
+        return state
+
+    def replace(data):
+        update = path.with_suffix(".pending")
+        update.write_bytes(data)
+        update.replace(path)
+        d.wait("updated")
+        return finished()
+
+    initial = d.state(name)
+    d.check("PDF lazy text check", initial["page"] == 1 and not initial["checkedText"])
+    d.send("focus", name)
+    started = d.send("find", name, "absent")
+    missed = finished()
+    d.check("PDF miss after scanned cover", started["count"] == "查找中…" and missed["count"] == "无匹配"
+            and missed["checkedText"] and not missed["textNotice"] and missed["focused"], state=missed)
+    d.send("find", name, "bUdGeT")
+    hit = finished()
+    copied = d.send("copySelection", name)
+    d.check("PDF text after scanned cover", hit["count"] == "1 / 1" and hit["page"] == 2
+            and hit["selection"] == "Budget" and copied["copy"] == "Budget" and copied["plain"],
+            state=hit, copied=copied)
+    d.send("replayPDF", name)
+    d.send("zoom", name)
+    scan = replace((d.data / "scan.pdf").read_bytes())
+    d.send("release", name)
+    late = finished()
+    d.check("PDF scan after refresh", scan["textNotice"] == "此文档没有可搜索的文本"
+            and scan["page"] == 2 and scan["zoomMode"] == "manual" and not scan["hits"]
+            and not late["selection"] and late["textNotice"] == scan["textNotice"], state=late)
+    d.send("turnPage", name, "previous")
+    d.send("zoomOut", name)
+    d.send("find", name, "314")
+    first = finished()
+    d.check("PDF scan remains readable", first["page"] == 1 and first["zoom"] < scan["zoom"]
+            and first["textNotice"] == scan["textNotice"] and not first["hits"]
+            and d.send("copySelection", name)["copy"] == "unchanged", state=first)
+    failed = replace((d.data / "unreadable.pdf").read_bytes())
+    d.check("PDF unreadable Unicode mapping", "文本提取失败" in failed["textNotice"]
+            and not failed["hits"] and failed["pages"] == 1, state=failed)
+    d.send("copy", name, "\ufffd")
+    d.check("PDF invalid selection preserves pasteboard", d.send("copySelection", name)["copy"] == "unchanged"
+            and "无法复制" in d.state(name)["controls"]["hint"])
+    restricted = replace((d.data / "restricted.pdf").read_bytes())
+    d.send("find", name, "Budget")
+    denied = finished()
+    d.check("PDF restricted read only", not restricted["allowsCopy"] and "限制复制" in denied["textNotice"]
+            and not denied["hits"] and not denied["checkedText"] and not denied["selection"]
+            and d.send("copySelection", name)["copy"] == "unchanged", state=denied)
+    restored = replace(original)
+    d.check("PDF permissions reset on refresh", restored["allowsCopy"] and not restored["textNotice"]
+            and restored["count"] == "共 1 处" and restored["page"] == 1, state=restored)
+    d.send("next", name)
+    d.send("focus", name)
+    d.send("escape", name)
+    exited = d.state(name, lambda s: not s["focused"])
+    d.check("PDF exit restores focus", exited["bodyFocused"] and not exited["focused"]
+            and not exited["count"] and not exited["hits"] and not exited["selection"]
+            and exited["page"] == 2, state=exited)
+    d.send("openSample", name, PDF)
+    assert d.wait("ready")["file"] == PDF
+    d.send("find", PDF, "维护成本")
+    assert d.state(PDF, lambda s: s["selection"] == "维护成本")["page"] == 42
+    d.send("find", name, "nothing")
+    closed = d.send("close", name)
+    time.sleep(3)
+    released = d.state(PDF)
+    d.check("PDF text release", closed["detached"] and not released["retained"], state=released)
+
+    for file, reason in [("locked.pdf", "加密"), ("damaged.pdf", "损坏"), ("unknown.pdf", "暂不支持")]:
+        error = d.launch(file, event="error")
+        state = d.state(file)
+        d.check("PDF " + file, reason in error["reason"] and "其他应用" in error["reason"]
+                and not state["version"] and state["action"] == "重试" and not state["handoffs"], state=state)
+        if file == "locked.pdf":
+            d.send("handoff", file)
+            assert d.state(file, lambda s: s["sheet"])["sheet"]
+            sheet = d.send("dismiss", file)
+            d.check("PDF cancel external open", file in sheet["labels"] and not d.state(file)["handoffs"], sheet=sheet)
+        if file == "damaged.pdf":
+            d.send("notice", file)
+            d.check("PDF retry damaged", reason in d.wait("error")["reason"])
+            (d.data / file).write_bytes(original)
+            d.wait("ready")
+            recovered = d.state(file)
+            d.check("PDF repair", recovered["version"] == 1 and recovered["pages"] == 2
+                    and not recovered["warning"], state=recovered)
+        d.send("close", file)
+    other = d.state(PDF)
+    d.check("PDF errors isolated", other["page"] == 42 and other["selection"] == "维护成本"
+            and other["count"] == "1 / 1" and not other["warning"] and other["windows"] == 1, state=other)
+    d.stop()
+
+
 def pdf_range(d):
     pdf_refresh(d)
-    d.trace = True
     create(d.data)
+    pdf_navigation(d)
+    pdf_zoom(d)
+    pdf_text(d)
+    d.trace = True
     for kind in ("text", "mixed", "highlight", "form", "action"):
         name = f"{kind}.pdf"
         protected = kind in ("form", "action")
@@ -1073,10 +1674,17 @@ def pdf_range(d):
         d.record("open", kind=kind, sha256=hashlib.sha256((d.data/name).read_bytes()).hexdigest(), **result)
         if protected:
             d.check(kind, "主动内容" in result["reason"] and result["version"] == 0)
+            reason = "表单" if kind == "form" else "文档动作"
+            d.check(kind + " explanation", reason in result["reason"] and "其他应用" in result["reason"]
+                    and not d.state(name)["handoffs"])
             d.send("snapshot", name)
             snapshot, = d.tmp.glob("check-*.png")
             snapshot.rename(d.tmp / f"{kind}-blocked.png")
         else:
+            if kind == "text":
+                controls = d.state(name)["controls"]
+                d.check("PDF single page", not controls["previous"] and not controls["next"]
+                        and controls["input"] == "1" and controls["total"] == "/ 1", controls=controls)
             d.send("find", name, "Budget")
             match = d.state(name, lambda s: s.get("selection") == "Budget")
             value = d.send("copy", name, "72846")["copy"]
@@ -1092,11 +1700,12 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
-              "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
+    groups = {"history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+              "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
+              "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:
+    with result_dir(args.group) as output, workspace(output) as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

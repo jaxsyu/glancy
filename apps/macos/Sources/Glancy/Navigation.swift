@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import ReaderCore
 
 extension ReaderWindow {
@@ -9,6 +10,21 @@ extension ReaderWindow {
 
     func outlineMenu() -> NSMenu {
         let menu = NSMenu(title: "目录")
+        if let pdf {
+            pdf.forEachBookmark { bookmark, depth in
+                let title = bookmark.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let item = menu.addItem(withTitle: title.isEmpty ? "未命名书签" : title,
+                                        action: #selector(selectBookmark(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = session.revision
+                item.representedObject = bookmark
+                item.indentationLevel = min(depth, 15)
+            }
+            if menu.items.isEmpty {
+                menu.addItem(withTitle: "没有可用的内嵌书签", action: nil, keyEquivalent: "")
+            }
+            return menu
+        }
         guard let markdown, let outline = markdown.outline, !outline.entries.isEmpty else {
             menu.addItem(withTitle: "没有可跳转的标题", action: nil, keyEquivalent: "")
             return menu
@@ -25,16 +41,31 @@ extension ReaderWindow {
         return menu
     }
 
+    @objc private func selectBookmark(_ item: NSMenuItem) {
+        guard let pdf, item.tag == session.revision,
+              let bookmark = item.representedObject as? PDFOutline else { return }
+        guard pdf.jump(bookmark: bookmark) else {
+            showPageHint("此书签没有可用的文档内目标")
+            return
+        }
+        session.history.userAction()
+        window?.makeFirstResponder(pdf.view)
+        showPageHint("")
+        pageChanged()
+    }
+
     @objc private func selectHeading(_ item: NSMenuItem) {
         guard item.representedObject as? Int == session.revision,
               let entries = markdown?.outline?.entries, entries.indices.contains(item.tag) else { return }
         session.cancelLink()
+        session.history.userAction()
         markdown?.navigate(to: entries[item.tag])
     }
 
-    func navigateToHeading(_ heading: String?) {
+    func navigateToHeading(_ heading: String?, pending: Bool = false) {
         pendingHeading = nil
         guard let heading else { return }
+        if !pending { session.history.userAction() }
         if session.revision == 0 && session.state == .loading {
             pendingHeading = heading
             return

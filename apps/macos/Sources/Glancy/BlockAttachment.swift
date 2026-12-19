@@ -51,7 +51,9 @@ final class BlockAttachment: NSTextAttachment {
         }
         if block.kind == .table {
             for (range, style) in block.spans {
-                if case .strikethrough = style {
+                if case let .link(target) = style {
+                    text.addMarkdownLink(target, in: range)
+                } else if case .strikethrough = style {
                     text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
                 }
             }
@@ -198,7 +200,7 @@ private final class HorizontalScroll: NSScrollView {
     }
 }
 
-private final class BlockText: NSTextView {
+private final class BlockText: LinkedText {
     var block: Block?
 
     override func copy(_ sender: Any?) {

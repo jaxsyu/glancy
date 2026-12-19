@@ -19,7 +19,7 @@ enum MarkdownStyle {
                        task: Operation) throws -> Content {
         var targets: [String: [Target]] = [:]
         var loaded: [String: Result<NSImage, ImageFailure>] = [:]
-        lazy var directory = ImageDirectory(file)
+        lazy var directory = DocumentDirectory(file)
         func image(_ source: ImageSource, at target: Target) -> Result<NSImage, ImageFailure> {
             let path: String
             switch source {
@@ -73,7 +73,7 @@ enum MarkdownStyle {
                 case .bold: line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 16), range: range)
                 case .emphasis: line.addAttribute(.obliqueness, value: 0.18, range: range)
                 case .mono: line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), range: range)
-                case .link: line.addAttribute(.foregroundColor, value: NSColor.linkColor, range: range)
+                case let .link(target): line.addMarkdownLink(target, in: range)
                 case let .image(source, alt):
                     if task.isCancelled { throw CancellationError() }
                     let offset = block.range.location + range.location

@@ -16,6 +16,14 @@ final class Probe {
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
+    private var handoffs = 0
+    private var handedTarget = ""
+    private var simulateFailure = false
+    func interceptHandoff(_ target: URL, original: URL) -> Bool {
+        handoffs += 1
+        handedTarget = target == original ? "original" : target.absoluteString
+        return simulateFailure
+    }
     private var heldResult: (() -> Void)?
 
     private init?(_ path: String) {
@@ -78,7 +86,9 @@ final class Probe {
     func loaded(_ reader: ReaderWindow, received: UInt64?, start: UInt64, prepared: UInt64) {
         // Launch Services can canonicalize /private/tmp to /tmp.
         let parent = reader.url.deletingLastPathComponent().deletingLastPathComponent()
-        guard parent.resolvingSymlinksInPath().path == dir.resolvingSymlinksInPath().path else {
+        let root = dir.resolvingSymlinksInPath()
+        let actual = parent.resolvingSymlinksInPath()
+        guard actual.path == root.path || actual.path == root.appendingPathComponent("data").path else {
             emit("unrecognized", nil)
             return
         }
@@ -289,15 +299,50 @@ final class Probe {
                 }
                 result["dropTarget"] = view === root
             }
-        case "dismiss":
+        case "heading":
+            let menu = r.outlineMenu()
+            let index = menu.indexOfItem(withTitle: arg)
+            if index >= 0 { menu.performActionForItem(at: index) }
+            result["index"] = index
+        case "activate": r.focus()
+        case "link", "clickLink":
+            if let md, let block = md.text.model?.blocks.first(where: { $0.text.contains(arg) }) {
+                md.text.syncAttachments()
+                let location = (block.text as NSString).range(of: arg).location
+                let offset = block.embedded ? location : block.range.location + location
+                let text = block.embedded ? md.attachment(block)?.content : md.text
+                if let text, let value = text.textStorage?.attribute(.link, at: offset, effectiveRange: nil) {
+                    result["activated"] = true
+                    if args[0] == "clickLink", let window = r.window {
+                        let range = NSRange(location: offset, length: 1)
+                        let rect = window.convertFromScreen(text.firstRect(forCharacterRange: range, actualRange: nil))
+                        func event(_ type: NSEvent.EventType) -> NSEvent {
+                            NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.midX, y: rect.midY),
+                                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                clickCount: 1, pressure: 1)!
+                        }
+                        NSApp.postEvent(event(.leftMouseUp), atStart: true)
+                        text.mouseDown(with: event(.leftMouseDown))
+                    } else {
+                        text.clicked(onLink: value, at: offset)
+                    }
+                }
+            }
+        case "handoff":
+            simulateFailure = arg == "fail"
+            result["excludesSelf"] = !ReaderWindow.externalApplication(Bundle.main.bundleURL)
+            r.chooseApplication()
+        case "dismiss", "confirm":
             if let window = r.window, let sheet = window.attachedSheet {
                 func labels(_ view: NSView) -> [String] {
+                    if let text = view as? NSTextView { return [text.string] }
                     if let label = view as? NSTextField { return [label.stringValue] }
                     return view.subviews.flatMap(labels)
                 }
                 result["labels"] = sheet.contentView.map(labels)
                 result["visible"] = sheet.isVisible
-                window.endSheet(sheet)
+                window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel)
             }
         case "openSample", "holdOpen":
             guard ["sample.md", "sample.pdf", "second.markdown"].contains(arg) else { return }
@@ -349,6 +394,7 @@ final class Probe {
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
                 md.position(block)
             }
+        case "enterPage": r.enterPage(arg)
         case "jump": pdf?.jump(Int(arg) ?? 0)
         case "zoom": r.enlarge()
         case "copy":
@@ -394,6 +440,8 @@ final class Probe {
         case "snapshot":
             if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
         case "state":
+            result["handoffs"] = handoffs
+            result["handedTarget"] = handedTarget
             result["held"] = heldResult != nil
             result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
             result["focused"] = r.field.currentEditor() != nil
@@ -407,6 +455,7 @@ final class Probe {
                 result["beforeTK2"] = md.initialTextKit2
                 result["afterTK2"] = md.text.textLayoutManager != nil
                 result["fraction"] = md.fraction
+                result["topBlock"] = md.topBlock()
                 result["top"] = md.topBlock().map { String(doc.blocks[$0].text.prefix(36)) }
                 result["mode"] = md.restoration
                 result["hits"] = md.hits.count

@@ -11,9 +11,11 @@ public final class FileMonitor {
         private let nanoseconds: Int
         private let mode: mode_t
 
-        public init(at url: URL) throws {
+        public init(at url: URL, noFollow: Bool = false) throws {
             var value = stat()
-            guard stat(url.path, &value) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard fstatat(AT_FDCWD, url.path, &value, noFollow ? AT_SYMLINK_NOFOLLOW_ANY : 0) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             guard value.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EINVAL) }
             self.init(value)
         }
@@ -33,6 +35,7 @@ public final class FileMonitor {
     }
 
     private let url: URL
+    private let noFollow: Bool
     private let invalidated: () -> Void
     private let changed: () -> Void
     private let queue = DispatchQueue(label: "org.glancy.events")
@@ -41,9 +44,10 @@ public final class FileMonitor {
     private var pending: DispatchWorkItem?
     private var retry: DispatchWorkItem?
 
-    public init(_ url: URL, invalidated: @escaping () -> Void = {}, changed: @escaping () -> Void) {
+    public init(_ url: URL, noFollow: Bool = false, invalidated: @escaping () -> Void = {}, changed: @escaping () -> Void) {
         self.invalidated = invalidated
         self.url = url
+        self.noFollow = noFollow
         self.changed = changed
         queue.async { [weak self] in self?.check(initial: true) }
     }
@@ -64,7 +68,7 @@ public final class FileMonitor {
         retry?.cancel()
         retry = nil
         let previous = observed
-        observed = try? Stamp(at: url)
+        observed = try? Stamp(at: url, noFollow: noFollow)
         if observed?.sameFile(as: previous) != true {
             file?.cancel()
             file = nil
@@ -82,7 +86,7 @@ public final class FileMonitor {
     }
 
     private func bind() {
-        let fd = open(url.path, O_EVTONLY | O_CLOEXEC)
+        let fd = open(url.path, O_EVTONLY | O_CLOEXEC | (noFollow ? O_NOFOLLOW_ANY : 0))
         guard fd >= 0 else { return }
         var info = stat()
         guard fstat(fd, &info) == 0, Stamp(info).sameFile(as: observed) else {

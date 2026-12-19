@@ -590,6 +590,159 @@ def files(d):
             and remaining["version"] == 10 and not remaining["retained"], state=remaining)
 
 
+def links(d):
+    md, pdf, second = "方案.md", "报告.pdf", "说明 (一).MaRkDown"
+    folder = d.data / "资料"
+    folder.mkdir()
+    shutil.copy(d.data / PDF, folder / pdf)
+    (folder / second).write_text(section("前言") + section("参考 章节"))
+    (d.data / "拒绝.md").write_text("denied")
+    (d.data / "拒绝.md").chmod(0)
+    (d.tmp / "outside.md").write_text(section("outside"))
+    (d.data / "外部.md").symlink_to(d.tmp / "outside.md")
+    website = "https://example.invalid/report?q=42#cost"
+    long_url = website.split("#")[0] + "&text=" + "x" * 300 + "#last"
+    source = d.data / md
+    text = ("""# 方案
+
+[中文标题](#成本%20估算) [第二节](#成本-估算-1)
+
+| 相关章节 |
+| --- |
+| [表中链接](#成本-估算-1) |
+
+""" + section("概览") + "# 成本 估算\n\n第一节\n\n" + section("细节")
+            + f"""# 成本 估算
+
+第二节正文
+
+## 成本估算
+
+[查看报告](./资料/报告.pdf) [查看说明](资料/说明%20(一).MaRkDown#参考-章节)
+
+[好像是本地文件]({website}) [长地址]({long_url}) [标题缺失](#missing) [文件缺失](没有.md)
+[无权限](拒绝.md) [越界](外部.md) [脚本](javascript:run) [程序](tool.app) [页码](报告.pdf#page=42)
+
+""" + section("附录"))
+    source.write_text(text)
+    before = fingerprint(folder)
+
+    def activate(label):
+        assert d.send("link", md, label).get("activated"), label
+
+    def dismiss(accept=False):
+        state = d.state(md, lambda s: s["sheet"])
+        assert state["sheet"], state
+        dialog = d.send("confirm" if accept else "dismiss", md)
+        assert dialog.get("visible"), dialog
+        return "\n".join(dialog["labels"])
+
+    def top(title):
+        state = d.state(md, lambda s: s["top"] == title)
+        d.check("position " + title, state["top"] == title and state["afterTK2"], state=state)
+        return state
+
+    d.launch(md, True)
+    initial = d.state(md)
+    d.check("no automatic actions", not initial["sheet"] and initial["windows"] == 1 and not initial["handoffs"])
+    assert d.send("clickLink", md, "表中链接").get("activated")
+    duplicate = top("成本 估算")
+    activate("中文标题")
+    first = top("成本 估算")
+    activate("第二节")
+    again = top("成本 估算")
+    d.check("distinct duplicate headings", first["fraction"] < duplicate["fraction"]
+            and first["topBlock"] < duplicate["topBlock"] == again["topBlock"],
+            first=first, duplicate=duplicate, second=again)
+    d.send("find", md, "第二节正文")
+    assert d.state(md, lambda s: s["hits"] == 1)["hits"] == 1
+    assert d.send("heading", md, "成本估算")["index"] > 0
+    original = top("成本估算")
+    assert d.send("clickLink", md, "查看报告").get("activated")
+    opened = d.wait("ready")
+    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2)
+    d.send("enterPage", pdf, 42)
+    page = d.state(pdf, lambda s: s["page"] == 42)
+    d.send("find", pdf, "维护成本")
+    match = d.state(pdf, lambda s: s["selection"] == "维护成本")
+    number = d.send("copy", pdf, "72846")["copy"]
+    d.check("T04 page field, find and copy", page["page"] == match["page"] == 42
+            and match["selection"] == "维护成本" and number == "72846", state=match)
+    for _ in range(4):
+        d.send("activate", md)
+        assert d.send("navigation", md)["front"]
+        assert d.send("clickLink", md, "查看报告").get("activated")
+        # Native mouse tracking can deliver a focus callback before returning.
+        same = d.state(pdf, lambda s: d.send("navigation", pdf)["front"])
+        same.update(d.send("navigation", pdf))
+        d.check("reuse report and reading state", same["file"] == pdf and same["windows"] == 2
+                and same["window"] == page["window"] and same["page"] == 42 and same["hits"] == match["hits"]
+                and same["front"], state=same, page=page)
+    closed = d.send("close", pdf)
+    returned = top("成本估算")
+    d.check("T04 continue reading", closed["detached"] and returned["windows"] == 1
+            and returned["hits"] == original["hits"] == 1 and returned["index"] == original["index"])
+    source.write_text(section("新增一") + section("新增二") + text)
+    d.wait("updated")
+    restored = top("成本估算")
+    source.chmod(0)
+    error = d.wait("error")
+    old = top("成本估算")
+    d.check("T04 keep old version", restored["version"] == old["version"] == 2
+            and "文件更新失败，当前显示上次读取的内容" in error["reason"], error=error)
+    source.chmod(0o600)
+    d.wait("updated")
+    top("成本估算")
+    activate("查看说明")
+    assert d.wait("ready")["file"] == second
+    linked = d.state(second)
+    d.check("relative MD with anchor", linked["top"] == "参考 章节" and linked["windows"] == 2, state=linked)
+    d.check("targets unchanged", fingerprint(folder) == before)
+    (folder / second).unlink()
+    (folder / second).symlink_to(d.tmp / "outside.md")
+    d.wait("error")
+    replaced = d.state(second)
+    d.check("no symlink escape on refresh", replaced["warning"] and replaced["version"] == 1
+            and replaced["top"] == linked["top"], state=replaced)
+    d.send("close", second)
+    for label, expected in [("标题缺失", "标题"), ("文件缺失", "找不到"), ("无权限", "权限"),
+                            ("越界", "权限"), ("脚本", "不受支持"), ("程序", "仅支持"), ("页码", "不受支持")]:
+        activate(label)
+        message = dismiss()
+        state = d.state(md, lambda s: not s["sheet"])
+        d.check(label, expected in message and state["windows"] == 1 and state["top"] == "成本估算"
+                and not state["handoffs"], message=message, state=state)
+    activate("长地址")
+    d.check("long URL remains inspectable", long_url in dismiss())
+    assert d.send("clickLink", md, "好像是本地文件").get("activated")
+    message = dismiss()
+    cancelled = d.state(md, lambda s: not s["sheet"])
+    d.check("web cancel shows actual target", website in message and not cancelled["handoffs"], message=message)
+    activate("好像是本地文件")
+    dismiss(True)
+    confirmed = d.state(md, lambda s: s["handoffs"] == 1)
+    d.check("confirm exact web URL", confirmed["handoffs"] == 1 and confirmed["handedTarget"] == website, state=confirmed)
+    chooser = d.send("handoff", md)
+    message = dismiss()
+    cancelled = d.state(md, lambda s: not s["sheet"])
+    d.check("exclude self and cancel", chooser["excludesSelf"] and md in message and cancelled["handoffs"] == 1)
+    d.send("handoff", md, "fail")
+    dismiss(True)
+    assert d.state(md, lambda s: s["handoffs"] == 2)["handoffs"] == 2
+    message = dismiss()
+    preserved = d.state(md, lambda s: not s["sheet"])
+    d.check("launch failure preserves source", "无法使用" in message and preserved["top"] == "成本估算"
+            and preserved["hits"] == 1 and preserved["handedTarget"] == "original", state=preserved)
+    d.send("handoff", md)
+    dismiss(True)
+    sent = d.state(md, lambda s: s["handoffs"] == 3 and not s["retained"])
+    d.check("handoff original and release linked windows", sent["handoffs"] == 3 and sent["handedTarget"] == "original"
+            and sent["windows"] == 1 and not sent["retained"], state=sent)
+    copied = d.send("copy", md, "查看报告")["copy"]
+    d.check("copy labels without destinations", copied == "查看报告 查看说明", copied=copied)
+    d.check("close source", d.send("close", md)["detached"])
+
+
 def navigation(d):
     def window(name):
         return {**d.state(name), **d.send("navigation", name)}
@@ -939,7 +1092,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"files": files, "navigation": navigation, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()

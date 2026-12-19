@@ -1,5 +1,15 @@
 import AppKit
 
+extension URL {
+    static func supportsDocumentExtension(_ value: String) -> Bool {
+        ["md", "markdown", "pdf"].contains(value.lowercased())
+    }
+
+    var isSupportedDocument: Bool {
+        isFileURL && !hasDirectoryPath && Self.supportsDocumentExtension(pathExtension)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var readers: [URL: ReaderWindow] = [:]
     private(set) var emptyWindow: NSWindow?
@@ -62,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @discardableResult
-    func openDocuments(_ urls: [URL]) -> Bool {
+    func openDocuments(_ urls: [URL], fromLink: Bool = false, heading: String? = nil) -> Bool {
         #if GLANCY_BENCH
         let received = DispatchTime.now().uptimeNanoseconds
         #else
@@ -71,12 +81,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var rejected: [String] = []
         var target: ReaderWindow?
         for url in urls {
-            guard url.isFileURL, !url.hasDirectoryPath,
-                  ["md", "markdown", "pdf"].contains(url.pathExtension.lowercased()) else {
+            guard url.isSupportedDocument else {
                 rejected.append(url.isFileURL ? url.path : url.lastPathComponent)
                 continue
             }
-            target = openDocument(url.standardizedFileURL, received: received)
+            target = openDocument(url, fromLink: fromLink, received: received)
+            target?.navigateToHeading(heading)
         }
         if target != nil { emptyWindow?.close() }
         if !rejected.isEmpty {
@@ -92,7 +102,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return target != nil
     }
 
-    private func openDocument(_ key: URL, received: UInt64?) -> ReaderWindow {
+    private func openDocument(_ url: URL, fromLink: Bool, received: UInt64?) -> ReaderWindow {
+        let key = url.standardizedFileURL
         if let controller = readers[key] {
             preferredReader = controller
             controller.focus()
@@ -101,7 +112,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             #endif
             return controller
         }
-        let controller = ReaderWindow(url: key)
+        // Keep the canonical path for O_NOFOLLOW_ANY even if the registry key
+        // uses a system alias such as /tmp.
+        let controller = ReaderWindow(url: fromLink ? url : key, fromLink: fromLink)
         readers[key] = controller
         preferredReader = controller
         controller.closed = { [weak self, weak controller] in
@@ -159,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let file = menu("文件")
         file.addItem(withTitle: "打开…", action: #selector(choose), keyEquivalent: "o").target = self
         file.addItem(withTitle: "选择文中图片…", action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")
+        file.addItem(withTitle: "用其他应用打开…", action: #selector(ReaderWindow.chooseApplication), keyEquivalent: "")
         file.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = menu("编辑")
         edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")

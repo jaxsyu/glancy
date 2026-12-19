@@ -10,11 +10,21 @@ private enum Snapshot {
     case markdown(ReadingDocument, MarkdownStyle.Content)
     case pdf(PDFDocument)
 
-    static func read(_ url: URL, grants: [String: ImageGrant], task: Operation, allowEmpty: Bool) throws -> Snapshot {
-        let before = try FileMonitor.Stamp(at: url)
-        let data = try Data(contentsOf: url)
+    static func read(_ url: URL, fromLink: Bool, grants: [String: ImageGrant], task: Operation, allowEmpty: Bool) throws -> Snapshot {
+        let before = try FileMonitor.Stamp(at: url, noFollow: fromLink)
+        let data: Data
+        if fromLink {
+            // Recheck every read, including after an external replacement.
+            let (_, handle) = try DocumentDirectory.openFile(url.path)
+            defer { try? handle.close() }
+            data = try handle.readToEnd() ?? Data()
+        } else {
+            data = try Data(contentsOf: url)
+        }
         if task.isCancelled { throw CancellationError() }
-        guard data.count == before.length, try FileMonitor.Stamp(at: url) == before else { throw FileIssue.changed }
+        guard data.count == before.length, try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else {
+            throw FileIssue.changed
+        }
         let snapshot: Snapshot
         if url.pathExtension.lowercased() == "pdf" {
             guard !data.isEmpty else { throw ReadError.empty }
@@ -27,7 +37,7 @@ private enum Snapshot {
             snapshot = .markdown(model, try MarkdownStyle.render(model, file: url, grants: grants, task: task))
         }
         // Parsing and image preparation can outlast another save.
-        guard try FileMonitor.Stamp(at: url) == before else { throw FileIssue.changed }
+        guard try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else { throw FileIssue.changed }
         return snapshot
     }
 }
@@ -40,6 +50,8 @@ final class ReaderSession {
     }
 
     let url: URL
+    private let fromLink: Bool
+    private var linkTask: BlockOperation?
     private(set) var markdown: MarkdownReader?
     private(set) var pdf: PDFReader?
     private(set) var revision = 0
@@ -63,14 +75,15 @@ final class ReaderSession {
     private(set) var attempts = 0
     #endif
 
-    init(url: URL) {
+    init(url: URL, fromLink: Bool) {
+        self.fromLink = fromLink
         self.url = url
         loader.maxConcurrentOperationCount = 1
         loader.qualityOfService = .userInitiated
     }
 
     func start(received: UInt64?) {
-        monitor = FileMonitor(url, invalidated: { [weak self] in
+        monitor = FileMonitor(url, noFollow: fromLink, invalidated: { [weak self] in
             self?.beginLoading()
             #if GLANCY_BENCH
             self?.onInvalidation?()
@@ -90,6 +103,7 @@ final class ReaderSession {
     }
 
     private func cancelLoad() {
+        cancelLink()
         retry?.cancel()
         retry = nil
         imageTask?.cancel()
@@ -145,10 +159,12 @@ final class ReaderSession {
         attempts += 1
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
-        task.addExecutionBlock { [weak self, weak task, url, imageGrants] in
+        task.addExecutionBlock { [weak self, weak task, url, fromLink, imageGrants] in
             guard let task else { return }
             let result = autoreleasepool {
-                Result { try Snapshot.read(url, grants: imageGrants, task: task, allowEmpty: allowEmpty) }
+                Result {
+                    try Snapshot.read(url, fromLink: fromLink, grants: imageGrants, task: task, allowEmpty: allowEmpty)
+                }
             }
             guard !task.isCancelled else { return }
             #if GLANCY_BENCH
@@ -244,7 +260,7 @@ final class ReaderSession {
             let targets = self.imageTargets
             task.addExecutionBlock { [weak self, weak task] in
                 guard let task, !task.isCancelled else { return }
-                guard let path = ImageDirectory.canonical(selection.url), let offsets = targets[path] else {
+                guard let path = DocumentDirectory.canonical(selection.url), let offsets = targets[path] else {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.imageTask === task else { return }
                         self.imageTask = nil
@@ -273,6 +289,36 @@ final class ReaderSession {
             }
             self.loader.addOperation(task)
         }
+    }
+
+    func cancelLink() {
+        linkTask?.cancel()
+        linkTask = nil
+    }
+
+    func resolveLink(_ relative: String, completion: @escaping (Result<URL, Error>) -> Void) {
+        guard !closed else { return }
+        let task = BlockOperation()
+        linkTask = task
+        task.addExecutionBlock { [weak self, weak task, url, revision] in
+            guard let task else { return }
+            let result = Result { () throws -> URL in
+                let directory = DocumentDirectory(url)
+                let path = try directory.resolve(relative)
+                guard directory.contains(path) else { throw ImageFailure.unauthorized }
+                let target = URL(fileURLWithPath: path, isDirectory: false)
+                guard target.isSupportedDocument else { throw ImageFailure.unsupported }
+                let (_, handle) = try DocumentDirectory.openFile(path)
+                try handle.close()
+                return target
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.linkTask === task else { return }
+                self.linkTask = nil
+                if self.revision == revision { completion(result) }
+            }
+        }
+        loader.addOperation(task)
     }
 
     func find(_ query: String) {

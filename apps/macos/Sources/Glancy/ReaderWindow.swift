@@ -14,17 +14,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
-    private weak var opener: AppDelegate?
+    private(set) weak var opener: AppDelegate?
+    private var presented = false
+    var pendingHeading: String?
     var closed: (() -> Void)?
     #if GLANCY_BENCH
     var version: Int { session.revision }
     var countLabel: String { count.stringValue }
     var noticeButton: String { notice.isHidden || action.isHidden ? "" : action.title }
+    func enterPage(_ value: String) {
+        page.stringValue = value
+        page.sendAction(page.action, to: page.target)
+    }
     func clickNotice() { action.performClick(nil) }
     #endif
 
-    init(url: URL) {
-        session = ReaderSession(url: url)
+    init(url: URL, fromLink: Bool) {
+        session = ReaderSession(url: url, fromLink: fromLink)
         super.init(window: nil)
     }
 
@@ -69,7 +75,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             b.toolTip = title
             return b
         }
-        markdown?.changed = { [weak self] in self?.updateCount() }
+        if let markdown {
+            markdown.changed = { [weak self] in self?.updateCount() }
+            bar.addArrangedSubview(button("list.bullet", "目录", #selector(showOutline(_:))))
+        }
         if let pdf {
             page.target = self
             page.action = #selector(jump)
@@ -187,8 +196,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             else { layout() }
         }
         if state == .ready { pageChanged() }
-        opener?.present(self)
-        opener = nil
+        if !presented {
+            presented = true
+            opener?.present(self)
+        }
+        if state != .loading, let pendingHeading { navigateToHeading(pendingHeading) }
         #if GLANCY_BENCH
         switch state {
         case .empty: Probe.shared?.emptyDocument(self)
@@ -203,6 +215,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
         }
         opener = nil
+        if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
         session.close()
         field.delegate = nil
         window?.delegate = nil

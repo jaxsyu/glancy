@@ -50,28 +50,13 @@ struct ImageGrant {
     /// The path is resolved on the loader before opening. A panel grant is
     /// tied to the identity of the selected file, not just its name.
     static func read(_ path: String, previous: ImageGrant? = nil) throws -> (stat, NSImage) {
-        var before = stat()
-        guard fstatat(AT_FDCWD, path, &before, AT_SYMLINK_NOFOLLOW_ANY) == 0 else {
-            throw ImageFailure.accessError
+        let (info, handle) = try DocumentDirectory.openFile(path) { info in
+            guard let old = previous else { return }
+            guard old.device == info.st_dev, old.inode == info.st_ino,
+                  old.birth.tv_sec == info.st_birthtimespec.tv_sec,
+                  old.birth.tv_nsec == info.st_birthtimespec.tv_nsec else { throw ImageFailure.unauthorized }
         }
-        guard before.st_mode & S_IFMT == S_IFREG else { throw ImageFailure.unsafe }
-        guard before.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
-        if let old = previous {
-            guard old.device == before.st_dev, old.inode == before.st_ino,
-                  old.birth.tv_sec == before.st_birthtimespec.tv_sec,
-                  old.birth.tv_nsec == before.st_birthtimespec.tv_nsec else { throw ImageFailure.unauthorized }
-        }
-        let fd = open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw ImageFailure.accessError }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         // The provider owns the handle until ImageIO releases its last reference.
-        var info = stat()
-        var volume = statfs()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_dev == before.st_dev, info.st_ino == before.st_ino,
-              fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else {
-            throw ImageFailure.unsafe
-        }
         // ImageIO can fetch only the ranges it needs. Do not allocate the
         // full size of an arbitrary file just because its name ends in .png.
         var callbacks = CGDataProviderDirectCallbacks(version: 0, getBytePointer: nil, releaseBytePointer: nil,
@@ -108,7 +93,28 @@ struct ImageGrant {
 
 /// Resolve links inside the document tree. Stop at the boundary instead of
 /// following an untrusted link into another directory or a network mount.
-struct ImageDirectory {
+struct DocumentDirectory {
+    static func openFile(_ path: String, validate: (stat) throws -> Void = { _ in }) throws -> (stat, FileHandle) {
+        var before = stat()
+        guard fstatat(AT_FDCWD, path, &before, AT_SYMLINK_NOFOLLOW_ANY) == 0 else {
+            throw ImageFailure.accessError
+        }
+        guard before.st_mode & S_IFMT == S_IFREG else { throw ImageFailure.unsafe }
+        guard before.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
+        try validate(before)
+        let fd = open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw ImageFailure.accessError }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        var volume = statfs()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_dev == before.st_dev, info.st_ino == before.st_ino,
+              fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else {
+            throw ImageFailure.unsafe
+        }
+        return (info, handle)
+    }
+
     private let root: String
 
     // Foundation may shorten /private/tmp to /tmp, which would introduce

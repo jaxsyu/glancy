@@ -4,7 +4,7 @@ import Markdown
 /// All ranges use UTF-16 so the model, TextKit and pasteboard agree.
 public struct Block {
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
-    public enum Style { case bold, emphasis, mono, link, strikethrough, listMarker, image(source: ImageSource, alt: String) }
+    public enum Style { case bold, emphasis, mono, link(String), strikethrough, listMarker, image(source: ImageSource, alt: String) }
     public let kind: Kind
     public let text: String
     public let spans: [(NSRange, Style)]
@@ -70,7 +70,7 @@ private struct InlineText {
             if node is Strikethrough { style = .strikethrough }
             if node is Strong { style = .bold }
             if node is Emphasis { style = .emphasis }
-            if node is Link { style = .link }
+            if let link = node as? Link { style = .link(link.destination ?? "") }
         }
         if let style { spans.append((NSRange(location: start, length: text.utf16.count - start), style)) }
     }
@@ -124,7 +124,7 @@ private struct Builder {
                     value.append(cell, source: source)
                     for (range, style) in value.spans {
                         switch style {
-                        case .image, .strikethrough:
+                        case .image, .strikethrough, .link:
                             content.spans.append((NSRange(location: offset + range.location, length: range.length), style))
                         default: break
                         }

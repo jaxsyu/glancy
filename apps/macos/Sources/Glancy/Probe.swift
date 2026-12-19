@@ -9,6 +9,8 @@ final class Probe {
     static let shared = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"].flatMap(Probe.init)
     private weak var app: AppDelegate?
     private let dir: URL
+    // Scope automated relaunches to one test run without creating extra plist files.
+    var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
         return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
@@ -239,6 +241,18 @@ final class Probe {
         guard args.count >= 2 else { return }
         let reader = app.readers.values.first {
             $0.url.lastPathComponent == args[1] || $0.url.path.hasSuffix("/" + args[1])
+        }
+        if args[0] == "theme", let window = reader?.window ?? app.emptyWindow,
+           let menu = NSApp.mainMenu?.items.first?.submenu?.item(withTitle: "主题")?.submenu {
+            if let title = args.last, let item = menu.item(withTitle: title), item.isEnabled {
+                menu.performActionForItem(at: menu.index(of: item))
+            }
+            let body: NSView? = reader?.markdown?.text ?? reader?.pdf?.view
+            let appearance = body?.effectiveAppearance ?? window.effectiveAppearance
+            emit("theme", reader, ["checked": menu.items.filter { $0.state == .on }.map(\.title),
+                                   "system": NSApp.appearance == nil,
+                                   "dark": appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua])
+            return
         }
         if args[0] == "drop" {
             let window = reader?.window ?? app.emptyWindow

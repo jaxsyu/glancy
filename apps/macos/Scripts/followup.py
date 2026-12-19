@@ -7,11 +7,96 @@ import os
 from pathlib import Path
 import shutil
 import statistics
+import subprocess
 import time
 
 from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
-from history import history, history_startup
+from history import history, history_startup, rows
 from followup_fixtures import create, create_text_pdfs, sizes
+
+
+def theme(d):
+    key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
+    path = d.data / MD
+    path.write_text(path.read_text().replace("段落 Alpha", "段落 [链接](#阅读实验) Alpha")
+                    .replace("1. 记录时间\n2. 校验数据\n\n", ""))
+    original = fingerprint(d.data)
+
+    def matches(name, title):
+        state = d.send("theme", name)
+        return (state["checked"] == [title] and state["system"] == (title == "跟随系统")
+                and state["dark"] == (system_dark if title == "跟随系统" else title == "深色"))
+
+    def switch(title, name=MD):
+        d.send("theme", name, title)
+        # AppKit propagates the change on the next turn of the event loop.
+        time.sleep(.35)
+        d.check("theme " + title, matches(name, title))
+
+    try:
+        d.launch("", True, event="empty", foreground=True)
+        system_dark = d.send("theme", "")["dark"]
+        d.check("initial system appearance", matches("", "跟随系统"))
+        switch("浅色", "")
+        d.launch(MD)
+        d.launch(PDF)
+        d.check("new windows", matches(MD, "浅色") and matches(PDF, "浅色"))
+        d.send("zoom", PDF)
+        d.send("find", PDF, "维护成本")
+        pdf = d.state(PDF, lambda s: not s["finding"] and s["page"] == 42)
+        assert pdf["selection"] == "维护成本" and pdf["zoomMode"] == "manual"
+        d.send("activate")
+        d.send("focus")
+        d.send("find", MD, "表格末列值")
+        md = d.state(condition=lambda s: s.get("visible") and s["focused"])
+        assert md["selection"] == "表格末列值" and md["offset"] > 0
+        for title in ("深色", "跟随系统", "浅色"):
+            switch(title)
+            current, report = d.state(), d.state(PDF)
+            common = ("window", "version", "attempts", "count", "hits", "selection", "focused")
+            d.check("table hit and image " + title, all(current[k] == md[k] for k in
+                    common + ("index", "topBlock", "offset", "visible")) and d.send("cards")["rows"] == 1,
+                    state=current)
+            d.check("PDF continuity " + title, matches(PDF, title) and all(report[k] == pdf[k] for k in
+                    common + ("page", "pageRect", "zoomMode", "zoom", "matchVisible")), state=report)
+
+        word = "锚点段落 3-6"
+        d.send("find", MD, word)
+        assert d.state(condition=lambda s: s.get("selection") == word)["selection"] == word
+        selected = d.send("copy", MD, word)["copy"]
+        assert selected.startswith(word) and selected != word
+        before = d.send("measure", MD, word)
+        assert before["visible"] and d.send("copy", PDF, "72846")["copy"] == "72846"
+        switch("深色")
+        after = d.send("measure", MD, word)
+        current = d.state()
+        d.check("scrolled text and user selections", current["selection"] == selected and current["focused"]
+                and current["count"] == "1 / 1" and after["visible"] and abs(before["y"] - after["y"]) <= 1
+                and d.state(PDF)["selection"] == "72846", state=current)
+        d.stop()
+        d.launch(MD, True, foreground=True)
+        d.check("restart restores theme and position", matches(MD, "深色") and len(rows(d)) == 2
+                and d.send("measure", MD, word)["visible"])
+        d.send("clearMemory")
+        assert d.state(condition=lambda s: s["sheet"])["sheet"]
+        d.send("confirm")
+        assert d.state(condition=lambda s: s["menuReady"] and not s["sheet"])["menuReady"]
+        d.check("clear keeps theme", not rows(d) and matches(MD, "深色"))
+        switch("跟随系统")
+        switch("浅色")
+        d.stop()
+        d.launch(MD, True)
+        d.check("passive changes never rearm history", matches(MD, "浅色") and not rows(d)
+                and d.state()["topBlock"] == 0 and fingerprint(d.data) == original)
+        d.stop()
+        d.check("Bench defaults domain", info(["defaults", "read", *key]) == "light")
+        subprocess.run(["defaults", "write", *key, "-string", "unknown"], check=True)
+        d.launch(MD, True)
+        d.check("unknown theme follows system", matches(MD, "跟随系统"))
+    finally:
+        d.stop()
+        if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
+            subprocess.run(["defaults", "delete", *key], check=True)
 
 
 def hot(d):
@@ -1700,7 +1785,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)

@@ -1,0 +1,28 @@
+import AppKit
+
+enum ReadingPreferences {
+    enum Theme: String {
+        case system, light, dark
+
+        var appearance: NSAppearance? {
+            switch self {
+            case .system: return nil
+            case .light: return NSAppearance(named: .aqua)
+            case .dark: return NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    // The two app bundles have distinct UserDefaults domains.
+    private static var themeKey: String {
+        #if GLANCY_BENCH
+        if let probe = Probe.shared { return probe.themeKey }
+        #endif
+        return "reading.theme"
+    }
+
+    static var theme: Theme {
+        get { UserDefaults.standard.string(forKey: themeKey).flatMap(Theme.init(rawValue:)) ?? .system }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: themeKey) }
+    }
+}

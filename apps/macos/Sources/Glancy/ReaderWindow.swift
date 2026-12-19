@@ -179,7 +179,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         bar.addArrangedSubview(field)
         bar.addArrangedSubview(button("chevron.up", "上一个", #selector(previous)))
         bar.addArrangedSubview(button("chevron.down", "下一个", #selector(nextMatch)))
-        status.textColor = .systemOrange
         status.lineBreakMode = .byTruncatingMiddle
         status.isHidden = true
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

@@ -19,7 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        makeMenu()
+        let theme = ReadingPreferences.theme
+        NSApp.appearance = theme.appearance
+        makeMenu(theme: theme)
         #if GLANCY_BENCH
         Probe.shared?.install(self)
         #endif
@@ -225,7 +227,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func makeMenu() {
+    @objc private func chooseTheme(_ sender: NSMenuItem) {
+        guard let theme = sender.representedObject as? ReadingPreferences.Theme,
+              let menu = sender.menu, sender.state != .on else { return }
+        ReadingPreferences.theme = theme
+        NSApp.appearance = theme.appearance
+        for item in menu.items { item.state = item === sender ? .on : .off }
+    }
+
+    private func makeMenu(theme: ReadingPreferences.Theme) {
         let main = NSMenu()
         func menu(_ title: String) -> NSMenu {
             let item = main.addItem(withTitle: title, action: nil, keyEquivalent: "")
@@ -235,6 +245,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let application = menu("Glancy")
         application.autoenablesItems = false
+        let themes = NSMenu(title: "主题")
+        application.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
+        for (title, value) in [("跟随系统", ReadingPreferences.Theme.system), ("浅色", .light), ("深色", .dark)] {
+            let item = themes.addItem(withTitle: title, action: #selector(chooseTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = value == theme ? .on : .off
+        }
+        application.addItem(.separator())
         for item in [remember, clearMemory] {
             item.target = self
             item.isEnabled = false

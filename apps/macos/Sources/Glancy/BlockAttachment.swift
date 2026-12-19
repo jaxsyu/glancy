@@ -219,7 +219,8 @@ final class BlockProvider: NSTextAttachmentViewProvider {
         scroll.autohidesScrollers = true
         scroll.horizontalScrollElasticity = .none
         scroll.verticalScrollElasticity = .none
-        scroll.backgroundColor = .quaternaryLabelColor
+        // Keep the unfocused text selection distinct while the find field is active.
+        scroll.backgroundColor = NSColor.alternatingContentBackgroundColors.last ?? .controlBackgroundColor
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 6
 

@@ -20,6 +20,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
+- 在「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
 - 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
 - 在「Glancy」菜单取消勾选「记住阅读位置」会清空本地记录并停止保存。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
 - ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
@@ -33,7 +34,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links` 和 `navigation` 首次启动时会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation` 和 `theme` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -53,6 +54,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py pdf
 /usr/bin/python3 -B Scripts/followup.py pdf-anchors
 /usr/bin/python3 -B Scripts/followup.py history
+/usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 
@@ -73,6 +75,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `links` 组用临时方案和报告验证目录、链接、跨窗口核对第 42 页、返回方案后刷新及异常恢复。网页与应用选择使用原生对话框，GlancyBench 在交给系统前截获请求，核对目标并模拟启动失败，不访问网页或启动其他应用。跨会话部分由 `history` 组覆盖。
 
 `history` 组验证 T04、T06，包括关窗重开、退出重启、使用原生菜单开关和清除、写锁失败提示、旧窗口迟到写入、被动更新和用户操作优先。检查实际数据库、测试样本及回环地址是否收到远程图片或脚本请求。窗口测试使用本组临时目录和独立钥匙串项，结束后清理。
+
+`theme` 组用 GlancyBench 的临时偏好键验证三种主题、空窗口和文档窗口、重启恢复、查找与选区、图片色卡、PDF 页内位置及历史清除隔离。脚本不改变系统设置。手动复核时，在 macOS「外观」中切换浅色与深色，确认仅「跟随系统」随之变化，完成后恢复系统原设置。
 
 `history-startup` 使用同一 GlancyBench 构建比较无记录和已有记录的 Markdown 冷开、热开及 PDF 冷开。热开另留一个 Markdown 窗口。预先初始化测试目录和钥匙串，每组 30 次。目标为 Markdown 文首或“锚点段落 3-6”，PDF 第 1 或 42 页。截图采样要求目标位置正确、正文文字区域对比度达标且可以滚动。
 

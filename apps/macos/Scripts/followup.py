@@ -462,6 +462,97 @@ def images(d):
     html_images(d)
 
 
+def navigation(d):
+    def window(name):
+        return {**d.state(name), **d.send("navigation", name)}
+
+    md, pdf = "方案 (甲).MD", "报告 (乙).PdF"
+    other = d.tmp / "more"
+    other.mkdir()
+    shutil.copy(d.data / MD, d.data / md)
+    shutil.copy(d.data / PDF, d.data / pdf)
+    shutil.copy(d.data / MD, other / md)
+    (d.data / "拒绝.txt").write_text("unsupported")
+    (d.data / "其他.png").write_bytes(b"")
+    before = fingerprint(d.data), fingerprint(other)
+    empty = d.launch("", True, event="empty")
+    d.check("empty launch", empty["windows"] == 0 and empty["visible"] and empty["keyboard"]
+            and empty["button"] == "打开文件", state=empty)
+    text = d.send("drop", "", "text")
+    d.check("ignore plain text", text["registered"] and not text["accepted"] and text["empty"], state=text)
+    batch = d.send("drop", "", f"data/{md}~data/拒绝.txt~data/其他.png~data/{pdf}")
+    ready = {d.wait("ready")["file"] for _ in range(2)}
+    d.check("mixed file drop", batch["accepted"] and batch["windows"] == 2 and not batch["empty"]
+            and ready == {md, pdf}, state=batch)
+    alert = d.send("dismiss", pdf)
+    message = "\n".join(alert.get("labels", []))
+    d.check("each rejected file named", alert.get("visible") and "拒绝.txt" in message
+            and "其他.png" in message and ".markdown" in message, state=alert)
+
+    d.check("reader drop targets", window(md)["dropTarget"] and window(pdf)["dropTarget"])
+    d.send("jump", pdf, 42)
+    d.send("zoom", pdf)
+    report = d.state(pdf, lambda s: s["page"] == 42)
+    d.launch(md, event="focused")
+    d.send("width", md, 650)
+    d.send("focus", md)
+    d.send("find", md, "Notes")
+    assert d.state(md, lambda s: s["hits"] > 1)["hits"] > 1
+    d.send("next", md)
+    d.send("pageDown", md)
+    initial = d.state(md, lambda s: s["fraction"] > 0)
+    drop = d.send("drop", md, "more/" + md)
+    assert d.wait("ready")["file"] == md
+    first, second = window("data/" + md), window("more/" + md)
+    d.check("same name different paths", drop["registered"] and drop["accepted"] and drop["windows"] == 3
+            and first["window"] != second["window"] and first["subtitle"].endswith("/data")
+            and second["subtitle"].endswith("/more") and not second["count"], first=first, second=second)
+    d.launch(md, event="focused")
+    again = window("data/" + md)
+    d.check("refocus preserves reading and search", again["front"] and again["focused"]
+            and again["index"] == 1 and again["windows"] == 3 and again["fraction"] > 0
+            and all(initial[k] == again[k] for k in ("window", "version", "width", "top", "count", "selection")),
+            before=initial, after=again)
+    closed = d.send("close", "more/" + md)
+    d.check("close one namesake", closed["detached"] and closed["windows"] == 2 and not window(md)["subtitle"])
+
+    pending = d.send("holdOpen", pdf, HOT)
+    assert d.state(HOT, lambda s: s["held"])["held"]
+    d.launch(HOT, event="focused")
+    loading = window(HOT)
+    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and loading["front"]
+            and loading["windows"] == 3 and loading["window"] == pending["window"], state=loading)
+    d.launch(pdf, event="focused")
+    d.send("release", pdf)
+    assert d.wait("ready")["file"] == HOT
+    loaded, final = window(HOT), window(pdf)
+    d.check("late completion keeps PDF in front", loaded["window"] == loading["window"] and loaded["version"] == 1
+            and final["front"] and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
+    # This time the first read is still hidden when a newer request arrives.
+    assert d.send("close", HOT)["detached"]
+    d.send("holdOpen", pdf, HOT)
+    assert d.state(HOT, lambda s: s["held"])["held"]
+    d.launch(md, event="focused")
+    d.send("release", md)
+    assert d.wait("ready")["file"] == HOT
+    d.check("background first read does not steal focus", window(md)["front"] and not window(HOT)["front"])
+    closed = d.send("close", md)
+    d.launch(md)
+    reopened = d.state(md)
+    d.check("fresh session after close", closed["detached"] and reopened["window"] != initial["window"]
+            and reopened["windows"] == 3 and reopened["version"] == 1 and not reopened["count"]
+            and d.state(pdf)["page"] == 42, state=reopened)
+    d.stop()
+    d.check("navigation read-only", before == (fingerprint(d.data), fingerprint(other)))
+    direct = d.launch(pdf, True)
+    d.check("direct launch", direct["windows"] == 1 and not window(pdf)["empty"])
+    last = d.send("close", pdf)
+    # An unsolicited empty-window event also fails Driver.wait during the reopen.
+    d.launch(md)
+    d.check("reopen after last close", last["detached"] and last["windows"] == 0
+            and d.state(md)["windows"] == 1 and not window(md)["empty"])
+
+
 def session(d, system_open=False):
     path = d.data / MD
     source = path.read_text()
@@ -720,8 +811,8 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"images": images, "hot": hot, "saves": saves, "continuity": continuity, "session": session,
-              "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
+    groups = {"navigation": navigation, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+              "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:

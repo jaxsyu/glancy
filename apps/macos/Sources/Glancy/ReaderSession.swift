@@ -42,10 +42,13 @@ final class ReaderSession {
     var measured: ((UInt64?, UInt64, UInt64) -> Void)?
     #endif
 
-    init(url: URL, received: UInt64?) {
+    init(url: URL) {
         self.url = url
         loader.maxConcurrentOperationCount = 1
         loader.qualityOfService = .userInitiated
+    }
+
+    func start(received: UInt64?) {
         monitor = FileMonitor(url, invalidated: { [weak self] in
             self?.cancelLoad()
             #if GLANCY_BENCH

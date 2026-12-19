@@ -18,7 +18,7 @@ cd apps/macos
 open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pdf"
 ```
 
-脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。也可在 Finder 选“打开方式”或按 ⌘O，无需更改默认程序。
+脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
 - ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
 - PDF 页码框回车跳页，放大镜按钮缩放。含表单或打开动作的文件会被拒绝，静态批注仅验证了无动作高亮。
@@ -33,12 +33,15 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/check_pdf.py
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
+/usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py images
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py session
 /usr/bin/python3 -B Scripts/followup.py saves
 /usr/bin/python3 -B Scripts/followup.py pdf
 ```
+
+`navigation` 组用系统打开事件和独立粘贴板验证空启动、直接打开、混合拖放、同名文档、加载中重复打开与窗口隔离。手动复核时，可从 Finder 将 Markdown、PDF 和不支持的文件一起拖到正文，再用 ⌘O 选择同一组文件。确认有效文档各有一个窗口，重复打开保留位置，提示中列出失败项。
 
 `session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。它复用应用内打开入口，避免系统打开事件暂时持有旧窗口。另用 `/usr/bin/python3 -B Scripts/followup.py session-events` 复测系统路径，已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
 

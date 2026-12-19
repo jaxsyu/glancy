@@ -62,6 +62,12 @@ final class Probe {
         }
     }
 
+    func empty(_ window: NSWindow) {
+        let button = window.initialFirstResponder as? NSButton
+        emit("empty", nil, ["visible": window.isVisible, "button": button?.title ?? "",
+                            "keyboard": button?.keyEquivalent == "\r"])
+    }
+
     func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
     func focused(_ reader: ReaderWindow) { emit("focused", reader) }
 
@@ -189,7 +195,28 @@ final class Probe {
             NSApp.terminate(nil)
             return
         }
-        guard args.count >= 2, let r = app.readers.values.first(where: { $0.url.lastPathComponent == args[1] }) else {
+        guard args.count >= 2 else { return }
+        let reader = app.readers.values.first {
+            $0.url.lastPathComponent == args[1] || $0.url.path.hasSuffix("/" + args[1])
+        }
+        if args[0] == "drop" {
+            let window = reader?.window ?? app.emptyWindow
+            guard let root = window?.contentView as? FileDropView else { emit("missing", nil); return }
+            pasteboard.clearContents()
+            if args.last == "text" {
+                pasteboard.setString("sample.md", forType: .string)
+            } else {
+                let urls = args.last!.components(separatedBy: "~").map { dir.appendingPathComponent($0) }
+                guard urls.allSatisfy({ $0.standardizedFileURL.deletingLastPathComponent()
+                    .deletingLastPathComponent() == dir.standardizedFileURL }) else { emit("missing", nil); return }
+                pasteboard.writeObjects(urls as [NSURL])
+            }
+            let accepted = root.acceptFiles(from: pasteboard)
+            emit("drop", reader, ["registered": root.registeredDraggedTypes.contains(.fileURL),
+                                  "accepted": accepted, "empty": app.emptyWindow != nil])
+            return
+        }
+        guard let r = reader else {
             emit("missing", nil)
             return
         }
@@ -244,15 +271,44 @@ final class Probe {
         case "release":
             heldResult?()
             heldResult = nil
-        case "openSample":
+        case "navigation":
+            result["front"] = NSApp.orderedWindows.first === r.window
+            result["subtitle"] = r.window?.subtitle
+            result["empty"] = app.emptyWindow != nil
+            if let root = r.window?.contentView {
+                var view = root.hitTest(NSPoint(x: root.bounds.midX, y: root.bounds.midY))
+                while let item = view, !item.registeredDraggedTypes.contains(.fileURL) {
+                    view = item.superview
+                }
+                result["dropTarget"] = view === root
+            }
+        case "dismiss":
+            if let window = r.window, let sheet = window.attachedSheet {
+                func labels(_ view: NSView) -> [String] {
+                    if let label = view as? NSTextField { return [label.stringValue] }
+                    return view.subviews.flatMap(labels)
+                }
+                result["labels"] = sheet.contentView.map(labels)
+                result["visible"] = sheet.isVisible
+                window.endSheet(sheet)
+            }
+        case "openSample", "holdOpen":
             guard ["sample.md", "sample.pdf", "second.markdown"].contains(arg) else { return }
-            app.application(NSApp, open: [dir.appendingPathComponent("data").appendingPathComponent(arg)])
+            let url = dir.appendingPathComponent("data").appendingPathComponent(arg)
+            app.openDocuments([url])
+            guard args[0] == "holdOpen" else { break }
+            let loading = app.readers[url.standardizedFileURL]
+            loading?.session.interceptLoad = { [weak self, weak loading] commit in
+                loading?.session.interceptLoad = nil
+                self?.heldResult = commit
+            }
+            result["window"] = loading?.window?.windowNumber
         case "reopen":
             r.window?.close()
-            app.application(NSApp, open: [r.url])
+            app.openDocuments([r.url])
             // Close before the main queue can commit the intermediate load.
             app.readers[r.url]?.window?.close()
-            app.application(NSApp, open: [r.url])
+            app.openDocuments([r.url])
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()

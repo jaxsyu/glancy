@@ -10,7 +10,7 @@ import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
 GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity",
-          "session", "session-events", "images", "pdf")
+          "session", "session-events", "navigation", "images", "pdf")
 MARK = ".glancy-result"
 OUTPUT = re.compile(
     r"raw\.jsonl|checkpoints\.jsonl|app\.log|long\.(md|pdf)(-\d+\.vmmap|\.heap|\.sample)|"

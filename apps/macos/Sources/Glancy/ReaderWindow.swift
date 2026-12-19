@@ -12,16 +12,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
-    private var presented = false
+    private weak var opener: AppDelegate?
     var closed: (() -> Void)?
     #if GLANCY_BENCH
     var version: Int { session.revision }
     var countLabel: String { count.stringValue }
     #endif
 
-    init(url: URL, received: UInt64? = nil) {
-        session = ReaderSession(url: url, received: received)
+    init(url: URL) {
+        session = ReaderSession(url: url)
         super.init(window: nil)
+    }
+
+    func start(opener: AppDelegate, received: UInt64?) {
+        self.opener = opener
         session.didLoad = { [weak self] error in self?.present(error) }
         #if GLANCY_BENCH
         session.measured = { [weak self] received, start, prepared in
@@ -29,10 +33,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
         }
         #endif
+        session.start(received: received)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
                          backing: .buffered, defer: false)
         window = w
+        w.contentView = FileDropView(opener: opener)
+        w.tabbingMode = .disallowed
         w.title = url.lastPathComponent
         w.animationBehavior = .none
         w.minSize = NSSize(width: 540, height: 320)
@@ -109,6 +116,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         window.initialFirstResponder = markdown?.text ?? pdf?.view
     }
 
+    func focus() {
+        guard let window else { return }
+        if !window.isVisible && session.revision == 0 && status.isHidden {
+            status.stringValue = "正在加载…"
+            status.isHidden = false
+        }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private func present(_ error: Error?) {
         status.stringValue = error?.localizedDescription ?? ""
         let hidden = error == nil
@@ -121,10 +138,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             status.isHidden = hidden
         }
         if error == nil { pageChanged() }
-        if !presented {
-            presented = true
-            window?.makeKeyAndOrderFront(nil)
-        }
+        opener?.present(self)
+        opener = nil
         #if GLANCY_BENCH
         if error != nil { Probe.shared?.error(self) }
         #endif
@@ -134,6 +149,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
         }
+        opener = nil
         session.close()
         field.delegate = nil
         window?.delegate = nil

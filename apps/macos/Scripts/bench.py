@@ -90,13 +90,12 @@ class Driver:
                 if message["event"] in expected:
                     return message
                 self.record("unexpected", expected=event, data=message)
-                if message["event"] in ("error", "timeout", "missing"):
+                if message["event"] in ("error", "timeout", "missing", "empty"):
                     raise RuntimeError(str(message))
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
     def launch(self, name, cold=False, event="ready", folder=None):
-        path = (folder or self.data) / name
         cmd = ["/usr/bin/open", "-g", "-a", str(APP)]
         if cold:
             assert not self.pid
@@ -105,7 +104,8 @@ class Driver:
                 cmd += ["--env", "GLANCY_TRACE=1"]
             if os.getenv("GLANCY_BENCH_NO_RELIEF") == "1":
                 cmd += ["--env", "GLANCY_BENCH_NO_RELIEF=1"]
-        cmd.append(str(path))
+        if name:
+            cmd.append(str((folder or self.data) / name))
         sent = now()
         sp.run(cmd, check=True, capture_output=True)
         reply = self.wait(event, 30)

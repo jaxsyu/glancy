@@ -57,6 +57,71 @@ check(ReadingDocument(markdown: sibling + west).restore(twin) == 8, "use adjacen
 let deleted = west.replacingOccurrences(of: "Twin", with: "Changed")
 check(ReadingDocument(markdown: east + deleted).restore(twin) == 6, "fall back within the original parent")
 
+func checkOutline() {
+    let document = ReadingDocument(markdown: """
+    前言🙂
+
+    # **方案**🙂
+    ### 同名
+
+    ~~~markdown
+    # 代码里的标题
+    ~~~
+
+    ###### 细节
+    #### 补充
+    ##### 备注
+    ## 同名
+
+    第一段
+
+    ## 同名
+
+    第二段
+
+    # 附录
+    """)
+    let blocks = document.blocks
+    let outline = MarkdownOutline(document)
+    let entries = outline.entries
+    check(entries.map(\.title) == ["方案🙂", "同名", "细节", "补充", "备注", "同名", "同名", "附录"],
+          "outline uses rendered heading text and ignores fenced code")
+    check(entries.map(\.level) == [1, 3, 6, 4, 5, 2, 2, 1], "preserve H1–H6 and skipped levels")
+    check(entries.map(\.parentIndex) == [nil, 0, 1, 1, 3, 0, 0, nil], "nearest shallower parent and sibling reset")
+    check(entries.map(\.occurrence) == [1, 1, 1, 1, 1, 2, 3, 1], "number repeated titles in reading order")
+    check(entries.map(\.block) == [1, 2, 4, 5, 6, 7, 9, 11], "distinct heading block targets")
+    check(entries.allSatisfy {
+        $0.range == blocks[$0.block].range && outline.currentSection(atBlock: $0.block) == $0
+            && outline.currentSection(atUTF16Offset: $0.range.location) == $0
+    }, "each heading starts its own section at its exact UTF-16 position")
+    check(outline.currentSection(atBlock: 0) == nil &&
+          outline.currentSection(atUTF16Offset: entries[0].range.location - 1) == nil, "preamble has no section")
+    check(outline.currentSection(atBlock: 3) == entries[1] &&
+          outline.currentSection(atUTF16Offset: entries[2].range.location - 1) == entries[1],
+          "code and the separator before the next heading stay in the preceding section")
+    check(outline.currentSection(atBlock: 8) == entries[5] &&
+          outline.currentSection(atUTF16Offset: blocks[10].range.location + 1) == entries[6],
+          "body text selects the correct identical sibling")
+    let finalNewline = NSMaxRange(blocks[11].range)
+    check(outline.currentSection(atUTF16Offset: finalNewline) == entries[7] &&
+          outline.currentSection(atUTF16Offset: finalNewline + 1) == nil, "final newline and end boundary")
+    check(outline.currentSection(atBlock: -1) == nil && outline.currentSection(atBlock: blocks.count) == nil &&
+          outline.currentSection(atUTF16Offset: -1) == nil && outline.currentSection(atUTF16Offset: NSNotFound) == nil,
+          "reject invalid outline positions")
+
+    let sampleOutline = MarkdownOutline(doc)
+    check(sampleOutline.entries.count == 1 && sampleOutline.entries[0].parentIndex == nil &&
+          sampleOutline.currentSection(atUTF16Offset: doc.blocks[2].range.location)?.block == 0 &&
+          sampleOutline.currentSection(atBlock: doc.blocks.count - 1)?.block == 0,
+          "initial H2 is a root covering the table and final paragraph")
+    for text in ["", "无标题\n\n    # 缩进代码"] {
+        let empty = MarkdownOutline(ReadingDocument(markdown: text))
+        check(empty.entries.isEmpty && empty.currentSection(atBlock: 0) == nil &&
+              empty.currentSection(atUTF16Offset: 0) == nil, "no section in empty or heading-free text")
+    }
+}
+checkOutline()
+
 func rematch(_ original: String, _ revised: String, _ index: Int = 0, word: String = "维护成本") -> Int? {
     let old = ReadingDocument(markdown: original)
     let hit = old.matches(word)[index]

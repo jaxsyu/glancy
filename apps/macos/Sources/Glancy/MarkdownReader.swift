@@ -1,7 +1,30 @@
 import AppKit
 import ReaderCore
 
-final class ReadingText: NSTextView {
+private let destinationKey = NSAttributedString.Key("GlancyDestination")
+
+extension NSMutableAttributedString {
+    func addMarkdownLink(_ destination: String, in range: NSRange) {
+        // Only an inert fragment reaches AppKit's link previews and contextual actions.
+        addAttributes([.link: "#glancy-\(range.location)", destinationKey: destination,
+                       .foregroundColor: NSColor.linkColor], range: range)
+    }
+}
+
+class LinkedText: NSTextView {
+    override func clicked(onLink link: Any, at charIndex: Int) {
+        guard let storage = textStorage, charIndex >= 0, charIndex < storage.length,
+              let target = storage.attribute(destinationKey, at: charIndex, effectiveRange: nil) as? String,
+              let reader = window?.windowController as? ReaderWindow else { return }
+        // Let AppKit finish mouse tracking before changing the front window.
+        RunLoop.main.perform(inModes: [.default]) { [weak reader, revision = reader.session.revision] in
+            guard let reader, reader.session.revision == revision else { return }
+            reader.follow(MarkdownLink(target))
+        }
+    }
+}
+
+final class ReadingText: LinkedText {
     var model: ReadingDocument? {
         didSet {
             for block in embedded where !block.spans.isEmpty {
@@ -127,6 +150,17 @@ final class MarkdownReader {
         search.qualityOfService = .userInitiated
     }
 
+    private var cachedOutline: MarkdownOutline?
+    var outline: MarkdownOutline? {
+        if cachedOutline == nil { cachedOutline = text.model.map(MarkdownOutline.init) }
+        return cachedOutline
+    }
+
+    func navigate(to entry: MarkdownOutline.Entry) {
+        guard let model = text.model, model.blocks.indices.contains(entry.block) else { return }
+        position(model.blocks[entry.block])
+    }
+
     var fraction: Double {
         text.visibleRect.minY / max(1, text.frame.height - view.contentSize.height)
     }
@@ -163,6 +197,7 @@ final class MarkdownReader {
         #if GLANCY_BENCH
         text.didPaint = false
         #endif
+        cachedOutline = nil
         text.model = model
         inlineImages = content.inlineImages
         storage.setAttributedString(content.text)
@@ -239,6 +274,7 @@ final class MarkdownReader {
         query = ""
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         inlineImages.removeAll()
+        cachedOutline = nil
         text.model = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())

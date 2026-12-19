@@ -15,6 +15,7 @@ public struct MarkdownOutline {
     }
 
     public let entries: [Entry]
+    private let anchors: [String: Int]
     private let blockCount: Int
     private let textLength: Int
 
@@ -36,6 +37,40 @@ public struct MarkdownOutline {
                                  occurrence: occurrence, block: index, range: block.range))
         }
         self.entries = entries
+
+        // Disambiguate after normalization, including literal names like "cost-1".
+        var anchors: [String: Int] = [:]
+        var suffixes: [String: Int] = [:]
+        for (i, entry) in entries.enumerated() {
+            let base = Self.slug(entry.title)
+            var name = base
+            while anchors[name] != nil {
+                suffixes[base, default: 0] += 1
+                name = base + "-" + String(suffixes[base]!)
+            }
+            anchors[name] = i
+        }
+        self.anchors = anchors
+    }
+
+    public func heading(for fragment: String) -> Entry? {
+        guard !fragment.isEmpty else { return nil }
+        if let i = anchors[fragment.lowercased()] { return entries[i] }
+        if let exact = entries.first(where: { $0.title == fragment }) { return exact }
+        let slug = Self.slug(fragment)
+        guard !slug.isEmpty, let i = anchors[slug] else { return nil }
+        return entries[i]
+    }
+
+    private static func slug(_ title: String) -> String {
+        var result = ""
+        for scalar in title.lowercased().unicodeScalars {
+            if scalar.properties.isWhitespace { result.append("-") }
+            else if scalar == "-" || scalar == "_" || CharacterSet.alphanumerics.contains(scalar) {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
     }
 
     public func currentSection(atBlock index: Int) -> Entry? {

@@ -340,4 +340,45 @@ func checkHTML() {
     }
 }
 checkHTML()
+func checkLinks() {
+    let doc = ReadingDocument(markdown: """
+    [**成本**](#成本%20估算) [查阅][报告]
+
+    | 资料 |
+    | --- |
+    | [网站](https://example.invalid/?a=1&b=2) |
+
+    [报告]: <./资料/报告 (新).PDF>
+
+    # 成本 估算
+    ## 成本 估算
+    ## Cost: A_B!
+    ## COST A_B
+    ## cost-a_b-1
+    """)
+    let links = doc.blocks.flatMap(\.spans).compactMap { _, style -> String? in
+        if case let .link(target) = style { return target }
+        return nil
+    }
+    check(links == ["#成本%20估算", "./资料/报告 (新).PDF", "https://example.invalid/?a=1&b=2"],
+          "retain nested, reference and table destinations")
+    check(doc.plainText(in: doc.blocks[0].range) == "成本 查阅" && doc.matches("example.invalid").isEmpty,
+          "destinations excluded from copy and search")
+    let outline = MarkdownOutline(doc)
+    check(outline.heading(for: "成本 估算") == outline.entries[0] &&
+          outline.heading(for: "成本-估算-1") == outline.entries[1], "Chinese and repeated anchors")
+    check(outline.heading(for: "cost-a_b") == outline.entries[2] &&
+          outline.heading(for: "cost-a_b-1") == outline.entries[3] &&
+          outline.heading(for: "cost-a_b-1-1") == outline.entries[4] &&
+          outline.heading(for: "missing") == nil, "slug punctuation, case and collisions")
+    check(MarkdownLink("#%E6%88%90%E6%9C%AC%20估算") == .heading("成本 估算") &&
+          MarkdownLink("资料/a%20%23%2520.md#一") == .document("资料/a #%20.md", heading: "一"),
+          "decode links once after splitting fragments")
+    for bad in ["", "#", "//host/a.md", "https://user@evil.invalid", "file:///tmp/a.md",
+                "javascript:run()", "mailto:a@b", "a%00.md", "doc.pdf#page=3", "a%GG.md",
+                "a.md?op=1", "%2Ftmp/a.md", "smb://host/a.md", "https:///missing"] {
+        check(MarkdownLink(bad) == .unsupported, "reject invalid or unsafe link " + bad)
+    }
+}
+checkLinks()
 print("\(passed) checks passed")

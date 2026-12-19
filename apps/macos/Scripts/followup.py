@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import statistics
@@ -462,6 +463,377 @@ def images(d):
     html_images(d)
 
 
+def files(d):
+    path = d.data / MD
+    original = path.read_bytes()
+    path.write_bytes(b"")
+    empty = d.launch(MD, True, event=("emptyDocument", "error"))
+    d.check("initial empty Markdown", empty["event"] == "emptyDocument"
+            and "此文件暂无内容" in empty["reason"], result=empty)
+    path.write_bytes(original)
+    d.wait("updated")
+    path.write_bytes(b"\xff")
+    error = d.wait("error")
+    d.check("invalid UTF-8 keeps previous version", "UTF-8" in error["reason"]
+            and "上次读取" in error["reason"] and d.state()["top"].startswith("阅读实验"), result=error)
+    path.write_bytes(original)
+    d.wait("updated")
+    path.rename(d.data / "moved.md")
+    missing = d.wait("error")
+    d.check("moved original", "原文件已不可用" in missing["reason"]
+            and not path.exists() and d.state()["top"].startswith("阅读实验"), result=missing)
+
+    # Let the bounded rebind attempts expire, then recover by activating
+    # the document. A read-only recheck of unchanged metadata must do no work.
+    time.sleep(7.25)
+    old = d.state()
+    (d.data / "moved.md").rename(path)
+    time.sleep(.55)
+    d.check("missing path stops polling", d.state()["attempts"] == old["attempts"]
+            and old["action"] == "重试" and old["version"] == 3, state=old)
+    d.send("recheck")
+    d.wait("updated")
+    restored = d.state()
+    d.send("recheck")
+    time.sleep(.4)
+    d.check("reactivate only if changed", restored["version"] == 4 and not restored["warning"]
+            and restored["attempts"] == d.state()["attempts"], state=restored)
+
+    # Atomic replacement with the same length and modification time.
+    pending = path.with_suffix(".pending")
+    pending.write_bytes(original.replace(b"English", b"Updated"))
+    stamp = path.stat().st_mtime_ns
+    os.utime(pending, ns=(stamp, stamp))
+    pending.replace(path)
+    d.wait("updated")
+    d.send("find", MD, "Updated")
+    match = d.state(condition=lambda s: s.get("selection") == "Updated")
+    d.check("replacement identity", match["version"] == 5 and match.get("selection") == "Updated", state=match)
+    path.write_bytes(b"intermediate\n\n" + original)
+    time.sleep(.16)
+    path.write_bytes(original)
+    saved = fingerprint(d.data)
+    d.wait("updated")
+    time.sleep(.3)
+    final = d.state()
+    d.check("subsequent burst commits only final write", final["version"] == 6
+            and final["count"] == "无匹配" and fingerprint(d.data) == saved, state=final)
+
+    path.chmod(0)
+    denied = d.wait("error")
+    failed = d.state()
+    d.check("permission lost", "没有读取权限" in denied["reason"] and "上次读取" in denied["reason"]
+            and failed["version"] == 6 and failed["action"] == "重试", state=failed)
+    path.chmod(0o644)
+    d.wait("updated")
+    d.send("find", MD, "English")
+    assert d.state(condition=lambda s: s.get("selection") == "English").get("selection") == "English"
+    path.write_bytes(b"")
+    d.wait("error")
+    blank = d.state()
+    d.check("empty update needs confirmation", blank["version"] == 7 and blank["action"] == "查看空版本"
+            and blank.get("selection") == "English", state=blank)
+    d.send("notice")
+    d.wait("emptyDocument")
+    viewed = d.state()
+    d.check("view confirmed empty version", viewed["version"] == 8 and not viewed["hits"]
+            and not viewed.get("top") and not viewed["action"], state=viewed)
+    path.write_bytes(original)
+    d.wait("updated")
+
+    d.send("holdLoad")
+    path.write_bytes(original.replace(b"English", b"Changed"))
+    loading = d.state(condition=lambda s: s["held"] and s["action"] == "取消")
+    assert loading["held"] and loading["action"] == "取消"
+    d.send("notice")
+    d.send("release")
+    cancelled = d.state()
+    d.check("cancel refresh rejects delayed result", cancelled["version"] == 9 and cancelled["hits"] == 1
+            and cancelled["action"] == "重试" and "取消" in cancelled["message"], state=cancelled)
+    d.send("notice")
+    d.wait("updated")
+    retried = d.state(condition=lambda s: s["count"] == "无匹配")
+    d.check("manual retry", retried["version"] == 10 and not retried["warning"]
+            and retried["count"] == "无匹配", state=retried)
+
+    d.send("holdOpen", MD, HOT)
+    opening = d.state(HOT, lambda s: s["held"] and s["action"] == "取消")
+    assert opening["held"] and opening["action"] == "取消"
+    d.launch(MD, event="focused")
+    closed = d.send("notice", HOT)
+    d.send("release")
+    d.check("cancel slow first read", closed["windows"] == 1 and d.state()["version"] == 10, state=closed)
+    other = d.data / HOT
+    content = other.read_bytes()
+    other.unlink()
+    d.send("openSample", MD, HOT)
+    first = d.wait("error")
+    d.check("missing on first open", "找不到文件" in first["reason"] and "上次读取" not in first["reason"]
+            and d.state(HOT)["action"] == "重试" and not other.exists(), result=first)
+    other.write_bytes(content)
+    d.wait("ready")
+    assert d.send("close", HOT)["detached"]
+    other.chmod(0)
+    d.send("openSample", MD, HOT)
+    first = d.wait("error")
+    d.check("permission denied on first open", "没有读取权限" in first["reason"]
+            and first["version"] == 0 and d.state(HOT)["action"] == "重试", result=first)
+    other.chmod(0o644)
+    d.send("notice", HOT)
+    d.wait("ready")
+    other.unlink()
+    d.wait("error")
+    closed = d.send("close", HOT)
+    time.sleep(3)
+    remaining = d.state()
+    d.check("close during missing-file retries", closed["detached"] and remaining["windows"] == 1
+            and remaining["version"] == 10 and not remaining["retained"], state=remaining)
+
+
+def links(d):
+    md, pdf, second = "方案.md", "报告.pdf", "说明 (一).MaRkDown"
+    folder = d.data / "资料"
+    folder.mkdir()
+    shutil.copy(d.data / PDF, folder / pdf)
+    (folder / second).write_text(section("前言") + section("参考 章节"))
+    (d.data / "拒绝.md").write_text("denied")
+    (d.data / "拒绝.md").chmod(0)
+    (d.tmp / "outside.md").write_text(section("outside"))
+    (d.data / "外部.md").symlink_to(d.tmp / "outside.md")
+    website = "https://example.invalid/report?q=42#cost"
+    long_url = website.split("#")[0] + "&text=" + "x" * 300 + "#last"
+    source = d.data / md
+    text = ("""# 方案
+
+[中文标题](#成本%20估算) [第二节](#成本-估算-1)
+
+| 相关章节 |
+| --- |
+| [表中链接](#成本-估算-1) |
+
+""" + section("概览") + "# 成本 估算\n\n第一节\n\n" + section("细节")
+            + f"""# 成本 估算
+
+第二节正文
+
+## 成本估算
+
+[查看报告](./资料/报告.pdf) [查看说明](资料/说明%20(一).MaRkDown#参考-章节)
+
+[好像是本地文件]({website}) [长地址]({long_url}) [标题缺失](#missing) [文件缺失](没有.md)
+[无权限](拒绝.md) [越界](外部.md) [脚本](javascript:run) [程序](tool.app) [页码](报告.pdf#page=42)
+
+""" + section("附录"))
+    source.write_text(text)
+    before = fingerprint(folder)
+
+    def activate(label):
+        assert d.send("link", md, label).get("activated"), label
+
+    def dismiss(accept=False):
+        state = d.state(md, lambda s: s["sheet"])
+        assert state["sheet"], state
+        dialog = d.send("confirm" if accept else "dismiss", md)
+        assert dialog.get("visible"), dialog
+        return "\n".join(dialog["labels"])
+
+    def top(title):
+        state = d.state(md, lambda s: s["top"] == title)
+        d.check("position " + title, state["top"] == title and state["afterTK2"], state=state)
+        return state
+
+    d.launch(md, True)
+    initial = d.state(md)
+    d.check("no automatic actions", not initial["sheet"] and initial["windows"] == 1 and not initial["handoffs"])
+    assert d.send("clickLink", md, "表中链接").get("activated")
+    duplicate = top("成本 估算")
+    activate("中文标题")
+    first = top("成本 估算")
+    activate("第二节")
+    again = top("成本 估算")
+    d.check("distinct duplicate headings", first["fraction"] < duplicate["fraction"]
+            and first["topBlock"] < duplicate["topBlock"] == again["topBlock"],
+            first=first, duplicate=duplicate, second=again)
+    d.send("find", md, "第二节正文")
+    assert d.state(md, lambda s: s["hits"] == 1)["hits"] == 1
+    assert d.send("heading", md, "成本估算")["index"] > 0
+    original = top("成本估算")
+    assert d.send("clickLink", md, "查看报告").get("activated")
+    opened = d.wait("ready")
+    d.check("T04 open report", opened["file"] == pdf and opened["windows"] == 2)
+    d.send("enterPage", pdf, 42)
+    page = d.state(pdf, lambda s: s["page"] == 42)
+    d.send("find", pdf, "维护成本")
+    match = d.state(pdf, lambda s: s["selection"] == "维护成本")
+    number = d.send("copy", pdf, "72846")["copy"]
+    d.check("T04 page field, find and copy", page["page"] == match["page"] == 42
+            and match["selection"] == "维护成本" and number == "72846", state=match)
+    for _ in range(4):
+        d.send("activate", md)
+        assert d.send("navigation", md)["front"]
+        assert d.send("clickLink", md, "查看报告").get("activated")
+        # Native mouse tracking can deliver a focus callback before returning.
+        same = d.state(pdf, lambda s: d.send("navigation", pdf)["front"])
+        same.update(d.send("navigation", pdf))
+        d.check("reuse report and reading state", same["file"] == pdf and same["windows"] == 2
+                and same["window"] == page["window"] and same["page"] == 42 and same["hits"] == match["hits"]
+                and same["front"], state=same, page=page)
+    closed = d.send("close", pdf)
+    returned = top("成本估算")
+    d.check("T04 continue reading", closed["detached"] and returned["windows"] == 1
+            and returned["hits"] == original["hits"] == 1 and returned["index"] == original["index"])
+    source.write_text(section("新增一") + section("新增二") + text)
+    d.wait("updated")
+    restored = top("成本估算")
+    source.chmod(0)
+    error = d.wait("error")
+    old = top("成本估算")
+    d.check("T04 keep old version", restored["version"] == old["version"] == 2
+            and "文件更新失败，当前显示上次读取的内容" in error["reason"], error=error)
+    source.chmod(0o600)
+    d.wait("updated")
+    top("成本估算")
+    activate("查看说明")
+    assert d.wait("ready")["file"] == second
+    linked = d.state(second)
+    d.check("relative MD with anchor", linked["top"] == "参考 章节" and linked["windows"] == 2, state=linked)
+    d.check("targets unchanged", fingerprint(folder) == before)
+    (folder / second).unlink()
+    (folder / second).symlink_to(d.tmp / "outside.md")
+    d.wait("error")
+    replaced = d.state(second)
+    d.check("no symlink escape on refresh", replaced["warning"] and replaced["version"] == 1
+            and replaced["top"] == linked["top"], state=replaced)
+    d.send("close", second)
+    for label, expected in [("标题缺失", "标题"), ("文件缺失", "找不到"), ("无权限", "权限"),
+                            ("越界", "权限"), ("脚本", "不受支持"), ("程序", "仅支持"), ("页码", "不受支持")]:
+        activate(label)
+        message = dismiss()
+        state = d.state(md, lambda s: not s["sheet"])
+        d.check(label, expected in message and state["windows"] == 1 and state["top"] == "成本估算"
+                and not state["handoffs"], message=message, state=state)
+    activate("长地址")
+    d.check("long URL remains inspectable", long_url in dismiss())
+    assert d.send("clickLink", md, "好像是本地文件").get("activated")
+    message = dismiss()
+    cancelled = d.state(md, lambda s: not s["sheet"])
+    d.check("web cancel shows actual target", website in message and not cancelled["handoffs"], message=message)
+    activate("好像是本地文件")
+    dismiss(True)
+    confirmed = d.state(md, lambda s: s["handoffs"] == 1)
+    d.check("confirm exact web URL", confirmed["handoffs"] == 1 and confirmed["handedTarget"] == website, state=confirmed)
+    chooser = d.send("handoff", md)
+    message = dismiss()
+    cancelled = d.state(md, lambda s: not s["sheet"])
+    d.check("exclude self and cancel", chooser["excludesSelf"] and md in message and cancelled["handoffs"] == 1)
+    d.send("handoff", md, "fail")
+    dismiss(True)
+    assert d.state(md, lambda s: s["handoffs"] == 2)["handoffs"] == 2
+    message = dismiss()
+    preserved = d.state(md, lambda s: not s["sheet"])
+    d.check("launch failure preserves source", "无法使用" in message and preserved["top"] == "成本估算"
+            and preserved["hits"] == 1 and preserved["handedTarget"] == "original", state=preserved)
+    d.send("handoff", md)
+    dismiss(True)
+    sent = d.state(md, lambda s: s["handoffs"] == 3 and not s["retained"])
+    d.check("handoff original and release linked windows", sent["handoffs"] == 3 and sent["handedTarget"] == "original"
+            and sent["windows"] == 1 and not sent["retained"], state=sent)
+    copied = d.send("copy", md, "查看报告")["copy"]
+    d.check("copy labels without destinations", copied == "查看报告 查看说明", copied=copied)
+    d.check("close source", d.send("close", md)["detached"])
+
+
+def navigation(d):
+    def window(name):
+        return {**d.state(name), **d.send("navigation", name)}
+
+    md, pdf = "方案 (甲).MD", "报告 (乙).PdF"
+    other = d.tmp / "more"
+    other.mkdir()
+    shutil.copy(d.data / MD, d.data / md)
+    shutil.copy(d.data / PDF, d.data / pdf)
+    shutil.copy(d.data / MD, other / md)
+    (d.data / "拒绝.txt").write_text("unsupported")
+    (d.data / "其他.png").write_bytes(b"")
+    before = fingerprint(d.data), fingerprint(other)
+    empty = d.launch("", True, event="empty")
+    d.check("empty launch", empty["windows"] == 0 and empty["visible"] and empty["keyboard"]
+            and empty["button"] == "打开文件", state=empty)
+    text = d.send("drop", "", "text")
+    d.check("ignore plain text", text["registered"] and not text["accepted"] and text["empty"], state=text)
+    batch = d.send("drop", "", f"data/{md}~data/拒绝.txt~data/其他.png~data/{pdf}")
+    ready = {d.wait("ready")["file"] for _ in range(2)}
+    d.check("mixed file drop", batch["accepted"] and batch["windows"] == 2 and not batch["empty"]
+            and ready == {md, pdf}, state=batch)
+    alert = d.send("dismiss", pdf)
+    message = "\n".join(alert.get("labels", []))
+    d.check("each rejected file named", alert.get("visible") and "拒绝.txt" in message
+            and "其他.png" in message and ".markdown" in message, state=alert)
+
+    d.check("reader drop targets", window(md)["dropTarget"] and window(pdf)["dropTarget"])
+    d.send("jump", pdf, 42)
+    d.send("zoom", pdf)
+    report = d.state(pdf, lambda s: s["page"] == 42)
+    d.launch(md, event="focused")
+    d.send("width", md, 650)
+    d.send("focus", md)
+    d.send("find", md, "Notes")
+    assert d.state(md, lambda s: s["hits"] > 1)["hits"] > 1
+    d.send("next", md)
+    d.send("pageDown", md)
+    initial = d.state(md, lambda s: s["fraction"] > 0)
+    drop = d.send("drop", md, "more/" + md)
+    assert d.wait("ready")["file"] == md
+    first, second = window("data/" + md), window("more/" + md)
+    d.check("same name different paths", drop["registered"] and drop["accepted"] and drop["windows"] == 3
+            and first["window"] != second["window"] and first["subtitle"].endswith("/data")
+            and second["subtitle"].endswith("/more") and not second["count"], first=first, second=second)
+    d.launch(md, event="focused")
+    again = window("data/" + md)
+    d.check("refocus preserves reading and search", again["front"] and again["focused"]
+            and again["index"] == 1 and again["windows"] == 3 and again["fraction"] > 0
+            and all(initial[k] == again[k] for k in ("window", "version", "width", "top", "count", "selection")),
+            before=initial, after=again)
+    closed = d.send("close", "more/" + md)
+    d.check("close one namesake", closed["detached"] and closed["windows"] == 2 and not window(md)["subtitle"])
+
+    pending = d.send("holdOpen", pdf, HOT)
+    assert d.state(HOT, lambda s: s["held"])["held"]
+    d.launch(HOT, event="focused")
+    loading = window(HOT)
+    d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and loading["front"]
+            and loading["windows"] == 3 and loading["window"] == pending["window"], state=loading)
+    d.launch(pdf, event="focused")
+    d.send("release", pdf)
+    assert d.wait("ready")["file"] == HOT
+    loaded, final = window(HOT), window(pdf)
+    d.check("late completion keeps PDF in front", loaded["window"] == loading["window"] and loaded["version"] == 1
+            and final["front"] and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
+    # This time the first read is still hidden when a newer request arrives.
+    assert d.send("close", HOT)["detached"]
+    d.send("holdOpen", pdf, HOT)
+    assert d.state(HOT, lambda s: s["held"])["held"]
+    d.launch(md, event="focused")
+    d.send("release", md)
+    assert d.wait("ready")["file"] == HOT
+    d.check("background first read does not steal focus", window(md)["front"] and not window(HOT)["front"])
+    closed = d.send("close", md)
+    d.launch(md)
+    reopened = d.state(md)
+    d.check("fresh session after close", closed["detached"] and reopened["window"] != initial["window"]
+            and reopened["windows"] == 3 and reopened["version"] == 1 and not reopened["count"]
+            and d.state(pdf)["page"] == 42, state=reopened)
+    d.stop()
+    d.check("navigation read-only", before == (fingerprint(d.data), fingerprint(other)))
+    direct = d.launch(pdf, True)
+    d.check("direct launch", direct["windows"] == 1 and not window(pdf)["empty"])
+    last = d.send("close", pdf)
+    # An unsolicited empty-window event also fails Driver.wait during the reopen.
+    d.launch(md)
+    d.check("reopen after last close", last["detached"] and last["windows"] == 0
+            and d.state(md)["windows"] == 1 and not window(md)["empty"])
+
+
 def session(d, system_open=False):
     path = d.data / MD
     source = path.read_text()
@@ -720,8 +1092,8 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"images": images, "hot": hot, "saves": saves, "continuity": continuity, "session": session,
-              "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
+    groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+              "session": session, "session-events": lambda d: session(d, system_open=True), "pdf": pdf_range}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
     with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent if args.group == "images" else "/private/tmp") as tmp:

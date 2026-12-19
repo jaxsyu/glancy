@@ -104,7 +104,7 @@ stateDiagram-v2
     Failed --> Opening: 重试
     Ready --> Refreshing: 原路径变化
     Refreshing --> Ready: 新版本就绪
-    Refreshing --> Stale: 更新失败或原件移走
+    Refreshing --> Stale: 更新失败、取消或原件移走
     Stale --> Refreshing: 再次变化或手动重试
     Ready --> [*]: 关闭
     Stale --> [*]: 关闭
@@ -128,7 +128,11 @@ stateDiagram-v2
 | `revision` | 新内容验证并成功切换后 | 旧内容的命中、图片、目录和布局结果。刷新失败不递增 |
 | `queryID` | 换词、清空、退出或对新版本重查 | 同一版本中上次查询的迟到结果 |
 
-**macOS 阶段 C 实现。** [ReaderSession](../apps/macos/Sources/Glancy/ReaderSession.swift) 与窗口一一对应。回调弱引用原会话，关闭标记使其立即失效。串行队列里的 `BlockOperation` 实例标识本次读取，`FileMonitor` 收到变化即通知会话作废候选，仍由原来的 135 ms 合并机制触发新读取。主线程只提交当前任务，成功显示后递增 `revision`。失败只通知窗口展示原因，不清空已有阅读器。
+**macOS 实现。** [ReaderSession](../apps/macos/Sources/Glancy/ReaderSession.swift) 与窗口一一对应。回调弱引用原会话，关闭标记使其立即失效。串行队列里的 `BlockOperation` 实例标识本次读取。主线程只提交当前任务，成功显示后递增 `revision`。首次加载时取消会关闭该窗口，刷新时取消则保留旧版并提供重试。
+
+[FileMonitor](../apps/macos/Sources/ReaderCore/FileMonitor.swift) 只监听所选文件。变化立即使候选失效，连续 220 ms 无新事件后再读取。后台在读前、读后和内容准备完成后核对设备、文件编号、长度、修改时间和模式。读取不一致或更新为空时最多再试两次。已有正文时，稳定为空的 Markdown 需读者确认才切换。
+
+替换文件后，监听器核对新描述符的身份，并在系统完成监听注册后再次检查路径。无法绑定时依次等待 250 ms、750 ms、2 秒和 4 秒，仍失败就停止。手动重试或窗口重新激活时复核原路径，正常激活且文件状态未变时不重新解析。
 
 会话向唯一的格式阅读器转发查找和跳转，不复制关键词、结果数组或当前序号。Markdown 复用阶段 B 的 `generation`，PDF 每次查找使用独立的弱引用代理并检查选区所属文档。换版、清空或卸载会使原查询失效。阅读器在切换前采集实际位置，Markdown 在提示条改变视口高度时复核原段落。窗口负责控件、焦点、页码通知和展示，不持有候选内容。
 

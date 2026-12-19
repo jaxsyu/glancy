@@ -90,13 +90,12 @@ class Driver:
                 if message["event"] in expected:
                     return message
                 self.record("unexpected", expected=event, data=message)
-                if message["event"] in ("error", "timeout", "missing"):
+                if message["event"] in ("error", "timeout", "missing", "empty"):
                     raise RuntimeError(str(message))
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
     def launch(self, name, cold=False, event="ready", folder=None):
-        path = (folder or self.data) / name
         cmd = ["/usr/bin/open", "-g", "-a", str(APP)]
         if cold:
             assert not self.pid
@@ -105,7 +104,8 @@ class Driver:
                 cmd += ["--env", "GLANCY_TRACE=1"]
             if os.getenv("GLANCY_BENCH_NO_RELIEF") == "1":
                 cmd += ["--env", "GLANCY_BENCH_NO_RELIEF=1"]
-        cmd.append(str(path))
+        if name:
+            cmd.append(str((folder or self.data) / name))
         sent = now()
         sp.run(cmd, check=True, capture_output=True)
         reply = self.wait(event, 30)
@@ -212,9 +212,36 @@ class Driver:
         try:
             before = fingerprint(ro)
             self.launch(HOT, True, folder=ro)
+            self.send("find", HOT, "Notes")
+            assert self.state(HOT, lambda s: s["hits"] > 1)["hits"] > 1
+            self.send("next", HOT)
+            hit = self.state(HOT)
+            self.send("back", HOT)
+            first = self.state(HOT)
+            copied = self.send("copy", HOT, "复制起点~复制终点")["copy"]
+            self.send("anchor", HOT, "锚点段落")
+            self.send("width", HOT, 650)
+            self.send("pageDown", HOT)
+            scrolled = self.state(HOT)
+            self.check("T01 Markdown", hit["index"] == 1 and first["index"] == 0
+                       and "表格末列值" in copied and scrolled["fraction"] > 0
+                       and scrolled["picture"] == [True, False], state=scrolled)
             self.launch(PDF, folder=ro)
-            self.send("close", PDF)
-            self.send("close", HOT)
+            start = self.state(PDF)
+            self.send("zoom", PDF)
+            self.send("jump", PDF, 42)
+            self.send("find", PDF, "维护成本")
+            match = self.state(PDF, lambda s: s["selection"] == "维护成本")
+            copied = self.send("copy", PDF, "72846")["copy"]
+            self.check("T01 PDF", match["page"] == 42 and match["zoom"] > start["zoom"]
+                       and match["selection"] == "维护成本" and copied == "72846", state=match)
+            for name in [HOT, PDF]:
+                self.send("reload", name)
+                update = self.wait("updated")
+                self.check("T01 reload " + name, update["file"] == name and update["version"] == 2
+                           and not self.state(name)["warning"] and fingerprint(ro) == before)
+            assert self.send("close", PDF)["detached"]
+            assert self.send("close", HOT)["detached"]
             self.stop()
             after = fingerprint(ro)
             self.check("read-only", before == after, before=before, after=after)

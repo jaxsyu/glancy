@@ -15,7 +15,7 @@ enum ReadError: LocalizedError {
 /// Inspect the same immutable bytes we pass to PDFKit. Do not load form
 /// scripts or open actions, and detach interactive annotations in memory.
 enum PassivePDF {
-    static func open(_ data: Data) throws -> PDFDocument {
+    static func open(_ data: Data, task: Operation? = nil) throws -> PDFDocument {
         guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source),
               let root = pdf.catalog, pdf.isUnlocked, pdf.numberOfPages > 0 else { throw ReadError.invalid }
         func contains(_ dict: CGPDFDictionaryRef, _ keys: [String]) -> Bool {
@@ -26,11 +26,13 @@ enum PassivePDF {
         if CGPDFDictionaryGetDictionary(root, "Names", &names), let names,
            contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active }
         for n in 1...pdf.numberOfPages {
+            if task?.isCancelled == true { throw CancellationError() }
             guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.invalid }
             if contains(dict, ["AA"]) { throw ReadError.active }
         }
         guard let result = PDFDocument(data: data), !result.isLocked, result.pageCount > 0 else { throw ReadError.invalid }
         for i in 0..<result.pageCount {
+            if task?.isCancelled == true { throw CancellationError() }
             guard let page = result.page(at: i) else { throw ReadError.invalid }
             for annotation in page.annotations {
                 let highlight = staticHighlight(annotation)

@@ -4,6 +4,39 @@ import ReaderCore
 enum MarkdownStyle {
     typealias Attributes = [NSAttributedString.Key: Any]
 
+    static func columnWidth(available: CGFloat, windowWidth: CGFloat) -> CGFloat {
+        let margin: CGFloat = windowWidth < 460 ? 21 : 27
+        return min(ReadingPreferences.maximumColumnWidth, max(0, available - 2 * margin))
+    }
+
+    private static func rgb(_ value: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
+                blue: CGFloat(value & 255) / 255, alpha: 1)
+    }
+
+    static let paper = NSColor(name: nil) { appearance in
+        rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0x202123 : 0xFFFFFF)
+    }
+    private static let ink = NSColor(name: nil) { appearance in
+        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
+                                           .accessibilityHighContrastDarkAqua]) ?? .aqua {
+        case .accessibilityHighContrastAqua: return rgb(0x101114)
+        case .accessibilityHighContrastDarkAqua: return rgb(0xF8F8FA)
+        case .darkAqua: return rgb(0xE3E4E7)
+        default: return rgb(0x26272A)
+        }
+    }
+
+    // Let Core Text shape mixed runs without inserting spaces or splitting UTF-16 ranges.
+    private static let bodyFont: NSFont = {
+        let size = ReadingPreferences.bodySize
+        let system = NSFont.systemFont(ofSize: size)
+        let descriptor = system.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: size)]
+        ])
+        return NSFont(descriptor: descriptor, size: size) ?? system
+    }()
+
     struct Target {
         let offset: Int
         let cell: Int?
@@ -70,7 +103,7 @@ enum MarkdownStyle {
                         style.headIndent += ceil(line.attributedSubstring(from: range).size().width)
                         line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
                     }
-                case .bold: line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 16), range: range)
+                case .bold: line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: ReadingPreferences.bodySize), range: range)
                 case .emphasis: line.addAttribute(.obliqueness, value: 0.18, range: range)
                 case .mono: line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), range: range)
                 case let .link(target): line.addMarkdownLink(target, in: range)
@@ -93,9 +126,17 @@ enum MarkdownStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 4
         style.paragraphSpacing = 10
-        var font = NSFont.systemFont(ofSize: 16)
+        var font = NSFont.systemFont(ofSize: ReadingPreferences.bodySize)
         var color = NSColor.labelColor
         switch kind {
+        case .paragraph:
+            font = bodyFont
+            color = ink
+            style.alignment = .left
+            style.lineSpacing = 0
+            // A minimum leaves room for taller fallback glyphs and attachments.
+            style.minimumLineHeight = ReadingPreferences.bodySize * 1.7
+            style.paragraphSpacing = ReadingPreferences.bodySize * 0.8
         case let .heading(level):
             font = .systemFont(ofSize: [28, 23, 20, 18, 17, 16][level - 1], weight: .semibold)
             style.paragraphSpacingBefore = 10

@@ -34,7 +34,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation` 和 `theme` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme` 和 `typography` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -55,6 +55,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py pdf-anchors
 /usr/bin/python3 -B Scripts/followup.py history
 /usr/bin/python3 -B Scripts/followup.py theme
+/usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 
@@ -77,6 +78,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `history` 组验证 T04、T06，包括关窗重开、退出重启、使用原生菜单开关和清除、写锁失败提示、旧窗口迟到写入、被动更新和用户操作优先。检查实际数据库、测试样本及回环地址是否收到远程图片或脚本请求。窗口测试使用本组临时目录和独立钥匙串项，结束后清理。
 
 `theme` 组用 GlancyBench 的临时偏好键验证三种主题、空窗口和文档窗口、重启恢复、查找与选区、图片色卡、PDF 页内位置及历史清除隔离。脚本不改变系统设置。手动复核时，在 macOS「外观」中切换浅色与深色，确认仅「跟随系统」随之变化，完成后恢复系统原设置。
+
+`typography` 组复制[设计样本](docs/design/README.md)，测量 920 和 580 pt 可用阅读区中的正文列与前两段基线，另用独立 TextKit 2 视图测 360 pt。窗口最小宽度仍为 540 pt。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
 
 `history-startup` 使用同一 GlancyBench 构建比较无记录和已有记录的 Markdown 冷开、热开及 PDF 冷开。热开另留一个 Markdown 窗口。预先初始化测试目录和钥匙串，每组 30 次。目标为 Markdown 文首或“锚点段落 3-6”，PDF 第 1 或 42 页。截图采样要求目标位置正确、正文文字区域对比度达标且可以滚动。
 

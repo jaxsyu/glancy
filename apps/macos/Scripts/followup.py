@@ -10,9 +10,109 @@ import statistics
 import subprocess
 import time
 
-from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
+from bench import APP, ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
 from history import history, history_startup, rows
 from followup_fixtures import create, create_text_pdfs, sizes
+
+
+def typography(d):
+    samples = ROOT.parents[1] / "docs/design/samples"
+    shutil.copytree(samples, d.data, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
+    key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
+    notes, plan = "排版测试.md", "方案.md"
+
+    def resize(name, width):
+        d.send("width", name, width)
+        time.sleep(.2)
+        state = d.state(name)
+        if state["viewport"] != width:  # Account for non-overlay scrollbars.
+            d.send("width", name, width + width - state["viewport"])
+            time.sleep(.2)
+            state = d.state(name)
+        assert state["viewport"] == width
+        return state
+
+    def measure(name, area, column):
+        result = d.send("typography", name, "360" if area == 360 else "")
+        first, second = result["baselines"]
+        d.check(f"{name} {area} pt", result["area"] == area and result["size"] == 16
+                and result["padding"] == 0 and abs(result["column"] - column) < .5
+                and abs(result["left"] - (area - column) / 2) < .5
+                and len(first) >= 2 and second and abs(second[0] - first[-1] - 40) < .5
+                and all(abs(y - x - 27.2) < .5 for lines in (first, second) for x, y in zip(lines, lines[1:])),
+                metrics=result)
+
+    def capture(name, theme, label):
+        d.send("theme", name, theme)
+        time.sleep(.35)
+        assert d.send("theme", name)["dark"] == (theme == "深色")
+        d.send("snapshot", name)
+        snapshot, = d.tmp.glob("check-*.png")
+        snapshot.rename(d.output / f"{label}-{d.state(name)['viewport']}-1.png")
+
+    try:
+        for name in (notes, plan):
+            d.launch(name, cold=name == notes, foreground=True)
+            resize(name, 920)
+            capture(name, "浅色", name + "-light")
+            measure(name, 920, 630)
+            resize(name, 580)
+            capture(name, "深色", name + "-dark")
+            measure(name, 580, 526)
+            measure(name, 360, 318)
+
+        d.send("focus", plan)
+        d.send("find", plan, "维护成本")
+        assert d.state(plan, lambda s: s["count"] == "1 / 2")["focused"]
+        d.send("next", plan)
+        hit = resize(plan, 920)
+        d.check("body hit survives reflow", hit["focused"] and hit["count"] == "2 / 2"
+                and hit["selection"] == "维护成本" and hit["fullyVisible"], state=hit)
+        d.send("anchor", plan, "周三傍晚")
+        before = d.send("measure", plan, "周三傍晚")
+        copied = d.send("copy", plan, "周三傍晚~我们想把")["copy"]
+        after = resize(plan, 580)
+        point = d.send("measure", plan, "周三傍晚")
+        d.check("keep anchor and selection away from hit", before["visible"] and point["visible"]
+                and abs(before["y"] - point["y"]) <= 1 and after["focused"] and after["count"] == "2 / 2"
+                and after["attempts"] == after["version"] == 1 and "晚上九点" in copied
+                and d.send("copySelection", plan)["copy"] == copied, state=after, y=[before["y"], point["y"]])
+        d.send("close", plan)
+        resize(notes, 860)
+        d.send("focus", notes)
+        d.send("find", notes, "NB-2049")
+        wide = d.state(notes, lambda s: s.get("fullyVisible"))
+        narrow = resize(notes, 580)
+        d.check("T02 last column", wide.get("fullyVisible") and narrow.get("fullyVisible")
+                and narrow["selection"] == "NB-2049" and narrow["outerX"] == 0
+                and narrow["focused"] and narrow["attempts"] == narrow["version"] == 1, state=narrow)
+        d.send("clearMemory", notes)
+        assert d.state(notes, lambda s: s["sheet"])["sheet"]
+        d.send("confirm", notes)
+        assert d.state(notes, lambda s: not s["sheet"] and s["menuReady"])["menuReady"]
+        resize(notes, 920)
+        resize(notes, 580)
+        d.stop()
+        d.check("passive reflow after clear", not rows(d))
+
+        # A single attachment can span several screens. Its range alone cannot identify a row.
+        body = "# Reading\n\n" + ("长段落 PQRST 111 abc 中文。" * 30 + "\n\n") * 6
+        code = "".join(f"line{i:03d} : " + "wx" * 80 + f"Token{i:03d}\n" for i in range(100))
+        (d.data / MD).write_text(body + "~~~\n" + code + "~~~\n\n" + body)
+        d.launch(MD, True, foreground=True)
+        d.send("focus")
+        for word in ("Token004", "Token050", "Token096"):
+            d.send("find", MD, word)
+            wide = d.state(condition=lambda s: s.get("selection") == word and s.get("fullyVisible"))
+            narrow = resize(MD, 580)
+            back = resize(MD, 920)
+            d.check("tall code " + word, all(s.get("fullyVisible") and s.get("selection") == word
+                    and s["focused"] and s["outerX"] == 0 for s in (wide, narrow, back)),
+                    wide=wide, narrow=narrow, back=back)
+    finally:
+        d.stop()
+        if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
+            subprocess.run(["defaults", "delete", *key], check=True)
 
 
 def theme(d):
@@ -1785,7 +1885,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"typography": typography, "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)

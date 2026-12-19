@@ -128,7 +128,7 @@ final class BlockAttachment: NSTextAttachment {
         position(in: scroll, restoring: savedOffset)
     }
 
-    private var matchRect: NSRect? {
+    var matchRect: NSRect? {
         guard let content, let match, content.selectedRange() == match,
               let layout = content.textLayoutManager, let range = layout.textSelections.first?.textRanges.first
         else { return nil }

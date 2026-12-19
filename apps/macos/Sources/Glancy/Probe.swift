@@ -478,6 +478,33 @@ final class Probe {
             }
         case "pageDown": r.session.history.userAction(); md?.text.scrollPageDown(nil)
         case "pageUp": r.session.history.userAction(); md?.text.scrollPageUp(nil)
+        case "typography":
+            // Both design fixtures open with a heading and two ordinary paragraphs.
+            guard let md, let blocks = md.text.model?.blocks, blocks.count >= 3,
+                  let storage = md.text.textStorage else { break }
+            let sample = arg == "360" ? MarkdownReader() : md
+            if arg == "360" {
+                // Exercise the same document view below the current minimum window width.
+                sample.text.setFrameSize(NSSize(width: 360, height: 700))
+                let range = NSRange(location: 0, length: NSMaxRange(blocks[2].range))
+                sample.text.textStorage?.setAttributedString(storage.attributedSubstring(from: range))
+                if let layout = sample.text.textLayoutManager { layout.ensureLayout(for: layout.documentRange) }
+            }
+            let text = sample.text
+            guard let layout = text.textLayoutManager, let manager = layout.textContentManager else { break }
+            result["area"] = text.frame.width
+            result["column"] = text.textContainer?.containerSize.width
+            result["left"] = text.textContainerOrigin.x
+            result["padding"] = text.textContainer?.lineFragmentPadding
+            let offset = blocks[1].range.location
+            result["size"] = (storage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont)?.pointSize
+            result["baselines"] = blocks[1...2].map { block -> [CGFloat] in
+                guard let location = manager.location(manager.documentRange.location, offsetBy: block.range.location),
+                      let fragment = layout.textLayoutFragment(for: location) else { return [] }
+                return fragment.textLineFragments.map {
+                    fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY + $0.glyphOrigin.y
+                }
+            }
         case "measure":
             if let md, let window = r.window {
                 let range = (md.text.string as NSString).range(of: arg)
@@ -535,6 +562,7 @@ final class Probe {
         case "copySelection":
             pasteboard.clearContents()
             pasteboard.setString("unchanged", forType: .string)
+            md?.text.writePlainText(to: pasteboard)
             pdf?.view.writePlainText(to: pasteboard)
             result["copy"] = pasteboard.string(forType: .string) ?? ""
             // AppKit also publishes the legacy alias of public.utf8-plain-text.

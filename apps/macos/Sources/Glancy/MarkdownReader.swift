@@ -25,8 +25,11 @@ class LinkedText: NSTextView {
 }
 
 final class ReadingText: LinkedText {
+    weak var reader: MarkdownReader?
+    private var resizeAnchor: ReadingDocument.Anchor?
     var model: ReadingDocument? {
         didSet {
+            resizeAnchor = nil
             for block in embedded where !block.spans.isEmpty {
                 let value = textStorage?.attribute(.attachment, at: block.range.location, effectiveRange: nil)
                 (value as? BlockAttachment)?.releaseImages()
@@ -38,6 +41,40 @@ final class ReadingText: LinkedText {
     }
     private var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
+
+    override func viewWillStartLiveResize() {
+        resizeAnchor = reader?.captureAnchor()
+        super.viewWillStartLiveResize()
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        resizeAnchor = nil
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize.width != frame.width, let container = textContainer, let reader else {
+            super.setFrameSize(newSize)
+            return
+        }
+        // The document view tracks the clip (already excluding any scroller).
+        // Only the container wraps. Moving a capped column needs no new line layout.
+        let width = MarkdownStyle.columnWidth(available: newSize.width,
+                                              windowWidth: window?.frame.width ?? newSize.width)
+        let wrap = width != container.containerSize.width
+        let anchor = wrap ? resizeAnchor ?? reader.captureAnchor() : nil
+        let follow = wrap && reader.matchIsVisible
+        super.setFrameSize(newSize)
+        textContainerInset.width = (newSize.width - width) / 2
+        if wrap {
+            container.containerSize.width = width
+            if let anchor, let model {
+                reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
+                                viewportOffset: anchor.viewportOffset)
+            }
+            if follow { reader.revealMatch() }
+        }
+    }
 
     // AppKit reserves attachment space on macOS 15 but can leave a generic
     // file icon there. Host provider views for the current viewport explicitly.
@@ -143,8 +180,12 @@ final class MarkdownReader {
         text.isHorizontallyResizable = false
         text.autoresizingMask = .width
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        text.textContainer?.widthTracksTextView = true
-        text.textContainerInset = NSSize(width: 34, height: 20)
+        text.textContainer?.widthTracksTextView = false
+        text.textContainer?.lineFragmentPadding = 0
+        text.textContainerInset = NSSize(width: 0, height: 20)
+        text.backgroundColor = MarkdownStyle.paper
+        view.backgroundColor = MarkdownStyle.paper
+        text.reader = self
         view.documentView = text
         search.maxConcurrentOperationCount = 1
         search.qualityOfService = .userInitiated
@@ -326,6 +367,39 @@ final class MarkdownReader {
         return NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
     }
 
+    // Never bring back a hit the reader has scrolled away from or selected over.
+    fileprivate var matchIsVisible: Bool {
+        // The outer clip may already be narrower than the old lines. Only the
+        // block's own horizontal scroll position can indicate a manual pan.
+        if let highlighted {
+            guard text.selectedRange().length == 0, let content = highlighted.content,
+                  let clip = content.enclosingScrollView?.contentView,
+                  let rect = highlighted.matchRect, clip.bounds.intersects(rect) else { return false }
+            return rect.maxY > content.visibleRect.minY && rect.minY < content.visibleRect.maxY
+        }
+        guard let range = selectedHitRange, text.selectedRange() == range,
+              let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
+              let start = layout.textSelections.first?.textRanges.first?.location, viewport.contains(start),
+              let bounds = rect(for: range) else { return false }
+        return bounds.maxY > text.visibleRect.minY && bounds.minY < text.visibleRect.maxY
+    }
+
+    fileprivate func revealMatch() {
+        if let highlighted {
+            text.syncAttachments()
+            if highlighted.content == nil {
+                text.scrollRangeToVisible(highlighted.block.range)
+                text.syncAttachments()
+            }
+            // A block can be taller than the viewport. Follow the actual line, not the whole attachment.
+            if let content = highlighted.content, let rect = highlighted.matchRect {
+                text.scrollToVisible(text.convert(rect, from: content).insetBy(dx: 0, dy: -2))
+            }
+        } else if let range = selectedHitRange {
+            text.scrollRangeToVisible(range)
+        }
+    }
+
     private func userSelection(in model: ReadingDocument) -> NSRange? {
         let range = text.selectedRange()
         guard range.length > 0, range != selectedHitRange, let old = text.model,
@@ -427,13 +501,7 @@ final class MarkdownReader {
             attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }
             text.setSelectedRange(NSRange(location: block.range.location, length: 0))
-            text.scrollRangeToVisible(block.range)
-            text.syncAttachments()
-            // Taller blocks need vertical navigation in the outer view.
-            let row = (block.text as NSString).substring(to: hit.local.location).filter { $0 == "\n" }.count
-            if let rect = rect(for: block.range) {
-                text.scrollToVisible(NSRect(x: rect.minX, y: rect.minY + CGFloat(row) * 22, width: 1, height: 38))
-            }
+            revealMatch()
         } else if let range = selectedHitRange {
             text.setSelectedRange(range)
             if scroll { text.scrollRangeToVisible(range) }

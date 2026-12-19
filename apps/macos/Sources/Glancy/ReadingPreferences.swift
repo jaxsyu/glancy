@@ -1,6 +1,9 @@
 import AppKit
 
 enum ReadingPreferences {
+    static let bodySize: CGFloat = 16
+    static let maximumColumnWidth: CGFloat = 630
+
     enum Theme: String {
         case system, light, dark
 

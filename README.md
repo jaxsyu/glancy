@@ -4,7 +4,7 @@
 
 免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证、查找连续性和独立阅读会话改造，v1.0 开发中，尚未发布。
 
-[需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
+[需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [视觉与交互设计](docs/design/README.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
 
 ## 构建和阅读
 

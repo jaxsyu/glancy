@@ -50,6 +50,7 @@ final class ReaderSession {
     }
 
     let url: URL
+    lazy var history = SessionHistory(self)
     private let fromLink: Bool
     private var linkTask: BlockOperation?
     private(set) var markdown: MarkdownReader?
@@ -103,6 +104,7 @@ final class ReaderSession {
     }
 
     private func cancelLoad() {
+        history.cancelLookup()
         cancelLink()
         retry?.cancel()
         retry = nil
@@ -174,17 +176,30 @@ final class ReaderSession {
                 // Operation identity is the load ID, even after preparation
                 // finishes. Cancellation alone cannot retract a queued result.
                 guard let self, !self.closed, self.load === task else { return }
-                self.load = nil
-                do {
-                    try self.display(result.get())
-                    self.revision += 1
-                    let empty = self.markdown?.text.model?.blocks.isEmpty == true
-                    self.finish(empty ? .empty : .ready)
-                    #if GLANCY_BENCH
-                    if !empty { self.measured?(received, start, prepared) }
-                    #endif
-                } catch {
+                let snapshot: Snapshot
+                do { snapshot = try result.get() }
+                catch {
+                    self.load = nil
                     self.failed(error, attempt: attempt)
+                    return
+                }
+                let model: ReadingDocument?
+                if case .markdown(let document, _) = snapshot { model = document } else { model = nil }
+                self.history.prepare(model: model) { [weak self] position in
+                    guard let self, !self.closed, self.load === task else { return }
+                    self.load = nil
+                    do {
+                        try self.display(snapshot, position: position)
+                        self.revision += 1
+                        self.history.displayed()
+                        let empty = model?.blocks.isEmpty == true
+                        self.finish(empty ? .empty : .ready)
+                        #if GLANCY_BENCH
+                        if !empty { self.measured?(received, start, prepared) }
+                        #endif
+                    } catch {
+                        self.failed(error, attempt: attempt)
+                    }
                 }
             }
             DispatchQueue.main.async { [weak self] in
@@ -230,18 +245,29 @@ final class ReaderSession {
         finish(.failed(reason))
     }
 
-    private func display(_ snapshot: Snapshot) throws {
+    func resume(_ position: ResumePosition) {
+        guard !closed else { return }
+        switch position {
+        case let .markdown(marker, destination): markdown?.resume(marker, at: destination)
+        case .pdf(let anchor): pdf?.resume(anchor)
+        }
+        didChange?(.ready)
+    }
+
+    private func display(_ snapshot: Snapshot, position: ResumePosition?) throws {
         // Readers capture the latest scroll position here, not at load start.
         // Replacing the model invalidates the reader's previous search ID.
         switch snapshot {
         case let .markdown(model, content):
             guard let markdown else { throw ReadError.invalid }
             try markdown.display(model, content: content)
+            if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
             imageTargets = content.targets
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
-            pdf.display(document)
+            if case .pdf(let anchor) = position { pdf.display(document, initial: anchor) }
+            else { pdf.display(document) }
             if !query.isEmpty { pdf.find(query, navigateToFirst: false) }
         }
     }
@@ -323,18 +349,21 @@ final class ReaderSession {
 
     func find(_ query: String) {
         guard !closed else { return }
+        history.userAction()
         markdown?.find(query)
         pdf?.find(query)
     }
 
     func step(_ delta: Int) {
         guard !closed else { return }
+        history.userAction()
         markdown?.step(delta)
         pdf?.step(delta)
     }
 
     func close() {
         guard !closed else { return }
+        history.close()
         closed = true
         cancelLoad()
         imageGrants.removeAll()

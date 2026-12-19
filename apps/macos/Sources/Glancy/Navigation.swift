@@ -48,6 +48,7 @@ extension ReaderWindow {
             showPageHint("此书签没有可用的文档内目标")
             return
         }
+        session.history.userAction()
         window?.makeFirstResponder(pdf.view)
         showPageHint("")
         pageChanged()
@@ -57,12 +58,14 @@ extension ReaderWindow {
         guard item.representedObject as? Int == session.revision,
               let entries = markdown?.outline?.entries, entries.indices.contains(item.tag) else { return }
         session.cancelLink()
+        session.history.userAction()
         markdown?.navigate(to: entries[item.tag])
     }
 
-    func navigateToHeading(_ heading: String?) {
+    func navigateToHeading(_ heading: String?, pending: Bool = false) {
         pendingHeading = nil
         guard let heading else { return }
+        if !pending { session.history.userAction() }
         if session.revision == 0 && session.state == .loading {
             pendingHeading = heading
             return

@@ -1,6 +1,7 @@
 """External Launch Services driver. Only edits files in its own temporary tree."""
 import argparse
 from clean import result_dir
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import json
@@ -54,6 +55,21 @@ def action_pdf():
     for offset in offsets:
         body += f"{offset:010d} 00000 n \n".encode()
     return body + f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+
+
+@contextmanager
+def workspace(output):
+    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent) as temp:
+        folder = Path(temp)
+        try:
+            yield folder
+        finally:
+            if (folder / "history").is_dir():
+                service = "org.glancy.reader.bench.positions." + folder.name
+                proc = sp.run(["/usr/bin/security", "delete-generic-password", "-s", service,
+                               "-a", "reading-positions"], capture_output=True)
+                if proc.returncode not in (0, 44):  # errSecItemNotFound if no authorized document opened
+                    raise RuntimeError("Cannot remove temporary Keychain item: " + service)
 
 
 class Driver:
@@ -387,7 +403,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.checkpoints and (args.group != "stability" or not args.rounds or args.rounds < 20 or args.rounds % 20):
         parser.error("--checkpoints requires stability and --rounds in multiples of 20")
-    with result_dir(args.group) as output, tempfile.TemporaryDirectory(prefix="glancy-bench-", dir="/private/tmp") as temp:
+    with result_dir(args.group) as output, workspace(output) as temp:
         driver = Driver(Path(temp), output)
         driver.record("environment", build=APP.name, checkpoints=args.checkpoints,
                       skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",

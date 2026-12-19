@@ -9,6 +9,10 @@ final class Probe {
     static let shared = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"].flatMap(Probe.init)
     private weak var app: AppDelegate?
     private let dir: URL
+    lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
+        return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
+    }
     private let trace: Bool
     let skipRelief = ProcessInfo.processInfo.environment["GLANCY_BENCH_NO_RELIEF"] == "1"
     private let log = OSLog(subsystem: "org.glancy.reader", category: "first-frame")
@@ -96,6 +100,9 @@ final class Probe {
         let isUpdate = version > 1
         let applied = DispatchTime.now().uptimeNanoseconds
         os_log("view applied %{public}llu", log: log, type: .default, applied)
+        let expected = (try? String(contentsOf: dir.appendingPathComponent("target"), encoding: .utf8))?.split(separator: "|")
+        let target = expected?.count == 2 && expected?.first == Substring(reader.url.lastPathComponent)
+            ? expected.flatMap { Int($0[1]) } : nil
         var frame = 0
         func check() {
             guard version == reader.version, let w = reader.window, w.isVisible else { return }
@@ -109,8 +116,22 @@ final class Probe {
             } else if let pdf = reader.pdf, let doc = pdf.view.documentView {
                 scrollable = pdf.pageNumber > 0 && doc.frame.height > pdf.view.bounds.height
             } else { scrollable = false }
-            let image = scrollable ? capture(w) : nil
-            let strokes = image.map(contrast) ?? -1
+            // Check the specified first line/page in the live viewport AND
+            // the text band in the WindowServer image, excluding the toolbar.
+            var band: CGRect?
+            if let target {
+                if let md = reader.markdown, md.topBlock() == target, let doc = md.text.model,
+                   doc.blocks.indices.contains(target),
+                   let rect = md.rect(for: NSRange(location: doc.blocks[target].range.location, length: 1)) {
+                    band = md.text.convert(rect, to: nil)
+                } else if let pdf = reader.pdf, pdf.pageNumber == target, let page = pdf.view.currentPage {
+                    let rect = pdf.view.convert(CGRect(x: 46, y: 605, width: 450, height: 130), from: page)
+                    let visible = rect.intersection(pdf.viewport)
+                    if !visible.isEmpty { band = pdf.view.convert(visible, to: nil) }
+                }
+            }
+            let image = scrollable && (target == nil || band != nil) ? capture(w) : nil
+            let strokes = image.map { contrast($0, band: band) } ?? -1
             let now = DispatchTime.now().uptimeNanoseconds
             os_log("window sample %{public}llu transitions %{public}d", log: log, type: .default, now, strokes)
             let name = "\(reader.url.lastPathComponent)-\(version)-\(frame)"
@@ -121,6 +142,9 @@ final class Probe {
                     "frames": frame, "contrast": strokes, "scrollable": scrollable
                 ]
                 fields["received"] = received
+                fields["target"] = target
+                fields["page"] = reader.pdf?.pageNumber
+                fields["topBlock"] = reader.markdown?.topBlock()
                 if isUpdate, let md = reader.markdown {
                     fields["drawCalled"] = md.text.didPaint
                     if trace, image != nil { fields["image"] = name + ".png" }
@@ -146,7 +170,7 @@ final class Probe {
                                 [.boundsIgnoreFraming, .nominalResolution])
     }
 
-    private func contrast(_ image: CGImage) -> Int {
+    private func contrast(_ image: CGImage, band: CGRect?) -> Int {
         let w = image.width, h = image.height
         guard w > 200, h > 180 else { return 0 }
         var pixels = [UInt8](repeating: 0, count: w * h)
@@ -155,7 +179,10 @@ final class Probe {
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return 0 }
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             var best = 0
-            for y in 94..<min(390, h - 2) {
+            let first = band.map { max(75, h - Int($0.maxY) - 2) } ?? 94
+            let end = band.map { min(h - 2, h - Int($0.minY) + 2) } ?? min(390, h - 2)
+            guard first < end else { return 0 }
+            for y in first..<end {
                 var crossings = 0
                 for x in 26..<(w - 26) {
                     let offset = y * w + x
@@ -239,11 +266,18 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "toggleMemory", "clearMemory":
+            let item = args[0] == "toggleMemory" ? app.remember : app.clearMemory
+            if let menu = item.menu, item.isEnabled {
+                menu.performActionForItem(at: menu.index(of: item))
+                result["title"] = item.title
+            }
         case "close":
             closedObjects.add(r)
             closedObjects.add(r.window)
             closedObjects.add(r.session)
             closedObjects.add(r.session.monitor)
+            closedObjects.add(r.session.history)
             closedObjects.add(md)
             closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
@@ -351,10 +385,14 @@ final class Probe {
                 result["visible"] = sheet.isVisible
                 window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel)
             }
-        case "openSample", "holdOpen":
+        case "openSample", "holdOpen", "holdRestore":
             guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }
             let url = dir.appendingPathComponent("data").appendingPathComponent(arg)
             app.openDocuments([url])
+            if args[0] == "holdRestore" {
+                app.readers[url.standardizedFileURL]?.session.history.intercept = { [weak self] in self?.heldResult = $0 }
+                break
+            }
             guard args[0] == "holdOpen" else { break }
             let loading = app.readers[url.standardizedFileURL]
             loading?.session.interceptLoad = { [weak self, weak loading] commit in
@@ -398,6 +436,7 @@ final class Probe {
                 result["xy"] = [local.x - area.minX, area.maxY - local.y]
             }
         case "pdfScroll":
+            r.session.history.userAction()
             let delta = arg.split(separator: " ").compactMap { Double($0) }
             if let scroll = pdf?.view.documentView?.enclosingScrollView, delta.count == 2 {
                 let clip = scroll.contentView
@@ -419,8 +458,8 @@ final class Probe {
                 scroll.contentView.scroll(to: NSPoint(x: CGFloat(x), y: 0))
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
-        case "pageDown": md?.text.scrollPageDown(nil)
-        case "pageUp": md?.text.scrollPageUp(nil)
+        case "pageDown": r.session.history.userAction(); md?.text.scrollPageDown(nil)
+        case "pageUp": r.session.history.userAction(); md?.text.scrollPageUp(nil)
         case "measure":
             if let md, let window = r.window {
                 let range = (md.text.string as NSString).range(of: arg)
@@ -434,6 +473,7 @@ final class Probe {
             }
         case "anchor":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
+                r.session.history.userAction()
                 md.position(block)
             }
         case "enterPage": r.enterPage(arg)
@@ -448,7 +488,7 @@ final class Probe {
                 let index = menu.indexOfItem(withTitle: arg)
                 if index >= 0 { menu.performActionForItem(at: index) }
             }
-        case "jump": pdf?.jump(Int(arg) ?? 0)
+        case "jump": if pdf?.jump(Int(arg) ?? 0) == true { r.session.history.userAction() }
         case "zoom": r.enlarge()
         case "zoomOut": r.shrink()
         case "fitWidth": r.selectZoom(.width)
@@ -507,6 +547,8 @@ final class Probe {
         case "snapshot":
             if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
         case "state":
+            result["memory"] = app.remember.state == .on
+            result["menuReady"] = app.remember.isEnabled && app.clearMemory.isEnabled
             result["handoffs"] = handoffs
             result["handedTarget"] = handedTarget
             result["held"] = heldResult != nil

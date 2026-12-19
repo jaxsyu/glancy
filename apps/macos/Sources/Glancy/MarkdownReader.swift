@@ -200,21 +200,31 @@ final class MarkdownReader {
     func restoreAnchor(_ anchor: ReadingDocument.Anchor) -> ReadingDocument.Destination {
         guard let model = text.model else { return .fraction }
         let destination = model.restore(anchor)
+        place(destination, localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset, fraction: anchor.fraction)
+        return destination
+    }
+
+    func resume(_ marker: ReadingDocument.Position, at destination: ReadingDocument.Destination) {
+        restoration = destination
+        place(destination, localOffset: marker.localOffset, viewportOffset: marker.viewportOffset, fraction: marker.fraction)
+    }
+
+    private func place(_ destination: ReadingDocument.Destination, localOffset: Int, viewportOffset: Double, fraction: Double) {
+        guard let model = text.model else { return }
         switch destination {
         case .block(let index):
-            position(model.blocks[index], anchor: anchor)
+            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset)
         case .section(let index):
             position(model.blocks[index])
         case .fraction:
             // TextKit refines its height estimate as the destination enters the viewport.
             let height = text.frame.height
-            scroll(y: anchor.fraction * max(0, height - view.contentSize.height))
+            scroll(y: fraction * max(0, height - view.contentSize.height))
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
             if text.frame.height != height {
-                scroll(y: anchor.fraction * max(0, text.frame.height - view.contentSize.height))
+                scroll(y: fraction * max(0, text.frame.height - view.contentSize.height))
             }
         }
-        return destination
     }
 
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content) throws {
@@ -265,18 +275,18 @@ final class MarkdownReader {
     func preservePosition(during layout: () -> Void) {
         guard let anchor = captureAnchor(), let model = text.model else { layout(); return }
         layout()
-        position(model.blocks[anchor.index], anchor: anchor)
+        position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    func position(_ block: Block, anchor: ReadingDocument.Anchor? = nil) {
-        let offset = min(anchor?.localOffset ?? 0, block.range.length - 1)
+    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double = 3) {
+        let offset = min(localOffset, block.range.length - 1)
         let range = NSRange(location: block.range.location + offset, length: 1)
         text.scrollRangeToVisible(range)
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         if let bounds = rect(for: range) {
             // Only intentional block-start navigation uses the original top spacing.
-            scroll(y: bounds.minY - (anchor?.viewportOffset ?? 3))
+            scroll(y: bounds.minY - viewportOffset)
         }
     }
 

@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var readers: [URL: ReaderWindow] = [:]
     private(set) var emptyWindow: NSWindow?
     private weak var preferredReader: ReaderWindow?
+    private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
+    private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读记录…", action: #selector(confirmClear), keyEquivalent: "")
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -160,6 +162,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for reader in readers.values { reader.session.history.save(final: true) }
+        guard let writes = HistoryWrites.last else { return .terminateNow }
+        // AppKit waits in a nested modal loop, possibly inside a main-queue
+        // event. A main-queue task cannot reliably finish that same event.
+        let reply = { sender.reply(toApplicationShouldTerminate: true) }
+        Task.detached {
+            await writes.value
+            RunLoop.main.perform(inModes: [.modalPanel, .default]) { reply() }
+        }
+        return .terminateLater
+    }
+
+    @objc private func toggleMemory() {
+        changeMemory(enabled: remember.state != .on)
+    }
+
+    private var alertWindow: NSWindow? {
+        NSApp.keyWindow ?? NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeKey }) ?? emptyWindow
+    }
+
+    @objc private func confirmClear() {
+        let alert = NSAlert()
+        alert.messageText = "清除所有阅读记录？"
+        alert.informativeText = "此操作无法撤销。当前阅读位置和记忆开关将保持不变。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "清除").hasDestructiveAction = true
+        let decide: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            if response == .alertSecondButtonReturn { self?.changeMemory(enabled: nil) }
+        }
+        if let window = alertWindow {
+            alert.beginSheetModal(for: window, completionHandler: decide)
+        } else {
+            decide(alert.runModal())
+        }
+    }
+
+    private func changeMemory(enabled: Bool?) {
+        remember.isEnabled = false
+        clearMemory.isEnabled = false
+        for reader in readers.values { reader.session.history.forget() }
+        HistoryWrites.submit { store in
+            let success: Bool
+            if let enabled { success = await store.setEnabled(enabled) }
+            else { success = await store.clear() }
+            DispatchQueue.main.async {
+                self.remember.isEnabled = true
+                self.clearMemory.isEnabled = true
+                if success {
+                    if let enabled { self.remember.state = enabled ? .on : .off }
+                    return
+                }
+                let alert = NSAlert()
+                alert.messageText = enabled == true ? "无法开启阅读位置记忆" : "未能清除阅读记录"
+                alert.informativeText = "无法写入本地存储。请检查磁盘空间和访问权限后重试。"
+                alert.addButton(withTitle: "知道了")
+                if let window = self.alertWindow {
+                    alert.beginSheetModal(for: window)
+                } else { alert.runModal() }
+            }
+        }
+    }
+
     private func makeMenu() {
         let main = NSMenu()
         func menu(_ title: String) -> NSMenu {
@@ -168,7 +233,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.submenu = menu
             return menu
         }
-        menu("Glancy").addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let application = menu("Glancy")
+        application.autoenablesItems = false
+        for item in [remember, clearMemory] {
+            item.target = self
+            item.isEnabled = false
+            application.addItem(item)
+        }
+        Task { @MainActor in
+            remember.state = await HistoryWrites.store.isEnabled ? .on : .off
+            remember.isEnabled = true
+            clearMemory.isEnabled = true
+        }
+        application.addItem(.separator())
+        application.addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("文件")
         file.addItem(withTitle: "打开…", action: #selector(choose), keyEquivalent: "o").target = self
         file.addItem(withTitle: "选择文中图片…", action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")

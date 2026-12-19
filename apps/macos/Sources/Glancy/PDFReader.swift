@@ -221,14 +221,28 @@ final class PDFReader {
         view.reader = self
     }
 
-    func display(_ pdf: PDFDocument) {
+    func resume(_ anchor: Anchor) {
+        // PDFKit can still report page 1 after a long clip scroll. Establish
+        // the page first, even if the history lookup finished after display.
+        if let pdf = view.document, pdf.pageCount > 0, anchor.page > 1,
+           let page = pdf.page(at: min(anchor.page, pdf.pageCount) - 1) {
+            adjusting = true
+            view.go(to: page)
+            adjusting = false
+        }
+        restoration = restoreAnchor(anchor)
+    }
+
+    func display(_ pdf: PDFDocument, initial: Anchor? = nil) {
         let anchor = captureAnchor()
         cancelSearch()
         textLayer = nil
         adjusting = true
         view.document = pdf
         adjusting = false
-        if let anchor {
+        if let initial {
+            resume(initial)
+        } else if let anchor {
             restoration = restoreAnchor(anchor)
         } else {
             jump(1)

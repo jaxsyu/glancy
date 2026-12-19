@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 import shutil
 import statistics
-import tempfile
 import time
 
-from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now
+from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
+from history import history, history_startup
 from followup_fixtures import create, create_text_pdfs, sizes
 
 
@@ -115,6 +115,14 @@ def saves(d):
     d.stop()
 
 
+def start_without_history(d, name):
+    # Independent refresh/zoom cases use the same paths and expect the
+    # default position and scale. A new process alone no longer resets them.
+    assert d.pid is None and d.tmp.name.startswith("glancy-bench-")
+    (d.tmp / "history/positions.sqlite").unlink(missing_ok=True)
+    d.launch(name, True)
+
+
 def anchors(d):
     path = d.data / MD
     sample = path.read_text().split("## 第1节")[0]
@@ -139,7 +147,7 @@ def anchors(d):
     for mode in ("in-place", "atomic"):
         content = sample + tail
         path.write_text(content)
-        d.launch(MD, True)
+        start_without_history(d, MD)
         d.send("width", MD, 580)
         d.send("focus")
         d.send("find", MD, "表格末列值")
@@ -1141,7 +1149,7 @@ def pdf_anchors(d):
             name, x, y = "mixed-sizes.pdf", w * .45, h * .55
         path = d.data / name
         original = path.read_bytes()
-        d.launch(name, True)
+        start_without_history(d, name)
         d.send("enterPage", name, page)
         if mode == "page":
             d.send("fitPage", name)
@@ -1198,7 +1206,7 @@ def pdf_anchors(d):
     name, page, x, y, mode = PDF, 42, 177, 361, "width"
     path = d.data / name
     original = path.read_bytes()
-    d.launch(name, True)
+    start_without_history(d, name)
     d.send("enterPage", name, 18)
     d.send("holdLoad", name)
     replace(original)
@@ -1417,7 +1425,7 @@ def pdf_zoom(d, system_open=False):
     original = path.read_bytes()
     # Width and height after rotation, independent of PDFKit's fitted scale.
     sizes = [(600, 900, 0), (1000, 460, 0), (800, 480, 90), (360, 540, 0), (420, 720, 270)]
-    d.launch(name, True)
+    start_without_history(d, name)
 
     def check(label, page, mode, scale=None, width=None):
         state = d.state(name, lambda s: s["page"] == page and s["zoomMode"] == mode
@@ -1681,13 +1689,12 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, tempfile.TemporaryDirectory(
-            prefix="glancy-bench-", dir=output.parent if args.group in ("images", "anchors", "pdf-anchors") else "/private/tmp") as tmp:
+    with result_dir(args.group) as output, workspace(output) as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

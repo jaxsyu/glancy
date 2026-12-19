@@ -2,6 +2,33 @@ import AppKit
 import PDFKit
 import UniformTypeIdentifiers
 
+// Only direct input may start recording again after a clear. Bounds and
+// page notifications alone also fire during refresh and automatic layout.
+private final class DocumentWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        if let reader = windowController as? ReaderWindow,
+           let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
+            switch event.type {
+            case .scrollWheel, .magnify:
+                if body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
+                   event.type != .scrollWheel || event.momentumPhase.isEmpty {
+                    reader.session.history.userAction()
+                }
+            case .keyDown:
+                // Space, Home/End, Page Up/Down and the four arrows in the body.
+                if let view = firstResponder as? NSView, view === body || view.isDescendant(of: body),
+                   [49, 115, 116, 119, 121, 123, 124, 125, 126].contains(event.keyCode) {
+                    reader.session.history.userAction()
+                }
+            case .leftMouseDown:
+                if contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
+            default: break
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
 final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate, NSMenuItemValidation {
     let session: ReaderSession
     var url: URL { session.url }
@@ -67,7 +94,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         }
         #endif
         session.start(received: received)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
+        let w = DocumentWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
                          backing: .buffered, defer: false)
         window = w
@@ -278,7 +305,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             presented = true
             opener?.present(self)
         }
-        if state != .loading, let pendingHeading { navigateToHeading(pendingHeading) }
+        if state != .loading, let pendingHeading { navigateToHeading(pendingHeading, pending: true) }
         #if GLANCY_BENCH
         switch state {
         case .empty: Probe.shared?.emptyDocument(self)
@@ -367,7 +394,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     @objc private func turnPageButton(_ sender: NSButton) {
         guard let pdf else { return }
         window?.makeFirstResponder(pdf.view)
-        if pdf.jump(pdf.pageNumber + (sender === nextPage ? 1 : -1)) { showPageHint("") }
+        if pdf.jump(pdf.pageNumber + (sender === nextPage ? 1 : -1)) {
+            session.history.userAction()
+            showPageHint("")
+        }
         pageChanged()
     }
 
@@ -375,7 +405,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         guard let pdf else { return }
         let input = page.stringValue
         window?.makeFirstResponder(pdf.view)
-        showPageHint(pdf.jump(input: input) ? "" : "请输入 1 到 \(pdf.pageCount) 之间的整数页码")
+        let jumped = pdf.jump(input: input)
+        if jumped { session.history.userAction() }
+        showPageHint(jumped ? "" : "请输入 1 到 \(pdf.pageCount) 之间的整数页码")
         pageChanged()
     }
 
@@ -399,11 +431,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
     @objc private func selectZoomMode() {
         guard let mode = PDFReader.ZoomMode(rawValue: zoomMenu.indexOfSelectedItem) else { return }
+        session.history.userAction()
         pdf?.setZoomMode(mode)
         updateZoom()
     }
-    @objc func enlarge() { pdf?.zoom(inward: true); updateZoom() }
-    @objc func shrink() { pdf?.zoom(inward: false); updateZoom() }
+    @objc func enlarge() { session.history.userAction(); pdf?.zoom(inward: true); updateZoom() }
+    @objc func shrink() { session.history.userAction(); pdf?.zoom(inward: false); updateZoom() }
     @objc func focusSearch() { field.selectText(nil) }
     @objc func nextMatch() { step(1) }
     @objc func previous() { step(-1) }

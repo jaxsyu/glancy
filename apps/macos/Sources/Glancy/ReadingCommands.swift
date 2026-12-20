@@ -53,7 +53,7 @@ extension AppDelegate {
     func makeDisplayMenu(_ menu: NSMenu) {
         menu.addItem(withTitle: "目录或书签", action: #selector(ReaderWindow.showOutline(_:)), keyEquivalent: "O")
         menu.addItem(withTitle: "前往页码…", action: #selector(ReaderWindow.focusPage), keyEquivalent: "l")
-        menu.addItem(withTitle: "阅读偏好…", action: #selector(ReaderWindow.showPreferences), keyEquivalent: "")
+        menu.addItem(withTitle: "阅读偏好…", action: #selector(ReaderWindow.showPreferences(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "回到文档开头", action: #selector(ReaderWindow.backToTop), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "放大", action: #selector(ReaderWindow.enlarge), keyEquivalent: "+")
@@ -69,26 +69,8 @@ extension ReaderWindow {
         menu.popUp(positioning: nil, at: point, in: anchor)
     }
 
-    func zoomModes() -> NSMenu {
-        let menu = NSMenu()
-        guard let pdf else { return menu }
-        let manual = String(format: "手动 %.0f%%", pdf.view.scaleFactor * 100)
-        for (tag, title) in ["适合宽度", "适合页面", manual].enumerated() {
-            let item = menu.addItem(withTitle: title, action: #selector(selectZoomMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = tag
-            item.state = pdf.zoomMode.rawValue == tag ? .on : .off
-        }
-        return menu
-    }
-
-    @objc func showPreferences() {
-        let menu = zoomModes()
-        if pdf == nil { opener?.makeReadingMenu(menu) }
-        popUp(menu, from: bar.preferences)
-    }
-
     @objc func backToTop() {
+        dismissPreferences(restore: false)
         session.history.userAction()
         markdown?.backToTop()
         pdf?.jump(1)
@@ -105,7 +87,7 @@ extension ReaderWindow {
             add("用其他应用打开…", #selector(openExternally))
             add("另选应用…", #selector(chooseApplication))
         }
-        if bar.preferences.isHidden { add("阅读偏好…", #selector(showPreferences)) }
+        if bar.preferences.isHidden { add("阅读偏好…", #selector(showPreferences(_:))) }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         add("放大", #selector(enlarge), "+")
         add("缩小", #selector(shrink), "-")

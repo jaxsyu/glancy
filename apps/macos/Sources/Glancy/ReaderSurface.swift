@@ -71,6 +71,7 @@ final class ReaderSurface: FileDropView {
 
     func updateFocus() {
         bar.updateFocus()
+        (window?.windowController as? ReaderWindow)?.preferencesPanel?.updateFocus()
         divider?.needsDisplay = true
         visibleSidebar?.outline.needsDisplay = true
     }
@@ -262,6 +263,10 @@ final class ReaderSurface: FileDropView {
         let left = layoutSidebar(height: h)
         reader.frame = NSRect(x: left, y: 0, width: width - left, height: h)
         edge.frame = NSRect(x: left, y: h - 17, width: width - left, height: 17)
+        if let panel = (window?.windowController as? ReaderWindow)?.preferencesPanel {
+            bar.layoutSubtreeIfNeeded()
+            panel.position(in: self, top: h + 3)
+        }
         if let hint = pageError, hint.superview === self {
             bar.layoutSubtreeIfNeeded()
             let size = hint.intrinsicContentSize

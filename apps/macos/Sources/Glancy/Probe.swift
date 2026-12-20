@@ -336,6 +336,7 @@ final class Probe {
             closedObjects.add(r)
             closedObjects.add(r.window)
             closedObjects.add(r.bar)
+            closedObjects.add(r.preferencesPanel)
             closedObjects.add(r.surface?.sidebar)
             closedObjects.add(r.surface?.sidebar?.outline)
             closedObjects.add(r.surface?.sidebar?.tree)
@@ -588,6 +589,17 @@ final class Probe {
                 times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
             }
             result["ms"] = times
+        case "panel":
+            if arg == "toolbar" { r.bar.preferences.performClick(nil) }
+            if arg == "menu", let menu = NSApp.mainMenu?.item(withTitle: "显示")?.submenu,
+               let item = menu.item(withTitle: "阅读偏好…") {
+                menu.update()
+                if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
+            }
+            if let panel = r.preferencesPanel {
+                closedObjects.add(panel)
+                result = panel.inspect(arg)
+            } else { result["open"] = false }
         case "toolbar":
             guard let root = r.window?.contentView, let frame = root.superview else { break }
             let bar = r.bar
@@ -627,7 +639,7 @@ final class Probe {
             result["automatic"] = md?.text.automaticSelection
             result["focus"] = (focus as? NSView)?.toolTip ?? String(describing: type(of: focus as Any))
             if let editor = focus as? NSTextView, editor.isFieldEditor {
-                result["editor"] = editor === r.field.currentEditor() ? "find" : "page"
+                result["editor"] = editor === r.field.currentEditor() ? "find" : (r.preferencesPanel != nil ? "width" : "page")
                 result["input"] = editor.string
                 result["marked"] = editor.hasMarkedText()
                 result["length"] = editor.selectedRange().length
@@ -828,8 +840,15 @@ final class Probe {
         case "copySelection":
             pasteboard.clearContents()
             pasteboard.setString("unchanged", forType: .string)
-            md?.text.writePlainText(to: pasteboard)
-            pdf?.view.writePlainText(to: pasteboard)
+            if arg == "block" {
+                if let md, md.hits.indices.contains(md.current), let block = md.text.model?.blocks[md.hits[md.current].block],
+                   let inner = md.attachment(block)?.content, inner.hasExplicitSelection {
+                    pasteboard.setString(block.plainText(in: inner.selectedRange()), forType: .string)
+                }
+            } else {
+                md?.text.writePlainText(to: pasteboard)
+                pdf?.view.writePlainText(to: pasteboard)
+            }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
             // AppKit also publishes the legacy alias of public.utf8-plain-text.
             result["plain"] = pasteboard.types?.allSatisfy {

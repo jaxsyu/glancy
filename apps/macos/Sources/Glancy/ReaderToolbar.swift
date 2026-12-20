@@ -31,7 +31,9 @@ final class ToolbarButton: NSButton {
     }
 }
 
-private final class ToolbarGroup: NSView {
+class ReaderMaterial: NSView {
+    var radius: CGFloat { 17.5 }
+    var background: NSColor { Self.fill }
     private static let fill = MarkdownStyle.color(0xFBFBFC, 0x37383B)
     private static let edge = MarkdownStyle.color(0xDDDFE3, 0x515256)
     private var glass: NSView?
@@ -61,7 +63,7 @@ private final class ToolbarGroup: NSView {
             let effect = type.init()
             effect.frame = bounds
             effect.autoresizingMask = [.width, .height]
-            effect.setValue(17.5, forKey: "cornerRadius")
+            effect.setValue(radius, forKey: "cornerRadius")
             addSubview(effect, positioned: .below, relativeTo: nil)
             glass = effect
         }
@@ -73,9 +75,9 @@ private final class ToolbarGroup: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let stroke: CGFloat = focused ? 2.5 : (contrast ? 1.5 : 0.75)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: stroke / 2, dy: stroke / 2),
-                                 xRadius: 17.5, yRadius: 17.5)
+                                 xRadius: radius, yRadius: radius)
         if solid {
-            Self.fill.setFill()
+            background.setFill()
             shape.fill()
         }
         if focused || solid {
@@ -107,11 +109,11 @@ final class ReaderToolbar: NSView {
     let done: NSButton
     private let clear: NSButton
     private let lens = NSImageView()
-    private let navigation = ToolbarGroup()
-    private let handoff = ToolbarGroup()
-    private let actions = ToolbarGroup()
-    private let pager = ToolbarGroup()
-    private let finder = ToolbarGroup()
+    private let navigation = ReaderMaterial()
+    private let handoff = ReaderMaterial()
+    private let actions = ReaderMaterial()
+    private let pager = ReaderMaterial()
+    private let finder = ReaderMaterial()
     private let isPDF: Bool
     var searching = false
     override var isFlipped: Bool { true }
@@ -147,7 +149,7 @@ final class ReaderToolbar: NSView {
         filename = button(nil, reader.url.lastPathComponent, #selector(reader.showPath))
         external = button("arrow.up.forward.square", "用其他应用打开", #selector(reader.openExternally), size: 15)
         choose = button("chevron.down", "另选应用", #selector(reader.chooseApplication), size: 11)
-        preferences = button(nil, "阅读偏好", #selector(reader.showPreferences))
+        preferences = button(nil, "阅读偏好", #selector(reader.showPreferences(_:)))
         search = button("magnifyingglass", "查找", #selector(reader.focusSearch))
         more = button("ellipsis", "更多", #selector(reader.showMore))
         done = button(nil, "完成", #selector(reader.exitSearch))
@@ -196,7 +198,7 @@ final class ReaderToolbar: NSView {
         previousHit.isEnabled = false
         nextHit.isEnabled = false
         search.isEnabled = false
-        func group(_ group: ToolbarGroup, _ views: [NSView]) {
+        func group(_ group: ReaderMaterial, _ views: [NSView]) {
             addSubview(group)
             views.forEach { group.addSubview($0) }
         }
@@ -221,13 +223,15 @@ final class ReaderToolbar: NSView {
     }
 
     func applyMaterial(reduceTransparency: Bool, increaseContrast: Bool) {
-        for case let group as ToolbarGroup in subviews {
+        (window?.windowController as? ReaderWindow)?.preferencesPanel?.updateMaterial(
+            reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        for case let group as ReaderMaterial in subviews {
             group.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
         }
     }
 
     #if GLANCY_BENCH
-    var solidGroups: Bool { subviews.compactMap { $0 as? ToolbarGroup }.allSatisfy(\.solid) }
+    var solidGroups: Bool { subviews.compactMap { $0 as? ReaderMaterial }.allSatisfy(\.solid) }
     #endif
 
     func updateFocus() {

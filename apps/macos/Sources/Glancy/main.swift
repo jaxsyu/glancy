@@ -229,12 +229,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private weak var themeMenu: NSMenu?
+
     @objc private func chooseTheme(_ sender: NSMenuItem) {
-        guard let theme = sender.representedObject as? ReadingPreferences.Theme,
-              let menu = sender.menu, sender.state != .on else { return }
+        if let theme = sender.representedObject as? ReadingPreferences.Theme { changeTheme(theme) }
+    }
+
+    func changeTheme(_ theme: ReadingPreferences.Theme) {
+        guard ReadingPreferences.theme != theme else { return }
         ReadingPreferences.theme = theme
         NSApp.appearance = theme.appearance
-        for item in menu.items { item.state = item === sender ? .on : .off }
+        for item in themeMenu?.items ?? [] {
+            item.state = item.representedObject as? ReadingPreferences.Theme == theme ? .on : .off
+        }
+        for reader in readers.values { reader.preferencesPanel?.refresh() }
     }
 
     private func makeMenu(theme: ReadingPreferences.Theme) {
@@ -249,8 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         application.autoenablesItems = false
         let themes = NSMenu(title: "主题")
         application.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
-        for (title, value) in [("跟随系统", ReadingPreferences.Theme.system), ("浅色", .light), ("深色", .dark)] {
-            let item = themes.addItem(withTitle: title, action: #selector(chooseTheme(_:)), keyEquivalent: "")
+        themeMenu = themes
+        for value in ReadingPreferences.Theme.allCases {
+            let item = themes.addItem(withTitle: value.title, action: #selector(chooseTheme(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = value
             item.state = value == theme ? .on : .off

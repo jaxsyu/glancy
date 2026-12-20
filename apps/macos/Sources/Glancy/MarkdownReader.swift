@@ -288,7 +288,7 @@ final class MarkdownReader {
     }
 
     var settings: ReadingPreferences.Layout { text.style.settings }
-    private var temporarySize: Int?
+    private(set) var temporarySize: Int?
     private var pinch: (base: CGFloat, remainder: CGFloat)?
     private var adjustment: (anchor: ReadingDocument.Anchor, origin: NSPoint, time: TimeInterval)?
 
@@ -581,6 +581,25 @@ final class MarkdownReader {
         return NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
     }
 
+    // A floating control can avoid a visible match without scrolling to it.
+    var visibleMatchRect: NSRect? {
+        if let highlighted, let content = highlighted.content, let rect = highlighted.matchRect {
+            guard content.visibleRect.intersects(rect) else { return nil }
+            return text.convert(rect, from: content)
+        }
+        return visibleBodyMatch
+    }
+
+    private var visibleBodyMatch: NSRect? {
+        guard let range = selectedHitRange,
+              let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
+              let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: range.location), viewport.contains(start),
+              let bounds = rect(for: range), bounds.maxY > text.visibleRect.minY,
+              bounds.minY < text.visibleRect.maxY else { return nil }
+        return bounds
+    }
+
     // Never bring back a hit the reader has scrolled away from or selected over.
     fileprivate var matchIsVisible: Bool {
         // The outer clip may already be narrower than the old lines. Only the
@@ -588,12 +607,7 @@ final class MarkdownReader {
         if let highlighted {
             return text.selectedRange().length == 0 && highlighted.isMatchVisible
         }
-        guard let range = selectedHitRange, !text.hasExplicitSelection,
-              let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
-              let manager = layout.textContentManager,
-              let start = manager.location(manager.documentRange.location, offsetBy: range.location), viewport.contains(start),
-              let bounds = rect(for: range) else { return false }
-        return bounds.maxY > text.visibleRect.minY && bounds.minY < text.visibleRect.maxY
+        return !text.hasExplicitSelection && visibleBodyMatch != nil
     }
 
     fileprivate func revealMatch() {

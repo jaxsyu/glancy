@@ -5,6 +5,7 @@ import ReaderCore
 extension ReaderWindow {
     @objc func showOutline(_ sender: Any?) {
         guard outlineButton.isEnabled else { return }
+        dismissPreferences(restore: true)
         surface?.toggleSidebar()
     }
 

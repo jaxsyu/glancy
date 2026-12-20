@@ -35,6 +35,13 @@ enum ReadingPreferences {
     struct Layout: Equatable {
         static let sizes = 12...32
         static let widths = 420...900
+        static func parseWidth(_ input: String) -> Int? {
+            let raw = input.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
+            guard raw.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let width = Int(raw), widths.contains(width) else { return nil }
+            return width
+        }
+
         var font: Typeface = .system
         var size = 16
         var spacing: Spacing = .standard
@@ -82,8 +89,16 @@ enum ReadingPreferences {
         UserDefaults.standard.set(layout.values, forKey: layoutKey)
     }
 
-    enum Theme: String {
+    enum Theme: String, CaseIterable {
         case system, light, dark
+
+        var title: String {
+            switch self {
+            case .system: return "跟随系统"
+            case .light: return "浅色"
+            case .dark: return "深色"
+            }
+        }
 
         var appearance: NSAppearance? {
             switch self {

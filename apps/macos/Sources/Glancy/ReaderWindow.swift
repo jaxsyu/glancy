@@ -25,6 +25,24 @@ private final class DocumentWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
+            if let preferences = reader.preferencesPanel {
+                let point = event.locationInWindow
+                let inside = preferences.bounds.contains(preferences.convert(point, from: nil))
+                if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+                    if inside {
+                        if !preferences.handleMouseDown(event) { super.sendEvent(event) }
+                        return
+                    }
+                    let bar = reader.bar
+                    let onButton = !bar.preferences.isHiddenOrHasHiddenAncestor &&
+                        bar.preferences.bounds.contains(bar.preferences.convert(point, from: nil))
+                    reader.dismissPreferences(restore: true)
+                    if onButton || !bar.bounds.contains(bar.convert(point, from: nil)) { return }
+                } else if inside && (event.type == .scrollWheel || event.type == .magnify) {
+                    if event.type == .scrollWheel { preferences.scrollContent(event) }
+                    return
+                }
+            }
             let panel = reader.surface?.visibleSidebar
             let insidePanel = panel.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } ?? false
             if panel?.floating == true, !insidePanel,
@@ -38,6 +56,7 @@ private final class DocumentWindow: NSWindow {
                    event.type != .scrollWheel || event.momentumPhase.isEmpty {
                     if event.type == .magnify, let md = reader.markdown {
                         md.magnify(by: event.magnification, phase: event.phase)
+                        reader.preferencesPanel?.refresh()
                         return
                     }
                     reader.pdf?.userMoved()
@@ -88,6 +107,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var markdown: MarkdownReader? { session.markdown }
     var pdf: PDFReader? { session.pdf }
     private(set) lazy var bar = ReaderToolbar(self)
+    var preferencesPanel: ReadingPanel?
     var field: NSTextField { bar.field }
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
@@ -130,9 +150,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         page.currentEditor()?.insertTab(nil)
     }
     func turnPage(_ forward: Bool) { (forward ? bar.nextPage : bar.previousPage).performClick(nil) }
-    func selectZoom(_ mode: PDFReader.ZoomMode) {
-        selectZoomMode(zoomModes().item(at: mode.rawValue)!)
-    }
     var pageControls: [String: Any] {
         ["input": page.stringValue, "total": bar.pages.stringValue, "hint": pageHint?.stringValue ?? "",
          "previous": bar.previousPage.isEnabled, "next": bar.nextPage.isEnabled,
@@ -242,11 +259,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func windowDidBecomeKey(_ notification: Notification) {
         surface?.alignWindowButtons()
         bar.updateFocus()
+        preferencesPanel?.updateFocus()
         session.monitor?.recheck()
     }
 
     func windowDidResignKey(_ notification: Notification) {
         bar.updateFocus()
+        preferencesPanel?.updateFocus()
     }
 
     @objc private func cancelReading() {
@@ -353,6 +372,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowWillClose(_ notification: Notification) {
+        preferencesPanel?.cancelEditing()
+        dismissPreferences(restore: false)
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
             NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdf.view)
@@ -373,7 +394,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(backToTop), #selector(showPreferences): return session.revision > 0
+        case #selector(backToTop), #selector(showPreferences(_:)): return session.revision > 0
         case #selector(chooseImage): return session.canChooseImage
         case #selector(showOutline(_:)):
             menuItem.title = (surface?.visibleSidebar == nil ? "显示" : "隐藏") + (pdf == nil ? "目录" : "书签")
@@ -417,6 +438,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func pageChanged() {
         guard let pdf else { return }
+        preferencesPanel?.refresh()
         surface?.visibleSidebar?.scheduleUpdate()
         let number = pdf.pageNumber
         if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
@@ -486,6 +508,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusPage() {
         guard pdf != nil, page.isEnabled else { return }
+        dismissPreferences(restore: false)
         surface?.dismissOverlay()
         page.selectText(nil)
     }
@@ -503,12 +526,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc private func pdfScaleChanged() {
         _ = pdf?.scaleDidChange()
+        preferencesPanel?.refresh()
     }
 
-    @objc func selectZoomMode(_ item: NSMenuItem) {
-        guard let mode = PDFReader.ZoomMode(rawValue: item.tag) else { return }
+    func selectZoom(_ mode: PDFReader.ZoomMode) {
         session.history.userAction()
         pdf?.setZoomMode(mode)
+        preferencesPanel?.refresh()
     }
 
     func canZoom(inward: Bool) -> Bool {
@@ -523,9 +547,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         if let step, !canZoom(inward: step > 0) { return }
         if let markdown {
             markdown.adjustSize(by: step)
+            preferencesPanel?.refresh()
         } else if let pdf {
+            guard let step else { return selectZoom(.width) }
             session.history.userAction()
-            if let step { pdf.zoom(inward: step > 0) } else { pdf.setZoomMode(.width) }
+            pdf.zoom(inward: step > 0)
+            preferencesPanel?.refresh()
         }
     }
 
@@ -541,6 +568,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusSearch() {
         guard field.isEnabled, !searchEditor.hasMarkedText() else { return }
+        dismissPreferences(restore: false)
         surface?.dismissOverlay()
         setSearching(true)
         if field.stringValue.isEmpty && !lastQuery.isEmpty {
@@ -568,6 +596,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     @objc func exitSearch() {
+        dismissPreferences(restore: false)
         lastQuery = field.stringValue
         field.stringValue = ""
         find("")
@@ -636,6 +665,7 @@ extension ReaderWindow {
               let body: NSView = markdown?.text ?? pdf?.view,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        if let preferencesPanel { return preferencesPanel.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
         if let panel = surface?.visibleSidebar {

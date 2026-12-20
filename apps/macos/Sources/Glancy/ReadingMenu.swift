@@ -32,6 +32,7 @@ extension AppDelegate {
         ReadingPreferences.update(value)
         for window in readers.values {
             window.markdown?.applyPreferences(resetSize: resetSize)
+            window.preferencesPanel?.refresh()
         }
     }
 

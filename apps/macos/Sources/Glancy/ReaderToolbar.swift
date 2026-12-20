@@ -1,6 +1,6 @@
 import AppKit
 
-private final class ToolbarButton: NSButton {
+final class ToolbarButton: NSButton {
     private var tracking: NSTrackingArea?
     private var hovering = false { didSet { needsDisplay = true } }
 

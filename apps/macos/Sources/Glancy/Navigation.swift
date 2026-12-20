@@ -5,63 +5,26 @@ import ReaderCore
 extension ReaderWindow {
     @objc func showOutline(_ sender: Any?) {
         guard outlineButton.isEnabled else { return }
-        let menu = outlineMenu()
-        popUp(menu, from: outlineButton)
+        surface?.toggleSidebar()
     }
 
-    func outlineMenu() -> NSMenu {
-        let menu = NSMenu(title: "目录")
-        if let pdf {
-            pdf.forEachBookmark { bookmark, depth in
-                let title = bookmark.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let item = menu.addItem(withTitle: title.isEmpty ? "未命名书签" : title,
-                                        action: #selector(selectBookmark(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = session.revision
-                item.representedObject = bookmark
-                item.indentationLevel = min(depth, 15)
+    func navigate(_ item: NavigationTree.Item) {
+        guard opener != nil, session.revision == item.revision else { return }
+        if let bookmark = item.bookmark, let pdf {
+            guard pdf.jump(bookmark: bookmark) else {
+                surface?.dismissOverlay()
+                showPageHint("此书签没有可用的文档内目标")
+                return
             }
-            if menu.items.isEmpty {
-                menu.addItem(withTitle: "没有可用的内嵌书签", action: nil, keyEquivalent: "")
-            }
-            return menu
-        }
-        guard let markdown, let outline = markdown.outline, !outline.entries.isEmpty else {
-            menu.addItem(withTitle: "没有可跳转的标题", action: nil, keyEquivalent: "")
-            return menu
-        }
-        let current = markdown.topBlock().flatMap(outline.currentSection(atBlock:))
-        for (index, entry) in outline.entries.enumerated() {
-            let item = menu.addItem(withTitle: entry.title, action: #selector(selectHeading(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            item.representedObject = session.revision
-            item.indentationLevel = entry.level - 1
-            if entry == current { item.state = .on }
-        }
-        return menu
-    }
-
-    @objc private func selectBookmark(_ item: NSMenuItem) {
-        guard let pdf, item.tag == session.revision,
-              let bookmark = item.representedObject as? PDFOutline else { return }
-        guard pdf.jump(bookmark: bookmark) else {
-            showPageHint("此书签没有可用的文档内目标")
-            return
-        }
+            showPageHint("")
+            pageChanged()
+        } else if let entry = item.heading, let markdown {
+            session.cancelLink()
+            markdown.navigate(to: entry)
+        } else { return }
         session.history.userAction()
-        window?.makeFirstResponder(pdf.view)
-        showPageHint("")
-        pageChanged()
-    }
-
-    @objc private func selectHeading(_ item: NSMenuItem) {
-        guard item.representedObject as? Int == session.revision,
-              let entries = markdown?.outline?.entries, entries.indices.contains(item.tag) else { return }
-        session.cancelLink()
-        session.history.userAction()
-        window?.makeFirstResponder(markdown?.text)
-        markdown?.navigate(to: entries[item.tag])
+        surface?.dismissOverlay()
+        window?.makeFirstResponder(markdown?.text ?? pdf?.view)
     }
 
     func navigateToHeading(_ heading: String?, pending: Bool = false) {

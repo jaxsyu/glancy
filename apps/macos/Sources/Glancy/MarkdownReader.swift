@@ -74,8 +74,12 @@ class LinkedText: NSTextView {
 
 final class ReadingText: LinkedText {
     weak var reader: MarkdownReader?
-    var style = MarkdownStyle(ReadingPreferences.layout)
+    var style = MarkdownStyle(ReadingPreferences.layout) {
+        didSet { lastReflow = nil }
+    }
     private var resizeAnchor: ReadingDocument.Anchor?
+    private var followResizeMatch = false
+    private var lastReflow: (anchor: ReadingDocument.Anchor, width: CGFloat, y: CGFloat)?
     var lines: [Int: NSView] = [:]
     var taskElements: [Int: NSAccessibilityElement] = [:]
 
@@ -85,6 +89,7 @@ final class ReadingText: LinkedText {
 
     var model: ReadingDocument? {
         didSet {
+            lastReflow = nil
             taskElements.removeAll()
             resizeAnchor = nil
             for block in embedded where !block.spans.isEmpty {
@@ -99,13 +104,31 @@ final class ReadingText: LinkedText {
     private var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
 
+    // Between consecutive resizes TextKit hit testing can report a distant
+    // fragment even though the same line is still at the top of the clip.
+    // Reuse that line only while the rendered width and scroll origin match.
+    private func anchorForResize() -> ReadingDocument.Anchor? {
+        if let lastReflow, lastReflow.width == frame.width,
+           abs(lastReflow.y - visibleRect.minY) <= 0.5 { return lastReflow.anchor }
+        return reader?.captureAnchor()
+    }
+
+    func beginResize() {
+        resizeAnchor = anchorForResize()
+        followResizeMatch = reader?.matchIsVisible == true
+    }
+
     override func viewWillStartLiveResize() {
-        resizeAnchor = reader?.captureAnchor()
+        beginResize()
         super.viewWillStartLiveResize()
     }
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
+        endResize()
+    }
+
+    func endResize() {
         // NSTextView may align the first line to the clip edge, discarding
         // the document inset even when no reflow was needed.
         if resizeAnchor?.fraction == 0, visibleRect.minY > 0, visibleRect.minY <= textContainerOrigin.y + 0.5 {
@@ -124,8 +147,8 @@ final class ReadingText: LinkedText {
         let windowWidth = window?.frame.width ?? newSize.width
         let width = style.columnWidth(available: newSize.width, windowWidth: windowWidth)
         let wrap = width != container.containerSize.width
-        let anchor = wrap ? resizeAnchor ?? reader.captureAnchor() : nil
-        let follow = wrap && reader.matchIsVisible
+        let anchor = wrap ? resizeAnchor ?? anchorForResize() : nil
+        let follow = wrap && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
         super.setFrameSize(newSize)
         // Together with the 58 pt toolbar, the first block starts at 84 / 75 pt.
         textContainerInset = NSSize(width: (newSize.width - width) / 2, height: windowWidth < 460 ? 17 : 26)
@@ -138,7 +161,11 @@ final class ReadingText: LinkedText {
                                     viewportOffset: anchor.viewportOffset)
                 }
             }
+            lastReflow = nil
             if follow { reader.revealMatch() }
+            else if let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
+                lastReflow = (anchor, frame.width, visibleRect.minY)
+            }
         }
     }
 

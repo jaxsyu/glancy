@@ -54,9 +54,157 @@ final class ReaderSurface: FileDropView {
     override func draw(_ dirtyRect: NSRect) {
         paper.setFill()
         dirtyRect.fill()
+        if waitingForDisplay {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.waitingForDisplay else { return }
+                self.waitingForDisplay = false
+                self.needsLayout = true
+            }
+        }
     }
 
-    func updateFocus() { bar.updateFocus() }
+    private var wantsDock = ReadingPreferences.sidebarOpen
+    private var overlay = false
+    private var preferredWidth: CGFloat = 222
+    private(set) var sidebar: ReaderSidebar?
+    private(set) var divider: SidebarDivider?
+    private var readout: NSTextField?
+    private var hideReadout: DispatchWorkItem?
+    private var waitingForDisplay = false
+    private var narrow: Bool { bounds.width < 680 }
+    var sidebarWidth: CGFloat { min(preferredWidth, min(320, bounds.width - 486)) }
+    var visibleSidebar: ReaderSidebar? { sidebar?.isHidden == false ? sidebar : nil }
+    var navigationOrder: [NSView] {
+        guard let panel = visibleSidebar else { return [] }
+        return [panel.outline, panel.locate] + (divider.map { [$0] } ?? [])
+    }
+
+    func updateFocus() {
+        bar.updateFocus()
+        divider?.needsDisplay = true
+        visibleSidebar?.outline.needsDisplay = true
+    }
+
+    func resizeSidebar(_ width: CGFloat) {
+        guard !narrow, let divider, !divider.isHidden else { return }
+        preferredWidth = max(180, min(width.rounded(), min(320, bounds.width - 486)))
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        if readout == nil {
+            let label = NSTextField(labelWithString: "")
+            label.alignment = .center
+            label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            label.drawsBackground = true
+            label.backgroundColor = .windowBackgroundColor
+            label.wantsLayer = true
+            label.layer?.cornerRadius = 10
+            label.layer?.masksToBounds = true
+            addSubview(label)
+            readout = label
+        }
+        readout?.stringValue = "\(Int(sidebarWidth)) pt"
+        readout?.frame = NSRect(x: divider.frame.maxX + 8, y: bounds.midY, width: 66, height: 20)
+        readout?.isHidden = false
+        hideReadout?.cancel()
+        let hide = DispatchWorkItem { [weak self] in self?.readout?.isHidden = true }
+        hideReadout = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: hide)
+    }
+
+    func toggleSidebar() {
+        waitingForDisplay = false
+        if narrow { overlay.toggle() }
+        else {
+            wantsDock.toggle()
+            ReadingPreferences.sidebarOpen = wantsDock
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        if let panel = visibleSidebar {
+            panel.focus()
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0
+                fade.toValue = 1
+                fade.duration = 0.145
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.layer?.add(fade, forKey: "reveal")
+            }
+        }
+    }
+
+    func dismissOverlay() {
+        guard overlay else { return }
+        overlay = false
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    func documentChanged() {
+        if !bar.outline.isEnabled { overlay = false }
+        guard sidebar != nil || wantsDock else { return }
+        // Reserve the remembered width now. Populate the tree after the first display.
+        if sidebar == nil && !narrow && bar.outline.isEnabled {
+            waitingForDisplay = true
+            needsDisplay = true
+        }
+        needsLayout = true
+    }
+
+    private func layoutSidebar(height: CGFloat) -> CGFloat {
+        if !narrow { overlay = false }
+        else { readout?.isHidden = true }
+        let show = bar.outline.isEnabled && (narrow ? overlay : wantsDock)
+        guard show || sidebar != nil, let owner = window?.windowController as? ReaderWindow else { return 0 }
+        if !show {
+            if let panel = visibleSidebar {
+                if let focus = window?.firstResponder as? NSView, focus.isDescendant(of: panel) || focus === divider {
+                    window?.makeFirstResponder(owner.markdown?.text ?? owner.pdf?.view)
+                }
+                panel.isHidden = true
+                divider?.isHidden = true
+                readout?.isHidden = true
+                bar.outline.contentTintColor = .labelColor
+            }
+            if sidebar?.tree.revision != owner.session.revision {
+                sidebar?.removeFromSuperview()
+                sidebar = nil
+                divider?.removeFromSuperview()
+                divider = nil
+            }
+            return 0
+        }
+        if waitingForDisplay { return narrow ? 0 : sidebarWidth + 12 }
+        if sidebar == nil {
+            let panel = ReaderSidebar(reader: owner, tree: NavigationTree(owner))
+            let handle = SidebarDivider()
+            handle.setAccessibilityElement(true)
+            handle.setAccessibilityRole(.splitter)
+            handle.setAccessibilityLabel("调整侧栏宽度")
+            handle.toolTip = "拖动调整宽度，双击还原"
+            handle.setAccessibilityHelp("左右方向键调整宽度，按住 Shift 每次调整 10 点，回车还原")
+            addSubview(panel)
+            addSubview(handle)
+            sidebar = panel
+            divider = handle
+        }
+        guard let panel = sidebar, let handle = divider else { return 0 }
+        if panel.tree.revision != owner.session.revision { panel.reload(NavigationTree(owner)) }
+        if panel.isHidden { panel.isHidden = false; panel.updateCurrent(force: true) }
+        panel.floating = narrow
+        bar.outline.contentTintColor = .controlAccentColor
+        handle.isHidden = narrow
+        let width = narrow ? min(259, bounds.width - 50) : sidebarWidth
+        if narrow && panel.frame.width != width {
+            panel.setFrameSize(NSSize(width: width, height: panel.frame.height))
+            panel.layoutSubtreeIfNeeded()
+        }
+        let h = max(0, narrow ? min(height - 12, panel.naturalHeight) : height - 12)
+        panel.frame = NSRect(x: 12, y: height - h, width: width, height: h)
+        handle.frame = NSRect(x: width + 7, y: 21, width: 13, height: height - 30)
+        handle.setAccessibilityValue("\(Int(width)) pt")
+        return narrow ? 0 : width + 12
+    }
 
     func showPageError(_ hint: NSTextField) {
         pageError = hint
@@ -88,6 +236,7 @@ final class ReaderSurface: FileDropView {
 
     @objc private func scrolled() {
         guard let clip else { return }
+        visibleSidebar?.scheduleUpdate()
         let hidden = clip.atDocumentStart
         if edge.isHidden != hidden { edge.isHidden = hidden }
     }
@@ -120,8 +269,9 @@ final class ReaderSurface: FileDropView {
         let message = banner.isHidden ? 0 : banner.fittingSize.height + 8
         banner.frame = NSRect(x: 14, y: top - message + 4, width: max(0, width - 28), height: max(0, message - 8))
         let h = max(0, top - message)
-        reader.frame = NSRect(x: 0, y: 0, width: width, height: h)
-        edge.frame = NSRect(x: 0, y: h - 17, width: width, height: 17)
+        let left = layoutSidebar(height: h)
+        reader.frame = NSRect(x: left, y: 0, width: width - left, height: h)
+        edge.frame = NSRect(x: left, y: h - 17, width: width - left, height: 17)
         if let hint = pageError, hint.superview === self {
             bar.layoutSubtreeIfNeeded()
             let size = hint.intrinsicContentSize

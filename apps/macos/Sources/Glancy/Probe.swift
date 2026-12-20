@@ -290,6 +290,9 @@ final class Probe {
             closedObjects.add(r)
             closedObjects.add(r.window)
             closedObjects.add(r.bar)
+            closedObjects.add(r.surface?.sidebar)
+            closedObjects.add(r.surface?.sidebar?.outline)
+            closedObjects.add(r.surface?.sidebar?.tree)
             closedObjects.add(r.window?.contentView)
             closedObjects.add(r.session)
             closedObjects.add(r.session.monitor)
@@ -355,17 +358,44 @@ final class Probe {
                 result["dropTarget"] = view === root
             }
         case "heading", "lastHeading", "holdHeading", "outline":
-            let menu = r.outlineMenu()
-            let index = args[0] == "lastHeading" ? menu.items.lastIndex { $0.title == arg } ?? -1
-                : menu.indexOfItem(withTitle: arg)
+            let tree = r.surface?.visibleSidebar?.tree ?? NavigationTree(r)
+            let index = (args[0] == "lastHeading" ? tree.items.lastIndex { $0.title == arg }
+                : tree.items.firstIndex { $0.title == arg }) ?? -1
             if args[0] == "outline" {
-                result["titles"] = menu.items.map(\.title)
-                result["levels"] = menu.items.map(\.indentationLevel)
+                result["titles"] = tree.items.map(\.title)
+                result["levels"] = tree.items.map { $0.level - 1 }
             } else if index >= 0 {
-                if args[0] == "holdHeading" { heldResult = { menu.performActionForItem(at: index) } }
-                else { menu.performActionForItem(at: index) }
+                let target = tree.items[index]
+                if args[0] == "holdHeading" { heldResult = { [weak r] in r?.navigate(target) } }
+                else { r.navigate(target) }
             }
             result["index"] = index
+        case "sidebar":
+            if arg == "toggle" { r.showOutline(nil) }
+            if arg == "reveal" { r.surface?.visibleSidebar?.reveal() }
+            if let width = Double(arg) { r.surface?.resizeSidebar(width) }
+            if let root = r.surface {
+                root.layoutSubtreeIfNeeded()
+                result["remembered"] = ReadingPreferences.sidebarOpen
+                result["open"] = root.visibleSidebar != nil
+                if let panel = root.visibleSidebar {
+                    let list = panel.outline
+                    result["block"] = panel.current?.heading?.block
+                    result["selected"] = list.selectedRow
+                    result["rows"] = list.numberOfRows
+                    if list.numberOfRows > 0 {
+                        result["rowWidth"] = list.rect(ofRow: 0).width
+                        result["clipWidth"] = list.enclosingScrollView?.contentSize.width
+                    }
+                    result["current"] = panel.current?.title
+                    result["marked"] = panel.marked?.title
+                    result["floating"] = panel.floating
+                    result["width"] = panel.frame.width
+                    result["top"] = root.bounds.height - panel.frame.maxY
+                    result["focused"] = r.window?.firstResponder === list
+                    result["divider"] = r.window?.firstResponder === root.divider
+                }
+            }
         case "activate": r.focus()
         case "link", "clickLink":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.contains(arg) }) {
@@ -433,9 +463,10 @@ final class Probe {
         case "key":
             // Local NSEvents exercise menu dispatch and the real first responder.
             let keys: [String: (UInt16, String)] = [
-                "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
+                "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
                 "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
                 "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
+                "left": (123, "\u{f702}"), "home": (115, "\u{f729}"), "end": (119, "\u{f72b}"),
                 "right": (124, "\u{f703}"), "pgup": (116, "\u{f72c}"), "pgdn": (121, "\u{f72d}")
             ]
             let name = arg.replacingOccurrences(of: "shift-", with: "")
@@ -677,9 +708,7 @@ final class Probe {
             r.find(r.field.stringValue)
             if arg == "next" { r.turnPage(true) }
             else {
-                let menu = r.outlineMenu()
-                let index = menu.indexOfItem(withTitle: arg)
-                if index >= 0 { menu.performActionForItem(at: index) }
+                if let item = NavigationTree(r).items.first(where: { $0.title == arg }) { r.navigate(item) }
             }
         case "jump": if pdf?.jump(Int(arg) ?? 0) == true { r.session.history.userAction() }
         case "zoom": r.enlarge()

@@ -25,9 +25,16 @@ private final class DocumentWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
+            let panel = reader.surface?.visibleSidebar
+            let insidePanel = panel.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } ?? false
+            if panel?.floating == true, !insidePanel,
+               [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+                reader.surface?.dismissOverlay()
+                return
+            }
             switch event.type {
             case .scrollWheel, .magnify:
-                if body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
+                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
                    event.type != .scrollWheel || event.momentumPhase.isEmpty {
                     if event.type == .magnify, let md = reader.markdown {
                         md.magnify(by: event.magnification, phase: event.phase)
@@ -44,8 +51,8 @@ private final class DocumentWindow: NSWindow {
                     reader.session.history.userAction()
                 }
             case .leftMouseDown:
-                if body.bounds.contains(body.convert(event.locationInWindow, from: nil)) { reader.pdf?.userMoved() }
-                if contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
+                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)) { reader.pdf?.userMoved() }
+                if !insidePanel, contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
             default: break
             }
         }
@@ -84,7 +91,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var field: NSTextField { bar.field }
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
-    private var surface: ReaderSurface? { window?.contentView as? ReaderSurface }
+    var surface: ReaderSurface? { window?.contentView as? ReaderSurface }
     let status = NSTextField(labelWithString: "")
     private let notice = NSStackView()
     private let action = NSButton(title: "重试", target: nil, action: nil)
@@ -324,6 +331,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             case .exact: showPageHint("")
             }
         }
+        if state == .ready || state == .empty {
+            outlineButton.setAccessibilityHelp(outlineButton.toolTip)
+            surface?.documentChanged()
+        }
         if !presented {
             presented = true
             opener?.present(self)
@@ -362,7 +373,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         case #selector(backToTop), #selector(showPreferences): return session.revision > 0
         case #selector(chooseImage): return session.canChooseImage
         case #selector(showOutline(_:)):
-            menuItem.title = pdf == nil ? "显示目录" : "显示书签"
+            menuItem.title = (surface?.visibleSidebar == nil ? "显示" : "隐藏") + (pdf == nil ? "目录" : "书签")
             return outlineButton.isEnabled
         case #selector(focusSearch): return field.isEnabled && !searchEditor.hasMarkedText()
         case #selector(focusPage): return pdf != nil && page.isEnabled
@@ -403,6 +414,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func pageChanged() {
         guard let pdf else { return }
+        surface?.visibleSidebar?.scheduleUpdate()
         let number = pdf.pageNumber
         if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
         let total = "/ \(pdf.pageCount)"
@@ -471,6 +483,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusPage() {
         guard pdf != nil, page.isEnabled else { return }
+        surface?.dismissOverlay()
         page.selectText(nil)
     }
 
@@ -525,6 +538,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusSearch() {
         guard field.isEnabled, !searchEditor.hasMarkedText() else { return }
+        surface?.dismissOverlay()
         setSearching(true)
         if field.stringValue.isEmpty && !lastQuery.isEmpty {
             field.stringValue = lastQuery
@@ -630,6 +644,15 @@ extension ReaderWindow {
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
+        if let panel = surface?.visibleSidebar {
+            if event.keyCode == 53, panel.floating || focus === panel.outline || focus === panel.locate || focus === surface?.divider {
+                surface?.dismissOverlay()
+                window.makeFirstResponder(body)
+                return true
+            }
+            if focus === panel.outline, panel.handleKey(event.keyCode) { return true }
+            if let handle = surface?.divider, focus === handle, handle.handleKey(event.keyCode, shift: shift) { return true }
+        }
         if [36, 76].contains(event.keyCode), field.currentEditor() != nil {
             step(shift ? -1 : 1)
             return true
@@ -646,13 +669,15 @@ extension ReaderWindow {
                 focusSearch()
                 return true
             }
-            var order = bar.tabOrder + [action, body]
+            let navigation = surface?.navigationOrder ?? []
+            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + [action, body]
             order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
             guard !order.isEmpty else { return false }
             let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }
                 ?? (order.count - 1)
             let target = order[(index + (shift ? -1 : 1) + order.count) % order.count]
-            if target === page { focusPage() }
+            if let panel = surface?.visibleSidebar, target === panel.outline { panel.focus() }
+            else if target === page { focusPage() }
             else if target === field { field.selectText(nil) }
             else { window.makeFirstResponder(target) }
             return true

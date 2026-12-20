@@ -481,7 +481,7 @@ final class PDFReader {
     }
 
     // Check only the root link on first display. Let PDFKit resolve the tree
-    // and its named destinations when the reader actually opens the menu.
+    // and its named destinations when the reader opens the sidebar.
     var hasBookmarks: Bool {
         var outline: CGPDFDictionaryRef?
         guard let catalog = view.document?.documentRef?.catalog,
@@ -500,6 +500,13 @@ final class PDFReader {
                 stack.append((child, 0))
             }
         }
+    }
+
+    func pageNumber(for bookmark: PDFOutline) -> Int? {
+        guard let doc = view.document, bookmark.document === doc,
+              let page = bookmark.destination?.page, page.document === doc else { return nil }
+        let index = doc.index(for: page)
+        return (0..<doc.pageCount).contains(index) ? index + 1 : nil
     }
 
     func jump(bookmark: PDFOutline) -> Bool {

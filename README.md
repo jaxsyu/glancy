@@ -24,7 +24,9 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 在「排版」菜单调整所有 Markdown 窗口的正文字体、字号（12–32 pt）、行距和正文宽度上限（420–900 pt）。宽度可以选择预设或按 1 pt 微调。重启沿用上次设置。「恢复默认排版」恢复苹方 + SF Pro、16 pt、标准行距和 630 pt 上限，保留主题、阅读记录和 PDF 缩放。
 - 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
 - 在「Glancy」菜单取消勾选「记住阅读位置」会清空本地记录并停止保存。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
-- ⇧⌘O 打开当前文档的目录或书签菜单。用方向键浏览，回车跳转。⌘L 聚焦 PDF 页码框，接受全角数字。Tab 或 ⇧Tab 切换控件，Esc 逐层退出。回到正文后，↑、↓ 按行滚动，Page Up 和 Page Down 按屏滚动。⌘W 关闭当前窗口。
+- ⇧⌘O 显示或隐藏目录／书签。用 ↑ ↓ 浏览，← → 折叠或展开，回车跳转。Esc 返回正文。「显示当前章节」只滚动侧栏。
+- 宽窗会记住主动选择的展开状态。拖动分隔条或用 Tab 聚焦后按 ← → 调宽，按住 Shift 每次调 10 pt。Home／End 到最小／最大，双击或回车复位。窄窗临时展开，点外侧只收起浮层。
+- ⌘L 聚焦 PDF 页码框，接受全角数字。Tab 或 ⇧Tab 切换控件，Esc 逐层退出。回到正文后，↑、↓ 按行滚动，Page Up 和 Page Down 按屏滚动。⌘W 关闭当前窗口。
 - 文档窗口最窄 360 pt。文件名保留扩展名，长名称从中间省略，点按可查看路径。窄窗依次把外部打开、Aa 收进「更多」，还可从这里缩放和回到文档开头。查找时可使用系统菜单中的相应命令。
 - 点放大镜或按 ⌘F 展开查找，重复按 ⌘F 选中上次查询。PDF 窄窗保留首行翻页，查找移至第二行。⌘G、⇧⌘G 前后跳转，查找框内也可按回车、⇧回车。⌘C 优先复制焦点内的选区。查找框没有选区时复制当前有效命中的原文，保留大小写。组词时由输入法处理回车与 Esc。
 - 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
@@ -39,7 +41,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements`、`preferences` 和 `keyboard` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements`、`preferences`、`keyboard` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -64,6 +66,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py elements
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py keyboard
+/usr/bin/python3 -B Scripts/followup.py sidebar
 /usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 

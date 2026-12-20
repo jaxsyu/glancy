@@ -102,6 +102,27 @@ enum ReadingPreferences {
         return "reading.theme"
     }
 
+    // Only explicit dock toggles seed new windows. Never persist file identity.
+    private static var sidebarKey: String {
+        #if GLANCY_BENCH
+        if let probe = Probe.shared { return probe.themeKey + ".sidebar" }
+        #endif
+        return "reading.sidebar"
+    }
+
+    static var remembersSidebar: Bool {
+        get { UserDefaults.standard.object(forKey: sidebarKey + ".remember") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: sidebarKey + ".remember")
+            if !newValue { UserDefaults.standard.removeObject(forKey: sidebarKey) }
+        }
+    }
+
+    static var sidebarOpen: Bool {
+        get { remembersSidebar && UserDefaults.standard.bool(forKey: sidebarKey) }
+        set { if remembersSidebar { UserDefaults.standard.set(newValue, forKey: sidebarKey) } }
+    }
+
     static var theme: Theme {
         get { UserDefaults.standard.string(forKey: themeKey).flatMap(Theme.init(rawValue:)) ?? .system }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: themeKey) }

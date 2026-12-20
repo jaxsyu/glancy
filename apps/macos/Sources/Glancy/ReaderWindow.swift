@@ -5,6 +5,17 @@ import UniformTypeIdentifiers
 // Only direct input may start recording again after a clear. Bounds and
 // page notifications alone also fire during refresh and automatic layout.
 private final class DocumentWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Also accept the unshifted key next to minus on US keyboards.
+        if event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
+           event.charactersIgnoringModifiers == "=", let reader = windowController as? ReaderWindow,
+           attachedSheet == nil, reader.canZoom(inward: true) {
+            reader.enlarge()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
@@ -12,15 +23,22 @@ private final class DocumentWindow: NSWindow {
             case .scrollWheel, .magnify:
                 if body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
                    event.type != .scrollWheel || event.momentumPhase.isEmpty {
+                    if event.type == .magnify, let md = reader.markdown {
+                        md.magnify(by: event.magnification, phase: event.phase)
+                        return
+                    }
+                    reader.pdf?.userMoved()
                     reader.session.history.userAction()
                 }
             case .keyDown:
+                if reader.handleKey(event) { return }
                 // Space, Home/End, Page Up/Down and the four arrows in the body.
                 if let view = firstResponder as? NSView, view === body || view.isDescendant(of: body),
                    [49, 115, 116, 119, 121, 123, 124, 125, 126].contains(event.keyCode) {
                     reader.session.history.userAction()
                 }
             case .leftMouseDown:
+                if body.bounds.contains(body.convert(event.locationInWindow, from: nil)) { reader.pdf?.userMoved() }
                 if contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
             default: break
             }
@@ -40,11 +58,22 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     private let action = NSButton(title: "重试", target: nil, action: nil)
     private let page = NSTextField()
     private let pages = NSTextField(labelWithString: "")
-    private lazy var outlineButton = button("list.bullet", "目录", #selector(showOutline(_:)))
+    lazy var outlineButton = button("list.bullet", "目录", #selector(showOutline(_:)))
     private lazy var previousPage = button("chevron.left", "上一页", #selector(turnPageButton(_:)))
     private lazy var nextPage = button("chevron.right", "下一页", #selector(turnPageButton(_:)))
     private lazy var zoomMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     private weak var pageHint: NSTextField?
+    private lazy var previousHit = button("chevron.up", "上一个", #selector(previous))
+    private lazy var nextHit = button("chevron.down", "下一个", #selector(nextMatch))
+    private lazy var smaller = button("minus.magnifyingglass", "缩小", #selector(shrink))
+    private lazy var larger = button("plus.magnifyingglass", "放大", #selector(enlarge))
+    private lazy var searchEditor: SearchEditor = {
+        let editor = SearchEditor()
+        editor.isFieldEditor = true
+        return editor
+    }()
+    private var lastQuery = ""
+    private var returnToSearch = false
     private let count = NSTextField(labelWithString: "")
     private lazy var textNotice = NSTextField(labelWithString: "")
     private(set) weak var opener: AppDelegate?
@@ -127,6 +156,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         bar.spacing = pdf == nil ? 6 : 4
         bar.orientation = .horizontal
         markdown?.changed = { [weak self] in self?.updateCount() }
+        outlineButton.isEnabled = false
         bar.addArrangedSubview(outlineButton)
         if let pdf {
             bar.addArrangedSubview(previousPage)
@@ -140,7 +170,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             bar.addArrangedSubview(page)
             bar.addArrangedSubview(pages)
             bar.addArrangedSubview(nextPage)
-            bar.addArrangedSubview(button("minus.magnifyingglass", "缩小", #selector(shrink)))
+            bar.addArrangedSubview(smaller)
             zoomMenu.addItems(withTitles: ["适合宽度", "适合页面", "手动"])
             zoomMenu.target = self
             zoomMenu.action = #selector(selectZoomMode)
@@ -150,8 +180,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             zoomMenu.widthAnchor.constraint(equalToConstant: 90).isActive = true
             zoomMenu.isEnabled = false
             bar.addArrangedSubview(zoomMenu)
-            bar.addArrangedSubview(button("plus.magnifyingglass", "放大", #selector(enlarge)))
-            outlineButton.isEnabled = false
+            bar.addArrangedSubview(larger)
+            smaller.isEnabled = false
+            larger.isEnabled = false
             pageChanged()
             pdf.changed = { [weak self] in self?.updateCount() }
             pdf.copyFailed = { [weak self] in self?.showPageHint("无法复制所选文本") }
@@ -167,6 +198,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         bar.addArrangedSubview(count)
         field.placeholderString = "查找"
         field.delegate = self
+        field.setAccessibilityLabel("在文档中查找")
+        field.isEnabled = false
+        previousHit.isEnabled = false
+        nextHit.isEnabled = false
         let searchWidth = field.widthAnchor.constraint(equalToConstant: 174)
         if pdf != nil {
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -177,8 +212,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         searchWidth.isActive = true
         field.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         bar.addArrangedSubview(field)
-        bar.addArrangedSubview(button("chevron.up", "上一个", #selector(previous)))
-        bar.addArrangedSubview(button("chevron.down", "下一个", #selector(nextMatch)))
+        bar.addArrangedSubview(previousHit)
+        bar.addArrangedSubview(nextHit)
         status.lineBreakMode = .byTruncatingMiddle
         status.isHidden = true
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -280,6 +315,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
             else if let pdf { pdf.preservePosition(during: layout) }
             else { layout() }
         }
+        if state == .ready || state == .empty {
+            field.isEnabled = pdf?.view.document?.allowsCopying != false
+            if !field.isEnabled && field.currentEditor() != nil { window?.makeFirstResponder(pdf?.view) }
+            if let markdown {
+                outlineButton.isEnabled = markdown.text.model?.blocks.contains {
+                    if case .heading = $0.kind { return true }
+                    return false
+                } == true
+                outlineButton.toolTip = outlineButton.isEnabled ? "目录" : "此文档没有标题"
+            }
+        }
         if state == .ready, let markdown {
             switch markdown.restoration {
             case .section: showPageHint("原段落已变更，已定位到所在章节")
@@ -332,7 +378,21 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(chooseImage) || session.canChooseImage
+        switch menuItem.action {
+        case #selector(chooseImage): return session.canChooseImage
+        case #selector(showOutline(_:)):
+            menuItem.title = pdf == nil ? "显示目录" : "显示书签"
+            return outlineButton.isEnabled
+        case #selector(focusSearch): return field.isEnabled && !searchEditor.hasMarkedText()
+        case #selector(focusPage): return pdf != nil && page.isEnabled
+        case #selector(nextMatch), #selector(previous): return nextHit.isEnabled && !searchEditor.hasMarkedText()
+        case #selector(enlarge): return canZoom(inward: true)
+        case #selector(shrink): return canZoom(inward: false)
+        case #selector(resetZoom):
+            menuItem.title = pdf == nil ? "还原字号" : "适合宽度"
+            return session.revision > 0
+        default: return true
+        }
     }
 
     @objc func chooseImage() {
@@ -402,22 +462,40 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
 
     @objc func jump() {
         guard let pdf else { return }
-        let input = page.stringValue
-        window?.makeFirstResponder(pdf.view)
-        let jumped = pdf.jump(input: input)
+        let jumped = pdf.jump(input: page.currentEditor()?.string ?? page.stringValue)
         if jumped { session.history.userAction() }
         showPageHint(jumped ? "" : "请输入 1 到 \(pdf.pageCount) 之间的整数页码")
+        if !jumped, let editor = page.currentEditor() {
+            editor.selectAll(nil)
+            return
+        }
+        finishPage()
+    }
+
+    @objc func focusPage() {
+        guard pdf != nil, page.isEnabled else { return }
+        returnToSearch = field.currentEditor() != nil
+        page.selectText(nil)
+    }
+
+    private func finishPage() {
+        let searching = returnToSearch || !field.stringValue.isEmpty
+        window?.makeFirstResponder(searching && field.isEnabled ? field : pdf?.view)
+        returnToSearch = false
         pageChanged()
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         // AppKit still owns the field editor during this notification.
         guard obj.object as? NSTextField === page else { return }
+        returnToSearch = false
         DispatchQueue.main.async { [weak self] in self?.pageChanged() }
     }
 
     private func updateZoom() {
         guard let pdf else { return }
+        smaller.isEnabled = canZoom(inward: false)
+        larger.isEnabled = canZoom(inward: true)
         zoomMenu.selectItem(at: pdf.zoomMode.rawValue)
         if pdf.zoomMode == .manual {
             zoomMenu.selectedItem?.title = String(format: "手动 %.0f%%", pdf.view.scaleFactor * 100)
@@ -434,30 +512,70 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
         pdf?.setZoomMode(mode)
         updateZoom()
     }
-    @objc func enlarge() { session.history.userAction(); pdf?.zoom(inward: true); updateZoom() }
-    @objc func shrink() { session.history.userAction(); pdf?.zoom(inward: false); updateZoom() }
-    @objc func focusSearch() { field.selectText(nil) }
+    func canZoom(inward: Bool) -> Bool {
+        guard session.revision > 0 else { return false }
+        if let md = markdown { return ReadingPreferences.Layout.sizes.contains(md.settings.size + (inward ? 1 : -1)) }
+        guard let pdf else { return false }
+        return inward ? pdf.view.canZoomIn : pdf.view.canZoomOut
+    }
+
+    private func zoom(_ step: Int?) {
+        guard session.revision > 0 else { return }
+        if let step, !canZoom(inward: step > 0) { return }
+        if let markdown {
+            markdown.adjustSize(by: step)
+        } else if let pdf {
+            session.history.userAction()
+            if let step { pdf.zoom(inward: step > 0) } else { pdf.setZoomMode(.width) }
+            updateZoom()
+        }
+    }
+
+    @objc func enlarge() { zoom(1) }
+    @objc func shrink() { zoom(-1) }
+    @objc func resetZoom() { zoom(nil) }
+
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
+        (client as? NSSearchField) === field ? searchEditor : nil
+    }
+
+    @objc func focusSearch() {
+        guard field.isEnabled, !searchEditor.hasMarkedText() else { return }
+        if field.stringValue.isEmpty && !lastQuery.isEmpty {
+            field.stringValue = lastQuery
+            find(lastQuery)
+        }
+        field.selectText(nil)
+    }
+
     @objc func nextMatch() { step(1) }
     @objc func previous() { step(-1) }
 
     func controlTextDidChange(_ obj: Notification) {
-        if obj.object as? NSTextField === field { find(field.stringValue) }
+        guard obj.object as? NSTextField === field, !searchEditor.hasMarkedText() else { return }
+        lastQuery = field.stringValue
+        find(field.stringValue)
+    }
+
+    private func exitSearch() {
+        lastQuery = field.stringValue
+        field.stringValue = ""
+        find("")
+        window?.makeFirstResponder(markdown?.text ?? pdf?.view)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        if control === page, commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            window?.makeFirstResponder(pdf?.view)
-            return true
+        guard !textView.hasMarkedText() else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            if control === page { finishPage() } else { exitSearch() }
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)):
+            if control === page { jump() }
+            else { step(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
+        case #selector(NSResponder.insertTab(_:)) where control === page:
+            window?.makeFirstResponder(field.isEnabled ? field : pdf?.view)
+        default: return false
         }
-        guard control === field else { return false }
-        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            field.stringValue = ""
-            find("")
-            window?.makeFirstResponder(markdown?.text ?? pdf?.view)
-            return true
-        }
-        guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        step(NSEvent.modifierFlags.contains(.shift) ? -1 : 1)
         return true
     }
 
@@ -466,11 +584,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
     }
 
     private func step(_ delta: Int) {
+        guard nextHit.isEnabled, !searchEditor.hasMarkedText() else { return }
         session.step(delta)
         updateCount()
     }
 
     private func updateCount() {
+        let available = (markdown?.hits.count ?? pdf?.hits.count ?? 0) > 0
+        previousHit.isEnabled = available
+        nextHit.isEnabled = available
         if let md = markdown {
             let total = md.hits.count
             if md.query.isEmpty { count.stringValue = "" }
@@ -497,5 +619,62 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDel
                 textNotice.isHidden = message.isEmpty
             }
         }
+    }
+}
+
+extension ReaderWindow {
+    // Scope shortcuts to the document. Sheets, menu tracking and marked
+    // text keep their native focus and command handling.
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard let window, window.attachedSheet == nil,
+              let body: NSView = markdown?.text ?? pdf?.view,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let focus = window.firstResponder
+        let shift = event.modifierFlags.contains(.shift)
+        if [36, 76].contains(event.keyCode), field.currentEditor() != nil {
+            step(shift ? -1 : 1)
+            return true
+        }
+        if event.keyCode == 53 {
+            if page.currentEditor() != nil { finishPage() }
+            else if field.currentEditor() != nil || !field.stringValue.isEmpty { exitSearch() }
+            else if focus !== body { window.makeFirstResponder(body) }
+            else { return false }
+            return true
+        }
+        if event.keyCode == 48 {
+            // The page editor and search editor are adjacent in both directions.
+            var order: [NSView] = [outlineButton]
+            if pdf != nil { order += [previousPage, nextPage, smaller, zoomMenu, larger, page] }
+            order += [field, previousHit, nextHit, action, body]
+            order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
+            guard !order.isEmpty else { return false }
+            let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }
+                ?? (order.count - 1)
+            let target = order[(index + (shift ? -1 : 1) + order.count) % order.count]
+            if target === page { focusPage() }
+            else if target === field { field.selectText(nil) }
+            else { window.makeFirstResponder(target) }
+            return true
+        }
+        if [36, 76].contains(event.keyCode), let button = focus as? NSButton {
+            button.performClick(nil)
+            return true
+        }
+        guard !shift, focus === body, let scroll = markdown?.view ?? pdf?.view.documentView?.enclosingScrollView,
+              [125, 126, 116, 121].contains(event.keyCode) else { return false }
+        let clip = scroll.contentView
+        let up = event.keyCode == 126 || event.keyCode == 116
+        let distance = event.keyCode == 125 || event.keyCode == 126
+            ? markdown?.settings.lineHeight ?? scroll.verticalLineScroll
+            : max(1, clip.bounds.height - scroll.verticalPageScroll)
+        var rect = clip.bounds
+        rect.origin.y += (up == clip.isFlipped ? -1 : 1) * distance
+        pdf?.userMoved()
+        session.history.userAction()
+        clip.scroll(to: clip.constrainBoundsRect(rect).origin)
+        scroll.reflectScrolledClipView(clip)
+        return true
     }
 }

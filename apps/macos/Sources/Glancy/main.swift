@@ -273,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         file.addItem(withTitle: "用其他应用打开…", action: #selector(ReaderWindow.chooseApplication), keyEquivalent: "")
         file.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = menu("编辑")
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
@@ -280,7 +281,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "查找…", action: #selector(ReaderWindow.focusSearch), keyEquivalent: "f")
         edit.addItem(withTitle: "下一个", action: #selector(ReaderWindow.nextMatch), keyEquivalent: "g")
         edit.addItem(withTitle: "上一个", action: #selector(ReaderWindow.previous), keyEquivalent: "G")
+        makeDisplayMenu(menu("显示"))
         makeReadingMenu(menu("排版"))
+        let windows = menu("窗口")
+        windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "缩放窗口", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = windows
         NSApp.mainMenu = main
     }
 }

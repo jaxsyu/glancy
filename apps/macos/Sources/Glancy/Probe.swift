@@ -428,6 +428,61 @@ final class Probe {
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()
+        case "key":
+            // Local NSEvents exercise menu dispatch and the real first responder.
+            let keys: [String: (UInt16, String)] = [
+                "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
+                "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
+                "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
+                "right": (124, "\u{f703}"), "pgup": (116, "\u{f72c}"), "pgdn": (121, "\u{f72d}")
+            ]
+            let name = arg.replacingOccurrences(of: "shift-", with: "")
+            if let (code, chars) = keys[name], let window = r.window, window.isKeyWindow {
+                var flags: NSEvent.ModifierFlags = name.count == 1 ? [.command] : []
+                if code >= 116 { flags.insert(.function) }
+                if arg.hasPrefix("shift-") || name == "+" { flags.insert(.shift) }
+                let value = flags.contains(.shift) ? chars.uppercased() : chars
+                if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+                    keyCode: code) { NSApp.sendEvent(key) }
+            }
+        case "type", "mark":
+            if let editor = r.window?.firstResponder as? NSTextView, editor.isFieldEditor {
+                let range = NSRange(location: NSNotFound, length: 0)
+                if args[0] == "mark" {
+                    editor.setMarkedText(arg, selectedRange: NSRange(location: arg.utf16.count, length: 0),
+                                         replacementRange: range)
+                } else { editor.insertText(arg, replacementRange: range) }
+            }
+        case "copyHit":
+            pasteboard.clearContents()
+            (r.field.currentEditor() as? SearchEditor)?.copyHit(to: pasteboard)
+            result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "pinch":
+            let values = arg.split(separator: " ").compactMap { Double($0) }
+            md?.magnify(by: 0, phase: .began)
+            for value in values { md?.magnify(by: CGFloat(value), phase: .changed) }
+            md?.magnify(by: 0, phase: .ended)
+        case "keyboard":
+            let focus = r.window?.firstResponder
+            result["body"] = focus === md?.text || focus === pdf?.view
+            result["automatic"] = md?.text.automaticSelection
+            result["focus"] = (focus as? NSView)?.toolTip ?? String(describing: type(of: focus as Any))
+            if let editor = focus as? NSTextView, editor.isFieldEditor {
+                result["editor"] = editor === r.field.currentEditor() ? "find" : "page"
+                result["input"] = editor.string
+                result["marked"] = editor.hasMarkedText()
+                result["length"] = editor.selectedRange().length
+            }
+            var items: [String: Bool] = [:]
+            for item in NSApp.mainMenu?.items ?? [] where ["编辑", "显示"].contains(item.title) {
+                item.submenu?.update()
+                for entry in item.submenu?.items ?? [] where !entry.title.isEmpty {
+                    items[entry.title] = entry.isEnabled
+                }
+            }
+            result["menu"] = items
         case "escape":
             if let window = r.window, let key = NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

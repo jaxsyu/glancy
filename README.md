@@ -24,7 +24,10 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 在「排版」菜单调整所有 Markdown 窗口的正文字体、字号（12–32 pt）、行距和正文宽度上限（420–900 pt）。宽度可以选择预设或按 1 pt 微调。重启沿用上次设置。「恢复默认排版」恢复苹方 + SF Pro、16 pt、标准行距和 630 pt 上限，保留主题、阅读记录和 PDF 缩放。
 - 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
 - 在「Glancy」菜单取消勾选「记住阅读位置」会清空本地记录并停止保存。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
-- ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
+- ⇧⌘O 打开当前文档的目录或书签菜单。用方向键浏览，回车跳转。⌘L 聚焦 PDF 页码框，接受全角数字。Tab 或 ⇧Tab 切换控件，Esc 逐层退出。回到正文后，↑、↓ 按行滚动，Page Up 和 Page Down 按屏滚动。⌘W 关闭当前窗口。
+- ⌘F 查找或选中上次查询。⌘G、⇧⌘G 前后跳转，查找框内也可按回车、⇧回车。⌘C 优先复制焦点内的选区。查找框没有选区时复制当前有效命中的原文，保留大小写。组词时由输入法处理回车与 Esc。
+- 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
+- 表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
 - 点 Markdown 窗口左上角的目录或文内标题链接可跳到对应章节。相同锚点按顺序追加 `-1`、`-2`。点击同目录或子目录内的 Markdown、PDF 相对链接会打开独立窗口，已打开的文档会回到原窗口。目录外文件请用 ⌘O 主动选择。
 - 点击网页链接会显示实际网址，确认后交给默认浏览器。「文件 → 用其他应用打开…」可选择其他应用打开当前原件。
 - PDF 用页码框两侧的箭头翻页，或输入页码后回车。输入无效时提示范围并保留原位置。左上角目录列出内嵌书签，只能跳到本文件内的目标。无书签时按钮置灰，悬停可查看原因。
@@ -35,7 +38,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements` 和 `preferences` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements`、`preferences` 和 `keyboard` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -59,6 +62,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py elements
 /usr/bin/python3 -B Scripts/followup.py preferences
+/usr/bin/python3 -B Scripts/followup.py keyboard
 /usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 
@@ -85,6 +89,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `typography` 组复制[设计样本](docs/design/README.md)，测量 920 和 580 pt 可用阅读区中的正文列与前两段基线，另用独立 TextKit 2 视图测 360 pt。窗口最小宽度仍为 540 pt。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
 
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
+
+`keyboard` 组使用原生键盘事件、字段编辑器和独立剪贴板检查命令、焦点、组词、查找命中和临时缩放。捏合测试向 Markdown 阅读器输入分段增量。真实触控板、输入法候选窗及系统打开面板需另行实测。浅深色查找与选区对照保存在 `out/tests/keyboard/`。
 
 `preferences` 组用隔离的本地偏好键和设计样本副本验证字体、字号、行距与宽度的代表性组合。测量同一窗口切换外观前后的坐标、连续调整的锚点和长文重排耗时，检查双窗同步、临时字号、重开、重置、清除记录及主动滚离。正文、表格和代码的命中与选区对照保存在 `out/tests/preferences/`。
 

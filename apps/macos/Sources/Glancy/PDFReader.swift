@@ -72,7 +72,7 @@ enum PassivePDF {
     }
 }
 
-final class PassiveView: PDFView {
+final class PassiveView: PDFView, NSMenuItemValidation {
     weak var reader: PDFReader?
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -86,12 +86,21 @@ final class PassiveView: PDFView {
 
     override func perform(_ action: PDFAction) {}
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(copy(_:)) || (document?.allowsCopying == true && currentSelection != nil)
+    }
+
     override func copy(_ sender: Any?) {
         writePlainText(to: .general)
     }
 
     func writePlainText(to pasteboard: NSPasteboard) {
-        guard let document, document.allowsCopying, let selection = currentSelection,
+        guard let currentSelection else { return }
+        writePlainText(currentSelection, to: pasteboard)
+    }
+
+    func writePlainText(_ selection: PDFSelection, to pasteboard: NSPasteboard) {
+        guard let document, document.allowsCopying,
               selection.pages.first?.document === document else { return }
         guard let string = selection.string, PDFReader.TextLayer.classify(string) != .failed else {
             reader?.copyFailed?()
@@ -146,12 +155,14 @@ final class PDFReader {
     private final class Search: NSObject, PDFDocumentDelegate {
         weak var reader: PDFReader?
         let query: String
+        weak var preferredPage: PDFPage?
         var navigateToFirst: Bool
         var running = false
 
         init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
             self.reader = reader
+            preferredPage = reader.view.currentPage
             self.navigateToFirst = navigateToFirst
         }
 
@@ -163,14 +174,16 @@ final class PDFReader {
                   TextLayer.classify(text) != .failed else { return }
             reader.textLayer = .available
             reader.hits.append(instance)
-            if reader.hits.count == 1 {
-                if navigateToFirst {
-                    reader.step(1)
-                } else if reader.view.currentPage === instance.pages.first, reader.view.currentSelection == nil {
-                    // Restore an on-page highlight without moving the viewport.
-                    reader.current = 0
-                    reader.view.setCurrentSelection(instance, animate: false)
+            if navigateToFirst {
+                if instance.pages.first === preferredPage {
+                    reader.current = reader.hits.count - 1
+                    reader.navigate(to: instance.pages[0], selection: instance)
                 }
+            } else if reader.hits.count == 1, reader.view.currentPage === instance.pages.first,
+                      reader.view.currentSelection == nil {
+                // Restore an on-page highlight without moving the viewport.
+                reader.current = 0
+                reader.selectHit(instance)
             }
             reader.changed?()
         }
@@ -195,6 +208,7 @@ final class PDFReader {
                 reader.textLayer = layer
             }
             running = false
+            if navigateToFirst && !reader.hits.isEmpty { reader.step(1) }
             reader.changed?()
         }
     }
@@ -206,6 +220,21 @@ final class PDFReader {
     private(set) var current = -1
     private(set) var restoration = Restoration.exact
     private var search: Search?
+    private weak var automaticSelection: PDFSelection?
+
+    var currentHit: PDFSelection? {
+        guard hits.indices.contains(current), let document = view.document, document.allowsCopying,
+              hits[current].pages.first?.document === document else { return nil }
+        return hits[current]
+    }
+
+    private func selectHit(_ selection: PDFSelection) {
+        view.setCurrentSelection(selection, animate: false)
+        automaticSelection = view.currentSelection
+    }
+
+    func userMoved() { search?.navigateToFirst = false }
+
     private(set) var textLayer: TextLayer?
     var searching: Bool { search?.running == true }
     var query: String { search?.query ?? "" }
@@ -393,9 +422,11 @@ final class PDFReader {
 
     func zoom(inward: Bool) {
         guard let page = view.currentPage else { return }
+        let anchor = captureAnchor()
         adjustLayout(keeping: page) {
             zoomMode = .manual
             if inward { view.zoomIn(nil) } else { view.zoomOut(nil) }
+            if let anchor { _ = place(anchor, on: page) }
         }
     }
 
@@ -423,7 +454,9 @@ final class PDFReader {
     }
 
     func jump(input: String) -> Bool {
-        guard input.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(input) else { return false }
+        let digits = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? ""
+        guard digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits) else { return false }
         return jump(number)
     }
 
@@ -477,7 +510,7 @@ final class PDFReader {
         defer { adjusting = false }
         fit(page)
         if let selection {
-            view.setCurrentSelection(selection, animate: false)
+            selectHit(selection)
             view.go(to: selection)
         } else if let point, zoomMode != .page {
             position(page, at: point)
@@ -542,7 +575,8 @@ final class PDFReader {
         view.document?.cancelFindString()
         hits = []
         current = -1
-        view.clearSelection()
+        if let automaticSelection, view.currentSelection === automaticSelection { view.clearSelection() }
+        automaticSelection = nil
     }
 
     func unload() {
@@ -556,6 +590,7 @@ final class PDFReader {
     func find(_ string: String, navigateToFirst: Bool = true) {
         cancelSearch()
         if !string.isEmpty {
+            view.clearSelection()
             let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
             search = request
             if let document = view.document, document.allowsCopying, textLayer != .empty {

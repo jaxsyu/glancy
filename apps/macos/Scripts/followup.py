@@ -4,6 +4,7 @@ import base64
 from clean import result_dir
 from elements import elements
 from preferences import preferences
+from keyboard import keyboard
 import hashlib
 import os
 from pathlib import Path
@@ -1892,7 +1893,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,

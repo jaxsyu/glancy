@@ -1,7 +1,7 @@
 import AppKit
 
 extension AppDelegate {
-    // Temporary native commands. No panel or window zoom shortcuts here.
+    // Global settings are independent of the active reading window.
     enum LayoutChange: Equatable {
         case font(ReadingPreferences.Typeface)
         case size(Int)

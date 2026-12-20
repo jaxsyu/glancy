@@ -35,8 +35,14 @@ class LinkedText: NSTextView {
     }
 
     override func setSelectedRange(_ range: NSRange, affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
-        automaticSelection = false
         super.setSelectedRange(range, affinity: affinity, stillSelecting: flag)
+        selectionChanged()
+    }
+
+    // Keyboard extension can update the TextKit selection without calling
+    // setSelectedRange. Repaint the overlap even when no glyphs changed.
+    @objc private func selectionChanged() {
+        automaticSelection = false
         linkLines.updateFocus()
         markView?.needsDisplay = true
     }
@@ -48,6 +54,8 @@ class LinkedText: NSTextView {
     }
 
     func configureReadingText() {
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged),
+            name: NSTextView.didChangeSelectionNotification, object: self)
         configureSelection()
         linkTextAttributes = [.foregroundColor: MarkdownStyle.link, .underlineStyle: 0, .cursor: NSCursor.pointingHand]
     }
@@ -244,7 +252,26 @@ final class MarkdownReader {
 
     var settings: ReadingPreferences.Layout { text.style.settings }
     private var temporarySize: Int?
+    private var pinch: (base: CGFloat, remainder: CGFloat)?
     private var adjustment: (anchor: ReadingDocument.Anchor, origin: NSPoint, time: TimeInterval)?
+
+    // Magnification is incremental. Accumulate sub-point deltas for one
+    // gesture, and touch TextKit only after crossing a whole font-size step.
+    func magnify(by delta: CGFloat, phase: NSEvent.Phase) {
+        if phase.contains(.began) { pinch = nil }
+        defer {
+            if !phase.isDisjoint(with: [.ended, .cancelled]) { pinch = nil }
+        }
+        guard !phase.contains(.cancelled), delta.isFinite else { return }
+        // The same gesture must produce the same size regardless of event batching.
+        let base = pinch?.base ?? settings.bodySize
+        let bounds = ReadingPreferences.Layout.sizes
+        let amount = min(CGFloat(bounds.upperBound - settings.size),
+                         max(CGFloat(bounds.lowerBound - settings.size), (pinch?.remainder ?? 0) + delta * base))
+        let step = Int(amount)
+        pinch = (base, amount - CGFloat(step))
+        if step != 0 { adjustSize(by: step) }
+    }
 
     // Window zoom is an absolute size and never enters UserDefaults.
     func adjustSize(by step: Int?) {

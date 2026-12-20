@@ -3,9 +3,10 @@ import PDFKit
 import ReaderCore
 
 extension ReaderWindow {
-    @objc func showOutline(_ sender: NSButton) {
+    @objc func showOutline(_ sender: Any?) {
+        guard outlineButton.isEnabled else { return }
         let menu = outlineMenu()
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: outlineButton.bounds.maxY), in: outlineButton)
     }
 
     func outlineMenu() -> NSMenu {
@@ -59,6 +60,7 @@ extension ReaderWindow {
               let entries = markdown?.outline?.entries, entries.indices.contains(item.tag) else { return }
         session.cancelLink()
         session.history.userAction()
+        window?.makeFirstResponder(markdown?.text)
         markdown?.navigate(to: entries[item.tag])
     }
 

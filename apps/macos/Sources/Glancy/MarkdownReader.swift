@@ -7,11 +7,42 @@ extension NSMutableAttributedString {
     func addMarkdownLink(_ destination: String, in range: NSRange) {
         // Only an inert fragment reaches AppKit's link previews and contextual actions.
         addAttributes([.link: "#glancy-\(range.location)", destinationKey: destination,
-                       .foregroundColor: NSColor.linkColor], range: range)
+                       .foregroundColor: MarkdownStyle.link], range: range)
     }
 }
 
 class LinkedText: NSTextView {
+    lazy var linkLines = MarkdownLinkLines(self)
+    var marks: [NSRange] = []
+    var currentMark: NSRange?
+    var markView: MarkView?
+
+    override func mouseDown(with event: NSEvent) {
+        if !handleImageChoice(event) { super.mouseDown(with: event) }
+    }
+
+    override func draw(_ rect: NSRect) {
+        super.draw(rect)
+        syncHighlights()
+    }
+
+    override func setSelectedRange(_ range: NSRange, affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
+        super.setSelectedRange(range, affinity: affinity, stillSelecting: flag)
+        linkLines.updateFocus()
+        markView?.needsDisplay = true
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        (self as? ReadingText)?.drawMarkdownDecorations(in: rect)
+        linkLines.draw(in: rect)
+    }
+
+    func configureReadingText() {
+        configureSelection()
+        linkTextAttributes = [.foregroundColor: MarkdownStyle.link, .underlineStyle: 0, .cursor: NSCursor.pointingHand]
+    }
+
     override func clicked(onLink link: Any, at charIndex: Int) {
         guard let storage = textStorage, charIndex >= 0, charIndex < storage.length,
               let target = storage.attribute(destinationKey, at: charIndex, effectiveRange: nil) as? String,
@@ -27,8 +58,16 @@ class LinkedText: NSTextView {
 final class ReadingText: LinkedText {
     weak var reader: MarkdownReader?
     private var resizeAnchor: ReadingDocument.Anchor?
+    var lines: [Int: NSView] = [:]
+    var taskElements: [Int: NSAccessibilityElement] = [:]
+
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + accessibleTaskBoxes()
+    }
+
     var model: ReadingDocument? {
         didSet {
+            taskElements.removeAll()
             resizeAnchor = nil
             for block in embedded where !block.spans.isEmpty {
                 let value = textStorage?.attribute(.attachment, at: block.range.location, effectiveRange: nil)
@@ -160,6 +199,7 @@ final class MarkdownReader {
     private(set) var query = ""
     private(set) var hits: [ReadingDocument.Hit] = []
     private(set) var current = -1
+    private var highlights = MarkdownHighlights()
     private weak var highlighted: BlockAttachment?
     private let search = OperationQueue()
     private var generation = 0
@@ -175,6 +215,7 @@ final class MarkdownReader {
         text.isEditable = false
         text.isSelectable = true
         text.isRichText = true
+        text.configureReadingText()
         text.allowsUndo = false
         text.isVerticallyResizable = true
         text.isHorizontallyResizable = false
@@ -207,7 +248,9 @@ final class MarkdownReader {
     }
 
     private var topPosition: Int {
-        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: max(text.textContainerOrigin.y + 1, text.visibleRect.minY + 8))
+        // Use the same top inset as first display. After a prefix is inserted,
+        // the preserved inset can now contain the preceding paragraph's gap.
+        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: text.visibleRect.minY + text.textContainerOrigin.y + 1)
         return text.characterIndexForInsertion(at: p)
     }
 
@@ -372,10 +415,7 @@ final class MarkdownReader {
         // The outer clip may already be narrower than the old lines. Only the
         // block's own horizontal scroll position can indicate a manual pan.
         if let highlighted {
-            guard text.selectedRange().length == 0, let content = highlighted.content,
-                  let clip = content.enclosingScrollView?.contentView,
-                  let rect = highlighted.matchRect, clip.bounds.intersects(rect) else { return false }
-            return rect.maxY > content.visibleRect.minY && rect.minY < content.visibleRect.maxY
+            return text.selectedRange().length == 0 && highlighted.isMatchVisible
         }
         guard let range = selectedHitRange, text.selectedRange() == range,
               let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
@@ -396,7 +436,18 @@ final class MarkdownReader {
                 text.scrollToVisible(text.convert(rect, from: content).insetBy(dx: 0, dy: -2))
             }
         } else if let range = selectedHitRange {
-            text.scrollRangeToVisible(range)
+            revealBodyMatch(range)
+        }
+    }
+
+    private func revealBodyMatch(_ range: NSRange) {
+        let previous = text.visibleRect
+        text.scrollRangeToVisible(range)
+        // AppKit can scroll cached glyphs without advancing the viewport range
+        // used by decorations, accessibility and search overlays.
+        if previous != text.visibleRect {
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            text.setNeedsDisplay(text.visibleRect)
         }
     }
 
@@ -412,6 +463,22 @@ final class MarkdownReader {
         return moved
     }
 
+    private func updateHighlights(previous: Int? = nil) {
+        guard let blocks = text.model?.blocks else { return }
+        let active = hits.indices.contains(current) ? hits[current] : nil
+        text.setHighlights(highlights.body, current: selectedHitRange)
+        func update(_ index: Int) {
+            guard let marks = highlights.embedded[index] else { return }
+            attachment(blocks[index])?.setHighlights(marks, current: index == active?.block ? active?.local : nil)
+        }
+        if let previous {
+            if hits.indices.contains(previous) { update(hits[previous].block) }
+            if let active { update(active.block) }
+        } else {
+            highlights.embedded.keys.forEach(update)
+        }
+    }
+
     private func cancelSearch() {
         generation += 1
         search.cancelAllOperations()
@@ -419,6 +486,11 @@ final class MarkdownReader {
         if text.selectedRange() == selectedHitRange {
             text.setSelectedRange(NSRange(location: 0, length: 0))
         }
+        text.setHighlights([], current: nil)
+        if let blocks = text.model?.blocks {
+            for index in highlights.embedded.keys { attachment(blocks[index])?.setHighlights([], current: nil) }
+        }
+        highlights = MarkdownHighlights()
         hits = []
         current = -1
         highlighted?.setMatch(nil)
@@ -442,6 +514,7 @@ final class MarkdownReader {
         operation.addExecutionBlock { [weak self, weak operation, query] in
             let hits = model.matches(query) { operation?.isCancelled != false }
             guard operation?.isCancelled == false else { return }
+            let marks = MarkdownHighlights(matches: hits, in: model.blocks)
             let index: Int?
             switch target {
             case .first: index = hits.indices.first
@@ -452,7 +525,8 @@ final class MarkdownReader {
                 guard let self, self.generation == request, let target = self.pending else { return }
                 self.pending = nil
                 self.hits = hits
-                defer { self.changed?() }
+                self.highlights = marks
+                defer { self.updateHighlights(); self.changed?() }
                 guard let index else { return }
                 self.current = index
                 guard self.text.selectedRange() == selection else { return }
@@ -479,6 +553,7 @@ final class MarkdownReader {
         guard let model = text.model, !hits.isEmpty else { return }
         highlighted?.setMatch(nil)
         highlighted = nil
+        let previous = current
         if current < 0 {
             let start = topPosition
             let next = hits.firstIndex { hit in
@@ -490,6 +565,7 @@ final class MarkdownReader {
             current = (current + direction + hits.count) % hits.count
         }
         highlight(scroll: true)
+        updateHighlights(previous: previous)
     }
 
     private func highlight(scroll: Bool, restoring offset: CGFloat? = nil) {
@@ -504,7 +580,7 @@ final class MarkdownReader {
             revealMatch()
         } else if let range = selectedHitRange {
             text.setSelectedRange(range)
-            if scroll { text.scrollRangeToVisible(range) }
+            if scroll { revealBodyMatch(range) }
         }
     }
 }

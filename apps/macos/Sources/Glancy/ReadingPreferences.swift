@@ -2,6 +2,8 @@ import AppKit
 
 enum ReadingPreferences {
     static let bodySize: CGFloat = 16
+    static let lineHeight = bodySize * 1.7
+    static let paragraphGap = bodySize * 0.8
     static let maximumColumnWidth: CGFloat = 630
 
     enum Theme: String {

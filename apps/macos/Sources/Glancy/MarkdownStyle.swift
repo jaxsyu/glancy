@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import ReaderCore
 
 enum MarkdownStyle {
@@ -9,7 +10,7 @@ enum MarkdownStyle {
         return min(ReadingPreferences.maximumColumnWidth, max(0, available - 2 * margin))
     }
 
-    private static func rgb(_ value: Int) -> NSColor {
+    static func rgb(_ value: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
                 blue: CGFloat(value & 255) / 255, alpha: 1)
     }
@@ -17,7 +18,7 @@ enum MarkdownStyle {
     static let paper = NSColor(name: nil) { appearance in
         rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0x202123 : 0xFFFFFF)
     }
-    private static let ink = NSColor(name: nil) { appearance in
+    static let ink = NSColor(name: nil) { appearance in
         switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
                                            .accessibilityHighContrastDarkAqua]) ?? .aqua {
         case .accessibilityHighContrastAqua: return rgb(0x101114)
@@ -53,135 +54,209 @@ enum MarkdownStyle {
         var targets: [String: [Target]] = [:]
         var loaded: [String: Result<NSImage, ImageFailure>] = [:]
         lazy var directory = DocumentDirectory(file)
-        func image(_ source: ImageSource, at target: Target) -> Result<NSImage, ImageFailure> {
+        func image(_ source: ImageSource, alt: String, at target: Target) -> Illustration {
+            func item(_ result: Result<NSImage, ImageFailure>, access: Illustration.Access? = nil) -> Illustration {
+                Illustration(result, alt: alt, inTable: target.cell != nil, access: access)
+            }
             let path: String
             switch source {
-            case .remote: return .failure(.remote)
-            case .unsupported: return .failure(.unsupported)
-            case .invalid: return .failure(.invalid)
+            case .remote: return item(.failure(.remote))
+            case .unsupported: return item(.failure(.unsupported))
+            case .invalid: return item(.failure(.invalid))
             case .local(let relative):
                 do { path = try directory.resolve(relative) }
-                catch { return .failure(error as? ImageFailure ?? .unreadable) }
+                catch { return item(.failure(error as? ImageFailure ?? .unreadable)) }
             }
             let grant = grants[path]
             guard directory.contains(path) || grant != nil else {
                 targets[path, default: []].append(target)
-                return .failure(.unauthorized)
+                return item(.failure(.unauthorized), access: .outside)
             }
             let result = loaded[path] ?? Result { try ImageGrant.read(path, previous: grant).1 }
                 .mapError { $0 as? ImageFailure ?? .unreadable }
             loaded[path] = result
-            if case .failure(.unauthorized) = result { targets[path, default: []].append(target) }
-            return result
+            if case .failure(.unauthorized) = result {
+                targets[path, default: []].append(target)
+                return item(result, access: directory.contains(path) ? .denied : .outside)
+            }
+            return item(result)
         }
 
         var inlineImages: [Int: Illustration] = [:]
         let output = NSMutableAttributedString()
-        let body = attributes(for: .paragraph)
-        for block in document.blocks {
+        // Most long documents reuse the same unstyled paragraph attributes.
+        let body = attributes(for: .paragraph, gap: ReadingPreferences.paragraphGap)
+        for (index, block) in document.blocks.enumerated() {
             if task.isCancelled { throw CancellationError() }
+            let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
+            let attrs = block.kind == .paragraph && gap == ReadingPreferences.paragraphGap
+                ? body : attributes(for: block.kind, gap: gap, rule: block.isRule)
             if block.embedded {
                 var images: [Int: Illustration] = [:]
                 for (range, style) in block.spans {
                     guard case let .image(source, alt) = style else { continue }
                     if task.isCancelled { throw CancellationError() }
                     let target = Target(offset: block.range.location, cell: range.location)
-                    images[range.location] = Illustration(image(source, at: target), alt: alt)
+                    images[range.location] = image(source, alt: alt, at: target)
                 }
-                output.append(NSAttributedString(attachment: BlockAttachment(block, images: images)))
-                output.append(NSAttributedString(string: "\n", attributes: body))
+                let line = NSMutableAttributedString(string: "\u{fffc}\n", attributes: attrs)
+                line.addAttribute(.attachment, value: BlockAttachment(block, images: images),
+                                  range: NSRange(location: 0, length: 1))
+                output.append(line)
                 continue
             }
-            let attrs = block.kind == .paragraph ? body : attributes(for: block.kind)
             let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
             for (range, style) in block.spans {
                 switch style {
                 case .strikethrough:
-                    line.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-                case .listMarker:
-                    if let style = (attrs[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
-                        style.headIndent += ceil(line.attributedSubstring(from: range).size().width)
-                        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+                    line.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                                        .foregroundColor: secondary], range: range)
+                case .listMarker: break
+                case .bold:
+                    let size = (attrs[.font] as? NSFont)?.pointSize ?? ReadingPreferences.bodySize
+                    line.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: .semibold),
+                                        .foregroundColor: heading], range: range)
+                case .emphasis:
+                    line.enumerateAttribute(.font, in: range) { value, run, _ in
+                        guard let font = value as? NSFont else { return }
+                        let descriptor = font.fontDescriptor
+                        let traits = descriptor.symbolicTraits.union(.italic)
+                        if let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
+                           italic.fontDescriptor.symbolicTraits.contains(.italic) {
+                            line.addAttribute(.font, value: italic, range: run)
+                        } else {
+                            line.addAttribute(.obliqueness, value: 0.18, range: run)
+                        }
                     }
-                case .bold: line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: ReadingPreferences.bodySize), range: range)
-                case .emphasis: line.addAttribute(.obliqueness, value: 0.18, range: range)
-                case .mono: line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), range: range)
+                case .mono:
+                    line.addAttribute(.font, value: inlineFont, range: range)
+                    // Pad the run without adding characters to the reading order.
+                    if range.location > 0 {
+                        let previous = (line.string as NSString).rangeOfComposedCharacterSequence(at: range.location - 1)
+                        line.addAttribute(.kern, value: 5, range: previous)
+                    }
+                    if range.length > 0 {
+                        let last = (line.string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(range) - 1)
+                        line.addAttribute(.kern, value: 5, range: last)
+                    }
                 case let .link(target): line.addMarkdownLink(target, in: range)
                 case let .image(source, alt):
                     if task.isCancelled { throw CancellationError() }
                     let offset = block.range.location + range.location
-                    let result = image(source, at: Target(offset: offset, cell: nil))
-                    let item = Illustration(result, alt: alt)
+                    let item = image(source, alt: alt, at: Target(offset: offset, cell: nil))
                     inlineImages[offset] = item
                     line.addAttribute(.attachment, value: item.attachment, range: range)
                     line.addAttribute(.toolTip, value: item.label, range: range)
                 }
+            }
+            if let marker = block.list, case let (range, .listMarker)? = block.spans.first {
+                format(marker, in: line, range: range)
             }
             output.append(line)
         }
         return Content(text: output, inlineImages: inlineImages, targets: targets)
     }
 
-    private static func attributes(for kind: Block.Kind) -> Attributes {
+    static let inlineFont = NSFont.monospacedSystemFont(ofSize: 0.89 * ReadingPreferences.bodySize, weight: .regular)
+    private static let levels: [(scale: CGFloat, before: CGFloat, after: CGFloat)] = [
+        (30, 0, 14), (24, 32, 11), (20, 24, 8), (18, 22, 7), (17, 20, 6), (16, 18, 5)
+    ]
+
+    // Charge the whole shared margin to the preceding paragraph, including attachments.
+    private static func spacing(_ current: Block, _ next: Block) -> CGFloat {
+        if current.isRule || next.isRule {
+            if case .heading(let level) = next.kind { return max(24, levels[level - 1].before) }
+            return 24
+        }
+        if let old = current.list, let new = next.list {
+            if new.depth > old.depth { return 4 }
+            return new.depth == 0 ? 5 : 2
+        }
+        if current.kind == .quote && next.kind == .quote { return ReadingPreferences.paragraphGap }
+        let after: CGFloat
+        switch current.kind {
+        case .heading(let level): after = levels[level - 1].after
+        case .table: after = 22
+        case .quote: after = 18
+        case .paragraph where next.kind == .heading(1): after = ReadingPreferences.paragraphGap
+        default: after = 0
+        }
+        let before: CGFloat
+        switch next.kind {
+        case .heading(let level): before = levels[level - 1].before
+        case .quote: before = 18
+        case .table: before = 15
+        case .code: before = 16
+        case .paragraph:
+            if next.list != nil { before = 0.64 * ReadingPreferences.bodySize }
+            else if !next.spans.isEmpty && next.text == "\u{fffc}" { before = 17 }
+            else { before = after == 0 ? ReadingPreferences.paragraphGap : 0 }
+        }
+        return max(before, after)
+    }
+
+    private static func attributes(for kind: Block.Kind, gap: CGFloat, rule: Bool = false) -> Attributes {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
-        style.paragraphSpacing = 10
-        var font = NSFont.systemFont(ofSize: ReadingPreferences.bodySize)
-        var color = NSColor.labelColor
+        style.alignment = .left
+        style.paragraphSpacing = gap
+        if rule {
+            style.maximumLineHeight = 1
+            return [.font: NSFont.systemFont(ofSize: 1), .foregroundColor: NSColor.clear, .paragraphStyle: style]
+        }
+        var font = bodyFont
+        var color = ink
         switch kind {
         case .paragraph:
-            font = bodyFont
-            color = ink
-            style.alignment = .left
-            style.lineSpacing = 0
-            // A minimum leaves room for taller fallback glyphs and attachments.
-            style.minimumLineHeight = ReadingPreferences.bodySize * 1.7
-            style.paragraphSpacing = ReadingPreferences.bodySize * 0.8
+            style.minimumLineHeight = ReadingPreferences.lineHeight
         case let .heading(level):
-            font = .systemFont(ofSize: [28, 23, 20, 18, 17, 16][level - 1], weight: .semibold)
-            style.paragraphSpacingBefore = 10
+            let size = ReadingPreferences.bodySize * levels[level - 1].scale / 17
+            font = .systemFont(ofSize: size, weight: level == 1 ? .bold : .semibold)
+            style.minimumLineHeight = size * (level == 1 ? 1.28 : 1.38)
+            color = level == 6 ? secondary : heading
         case .quote:
-            style.firstLineHeadIndent = 20
-            style.headIndent = 20
-            color = .secondaryLabelColor
-        default: break
+            style.minimumLineHeight = ReadingPreferences.lineHeight
+            style.firstLineHeadIndent = 19
+            style.headIndent = 19
+            color = secondary
+        case .table, .code: font = .systemFont(ofSize: 1)
         }
-        return [.font: font, .foregroundColor: color, .paragraphStyle: style]
-    }
-}
-
-// Keep a single UTF-16 unit for every state, including errors. The full alt
-// text remains available to copy and via the tooltip even on narrow lines.
-final class Illustration {
-    // TextKit may retain old viewport fragments until another AppKit event.
-    // Keep image ownership with the displayed version, not the layout cache.
-    let attachment = NSTextAttachment()
-    deinit { attachment.image = nil }
-
-    let alt: String
-    let failure: ImageFailure?
-    var label: String {
-        let title = alt.isEmpty ? "图片" : alt
-        return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? title
+        var attrs: Attributes = [.font: font, .foregroundColor: color, .paragraphStyle: style]
+        if kind == .heading(1) { attrs[.kern] = -0.015 * font.pointSize }
+        return attrs
     }
 
-    init(_ result: Result<NSImage, ImageFailure>, alt: String) {
-        self.alt = alt
-        if case let .failure(reason) = result { failure = reason } else { failure = nil }
-        switch result {
-        case let .success(bitmap):
-            attachment.image = bitmap
-            attachment.bounds = NSRect(origin: .zero, size: bitmap.size)
-        case .failure:
-            let text = NSAttributedString(string: label, attributes: [
-                .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor
-            ])
-            let size = NSSize(width: min(380, ceil(text.size().width)), height: 21)
-            attachment.image = NSImage(size: size, flipped: false) { rect in
-                text.draw(with: rect, options: [.truncatesLastVisibleLine])
-                return true
+    private static func format(_ item: Block.ListMarker, in line: NSMutableAttributedString, range: NSRange) {
+        guard let original = line.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+              let style = original.mutableCopy() as? NSMutableParagraphStyle else { return }
+        let size = ReadingPreferences.bodySize
+        // Keep the source prefix for copy and accessibility. Only its advance changes.
+        let blank = NSFont.systemFont(ofSize: 1)
+        line.addAttributes([.font: blank, .foregroundColor: NSColor.clear], range: range)
+        let task = item.checked != nil
+        let start = min(item.depth * 4, range.length)
+        let length = range.length - start - (task ? 3 : 0)
+        let indent = original.headIndent + size * 1.5 * CGFloat(item.depth)
+        let taskWidth = task ? size * 1.65 : 0
+        var markerWidth = task && !item.ordered ? 0 : size * 1.7
+        if length > 0 && (item.ordered || (!task && item.depth == 0)) {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
+            if !item.continuation {
+                line.addAttributes([.font: font, .foregroundColor: secondary],
+                                   range: NSRange(location: start, length: length))
+                if item.ordered && task {
+                    // Leave room for the checkbox between the number and the text.
+                    line.addAttribute(.kern, value: taskWidth, range: NSRange(location: start + length - 1, length: 1))
+                }
             }
-            attachment.bounds = NSRect(origin: .zero, size: size)
+            if item.ordered {
+                let number = String(repeating: "0", count: max(1, length - 2)) + ". "
+                markerWidth = max(markerWidth, (number as NSString).size(withAttributes: [.font: font]).width)
+            }
         }
+        let prefix = CTLineCreateWithAttributedString(line.attributedSubstring(from: range))
+        let width = CGFloat(CTLineGetTypographicBounds(prefix, nil, nil, nil))
+        style.headIndent = indent + markerWidth + taskWidth
+        style.firstLineHeadIndent = max(0, style.headIndent - width)
+        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
     }
 }

@@ -352,9 +352,10 @@ final class Probe {
                 }
                 result["dropTarget"] = view === root
             }
-        case "heading", "holdHeading", "outline":
+        case "heading", "lastHeading", "holdHeading", "outline":
             let menu = r.outlineMenu()
-            let index = menu.indexOfItem(withTitle: arg)
+            let index = args[0] == "lastHeading" ? menu.items.lastIndex { $0.title == arg } ?? -1
+                : menu.indexOfItem(withTitle: arg)
             if args[0] == "outline" {
                 result["titles"] = menu.items.map(\.title)
                 result["levels"] = menu.items.map(\.indentationLevel)
@@ -559,6 +560,26 @@ final class Probe {
                 }
             }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "codeCopy", "codeStatus":
+            if let md, let block = md.text.model?.blocks.first(where: { $0.kind == .code && $0.text.contains(arg) }),
+               let item = md.attachment(block) {
+                if args[0] == "codeCopy" {
+                    result["copied"] = item.copyCode(to: pasteboard)
+                    result["copy"] = pasteboard.string(forType: .string)
+                }
+                result["button"] = item.copyTitle
+                result["language"] = block.language
+            }
+        case "pinThresholds":
+            let cases: [(CGFloat, CGFloat, CGFloat)] = [(160, 481, 480), (160, 482, 480),
+                                                        (159, 482, 479), (161, 482, 480)]
+            result["pinned"] = cases.map { TableLayout.pinnedWidth(first: $0.0, total: $0.1, viewport: $0.2) }
+        case "tasks":
+            if let text = md?.text {
+                let boxes = text.accessibleTaskBoxes()
+                result["labels"] = boxes.compactMap { $0.accessibilityLabel() }
+                result["enabled"] = boxes.contains { $0.isAccessibilityEnabled() }
+            }
         case "copySelection":
             pasteboard.clearContents()
             pasteboard.setString("unchanged", forType: .string)
@@ -583,7 +604,14 @@ final class Probe {
             }
             result["tracked"] = closedObjects.count
         case "cards":
-            if let window = r.window, let image = capture(window) { result["rows"] = visibleCards(image) }
+            if let window = r.window, let image = capture(window) {
+                let rows = visibleCards(image)
+                result["rows"] = rows
+                if let expected = Int(arg), rows != expected {
+                    // Keep the exact failing frame. A second capture can already look different.
+                    save(image, name: "cards-\(seq)-\(rows)")
+                }
+            }
         case "chooseFixture":
             let selected = arg == "wrong" ? "wrong.png" : "outside.png"
             r.session.chooseImage { complete in
@@ -662,9 +690,32 @@ final class Probe {
                     result["offset"] = target.visibleRect.minX
                     let rect = target.firstRect(forCharacterRange: range, actualRange: nil)
                     if let window = r.window {
-                        let local = target.convert(window.convertFromScreen(rect), from: nil)
-                        result["visible"] = !local.isEmpty && target.visibleRect.intersects(local)
-                        result["fullyVisible"] = !local.isEmpty && target.visibleRect.contains(local)
+                        var local = target.convert(window.convertFromScreen(rect), from: nil)
+                        var viewport = target.visibleRect
+                        if let item = md.attachment(block) {
+                            let width = item.pinnedWidth
+                            result["pinned"] = width
+                            // firstRect returns zero when the original cell is offscreen.
+                            // Measure the separately drawn pinned segment in the clip.
+                            if width > 0, let layout = target.textLayoutManager,
+                               let span = layout.textSelections.first?.textRanges.first {
+                                layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) {
+                                    _, frame, _, _ in
+                                    let origin = target.textContainerOrigin
+                                    if frame.maxX + origin.x <= width {
+                                        local = frame.offsetBy(dx: origin.x, dy: origin.y)
+                                    }
+                                    return false
+                                }
+                            }
+                            if local.maxX <= width {
+                                local.origin.x += viewport.minX
+                            } else {
+                                viewport = viewport.divided(atDistance: width, from: .minXEdge).remainder
+                            }
+                        }
+                        result["visible"] = !local.isEmpty && viewport.intersects(local)
+                        result["fullyVisible"] = !local.isEmpty && viewport.contains(local)
                     }
                 }
             }

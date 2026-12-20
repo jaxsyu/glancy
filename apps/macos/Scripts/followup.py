@@ -2,6 +2,7 @@
 import argparse
 import base64
 from clean import result_dir
+from elements import elements
 import hashlib
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from history import history, history_startup, rows
 from followup_fixtures import create, create_text_pdfs, sizes
 
 
-def typography(d):
+def typography(d, *, blocks=False):
     samples = ROOT.parents[1] / "docs/design/samples"
     shutil.copytree(samples, d.data, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
     key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
@@ -51,6 +52,8 @@ def typography(d):
         snapshot.rename(d.output / f"{label}-{d.state(name)['viewport']}-1.png")
 
     try:
+        if blocks:
+            return elements(d, resize, capture)
         for name in (notes, plan):
             d.launch(name, cold=name == notes, foreground=True)
             resize(name, 920)
@@ -124,6 +127,7 @@ def theme(d):
 
     def matches(name, title):
         state = d.send("theme", name)
+        d.record("appearance", expected=title, state=state)
         return (state["checked"] == [title] and state["system"] == (title == "跟随系统")
                 and state["dark"] == (system_dark if title == "跟随系统" else title == "深色"))
 
@@ -154,9 +158,10 @@ def theme(d):
             switch(title)
             current, report = d.state(), d.state(PDF)
             common = ("window", "version", "attempts", "count", "hits", "selection", "focused")
+            painted = d.send("cards", MD, 1)["rows"]
             d.check("table hit and image " + title, all(current[k] == md[k] for k in
-                    common + ("index", "topBlock", "offset", "visible")) and d.send("cards")["rows"] == 1,
-                    state=current)
+                    common + ("index", "topBlock", "offset", "visible")) and painted == 1,
+                    state=current, rows=painted)
             d.check("PDF continuity " + title, matches(PDF, title) and all(report[k] == pdf[k] for k in
                     common + ("page", "pageRect", "zoomMode", "zoom", "matchVisible")), state=report)
 
@@ -648,7 +653,7 @@ def html_images(d):
             and all(word in x for word, x in zip(["未授权", "缺失", "远程"], first["imageReasons"][3:])),
             state=first)
     time.sleep(.15)
-    d.check("painted HTML cards", d.send("cards")["rows"] == 3)
+    d.check("painted HTML cards", d.send("cards", MD, 3)["rows"] == 3)
     copied = d.send("copy", MD, "Field notes~待办")["copy"]
     d.check("HTML copy and read-only tasks", copied == "Field notes · HTML 图片\n独立色卡\n内联🙂子目录正文\n"
             "颜色\t内容\n表内\t旧值末列\n越界\t外部\n☑  完成\n    ☐  待办", copied=copied)
@@ -685,7 +690,10 @@ def images(d):
     (d.data / "tiny.webp").write_bytes(base64.b64decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA"))
     info(["/usr/bin/sips", "-s", "format", "jpeg", str(card), "--out", str(d.data / "card.jpg")])
     path = d.data / MD
+    # Keep the JPEG above the 84 pt failure cards so all 4 / 7 swatches fit in one frame.
     source = """# Field notes · 图片与正文
+
+![小图](tiny.webp) ![照片](card.jpg)
 
 同目录 ![图一](sample.png)
 
@@ -704,22 +712,20 @@ def images(d):
 
 ![格式](file.svg) ![循环](cycle.png) ![路径](/tmp/sample.png)
 
-![小图](tiny.webp) ![照片](card.jpg)
-
 ![拒读](denied.png) ![目录](folder.png)
 
 """ + "读者仍能查看正文。\n\n" * 60
     path.write_text(source)
     d.launch(MD, True)
     first = d.state()
-    expected = [True] * 3 + [False] * 9 + [True] * 2 + [False] * 2
+    expected = [True] * 5 + [False] * 11
     reasons = first["imageReasons"]
     d.check("automatic and denied images", first["picture"] == expected and not first["sheet"]
-            and all("未授权" in x for x in reasons[3:6]) and "未授权" in reasons[14] and "普通文件" in reasons[15]
-            and all(word in x for word, x in zip(["缺失", "解码", "远程", "格式", "循环", "路径"], reasons[6:12])),
+            and all("未授权" in x for x in reasons[5:8]) and "未授权" in reasons[14] and "普通文件" in reasons[15]
+            and all(word in x for word, x in zip(["缺失", "解码", "远程", "格式", "循环", "路径"], reasons[8:14])),
             state=first)
     time.sleep(.15)
-    rows = d.send("cards")["rows"]
+    rows = d.send("cards", MD, 4)["rows"]
     d.check("painted inline and table cards", rows == 4, rows=rows)
     copied = d.send("copy", MD, "同目录~重复 ")["copy"]
     d.check("copy alt across table", copied == "同目录 图一\n子目录 图二\n观测\t说明\n图三\t色卡\n外部\t目录外\n正文 父级\n重复 越界",
@@ -735,11 +741,11 @@ def images(d):
     d.send("release")
     d.check("stale grant discarded", d.state()["picture"] == first["picture"])
     d.send("chooseFixture")
-    granted = d.state(condition=lambda s: s["picture"][3])
-    expected[3:6] = [True] * 3
+    granted = d.state(condition=lambda s: s["picture"][5])
+    expected[5:8] = [True] * 3
     d.check("grant repeated references", granted["picture"] == expected, state=granted)
     time.sleep(.15)
-    rows = d.send("cards")["rows"]
+    rows = d.send("cards", MD, 7)["rows"]
     d.check("painted after grant", rows == 7, rows=rows)
     path.write_text(source)
     d.wait("updated")
@@ -1885,7 +1891,8 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"typography": typography, "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"elements": lambda d: typography(d, blocks=True), "typography": typography,
+              "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)

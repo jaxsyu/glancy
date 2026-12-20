@@ -5,23 +5,39 @@ import ReaderCore
 final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
     let block: Block
-    private var height: CGFloat
     private(set) var images: [Int: Illustration]
-    private(set) weak var content: NSTextView?
+    private(set) var metrics: BlockLayout
+    private(set) weak var content: LinkedText?
     private var match: NSRange?
     private var savedOffset: CGFloat?
+    private var savedSelection: NSRange?
+    private var highlights: [NSRange] = []
+    private var current: NSRange?
+
+    private var scroll: HorizontalScroll? { content?.enclosingScrollView as? HorizontalScroll }
+    var pinnedWidth: CGFloat { scroll?.pinnedWidth ?? 0 }
+    var copyTitle: String? { scroll?.button?.title }
 
     var manualOffset: CGFloat? {
-        guard let clip = content?.enclosingScrollView?.contentView else { return savedOffset }
+        guard let clip = scroll?.contentView else { return savedOffset }
         return match == nil || followsMatch(in: clip.bounds) ? nil : clip.bounds.minX
+    }
+
+    func setHighlights(_ ranges: [NSRange], current: NSRange?) {
+        highlights = ranges
+        self.current = current
+        content?.setHighlights(ranges, current: current)
+        scroll?.edges.needsDisplay = true
     }
 
     func setMatch(_ range: NSRange?, restoring offset: CGFloat? = nil) {
         let previous = match
         match = range
-        savedOffset = offset
-        if range != nil { selectMatch() }
-        else if content?.selectedRange() == previous {
+        if range != nil {
+            savedSelection = nil
+            savedOffset = offset
+            selectMatch()
+        } else if content?.selectedRange() == previous {
             content?.setSelectedRange(.init(location: 0, length: 0))
         }
     }
@@ -29,106 +45,77 @@ final class BlockAttachment: NSTextAttachment {
     init(_ block: Block, images: [Int: Illustration]) {
         self.images = images
         self.block = block
-        let rows = block.text.split(separator: "\n", omittingEmptySubsequences: false).count
-        height = 22 + CGFloat(max(1, rows)) * 22
+        metrics = BlockLayout(block, images: images)
         super.init(data: nil, ofType: Self.type)
-        if !images.isEmpty { height = ceil(styledText().size().height) + 22 }
         // ReadingText explicitly mounts a single provider per visible fragment.
         allowsTextAttachmentView = false
         image = NSImage(size: NSSize(width: 1, height: 1))
     }
 
-    private func styledText() -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 22
-        if images.isEmpty { paragraph.maximumLineHeight = 22 }
-        let font: NSFont = block.kind == .table ? .systemFont(ofSize: 14) : .monospacedSystemFont(ofSize: 13, weight: .regular)
-        let text = NSMutableAttributedString(string: block.text, attributes: [
-            .font: font, .foregroundColor: NSColor.labelColor
-        ])
-        for (offset, image) in images {
-            text.addAttributes([.attachment: image.attachment, .toolTip: image.label], range: NSRange(location: offset, length: 1))
-        }
-        if block.kind == .table {
-            for (range, style) in block.spans {
-                if case let .link(target) = style {
-                    text.addMarkdownLink(target, in: range)
-                } else if case .strikethrough = style {
-                    text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-                }
-            }
-            let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
-            text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 14), range: header)
-            var offset = 0
-            var widths: [CGFloat] = []
-            for row in block.text.components(separatedBy: "\n") {
-                for (i, value) in row.components(separatedBy: "\t").enumerated() {
-                    if i == widths.count { widths.append(0) }
-                    let range = NSRange(location: offset, length: value.utf16.count)
-                    widths[i] = max(widths[i], ceil(text.attributedSubstring(from: range).size().width) + 36)
-                    offset = NSMaxRange(range) + 1
-                }
-            }
-            var x: CGFloat = 0
-            paragraph.tabStops = widths.map { width in
-                x += width
-                return NSTextTab(textAlignment: .left, location: x)
-            }
-        } else {
-            paragraph.tabStops = []
-            paragraph.defaultTabInterval = 32
-        }
-        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
-        return text
-    }
-
-    func populate(_ inner: NSTextView) {
-        let text = styledText()
-        let size = text.size()
-        inner.frame = NSRect(x: 0, y: 0, width: ceil(size.width) + 46, height: ceil(size.height) + 20)
-        inner.textStorage?.setAttributedString(text)
-    }
+    required init?(coder: NSCoder) { nil }
 
     func releaseImages() { images.removeAll() }
 
     func replaceImage(at offset: Int, with result: Result<NSImage, ImageFailure>) {
         guard let old = images[offset] else { return }
-        images[offset] = Illustration(result, alt: old.alt)
-        if let content {
-            let selection = content.selectedRange()
-            populate(content)
-            content.setSelectedRange(selection)
-            height = content.frame.height + 2
-        } else {
-            height = ceil(styledText().size().height) + 22
+        let pan = manualOffset
+        images[offset] = Illustration(result, alt: old.alt, inTable: true)
+        metrics = BlockLayout(block, images: images)
+        if let scroll, let inner = content as? BlockText {
+            let selection = inner.selectedRange()
+            inner.populate(self, width: scroll.frame.width)
+            inner.setSelectedRange(selection)
+            inner.setHighlights(highlights, current: current)
+            if match != nil { position(in: scroll, restoring: pan) }
+            scroll.edges.needsDisplay = true
         }
     }
-
-    required init?(coder: NSCoder) { nil }
 
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
                                    location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
-        CGRect(x: 0, y: 0, width: max(40, line.width - 2), height: height)
+        CGRect(x: 0, y: 0, width: max(40, line.width), height: metrics.height)
     }
 
     func mount(in scroll: NSScrollView) {
-        content = scroll.documentView as? NSTextView
-        if match != nil { selectMatch() }
+        guard let inner = scroll.documentView as? BlockText else { return }
+        content = inner
+        inner.populate(self, width: scroll.frame.width)
+        inner.setHighlights(highlights, current: current)
+        if let savedSelection { inner.setSelectedRange(savedSelection) }
+        if match != nil && savedSelection == nil { selectMatch() }
+        else if let savedOffset { position(in: scroll, restoring: savedOffset) }
     }
 
     func unmount() {
-        savedOffset = manualOffset
+        let selection = content?.selectedRange()
+        savedSelection = selection == match ? nil : selection
+        savedOffset = match == nil ? scroll?.contentView.bounds.minX : manualOffset
         content = nil
     }
 
+    @discardableResult
+    func copyCode(to pasteboard: NSPasteboard) -> Bool {
+        guard block.kind == .code else { return false }
+        pasteboard.clearContents()
+        let copied = pasteboard.setString(block.text, forType: .string)
+        if !copied, let content {
+            content.window?.makeFirstResponder(content)
+            content.selectAll(nil)
+        }
+        scroll?.showFeedback(copied)
+        return copied
+    }
+
     private func selectMatch() {
-        guard let content, let match, let scroll = content.enclosingScrollView else { return }
+        guard let content, let match, let scroll else { return }
         content.setSelectedRange(match)
         position(in: scroll, restoring: savedOffset)
     }
 
-    var matchRect: NSRect? {
+    // TextKit accounts for actual row heights, column alignment, attachments
+    // and tab stops. Neither the code bar nor the pinned column enters the text.
+    private var logicalRect: NSRect? {
         guard let content, let match, content.selectedRange() == match,
               let layout = content.textLayoutManager, let range = layout.textSelections.first?.textRanges.first
         else { return nil }
@@ -142,14 +129,33 @@ final class BlockAttachment: NSTextAttachment {
         return rect.isEmpty ? nil : rect.offsetBy(dx: origin.x, dy: origin.y)
     }
 
+    var matchRect: NSRect? {
+        guard let rect = logicalRect, let scroll else { return nil }
+        return rect.maxX <= pinnedWidth ? rect.offsetBy(dx: scroll.contentView.bounds.minX, dy: 0) : rect
+    }
+
     // Vertical scrolling can hide the entire view. Only compare the inner horizontal viewport.
     private func followsMatch(in clip: NSRect) -> Bool {
-        matchRect.map { $0.maxX > clip.minX && $0.minX < clip.maxX } == true
+        guard let rect = logicalRect else { return false }
+        return visibleHorizontally(rect, in: clip)
+    }
+
+    private func visibleHorizontally(_ rect: NSRect, in clip: NSRect) -> Bool {
+        if rect.maxX <= pinnedWidth { return true }
+        return rect.maxX > clip.minX + pinnedWidth && rect.minX < clip.maxX
+    }
+
+    var isMatchVisible: Bool {
+        guard let content, let clip = scroll?.contentView, let rect = logicalRect,
+              visibleHorizontally(rect, in: clip.bounds) else { return false }
+        return rect.maxY > content.visibleRect.minY && rect.minY < content.visibleRect.maxY
     }
 
     func resize(_ scroll: NSScrollView, to frame: NSRect) {
-        let follow = frame.width < scroll.frame.width && followsMatch(in: scroll.contentView.bounds)
+        let changed = frame.width != scroll.frame.width
+        let follow = changed && followsMatch(in: scroll.contentView.bounds)
         scroll.frame = frame
+        if changed { (content as? BlockText)?.fit(self, width: frame.width) }
         if follow { position(in: scroll) }
     }
 
@@ -160,21 +166,99 @@ final class BlockAttachment: NSTextAttachment {
         if let offset {
             origin.x = offset
         } else {
-            guard let rect = matchRect else { return }
-            if rect.maxX > clip.bounds.maxX { origin.x = rect.maxX - clip.bounds.width + 12 }
-            else if rect.minX < clip.bounds.minX { origin.x = rect.minX - 12 }
-            else { return }
+            guard let rect = logicalRect, rect.maxX > pinnedWidth else { return }
+            let left = clip.bounds.minX + pinnedWidth
+            if rect.minX >= left + 15 && rect.maxX <= clip.bounds.maxX - 15 { return }
+            origin.x = rect.midX - (clip.bounds.width + pinnedWidth) / 2
         }
         // Only the inner clip moves. Never ask an ancestor to scroll on layout.
+        origin.x = max(0, min(origin.x, (content?.frame.width ?? 0) - clip.bounds.width))
         clip.scroll(to: origin)
         scroll.reflectScrolledClipView(clip)
     }
 }
 
 private final class HorizontalScroll: NSScrollView {
-    // AppKit may shift an unselected text view during a live window drag.
+    weak var owner: BlockAttachment?
+    let edges = BlockEdges()
+    var button: NSButton?
+    private var label: NSTextField?
+    private var feedback: DispatchWorkItem?
     private var savedOrigin: NSPoint?
 
+    var pinnedWidth: CGFloat {
+        guard let text = documentView as? BlockText, let table = text.table else { return 0 }
+        return TableLayout.pinnedWidth(first: table.firstWidth, total: text.frame.width,
+                                       viewport: contentView.bounds.width)
+    }
+
+    func configure(_ attachment: BlockAttachment) {
+        owner = attachment
+        hasHorizontalScroller = true
+        autohidesScrollers = true
+        horizontalScrollElasticity = .none
+        verticalScrollElasticity = .none
+        let code = attachment.block.kind == .code
+        backgroundColor = code ? MarkdownStyle.surface : MarkdownStyle.paper
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerRadius = code ? 10 : 6
+        edges.scroll = self
+        edges.wantsLayer = true
+        addSubview(edges, positioned: .above, relativeTo: contentView)
+        if !code {
+            layer?.maskedCorners = isFlipped ? [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+                                             : [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            return
+        }
+        let language = NSTextField(labelWithString: attachment.block.language ?? "")
+        language.font = .systemFont(ofSize: 12)
+        language.textColor = MarkdownStyle.secondary
+        language.lineBreakMode = .byTruncatingTail
+        language.maximumNumberOfLines = 1
+        addSubview(language)
+        label = language
+        let copy = NSButton(title: "复制", target: self, action: #selector(copyBlock))
+        copy.isBordered = false
+        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        copy.imagePosition = .imageLeading
+        copy.font = .systemFont(ofSize: 12)
+        copy.contentTintColor = MarkdownStyle.secondary
+        copy.setAccessibilityLabel("复制整块代码")
+        addSubview(copy)
+        button = copy
+    }
+
+    @objc private func copyBlock() { owner?.copyCode(to: .general) }
+
+    func showFeedback(_ copied: Bool) {
+        feedback?.cancel()
+        button?.title = copied ? "已复制" : "已选中，按 ⌘C"
+        needsLayout = true
+        let item = DispatchWorkItem { [weak self] in
+            self?.button?.title = "复制"
+            self?.needsLayout = true
+        }
+        feedback = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: item)
+    }
+
+    override func layout() {
+        super.layout()
+        edges.frame = contentView.frame
+        guard let button, let label else { return }
+        let y = isFlipped ? 0 : bounds.height - BlockLayout.codeBar
+        let width = ceil(button.intrinsicContentSize.width) + 8
+        button.frame = NSRect(x: bounds.width - 10 - width, y: y + 6, width: width, height: 28)
+        label.frame = NSRect(x: 14, y: y + 12, width: max(0, button.frame.minX - 24), height: 16)
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        edges.needsDisplay = true
+    }
+
+    // AppKit may shift an unselected text view during a live window drag.
     override func viewWillStartLiveResize() {
         if (documentView as? NSTextView)?.selectedRange().length == 0 {
             savedOrigin = contentView.bounds.origin
@@ -200,11 +284,166 @@ private final class HorizontalScroll: NSScrollView {
     }
 }
 
+/// Decorations stay in the scroll view's coordinates while the text scrolls.
+private final class BlockEdges: NSView {
+    weak var scroll: HorizontalScroll?
+    private let leading = CAGradientLayer()
+    private let trailing = CAGradientLayer()
+
+    // Keep the gradient a narrow compositor layer even for a multi-screen block.
+    private func fade(_ strip: CAGradientLayer, show: Bool, code: Bool) {
+        guard show else { strip.removeFromSuperlayer(); return }
+        let top = code ? BlockLayout.codeBar : 0
+        let color = code ? MarkdownStyle.surface : MarkdownStyle.paper
+        let left = strip === leading
+        strip.frame = NSRect(x: left ? 0 : bounds.width - 19, y: top, width: 19, height: bounds.height - top)
+        strip.startPoint = CGPoint(x: left ? 0 : 1, y: 0.5)
+        strip.endPoint = CGPoint(x: left ? 1 : 0, y: 0.5)
+        strip.colors = [color.cgColor, color.withAlphaComponent(0).cgColor]
+        if strip.superlayer == nil { layer?.addSublayer(strip) }
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let scroll, let inner = scroll.documentView as? BlockText else { return }
+        let clip = scroll.contentView.bounds
+        let pin = scroll.pinnedWidth
+        let left = clip.minX > 0.5
+        let right = inner.frame.width - clip.maxX > 0.5
+        if left && pin > 0 {
+            let column = NSRect(x: 0, y: 0, width: pin, height: bounds.height).intersection(dirtyRect)
+            if !column.isEmpty { inner.drawFirstColumn(in: column) }
+            MarkdownStyle.divider.setFill()
+            NSRect(x: pin - 1, y: 0, width: 1, height: bounds.height).fill(using: .sourceOver)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade(leading, show: left && pin == 0, code: inner.table == nil)
+        fade(trailing, show: right, code: inner.table == nil)
+        CATransaction.commit()
+    }
+}
+
 private final class BlockText: LinkedText {
-    var block: Block?
+    weak var owner: BlockAttachment?
+    var table: TableLayout?
+    private var naturalWidth: CGFloat = 0
+
+    func populate(_ attachment: BlockAttachment, width: CGFloat) {
+        owner = attachment
+        let block = attachment.block
+        let text: NSAttributedString
+        if block.kind == .code {
+            text = BlockLayout.code(block.text)
+            naturalWidth = ceil(text.size().width) + 16 + 20
+            textContainerInset = NSSize(width: 16, height: BlockLayout.codeBar + 2)
+        } else {
+            let styled = NSMutableAttributedString(string: block.text)
+            let table = TableLayout(block, images: attachment.images, text: styled)
+            table.place(in: styled, width: width, alignments: block.alignments)
+            self.table = table
+            naturalWidth = table.naturalWidth
+            textContainerInset = NSSize(width: BlockLayout.tableInset, height: 10)
+            text = styled
+        }
+        // A single unbroken code line may exceed the usual oversized container.
+        textContainer?.containerSize = NSSize(width: max(1_000_000, naturalWidth),
+                                              height: max(10_000_000, attachment.metrics.height))
+        frame.size = NSSize(width: max(width, naturalWidth), height: attachment.metrics.height)
+        textStorage?.setAttributedString(text)
+    }
+
+    func fit(_ attachment: BlockAttachment, width: CGFloat) {
+        let fitted = max(width, naturalWidth)
+        guard fitted != frame.width else { return }
+        frame.size.width = fitted
+        guard let table, let textStorage else { return }
+        table.place(in: textStorage, width: fitted, alignments: attachment.block.alignments)
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        if table != nil { paintRows(in: rect) }
+        super.drawBackground(in: rect)
+    }
+
+    private func paintRows(in rect: NSRect) {
+        guard let rows = owner?.metrics.rowBottoms, let first = rows.first else { return }
+        MarkdownStyle.surface.setFill()
+        NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
+        MarkdownStyle.divider.setFill()
+        for y in rows where y >= rect.minY {
+            if y - 1 > rect.maxY { break }
+            NSRect(x: rect.minX, y: y - 1, width: rect.width, height: 1).fill(using: .sourceOver)
+        }
+    }
+
+    // Reuse visible TextKit fragments, including fonts and image attachments.
+    // No mirror text storage, duplicate accessibility nodes or second find index.
+    func drawFirstColumn(in rect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext, let layout = textLayoutManager else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: rect)
+        MarkdownStyle.paper.setFill()
+        rect.fill(using: .sourceOver)
+        paintRows(in: rect)
+        linkLines.draw(in: rect)
+        let start = layout.textViewportLayoutController.viewportRange?.location
+        let origin = textContainerOrigin
+        layout.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            if frame.minY > rect.maxY { return false }
+            if frame.maxY >= rect.minY, fragment.state == .layoutAvailable {
+                fragment.draw(at: frame.origin, in: context)
+            }
+            return true
+        }
+        drawHighlights(in: rect, includeSelection: true)
+    }
+
+    override func setSelectedRange(_ range: NSRange, affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
+        super.setSelectedRange(range, affinity: affinity, stillSelecting: flag)
+        if let scroll = enclosingScrollView as? HorizontalScroll, scroll.pinnedWidth > 0 {
+            scroll.edges.needsDisplay = true
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let scroll = enclosingScrollView as? HorizontalScroll, let window,
+              scroll.pinnedWidth > 0, scroll.contentView.bounds.minX > 0,
+              scroll.edges.convert(event.locationInWindow, from: nil).x < scroll.pinnedWidth else {
+            super.mouseDown(with: event)
+            return
+        }
+        // Convert the pinned presentation back to the original text coordinates.
+        let point = scroll.edges.convert(event.locationInWindow, from: nil)
+        if handleImageChoice(at: point) { return }
+        let index = characterIndexForInsertion(at: point)
+        guard let storage = textStorage, index <= storage.length else { return }
+        if index < storage.length, let link = storage.attribute(.link, at: index, effectiveRange: nil) {
+            clicked(onLink: link, at: index)
+            return
+        }
+        window.makeFirstResponder(self)
+        let anchor = NSRange(location: index, length: 0)
+        if event.clickCount > 1 {
+            setSelectedRange(selectionRange(forProposedRange: anchor, granularity: event.clickCount == 2 ? .selectByWord : .selectByParagraph))
+        } else {
+            setSelectedRange(anchor)
+        }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type == .leftMouseDragged {
+            let local = scroll.edges.convert(next.locationInWindow, from: nil)
+            let target = local.x < scroll.pinnedWidth ? local : convert(next.locationInWindow, from: nil)
+            let end = characterIndexForInsertion(at: target)
+            guard end <= storage.length else { continue }
+            setSelectedRange(NSRange(location: min(index, end), length: abs(index - end)))
+        }
+    }
 
     override func copy(_ sender: Any?) {
-        guard let block, selectedRange().length > 0 else { return }
+        guard let block = owner?.block, selectedRange().length > 0 else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(block.plainText(in: selectedRange()), forType: .string)
     }
@@ -213,28 +452,19 @@ private final class BlockText: LinkedText {
 final class BlockProvider: NSTextAttachmentViewProvider {
     override func loadView() {
         guard let attachment = textAttachment as? BlockAttachment else { return }
-        let block = attachment.block
         let scroll = HorizontalScroll(frame: NSRect(x: 0, y: 0, width: 400, height: 60))
-        scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.horizontalScrollElasticity = .none
-        scroll.verticalScrollElasticity = .none
-        // Keep the unfocused text selection distinct while the find field is active.
-        scroll.backgroundColor = NSColor.alternatingContentBackgroundColors.last ?? .controlBackgroundColor
-        scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = 6
-
+        scroll.configure(attachment)
         let inner = BlockText(usingTextLayoutManager: true)
-        inner.block = block
         inner.isEditable = false
         inner.isSelectable = true
-        inner.drawsBackground = false
-        inner.textContainerInset = NSSize(width: 9, height: 7)
-        inner.isHorizontallyResizable = true
+        inner.drawsBackground = true
+        inner.backgroundColor = .clear
+        inner.isHorizontallyResizable = false
         inner.isVerticallyResizable = false
+        inner.textContainer?.lineFragmentPadding = 0
         inner.textContainer?.widthTracksTextView = false
-        inner.textContainer?.containerSize = NSSize(width: 1_000_000, height: 10_000_000)
-        attachment.populate(inner)
+        inner.configureReadingText()
+        inner.linkLines.pinnedColumn = { [weak scroll] in scroll.map { ($0.edges, $0.pinnedWidth) } }
         scroll.documentView = inner
         view = scroll
     }

@@ -2,12 +2,12 @@ import AppKit
 import CoreText
 import ReaderCore
 
-enum MarkdownStyle {
+struct MarkdownStyle {
     typealias Attributes = [NSAttributedString.Key: Any]
 
-    static func columnWidth(available: CGFloat, windowWidth: CGFloat) -> CGFloat {
+    func columnWidth(available: CGFloat, windowWidth: CGFloat) -> CGFloat {
         let margin: CGFloat = windowWidth < 460 ? 21 : 27
-        return min(ReadingPreferences.maximumColumnWidth, max(0, available - 2 * margin))
+        return min(CGFloat(settings.width), max(0, available - 2 * margin))
     }
 
     static func rgb(_ value: Int) -> NSColor {
@@ -29,14 +29,22 @@ enum MarkdownStyle {
     }
 
     // Let Core Text shape mixed runs without inserting spaces or splitting UTF-16 ranges.
-    private static let bodyFont: NSFont = {
-        let size = ReadingPreferences.bodySize
+    let settings: ReadingPreferences.Layout
+    let bodyFont: NSFont
+    let inlineFont: NSFont
+
+    init(_ settings: ReadingPreferences.Layout) {
+        self.settings = settings
+        let size = settings.bodySize
         let system = NSFont.systemFont(ofSize: size)
-        let descriptor = system.fontDescriptor.addingAttributes([
-            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: size)]
-        ])
-        return NSFont(descriptor: descriptor, size: size) ?? system
-    }()
+        let latin = settings.font == .system ? system : NSFont(name: "Georgia", size: size) ?? system
+        let song = settings.font == .song ? NSFont(name: "Songti SC", size: size)
+            ?? NSFont(name: "STSongti-SC-Regular", size: size) : nil
+        let chinese = song ?? NSFont(name: "PingFangSC-Regular", size: size) ?? system
+        let descriptor = latin.fontDescriptor.addingAttributes([.cascadeList: [chinese.fontDescriptor]])
+        bodyFont = NSFont(descriptor: descriptor, size: size) ?? latin
+        inlineFont = .monospacedSystemFont(ofSize: 0.89 * size, weight: .regular)
+    }
 
     struct Target {
         let offset: Int
@@ -44,12 +52,13 @@ enum MarkdownStyle {
     }
 
     struct Content {
+        let settings: ReadingPreferences.Layout
         let text: NSAttributedString
         let inlineImages: [Int: Illustration]
         let targets: [String: [Target]]
     }
 
-    static func render(_ document: ReadingDocument, file: URL, grants: [String: ImageGrant],
+    func render(_ document: ReadingDocument, file: URL, grants: [String: ImageGrant],
                        task: Operation) throws -> Content {
         var targets: [String: [Target]] = [:]
         var loaded: [String: Result<NSImage, ImageFailure>] = [:]
@@ -85,11 +94,11 @@ enum MarkdownStyle {
         var inlineImages: [Int: Illustration] = [:]
         let output = NSMutableAttributedString()
         // Most long documents reuse the same unstyled paragraph attributes.
-        let body = attributes(for: .paragraph, gap: ReadingPreferences.paragraphGap)
+        let body = attributes(for: .paragraph, gap: settings.paragraphGap)
         for (index, block) in document.blocks.enumerated() {
             if task.isCancelled { throw CancellationError() }
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
-            let attrs = block.kind == .paragraph && gap == ReadingPreferences.paragraphGap
+            let attrs = block.kind == .paragraph && gap == settings.paragraphGap
                 ? body : attributes(for: block.kind, gap: gap, rule: block.isRule)
             if block.embedded {
                 var images: [Int: Illustration] = [:]
@@ -100,102 +109,141 @@ enum MarkdownStyle {
                     images[range.location] = image(source, alt: alt, at: target)
                 }
                 let line = NSMutableAttributedString(string: "\u{fffc}\n", attributes: attrs)
-                line.addAttribute(.attachment, value: BlockAttachment(block, images: images),
+                line.addAttribute(.attachment, value: BlockAttachment(block, images: images, size: settings.bodySize),
                                   range: NSRange(location: 0, length: 1))
                 output.append(line)
                 continue
             }
             let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
-            for (range, style) in block.spans {
-                switch style {
-                case .strikethrough:
-                    line.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                                        .foregroundColor: secondary], range: range)
-                case .listMarker: break
-                case .bold:
-                    let size = (attrs[.font] as? NSFont)?.pointSize ?? ReadingPreferences.bodySize
-                    line.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: .semibold),
-                                        .foregroundColor: heading], range: range)
-                case .emphasis:
-                    line.enumerateAttribute(.font, in: range) { value, run, _ in
-                        guard let font = value as? NSFont else { return }
-                        let descriptor = font.fontDescriptor
-                        let traits = descriptor.symbolicTraits.union(.italic)
-                        if let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
-                           italic.fontDescriptor.symbolicTraits.contains(.italic) {
-                            line.addAttribute(.font, value: italic, range: run)
-                        } else {
-                            line.addAttribute(.obliqueness, value: 0.18, range: run)
-                        }
-                    }
-                case .mono:
-                    line.addAttribute(.font, value: inlineFont, range: range)
-                    // Pad the run without adding characters to the reading order.
-                    if range.location > 0 {
-                        let previous = (line.string as NSString).rangeOfComposedCharacterSequence(at: range.location - 1)
-                        line.addAttribute(.kern, value: 5, range: previous)
-                    }
-                    if range.length > 0 {
-                        let last = (line.string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(range) - 1)
-                        line.addAttribute(.kern, value: 5, range: last)
-                    }
-                case let .link(target): line.addMarkdownLink(target, in: range)
-                case let .image(source, alt):
-                    if task.isCancelled { throw CancellationError() }
-                    let offset = block.range.location + range.location
-                    let item = image(source, alt: alt, at: Target(offset: offset, cell: nil))
-                    inlineImages[offset] = item
-                    line.addAttribute(.attachment, value: item.attachment, range: range)
-                    line.addAttribute(.toolTip, value: item.label, range: range)
-                }
-            }
-            if let marker = block.list, case let (range, .listMarker)? = block.spans.first {
-                format(marker, in: line, range: range)
+            styleSpans(block, line: line, attrs: attrs)
+            for (range, span) in block.spans {
+                guard case let .image(source, alt) = span else { continue }
+                if task.isCancelled { throw CancellationError() }
+                let offset = block.range.location + range.location
+                let item = image(source, alt: alt, at: Target(offset: offset, cell: nil))
+                inlineImages[offset] = item
+                line.addAttribute(.attachment, value: item.attachment, range: range)
+                line.addAttribute(.toolTip, value: item.label, range: range)
             }
             output.append(line)
         }
-        return Content(text: output, inlineImages: inlineImages, targets: targets)
+        return Content(settings: settings, text: output, inlineImages: inlineImages, targets: targets)
     }
 
-    static let inlineFont = NSFont.monospacedSystemFont(ofSize: 0.89 * ReadingPreferences.bodySize, weight: .regular)
+    private func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {
+        for (range, style) in block.spans {
+            switch style {
+            case .strikethrough:
+                line.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                                    .foregroundColor: Self.secondary], range: range)
+            case .listMarker: break
+            case .bold:
+                let font = attrs[.font] as? NSFont ?? bodyFont
+                let bold = font == bodyFont && settings.font != .system
+                    ? NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.bold), size: font.pointSize) ?? font
+                    : NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)
+                line.addAttributes([.font: bold,
+                                    .foregroundColor: Self.heading], range: range)
+            case .emphasis:
+                line.enumerateAttribute(.font, in: range) { value, run, _ in
+                    guard let font = value as? NSFont else { return }
+                    let descriptor = font.fontDescriptor
+                    let traits = descriptor.symbolicTraits.union(.italic)
+                    if let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
+                       italic.fontDescriptor.symbolicTraits.contains(.italic) {
+                        line.addAttribute(.font, value: italic, range: run)
+                    } else {
+                        line.addAttribute(.obliqueness, value: 0.18, range: run)
+                    }
+                }
+            case .mono:
+                line.addAttribute(.font, value: inlineFont, range: range)
+                // Pad the run without adding characters to the reading order.
+                if range.location > 0 {
+                    let previous = (line.string as NSString).rangeOfComposedCharacterSequence(at: range.location - 1)
+                    line.addAttribute(.kern, value: 5, range: previous)
+                }
+                if range.length > 0 {
+                    let last = (line.string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(range) - 1)
+                    line.addAttribute(.kern, value: 5, range: last)
+                }
+            case let .link(target): line.addMarkdownLink(target, in: range)
+            case .image: break
+            }
+        }
+        if let marker = block.list, case let (range, .listMarker)? = block.spans.first {
+            format(marker, in: line, range: range)
+        }
+    }
+
+    // Keep characters, attachment identity, links and image grants. Apply one edit
+    // per run of ordinary paragraphs and only rebuild the exceptional spans.
+    func restyle(_ document: ReadingDocument, in storage: NSTextStorage) {
+        let body = attributes(for: .paragraph, gap: settings.paragraphGap)
+        storage.beginEditing()
+        defer { storage.endEditing() }
+        var start = 0
+        for (index, block) in document.blocks.enumerated() {
+            let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
+            if block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
+            let offset = block.range.location
+            if offset > start { storage.addAttributes(body, range: NSRange(location: start, length: offset - start)) }
+            start = min(storage.length, NSMaxRange(block.range) + 1)
+            let attrs = attributes(for: block.kind, gap: gap, rule: block.isRule)
+            let range = NSRange(location: offset, length: start - offset)
+            if block.embedded || block.spans.isEmpty {
+                if let item = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
+                    item.rescale(to: settings.bodySize)
+                }
+                storage.addAttributes(attrs, range: range)
+            } else {
+                let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
+                styleSpans(block, line: line, attrs: attrs)
+                line.enumerateAttributes(in: NSRange(location: 0, length: range.length)) { attributes, run, _ in
+                    storage.addAttributes(attributes, range: NSRange(location: offset + run.location, length: run.length))
+                }
+            }
+        }
+    }
+
     private static let levels: [(scale: CGFloat, before: CGFloat, after: CGFloat)] = [
         (30, 0, 14), (24, 32, 11), (20, 24, 8), (18, 22, 7), (17, 20, 6), (16, 18, 5)
     ]
 
     // Charge the whole shared margin to the preceding paragraph, including attachments.
-    private static func spacing(_ current: Block, _ next: Block) -> CGFloat {
+    private func spacing(_ current: Block, _ next: Block) -> CGFloat {
         if current.isRule || next.isRule {
-            if case .heading(let level) = next.kind { return max(24, levels[level - 1].before) }
+            if case .heading(let level) = next.kind { return max(24, Self.levels[level - 1].before) }
             return 24
         }
         if let old = current.list, let new = next.list {
             if new.depth > old.depth { return 4 }
             return new.depth == 0 ? 5 : 2
         }
-        if current.kind == .quote && next.kind == .quote { return ReadingPreferences.paragraphGap }
+        if current.kind == .quote && next.kind == .quote { return settings.paragraphGap }
         let after: CGFloat
         switch current.kind {
-        case .heading(let level): after = levels[level - 1].after
+        case .heading(let level): after = Self.levels[level - 1].after
         case .table: after = 22
         case .quote: after = 18
-        case .paragraph where next.kind == .heading(1): after = ReadingPreferences.paragraphGap
+        case .paragraph where next.kind == .heading(1): after = settings.paragraphGap
         default: after = 0
         }
         let before: CGFloat
         switch next.kind {
-        case .heading(let level): before = levels[level - 1].before
+        case .heading(let level): before = Self.levels[level - 1].before
         case .quote: before = 18
         case .table: before = 15
         case .code: before = 16
         case .paragraph:
-            if next.list != nil { before = 0.64 * ReadingPreferences.bodySize }
+            if next.list != nil { before = 0.64 * settings.bodySize }
             else if !next.spans.isEmpty && next.text == "\u{fffc}" { before = 17 }
-            else { before = after == 0 ? ReadingPreferences.paragraphGap : 0 }
+            else { before = after == 0 ? settings.paragraphGap : 0 }
         }
         return max(before, after)
     }
 
-    private static func attributes(for kind: Block.Kind, gap: CGFloat, rule: Bool = false) -> Attributes {
+    private func attributes(for kind: Block.Kind, gap: CGFloat, rule: Bool = false) -> Attributes {
         let style = NSMutableParagraphStyle()
         style.alignment = .left
         style.paragraphSpacing = gap
@@ -204,20 +252,20 @@ enum MarkdownStyle {
             return [.font: NSFont.systemFont(ofSize: 1), .foregroundColor: NSColor.clear, .paragraphStyle: style]
         }
         var font = bodyFont
-        var color = ink
+        var color = Self.ink
         switch kind {
         case .paragraph:
-            style.minimumLineHeight = ReadingPreferences.lineHeight
+            style.minimumLineHeight = settings.lineHeight
         case let .heading(level):
-            let size = ReadingPreferences.bodySize * levels[level - 1].scale / 17
+            let size = settings.bodySize * Self.levels[level - 1].scale / 17
             font = .systemFont(ofSize: size, weight: level == 1 ? .bold : .semibold)
             style.minimumLineHeight = size * (level == 1 ? 1.28 : 1.38)
-            color = level == 6 ? secondary : heading
+            color = level == 6 ? Self.secondary : Self.heading
         case .quote:
-            style.minimumLineHeight = ReadingPreferences.lineHeight
+            style.minimumLineHeight = settings.lineHeight
             style.firstLineHeadIndent = 19
             style.headIndent = 19
-            color = secondary
+            color = Self.secondary
         case .table, .code: font = .systemFont(ofSize: 1)
         }
         var attrs: Attributes = [.font: font, .foregroundColor: color, .paragraphStyle: style]
@@ -225,10 +273,10 @@ enum MarkdownStyle {
         return attrs
     }
 
-    private static func format(_ item: Block.ListMarker, in line: NSMutableAttributedString, range: NSRange) {
+    private func format(_ item: Block.ListMarker, in line: NSMutableAttributedString, range: NSRange) {
         guard let original = line.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
               let style = original.mutableCopy() as? NSMutableParagraphStyle else { return }
-        let size = ReadingPreferences.bodySize
+        let size = settings.bodySize
         // Keep the source prefix for copy and accessibility. Only its advance changes.
         let blank = NSFont.systemFont(ofSize: 1)
         line.addAttributes([.font: blank, .foregroundColor: NSColor.clear], range: range)
@@ -241,7 +289,7 @@ enum MarkdownStyle {
         if length > 0 && (item.ordered || (!task && item.depth == 0)) {
             let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
             if !item.continuation {
-                line.addAttributes([.font: font, .foregroundColor: secondary],
+                line.addAttributes([.font: font, .foregroundColor: Self.secondary],
                                    range: NSRange(location: start, length: length))
                 if item.ordered && task {
                     // Leave room for the checkbox between the number and the text.

@@ -1,10 +1,86 @@
 import AppKit
 
 enum ReadingPreferences {
-    static let bodySize: CGFloat = 16
-    static let lineHeight = bodySize * 1.7
-    static let paragraphGap = bodySize * 0.8
-    static let maximumColumnWidth: CGFloat = 630
+    enum Typeface: String, CaseIterable {
+        case system, georgia, song
+
+        var title: String {
+            switch self {
+            case .system: return "苹方 + SF Pro"
+            case .georgia: return "苹方 + Georgia"
+            case .song: return "宋体 + Georgia"
+            }
+        }
+    }
+
+    enum Spacing: String, CaseIterable {
+        case compact, standard, loose
+
+        var multiple: CGFloat {
+            switch self {
+            case .compact: return 1.5
+            case .standard: return 1.7
+            case .loose: return 1.9
+            }
+        }
+        var title: String {
+            switch self {
+            case .compact: return "紧凑"
+            case .standard: return "标准"
+            case .loose: return "宽松"
+            }
+        }
+    }
+
+    struct Layout: Equatable {
+        static let sizes = 12...32
+        static let widths = 420...900
+        var font: Typeface = .system
+        var size = 16
+        var spacing: Spacing = .standard
+        var width = 630
+        var bodySize: CGFloat { CGFloat(size) }
+        var lineHeight: CGFloat { bodySize * spacing.multiple }
+        var paragraphGap: CGFloat { bodySize * 0.8 }
+
+        init(_ values: [String: Any] = [:]) {
+            if let raw = values["font"] as? String, let face = Typeface(rawValue: raw) { font = face }
+            if let raw = values["spacing"] as? String, let value = Spacing(rawValue: raw) { spacing = value }
+            if let value = values["size"] as? Int, Self.sizes.contains(value) { size = value }
+            if let value = values["width"] as? Int, Self.widths.contains(value) { width = value }
+        }
+
+        var values: [String: Any] {
+            ["font": font.rawValue, "size": size, "spacing": spacing.rawValue, "width": width]
+        }
+    }
+
+    // Only the main thread owns the live settings. Background loads receive a value snapshot.
+    private static var layoutKey: String {
+        #if GLANCY_BENCH
+        if let probe = Probe.shared { return probe.themeKey + ".layout" }
+        #endif
+        return "reading.layout"
+    }
+
+    private(set) static var layout = Layout(UserDefaults.standard.dictionary(forKey: layoutKey) ?? [:])
+    private static var pending: DispatchWorkItem?
+
+    static func update(_ value: Layout) {
+        guard value != layout else { return }
+        layout = value
+        pending?.cancel()
+        let work = DispatchWorkItem { flush() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250), execute: work)
+    }
+
+    static func flush() {
+        guard let work = pending else { return }
+        pending = nil
+        work.cancel()
+        UserDefaults.standard.set(layout.values, forKey: layoutKey)
+    }
 
     enum Theme: String {
         case system, light, dark

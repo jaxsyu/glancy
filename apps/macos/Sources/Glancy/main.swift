@@ -165,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        ReadingPreferences.flush()
         for reader in readers.values { reader.session.history.save(final: true) }
         guard let writes = HistoryWrites.last else { return .terminateNow }
         // AppKit waits in a nested modal loop, possibly inside a main-queue
@@ -279,6 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "查找…", action: #selector(ReaderWindow.focusSearch), keyEquivalent: "f")
         edit.addItem(withTitle: "下一个", action: #selector(ReaderWindow.nextMatch), keyEquivalent: "g")
         edit.addItem(withTitle: "上一个", action: #selector(ReaderWindow.previous), keyEquivalent: "G")
+        makeReadingMenu(menu("排版"))
         NSApp.mainMenu = main
     }
 }

@@ -37,15 +37,15 @@ final class BlockAttachment: NSTextAttachment {
             savedSelection = nil
             savedOffset = offset
             selectMatch()
-        } else if content?.selectedRange() == previous {
+        } else if content?.automaticSelection == true, content?.selectedRange() == previous {
             content?.setSelectedRange(.init(location: 0, length: 0))
         }
     }
 
-    init(_ block: Block, images: [Int: Illustration]) {
+    init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         self.images = images
         self.block = block
-        metrics = BlockLayout(block, images: images)
+        metrics = BlockLayout(block, images: images, size: size)
         super.init(data: nil, ofType: Self.type)
         // ReadingText explicitly mounts a single provider per visible fragment.
         allowsTextAttachmentView = false
@@ -58,15 +58,24 @@ final class BlockAttachment: NSTextAttachment {
 
     func replaceImage(at offset: Int, with result: Result<NSImage, ImageFailure>) {
         guard let old = images[offset] else { return }
-        let pan = manualOffset
         images[offset] = Illustration(result, alt: old.alt, inTable: true)
-        metrics = BlockLayout(block, images: images)
+        updateMetrics(metrics.bodySize)
+    }
+
+    func rescale(to size: CGFloat) {
+        if metrics.bodySize != size { updateMetrics(size) }
+    }
+
+    private func updateMetrics(_ size: CGFloat) {
+        let pan = match == nil ? scroll?.contentView.bounds.minX : manualOffset
+        metrics = BlockLayout(block, images: images, size: size)
         if let scroll, let inner = content as? BlockText {
             let selection = inner.selectedRange()
+            let automatic = inner.automaticSelection
             inner.populate(self, width: scroll.frame.width)
-            inner.setSelectedRange(selection)
+            if automatic { inner.selectHit(selection) } else { inner.setSelectedRange(selection) }
             inner.setHighlights(highlights, current: current)
-            if match != nil { position(in: scroll, restoring: pan) }
+            position(in: scroll, restoring: pan)
             scroll.edges.needsDisplay = true
         }
     }
@@ -89,7 +98,7 @@ final class BlockAttachment: NSTextAttachment {
 
     func unmount() {
         let selection = content?.selectedRange()
-        savedSelection = selection == match ? nil : selection
+        savedSelection = content?.automaticSelection == true && selection == match ? nil : selection
         savedOffset = match == nil ? scroll?.contentView.bounds.minX : manualOffset
         content = nil
     }
@@ -109,7 +118,7 @@ final class BlockAttachment: NSTextAttachment {
 
     private func selectMatch() {
         guard let content, let match, let scroll else { return }
-        content.setSelectedRange(match)
+        content.selectHit(match)
         position(in: scroll, restoring: savedOffset)
     }
 
@@ -336,12 +345,12 @@ private final class BlockText: LinkedText {
         let block = attachment.block
         let text: NSAttributedString
         if block.kind == .code {
-            text = BlockLayout.code(block.text)
+            text = attachment.metrics.code(block.text)
             naturalWidth = ceil(text.size().width) + 16 + 20
             textContainerInset = NSSize(width: 16, height: BlockLayout.codeBar + 2)
         } else {
             let styled = NSMutableAttributedString(string: block.text)
-            let table = TableLayout(block, images: attachment.images, text: styled)
+            let table = TableLayout(block, images: attachment.images, metrics: attachment.metrics, text: styled)
             table.place(in: styled, width: width, alignments: block.alignments)
             self.table = table
             naturalWidth = table.naturalWidth
@@ -366,6 +375,11 @@ private final class BlockText: LinkedText {
     override func drawBackground(in rect: NSRect) {
         if table != nil { paintRows(in: rect) }
         super.drawBackground(in: rect)
+    }
+
+    override func markBackground(at y: CGFloat) -> NSColor {
+        guard let first = owner?.metrics.rowBottoms.first else { return MarkdownStyle.surface }
+        return y < first ? MarkdownStyle.surface : MarkdownStyle.paper
     }
 
     private func paintRows(in rect: NSRect) {

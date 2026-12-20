@@ -10,7 +10,8 @@ private enum Snapshot {
     case markdown(ReadingDocument, MarkdownStyle.Content)
     case pdf(PDFDocument)
 
-    static func read(_ url: URL, fromLink: Bool, grants: [String: ImageGrant], task: Operation, allowEmpty: Bool) throws -> Snapshot {
+    static func read(_ url: URL, fromLink: Bool, grants: [String: ImageGrant], layout: ReadingPreferences.Layout,
+                     task: Operation, allowEmpty: Bool) throws -> Snapshot {
         let before = try FileMonitor.Stamp(at: url, noFollow: fromLink)
         let data: Data
         if fromLink {
@@ -34,7 +35,7 @@ private enum Snapshot {
             let model = ReadingDocument(markdown: source)
             if task.isCancelled { throw CancellationError() }
             guard allowEmpty || !model.blocks.isEmpty else { throw FileIssue.emptyUpdate }
-            snapshot = .markdown(model, try MarkdownStyle.render(model, file: url, grants: grants, task: task))
+            snapshot = .markdown(model, try MarkdownStyle(layout).render(model, file: url, grants: grants, task: task))
         }
         // Parsing and image preparation can outlast another save.
         guard try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else { throw FileIssue.changed }
@@ -161,11 +162,12 @@ final class ReaderSession {
         attempts += 1
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
-        task.addExecutionBlock { [weak self, weak task, url, fromLink, imageGrants] in
+        task.addExecutionBlock { [weak self, weak task, url, fromLink, imageGrants, layout = markdown?.settings] in
             guard let task else { return }
             let result = autoreleasepool {
                 Result {
-                    try Snapshot.read(url, fromLink: fromLink, grants: imageGrants, task: task, allowEmpty: allowEmpty)
+                    try Snapshot.read(url, fromLink: fromLink, grants: imageGrants, layout: layout ?? .init(),
+                                      task: task, allowEmpty: allowEmpty)
                 }
             }
             guard !task.isCancelled else { return }

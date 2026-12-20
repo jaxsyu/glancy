@@ -103,12 +103,32 @@ extension LinkedText {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         var underlines: [NSRect] = []
         func paint(_ span: NSTextRange, fill: NSColor, ink: NSColor, current: Bool = false, radius: CGFloat = 3) {
-            layout.enumerateTextSegments(in: span, type: .standard, options: []) { range, rect, _, _ in
-                let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
+            if current && automaticSelection {
+                // A native selection includes the trailing whitespace at a soft wrap.
+                layout.enumerateTextSegments(in: span, type: .selection, options: .rangeNotRequired) { _, rect, _, _ in
+                    let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
+                    self.markBackground(at: frame.midY).setFill()
+                    frame.fill(using: .sourceOver)
+                    return true
+                }
+            }
+            layout.enumerateTextSegments(in: span, type: .standard, options: []) { range, rect, baseline, _ in
+                var frame = rect.offsetBy(dx: origin.x, dy: origin.y)
                 guard !frame.isEmpty, frame.intersects(dirty), let range,
                       let fragment = layout.textLayoutFragment(for: range.location) else { return true }
                 context.saveGState()
                 defer { context.restoreGState() }
+                if radius > 0, let manager = layout.textContentManager, let storage = textStorage {
+                    let offset = manager.offset(from: manager.documentRange.location, to: range.location)
+                    if offset < storage.length, let font = storage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont {
+                        // TextKit puts surplus leading above the baseline. Fit the mark
+                        // around the glyphs, reserving extra room below for the rule.
+                        let padding = max(1.5, font.pointSize * 0.12)
+                        let y = frame.minY + baseline
+                        frame.origin.y = y - font.ascender - padding
+                        frame.size.height = font.ascender - font.descender + 2 * padding + (current ? 1.5 : 0)
+                    }
+                }
                 let path = NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius)
                 path.addClip()
                 fill.setFill()
@@ -134,7 +154,7 @@ extension LinkedText {
         forEachMark(in: viewport) { span, current in
             paint(span, fill: current ? currentFill : ordinary, ink: current ? currentInk : ordinaryInk, current: current)
         }
-        if includeSelection, selectedRange().length > 0, selectedRange() != currentMark,
+        if includeSelection, selectedRange().length > 0, !automaticSelection,
            let selection = layout.textSelections.first?.textRanges.first?.intersection(viewport),
            let manager = layout.textContentManager, let storage = textStorage {
             // A selection can span the whole document. Leave images, tables and

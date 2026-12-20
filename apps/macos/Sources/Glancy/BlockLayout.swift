@@ -4,22 +4,24 @@ import ReaderCore
 /// The outer layout needs heights for offscreen blocks, but column measurement
 /// and attributed text are only needed while a block is mounted.
 struct BlockLayout {
-    static let codeSize = ReadingPreferences.bodySize * 14.5 / 17
-    static let codeLine = codeSize * 1.65
+    let bodySize: CGFloat
+    var codeSize: CGFloat { bodySize * 14.5 / 17 }
+    var codeLine: CGFloat { codeSize * 1.65 }
     static let codeBar: CGFloat = 40
-    static let tableSize = max(12, ReadingPreferences.bodySize * 15 / 17)
-    static let tableLine = tableSize * 1.55
+    var tableSize: CGFloat { max(12, bodySize * 15 / 17) }
+    var tableLine: CGFloat { tableSize * 1.55 }
     static let tableInset: CGFloat = 18
     static let rowSpace: CGFloat = 10 + 1 + 10
 
-    let height: CGFloat
-    let rowBottoms: [CGFloat]
+    private(set) var height: CGFloat = 0
+    private(set) var rowBottoms: [CGFloat] = []
 
-    init(_ block: Block, images: [Int: Illustration]) {
+    init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
+        bodySize = size
         if block.kind == .code {
             // A terminal newline belongs to the clipboard, not another visible row.
             let lines = block.text.utf8.reduce(block.text.hasSuffix("\n") ? 0 : 1) { $1 == 10 ? $0 + 1 : $0 }
-            height = Self.codeBar + 2 + CGFloat(max(1, lines)) * Self.codeLine + 16
+            height = Self.codeBar + 2 + CGFloat(max(1, lines)) * codeLine + 16
             rowBottoms = []
             return
         }
@@ -30,7 +32,7 @@ struct BlockLayout {
         var offset = 0
         for row in block.text.split(separator: "\n", omittingEmptySubsequences: false) {
             let end = offset + row.utf16.count
-            var line = Self.tableLine
+            var line = tableLine
             while picture < offsets.count, offsets[picture] < end {
                 line = max(line, images[offsets[picture]]?.attachment.bounds.height ?? 0)
                 picture += 1
@@ -43,7 +45,7 @@ struct BlockLayout {
         rowBottoms = bottoms
     }
 
-    static func code(_ source: String) -> NSAttributedString {
+    func code(_ source: String) -> NSAttributedString {
         let font = NSFont.monospacedSystemFont(ofSize: codeSize, weight: .regular)
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = codeLine
@@ -70,12 +72,14 @@ struct TableLayout {
 
     private var rows: [Row] = []
     private var columns: [CGFloat] = []
+    private let lineHeight: CGFloat
     let naturalWidth: CGFloat
     var firstWidth: CGFloat { columns.first ?? 0 }
 
-    init(_ block: Block, images: [Int: Illustration], text: NSMutableAttributedString) {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: BlockLayout.tableSize, weight: .regular)
-        let title = NSFont.monospacedDigitSystemFont(ofSize: BlockLayout.tableSize, weight: .semibold)
+    init(_ block: Block, images: [Int: Illustration], metrics: BlockLayout, text: NSMutableAttributedString) {
+        lineHeight = metrics.tableLine
+        let font = NSFont.monospacedDigitSystemFont(ofSize: metrics.tableSize, weight: .regular)
+        let title = NSFont.monospacedDigitSystemFont(ofSize: metrics.tableSize, weight: .semibold)
         text.addAttributes([.font: font, .foregroundColor: MarkdownStyle.ink],
                            range: NSRange(location: 0, length: text.length))
         text.addAttributes([.font: title, .foregroundColor: MarkdownStyle.heading],
@@ -123,7 +127,7 @@ struct TableLayout {
             let style = NSMutableParagraphStyle()
             // Images supply their own ascent and descent. Applying their height
             // as a text minimum first adds leading twice and shifts later rows.
-            style.minimumLineHeight = BlockLayout.tableLine
+            style.minimumLineHeight = lineHeight
             style.paragraphSpacing = BlockLayout.rowSpace
             var stops: [NSTextTab] = []
             var x = -BlockLayout.tableInset

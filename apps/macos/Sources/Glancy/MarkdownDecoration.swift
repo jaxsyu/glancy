@@ -11,10 +11,10 @@ private final class ReadingLine: NSView {
 extension ReadingText {
     // TextKit puts the extra minimum-line-height space above the baseline.
     // Align decorations to the visual line, without moving glyphs or selection.
-    private static let leadingInset: CGFloat = {
-        let font = NSFont.systemFont(ofSize: ReadingPreferences.bodySize)
-        return max(0, ReadingPreferences.lineHeight - font.ascender + font.descender) / 2
-    }()
+    private var leadingInset: CGFloat {
+        let font = style.bodyFont
+        return max(0, style.settings.lineHeight - font.ascender + font.descender) / 2
+    }
 
     // Reuse laid-out fragments only. Never ask for layout outside the reading viewport.
     private func visibleBlocks(_ visit: (Block, NSTextLayoutFragment, Bool) -> Void) {
@@ -40,12 +40,12 @@ extension ReadingText {
         guard let item = block.list, !item.continuation, let line = fragment.textLineFragments.first,
               let style = textStorage?.attribute(.paragraphStyle, at: block.range.location,
                                                  effectiveRange: nil) as? NSParagraphStyle else { return nil }
-        let size = ReadingPreferences.bodySize
+        let size = self.style.settings.bodySize
         let x = textContainerOrigin.x + style.headIndent
         let y = textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.minY
         if item.checked != nil {
             let unit = size / 17
-            return NSRect(x: x - 1.65 * size + 3 * unit, y: y + Self.leadingInset + 7 * unit,
+            return NSRect(x: x - 1.65 * size + 3 * unit, y: y + leadingInset + 7 * unit,
                           width: 15 * unit, height: 15 * unit)
         }
         guard item.depth > 0, !item.ordered else { return nil }
@@ -65,7 +65,7 @@ extension ReadingText {
             if block.kind == .quote, let last = fragment.textLineFragments.last {
                 let height = continues ? frame.height : last.typographicBounds.maxY
                 let bar = block.isRule ? NSRect(x: origin.x, y: frame.minY, width: width, height: 1)
-                    : NSRect(x: origin.x, y: frame.minY + Self.leadingInset, width: 3, height: height)
+                    : NSRect(x: origin.x, y: frame.minY + leadingInset, width: 3, height: height)
                 let key = block.range.location
                 remaining.remove(key)
                 let line = lines[key] ?? ReadingLine()
@@ -94,7 +94,7 @@ extension ReadingText {
                       let range = NSTextRange(location: from, end: to) else { continue }
                 layout.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) {
                     _, rect, baseline, _ in
-                    let font = MarkdownStyle.inlineFont
+                    let font = self.style.inlineFont
                     // A preceding character's kern already contributes the leading inset.
                     let left = span.location == 0 || rect.minX == 0 ? rect.minX - 5 : rect.minX
                     let tag = NSRect(x: origin.x + left,

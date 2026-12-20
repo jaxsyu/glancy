@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
-GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements",
+GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences",
           "history", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "anchors", "pdf", "pdf-anchors")
 MARK = ".glancy-result"
 OUTPUT = re.compile(

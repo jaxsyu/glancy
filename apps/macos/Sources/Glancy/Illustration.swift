@@ -63,7 +63,7 @@ private final class PictureAttachment: NSTextAttachment {
         self.card = card
         super.init(data: nil, ofType: nil)
         allowsTextAttachmentView = false
-        let width = inTable ? Self.cellLimit : ReadingPreferences.maximumColumnWidth
+        let width = inTable ? Self.cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
         let size = card.size(width: width)
         image = card.image(size: size)
         bounds = NSRect(origin: .zero, size: size)
@@ -104,7 +104,7 @@ private struct ImageNotice {
         case .remote: message = "未加载远程图片。"
         default: message = reason.rawValue + "。"
         }
-        let size = max(14, ReadingPreferences.bodySize * 0.875)
+        let size = CGFloat(14)
         self.title = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: MarkdownStyle.ink
         ])
@@ -123,7 +123,7 @@ private struct ImageNotice {
 
     private func textSize(width: CGFloat) -> NSSize {
         let available = max(1, width - 54 - 16 - (choose && !stacked(width) ? 106 : 0))
-        let limit = NSSize(width: available, height: 3 * ReadingPreferences.lineHeight)
+        let limit = NSSize(width: available, height: 3 * ReadingPreferences.Layout().lineHeight)
         let height = title.boundingRect(with: limit, options: [.usesLineFragmentOrigin]).height
         return NSSize(width: available, height: max(21, ceil(min(height, limit.height))) + 4 + 19)
     }

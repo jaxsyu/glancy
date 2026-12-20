@@ -479,6 +479,37 @@ final class Probe {
             }
         case "pageDown": r.session.history.userAction(); md?.text.scrollPageDown(nil)
         case "pageUp": r.session.history.userAction(); md?.text.scrollPageUp(nil)
+        case "layout":
+            guard let md else { break }
+            let started = ProcessInfo.processInfo.systemUptime
+            for command in arg.split(separator: " ") {
+                if command == "reset" { app.changeLayout(.reset) }
+                else if command == "global" { md.adjustSize(by: nil) }
+                else if command == "+" || command == "-" { md.adjustSize(by: command == "+" ? 1 : -1) }
+                else if let number = Int(command) { app.changeLayout(number > 100 ? .width(number) : .size(number)) }
+                else if let face = ReadingPreferences.Typeface(rawValue: String(command)) { app.changeLayout(.font(face)) }
+                else if let line = ReadingPreferences.Spacing(rawValue: String(command)) { app.changeLayout(.spacing(line)) }
+            }
+            result["ms"] = (ProcessInfo.processInfo.systemUptime - started) * 1000
+            result["settings"] = md.settings.values
+            result["global"] = ReadingPreferences.layout.values
+            result["origin"] = md.text.visibleRect.minY
+            result["column"] = md.text.textContainer?.containerSize.width
+            result["latin"] = md.text.style.bodyFont.fontName
+            let chinese = CTFontCreateForString(md.text.style.bodyFont, "宋" as CFString, CFRange(location: 0, length: 1))
+            result["chinese"] = CTFontCopyPostScriptName(chinese)
+            result["images"] = md.inlineImages.values.map { ObjectIdentifier($0).hashValue }.sorted()
+        case "overlap":
+            if let md, let doc = md.text.model, md.hits.indices.contains(md.current) {
+                let hit = md.hits[md.current]
+                let block = doc.blocks[hit.block]
+                let target = md.attachment(block)?.content ?? md.text
+                let offset = block.embedded ? 0 : block.range.location
+                let range = NSRange(location: offset + hit.local.location, length: arg == "clear" ? 0 : hit.local.length)
+                target.setSelectedRange(range, affinity: .downstream, stillSelecting: false)
+                result["explicit"] = !target.automaticSelection
+                result["length"] = target.selectedRange().length
+            }
         case "typography":
             // Both design fixtures open with a heading and two ordinary paragraphs.
             guard let md, let blocks = md.text.model?.blocks, blocks.count >= 3,

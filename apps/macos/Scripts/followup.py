@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 from elements import elements
+from preferences import preferences
 import hashlib
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ from history import history, history_startup, rows
 from followup_fixtures import create, create_text_pdfs, sizes
 
 
-def typography(d, *, blocks=False):
+def typography(d, *, scenario=None):
     samples = ROOT.parents[1] / "docs/design/samples"
     shutil.copytree(samples, d.data, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
     key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
@@ -52,8 +53,8 @@ def typography(d, *, blocks=False):
         snapshot.rename(d.output / f"{label}-{d.state(name)['viewport']}-1.png")
 
     try:
-        if blocks:
-            return elements(d, resize, capture)
+        if scenario:
+            return scenario(d, resize, capture)
         for name in (notes, plan):
             d.launch(name, cold=name == notes, foreground=True)
             resize(name, 920)
@@ -1891,7 +1892,8 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"elements": lambda d: typography(d, blocks=True), "typography": typography,
+    groups = {"preferences": lambda d: typography(d, scenario=preferences),
+              "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}

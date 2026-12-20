@@ -81,11 +81,11 @@ struct ImageGrant {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(2 * ReadingPreferences.maximumColumnWidth)
+            kCGImageSourceThumbnailMaxPixelSize: Int(2 * CGFloat(ReadingPreferences.Layout.widths.upperBound))
         ] as [CFString: Any] as CFDictionary), CGImageSourceGetStatusAtIndex(input, 0) == .statusComplete else {
             throw ImageFailure.decode
         }
-        let scale = min(1, ReadingPreferences.maximumColumnWidth / CGFloat(cg.width))
+        let scale = min(1, CGFloat(ReadingPreferences.Layout.widths.upperBound) / CGFloat(cg.width))
         let size = NSSize(width: CGFloat(cg.width) * scale, height: CGFloat(cg.height) * scale)
         return (info, NSImage(cgImage: cg, size: size))
     }

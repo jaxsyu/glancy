@@ -83,7 +83,7 @@ final class MarkdownLinkLines: NSObject {
                   let end = content.location(first, offsetBy: range.length),
                   let link = NSTextRange(location: first, end: end) else { return }
             let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
-            let offset = (font?.pointSize ?? ReadingPreferences.bodySize) * 0.19
+            let offset = (font?.pointSize ?? ReadingPreferences.Layout().bodySize) * 0.19
             layout.enumerateTextSegments(in: link, type: .standard, options: .rangeNotRequired) { _, rect, baseline, _ in
                 let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
                 if frame.maxY > visible.minY && frame.minY < visible.maxY {

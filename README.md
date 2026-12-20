@@ -21,6 +21,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
 - 在「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
+- 在「排版」菜单调整所有 Markdown 窗口的正文字体、字号（12–32 pt）、行距和正文宽度上限（420–900 pt）。宽度可以选择预设或按 1 pt 微调。重启沿用上次设置。「恢复默认排版」恢复苹方 + SF Pro、16 pt、标准行距和 630 pt 上限，保留主题、阅读记录和 PDF 缩放。
 - 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
 - 在「Glancy」菜单取消勾选「记住阅读位置」会清空本地记录并停止保存。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
 - ⌘F 查找，⌘G、⇧⌘G 跳转，⌘C 复制。表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
@@ -34,7 +35,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography` 和 `elements` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements` 和 `preferences` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -57,6 +58,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py elements
+/usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py history-startup
 ```
 
@@ -83,6 +85,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `typography` 组复制[设计样本](docs/design/README.md)，测量 920 和 580 pt 可用阅读区中的正文列与前两段基线，另用独立 TextKit 2 视图测 360 pt。窗口最小宽度仍为 540 pt。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
 
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
+
+`preferences` 组用隔离的本地偏好键和设计样本副本验证字体、字号、行距与宽度的代表性组合。测量同一窗口切换外观前后的坐标、连续调整的锚点和长文重排耗时，检查双窗同步、临时字号、重开、重置、清除记录及主动滚离。正文、表格和代码的命中与选区对照保存在 `out/tests/preferences/`。
 
 `history-startup` 使用同一 GlancyBench 构建比较无记录和已有记录的 Markdown 冷开、热开及 PDF 冷开。热开另留一个 Markdown 窗口。预先初始化测试目录和钥匙串，每组 30 次。目标为 Markdown 文首或“锚点段落 3-6”，PDF 第 1 或 42 页。截图采样要求目标位置正确、正文文字区域对比度达标且可以滚动。
 

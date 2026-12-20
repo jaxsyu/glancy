@@ -94,6 +94,17 @@ actor ReadingHistory {
         return (try? connection()?.write(update.encoded(), id: ticket.id, generation: ticket.generation)) == true
     }
 
+    var hasRecords: Bool? {
+        if !pending.isEmpty { return true }
+        return try? connection()?.hasRecords()
+    }
+
+    // No suspension between detecting a pending/durable record and disabling.
+    func disableIfEmpty() -> Bool? {
+        guard hasRecords == false else { return nil }
+        return clear(disable: true)
+    }
+
     func clear() -> Bool { clear(disable: false) }
 
     func setEnabled(_ enabled: Bool) -> Bool {

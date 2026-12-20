@@ -45,11 +45,14 @@ extension ReaderWindow {
     }
 }
 
-private final class PanelContent: NSView {
+final class PanelContent: NSView {
     override var isFlipped: Bool { true }
     var wells: [NSRect] = []
+    var cards: [NSRect] = []
+    var separators: [CGFloat] = []
+    private static let card = MarkdownStyle.color(0xFFFFFF, 0x303135)
     var groups: [[NSButton]] = []
-    var rule: CGFloat = 0
+    var rule: CGFloat?
     weak var focus: NSView? { didSet { needsDisplay = true } }
     private static let plain = MarkdownStyle.color(0xFFFFFF, 0x47494F)
     private static let track = MarkdownStyle.color(0xE8E9EC, 0x25262A)
@@ -68,6 +71,9 @@ private final class PanelContent: NSView {
                 path.stroke()
             }
         }
+        for rect in cards { fill(rect, Self.card, radius: 15, edge: true) }
+        border.setFill()
+        for y in separators { NSRect(x: 38, y: y, width: bounds.width - 76, height: strong ? 1 : 0.5).fill() }
         for well in wells { fill(well, Self.plain, radius: 10, edge: true) }
         for group in groups {
             let rect = group.reduce(NSRect.null) { $0.union($1.frame) }
@@ -77,12 +83,12 @@ private final class PanelContent: NSView {
             }
         }
         border.setFill()
-        if let step = wells.last {
+        if let step = wells.last, rule != nil {
             for x in [step.minX + 56, step.maxX - 56] {
                 NSRect(x: x, y: step.minY + 6, width: 0.5, height: 18).fill()
             }
         }
-        NSRect(x: 17, y: rule, width: bounds.width - 34, height: 0.75).fill()
+        if let rule { NSRect(x: 17, y: rule, width: bounds.width - 34, height: 0.75).fill() }
         if let focus, window?.isKeyWindow == true {
             let rect = focus.frame.insetBy(dx: -1, dy: -1)
             let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
@@ -95,7 +101,7 @@ private final class PanelContent: NSView {
 
 // Only the field editor owns an uncommitted value. All other values are read
 // from ReadingPreferences or the live reader of this window.
-final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
+final class ReadingPanel: ReaderMaterial {
     override var radius: CGFloat { 21 }
     private static let paper = MarkdownStyle.color(0xF8F8FA, 0x303135)
     override var background: NSColor { Self.paper }
@@ -103,26 +109,11 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
     private(set) weak var source: NSButton?
     let findSelection: NSRange?
     private let scroll = NSScrollView()
-    private let content = PanelContent()
-    private let font = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let less = ToolbarButton()
-    private let more = ToolbarButton()
-    private let amount = ToolbarButton()
-    private let exact = NSTextField()
-    private let limit = NSTextField(labelWithString: "")
-    private let error = NSTextField(labelWithString: "请输入 420 至 900 之间的整数")
-    private let slider = NSSlider()
-    private let local = NSTextField(labelWithString: "")
-    private let reset = ToolbarButton()
-    private var modes: [NSButton] = []
-    private var themes: [NSButton] = []
-    private var order: [NSControl] = []
-    private var keyboardFocus = false
-    private var editing = false
-    private var isPDF: Bool { reader?.pdf != nil }
-    private var extra: CGFloat { error.isHidden ? 0 : 21 }
+    let controls: ReadingControls
+    private var content: PanelContent { controls.content }
 
     init(reader: ReaderWindow, source: NSButton?) {
+        controls = ReadingControls(app: reader.opener, reader: reader)
         self.reader = reader
         self.source = source
         findSelection = reader.field.currentEditor()?.selectedRange
@@ -146,6 +137,89 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         scroll.verticalScrollElasticity = .none
         scroll.documentView = content
         addSubview(scroll)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func scrollContent(_ event: NSEvent) { scroll.scrollWheel(with: event) }
+
+    func focusFirst() {
+        controls.focusFirst(keyboard: source == nil || source === reader?.bar.more ||
+            window?.firstResponder === source || NSApp.currentEvent?.type == .keyDown)
+    }
+
+    func position(in surface: ReaderSurface, top: CGFloat) {
+        guard let reader else { return }
+        let w = min(surface.bounds.width - 24, content.frame.width)
+        let h = min(max(0, top - 12), content.frame.height)
+        let right = surface.bounds.width - w - 12
+        var rect = NSRect(x: right, y: top - h, width: w, height: h)
+        if reader.bar.searching {
+            let anchor = reader.bar.preferences.isHiddenOrHasHiddenAncestor ? reader.field : reader.bar.preferences
+            let center = anchor.convert(anchor.bounds, to: surface).midX
+            rect.origin.x = min(right, max(12, (center - w / 2).rounded()))
+            if let match = matchFrame(in: surface), rect.intersects(match.insetBy(dx: -9, dy: 0)) {
+                if match.maxX + 9 <= right { rect.origin.x = right }
+                else if match.minX > w + 24 { rect.origin.x = 12 }
+            }
+        }
+        let resized = h != frame.height
+        frame = rect
+        scroll.frame = h < content.frame.height ? bounds.insetBy(dx: 0, dy: min(h / 2, 8)) : bounds
+        if resized, let focus = content.focus { content.scrollToVisible(focus.frame.insetBy(dx: 0, dy: -8)) }
+        controls.showLimit()
+    }
+
+    private func matchFrame(in surface: ReaderSurface) -> NSRect? {
+        if let md = reader?.markdown, let rect = md.visibleMatchRect {
+            return md.text.convert(rect, to: surface)
+        }
+        if let pdf = reader?.pdf, let hit = pdf.currentHit, let page = hit.pages.first {
+            let rect = pdf.view.convert(hit.bounds(for: page), from: page)
+            return pdf.view.convert(rect, to: surface)
+        }
+        return nil
+    }
+
+}
+
+// Aa and Settings use the same native controls, editing lifecycle and actions.
+// Only a live reader contributes window-local state.
+final class ReadingControls: NSObject, NSTextFieldDelegate {
+    private weak var app: AppDelegate?
+    private weak var reader: ReaderWindow?
+    private var window: NSWindow? { content.window }
+    private let inSettings: Bool
+    let content = PanelContent()
+    private let font = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let less = ToolbarButton()
+    private let more = ToolbarButton()
+    private let amount = ToolbarButton()
+    private let exact = NSTextField()
+    private let limit = NSTextField(labelWithString: "")
+    private let error = NSTextField(labelWithString: "请输入 420 至 900 之间的整数")
+    private let slider = NSSlider()
+    private let local = NSTextField(labelWithString: "")
+    private let reset = ToolbarButton()
+    private var modes: [NSButton] = []
+    private var themes: [NSButton] = []
+    private(set) var order: [NSControl] = []
+    private var keyboardFocus = false
+    private var editing = false
+    private var isPDF: Bool { reader?.pdf != nil }
+    private var extra: CGFloat { error.isHidden ? 0 : 21 }
+
+    private var pdfModes: [NSButton] = []
+    private var labels: [NSTextField] = []
+    private let unit = NSTextField(labelWithString: "pt")
+    private let pdfTitle = NSTextField(labelWithString: "PDF")
+    private let pdfHint = NSTextField(labelWithString: "用于没有阅读记录的 PDF。已打开的窗口保留当前缩放。")
+
+    init(app: AppDelegate?, reader: ReaderWindow? = nil) {
+        self.reader = reader
+        self.app = app
+        inSettings = reader == nil
+        super.init()
         error.isHidden = true
         if !isPDF { buildFontMenu() }
         let top: CGFloat = isPDF ? 17 : 60
@@ -168,24 +242,30 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         modes = choices(isPDF ? ["适合宽度", "适合页面"] : ReadingPreferences.Spacing.allCases.map(\.title),
                         top + 43, #selector(mode(_:)))
         if !isPDF { buildWidth() }
-        content.addSubview(appearanceLabel)
-        themes = choices(ReadingPreferences.Theme.allCases.map(\.title), 0, #selector(theme(_:)), wideFirst: true)
-        content.groups = [modes, themes]
-        order = isPDF ? [less, amount, more] : [font, less, more]
-        order += modes
-        if !isPDF { order += [exact, slider] }
-        order += themes
-        if !isPDF { order.append(reset) }
+        if inSettings {
+            buildSettings()
+            content.groups = [modes, pdfModes]
+        } else {
+            content.addSubview(appearanceLabel)
+            themes = choices(ReadingPreferences.Theme.allCases.map(\.title), 0, #selector(theme(_:)), wideFirst: true)
+            content.groups = [modes, themes]
+        }
+        if inSettings {
+            order = [reset, font, less, more] + modes + [slider, exact] + pdfModes
+        } else if isPDF {
+            order = [less, amount, more] + modes + themes
+        } else {
+            order = [font, less, more] + modes + [exact, slider] + themes + [reset]
+        }
         for control in order { control.focusRingType = .none }
         refresh()
         arrange()
     }
 
-    required init?(coder: NSCoder) { nil }
-
     private func label(_ title: String, _ top: CGFloat) {
         let label = NSTextField(labelWithString: title)
         label.frame = NSRect(x: 17, y: top + 6, width: 72, height: 18)
+        labels.append(label)
         content.addSubview(label)
     }
 
@@ -239,7 +319,6 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         exact.toolTip = error.stringValue
         exact.setAccessibilityLabel("正文宽度，单位为磅")
         content.addSubview(exact)
-        let unit = NSTextField(labelWithString: "pt")
         unit.font = .systemFont(ofSize: 12)
         unit.textColor = .secondaryLabelColor
         unit.frame = NSRect(x: 277, y: 152, width: 18, height: 17)
@@ -270,8 +349,66 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         reset.font = .systemFont(ofSize: 12)
     }
 
+    var current: NSControl? { exact.currentEditor() == nil ? window?.firstResponder as? NSControl : exact }
+
+    @objc private func defaultZoom(_ sender: NSButton) {
+        ReadingPreferences.pdfFitPage = sender.tag == 1
+        refresh()
+    }
+
+    private func buildSettings() {
+        let heading = NSTextField(labelWithString: "Markdown")
+        heading.frame = NSRect(x: 27, y: 16, width: 150, height: 19)
+        for title in [heading, pdfTitle] {
+            title.font = .systemFont(ofSize: 13, weight: .semibold)
+            content.addSubview(title)
+        }
+        for note in [local, pdfHint] {
+            note.font = .systemFont(ofSize: 12)
+            note.textColor = MarkdownStyle.secondary
+            if note.superview == nil { content.addSubview(note) }
+        }
+        local.stringValue = "与阅读窗口的 Aa 共用这组排版设置。"
+        reset.frame = NSRect(x: 435, y: 9, width: 102, height: 29)
+        label("默认缩放", 0)
+        pdfModes = choices(["适合宽度", "适合页面"], 0, #selector(defaultZoom(_:)))
+        for (i, label) in labels.prefix(4).enumerated() {
+            label.frame.origin = NSPoint(x: 38, y: 58 + i * 46)
+        }
+        content.wells = [NSRect(x: 327, y: 53, width: 195, height: 28),
+                         NSRect(x: 402, y: 99, width: 120, height: 28),
+                         NSRect(x: 455, y: 191, width: 46, height: 28)]
+        font.frame = NSRect(x: 335, y: 55, width: 181, height: 24)
+        less.frame = NSRect(x: 404, y: 101, width: 29, height: 24)
+        amount.frame = NSRect(x: 433, y: 101, width: 58, height: 24)
+        more.frame = NSRect(x: 491, y: 101, width: 29, height: 24)
+        for (i, item) in modes.enumerated() { item.frame = NSRect(x: 329 + i * 64, y: 147, width: 63, height: 24) }
+        slider.frame = NSRect(x: 267, y: 192, width: 177, height: 26)
+        exact.frame = NSRect(x: 458, y: 196, width: 39, height: 19)
+        unit.frame.origin = NSPoint(x: 506, y: 197)
+        error.frame = NSRect(x: 242, y: 222, width: 280, height: 18)
+        error.alignment = .right
+    }
+
+    private func arrangeSettings() {
+        content.frame.size = NSSize(width: 560, height: 394 + extra)
+        content.cards = [NSRect(x: 23, y: 44, width: 514, height: 184 + extra),
+                         NSRect(x: 23, y: 300 + extra, width: 514, height: 46)]
+        content.separators = [90, 136, 182]
+        local.frame = NSRect(x: 27, y: 236 + extra, width: 506, height: 18)
+        pdfTitle.frame = NSRect(x: 27, y: 272 + extra, width: 130, height: 19)
+        labels.last?.frame.origin = NSPoint(x: 38, y: 314 + extra)
+        for (i, item) in pdfModes.enumerated() {
+            item.frame = NSRect(x: CGFloat(329 + i * 96), y: 311 + extra, width: 95, height: 24)
+        }
+        pdfHint.frame = NSRect(x: 27, y: 354 + extra, width: 506, height: 18)
+        content.needsDisplay = true
+        if content.window != nil { app?.settings?.fitPage() }
+    }
+
     private let appearanceLabel = NSTextField(labelWithString: "外观")
     private func arrange() {
+        if inSettings { arrangeSettings(); return }
         let y: CGFloat = isPDF ? 120 : 232 + extra
         content.frame.size = NSSize(width: 310, height: y + (isPDF ? 52 : 78))
         content.rule = y - 15
@@ -282,51 +419,17 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
             local.frame = NSRect(x: 17, y: y + 45, width: 175, height: 18)
             reset.frame = NSRect(x: 199, y: y + 39, width: 98, height: 29)
         }
-        superview?.needsLayout = true
+        reader?.surface?.needsLayout = true
         content.needsDisplay = true
     }
 
-    func position(in surface: ReaderSurface, top: CGFloat) {
-        guard let reader else { return }
-        let w = min(surface.bounds.width - 24, content.frame.width)
-        let h = min(max(0, top - 12), content.frame.height)
-        let right = surface.bounds.width - w - 12
-        var rect = NSRect(x: right, y: top - h, width: w, height: h)
-        if reader.bar.searching {
-            let anchor = reader.bar.preferences.isHiddenOrHasHiddenAncestor ? reader.field : reader.bar.preferences
-            let center = anchor.convert(anchor.bounds, to: surface).midX
-            rect.origin.x = min(right, max(12, (center - w / 2).rounded()))
-            if let match = matchFrame(in: surface), rect.intersects(match.insetBy(dx: -9, dy: 0)) {
-                if match.maxX + 9 <= right { rect.origin.x = right }
-                else if match.minX > w + 24 { rect.origin.x = 12 }
-            }
-        }
-        let resized = h != frame.height
-        frame = rect
-        scroll.frame = h < content.frame.height ? bounds.insetBy(dx: 0, dy: min(h / 2, 8)) : bounds
-        if resized, let focus = content.focus { content.scrollToVisible(focus.frame.insetBy(dx: 0, dy: -8)) }
-        showLimit()
-    }
-
-    private func matchFrame(in surface: ReaderSurface) -> NSRect? {
-        if let md = reader?.markdown, let rect = md.visibleMatchRect {
-            return md.text.convert(rect, to: surface)
-        }
-        if let pdf = reader?.pdf, let hit = pdf.currentHit, let page = hit.pages.first {
-            let rect = pdf.view.convert(hit.bounds(for: page), from: page)
-            return pdf.view.convert(rect, to: surface)
-        }
-        return nil
-    }
-
-    private func showLimit() {
+    func showLimit() {
         guard let width = reader?.markdown?.text.textContainer?.containerSize.width else { return }
         let room = Int(width.rounded())
         limit.stringValue = room > 0 && room < ReadingPreferences.layout.width ? "当前 \(room) pt" : ""
     }
 
     func refresh() {
-        guard let reader else { return }
         func select(_ buttons: [NSButton], _ index: Int?) {
             for item in buttons {
                 let selected = item.tag == index
@@ -337,13 +440,14 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
             }
         }
         select(themes, ReadingPreferences.Theme.allCases.firstIndex(of: ReadingPreferences.theme))
-        if let pdf = reader.pdf {
+        if let reader, let pdf = reader.pdf {
             amount.title = String(format: "%.0f%%", pdf.view.scaleFactor * 100)
             amount.setAccessibilityValue(amount.title)
             less.isEnabled = reader.canZoom(inward: false)
             more.isEnabled = reader.canZoom(inward: true)
             select(modes, pdf.zoomMode.rawValue)
-        } else if let md = reader.markdown {
+        } else {
+            let temporary = reader?.markdown?.temporarySize
             let value = ReadingPreferences.layout
             font.selectItem(withTitle: value.font.title)
             amount.title = "\(value.size) pt"
@@ -354,8 +458,9 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
             if !editing { exact.stringValue = String(value.width) }
             if slider.integerValue != value.width { slider.integerValue = value.width }
             showLimit()
-            local.stringValue = md.temporarySize.map { "本窗口暂用 \($0) pt" } ?? "排版用于所有 Markdown"
-            reset.isEnabled = value != .init() || md.temporarySize != nil
+            select(pdfModes, ReadingPreferences.pdfFitPage ? 1 : 0)
+            if !inSettings { local.stringValue = temporary.map { "本窗口暂用 \($0) pt" } ?? "排版用于所有 Markdown" }
+            reset.isEnabled = value != .init() || temporary != nil
             reset.contentTintColor = reset.isEnabled ? .linkColor : .labelColor
         }
         content.needsDisplay = true
@@ -365,14 +470,14 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
     }
 
     @objc private func face() {
-        reader?.opener?.changeLayout(.font(ReadingPreferences.Typeface.allCases[font.indexOfSelectedItem]))
+        app?.changeLayout(.font(ReadingPreferences.Typeface.allCases[font.indexOfSelectedItem]))
     }
 
     @objc private func step(_ sender: NSButton) {
         if isPDF {
             if sender === more { reader?.enlarge() } else { reader?.shrink() }
         } else {
-            reader?.opener?.changeLayout(.size(ReadingPreferences.layout.size + (sender === more ? 1 : -1)))
+            app?.changeLayout(.size(ReadingPreferences.layout.size + (sender === more ? 1 : -1)))
         }
     }
 
@@ -380,22 +485,19 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
 
     @objc private func mode(_ sender: NSButton) {
         if isPDF { reader?.selectZoom(sender.tag == 0 ? .width : .page) }
-        else { reader?.opener?.changeLayout(.spacing(ReadingPreferences.Spacing.allCases[sender.tag])) }
+        else { app?.changeLayout(.spacing(ReadingPreferences.Spacing.allCases[sender.tag])) }
     }
 
     @objc private func theme(_ sender: NSButton) {
-        reader?.opener?.changeTheme(ReadingPreferences.Theme.allCases[sender.tag])
+        app?.changeTheme(ReadingPreferences.Theme.allCases[sender.tag])
     }
 
-    @objc private func defaults() { reader?.opener?.changeLayout(.reset) }
+    @objc private func defaults() { app?.changeLayout(.reset) }
 
     @objc private func slide() {
-        reader?.opener?.changeLayout(.width(Int(slider.doubleValue.rounded())))
+        app?.changeLayout(.width(Int(slider.doubleValue.rounded())))
     }
 
-    func scrollContent(_ event: NSEvent) {
-        scroll.scrollWheel(with: event)
-    }
 
     private func showError(_ visible: Bool) {
         guard visible == error.isHidden else { return }
@@ -418,7 +520,7 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         }
         editing = false
         showError(false)
-        if !cancel, let width { reader?.opener?.changeLayout(.width(width)) }
+        if !cancel, let width { app?.changeLayout(.width(width)) }
         exact.stringValue = String(ReadingPreferences.layout.width)
         return true
     }
@@ -451,16 +553,16 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
     func updateFocus() {
         let focus = window?.firstResponder
         let field = exact.currentEditor() != nil
-        content.focus = field ? exact : (keyboardFocus ? focus as? NSControl : nil)
+        content.focus = field ? exact : (keyboardFocus && (focus as? NSView)?.superview === content ? focus as? NSControl : nil)
     }
 
-    func focusFirst() {
-        keyboardFocus = source == nil || source === reader?.bar.more ||
-            window?.firstResponder === source || NSApp.currentEvent?.type == .keyDown
+    func focusFirst(keyboard: Bool) {
+        keyboardFocus = keyboard
         move(to: isPDF ? modes[0] : font)
     }
 
-    private func move(to target: NSControl) {
+    func move(to target: NSControl) {
+        if inSettings { keyboardFocus = true }
         if target === exact { exact.selectText(nil) }
         else { window?.makeFirstResponder(target) }
         updateFocus()
@@ -468,7 +570,7 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
-        guard let window else { return false }
+        guard window != nil else { return false }
         let key = event.keyCode
         let shift = event.modifierFlags.contains(.shift)
         let enter = key == 36 || key == 76
@@ -478,11 +580,12 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
             if finishWidth(cancel: key == 53, byKey: true) { move(to: slider) }
             return true
         }
+        if inSettings && (key == 53 || key == 48) { return false }
         if key == 53 {
             reader?.dismissPreferences(restore: true)
             return true
         }
-        let current = exact.currentEditor() != nil ? exact : window.firstResponder as? NSControl
+        let current = self.current
         if key == 48 {
             let enabled = order.filter { $0.isEnabled }
             let index = enabled.firstIndex { $0 === current } ?? 0
@@ -496,7 +599,7 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
         if key == 123 || key == 124 {
             let delta = key == 123 ? -1 : 1
             if current === slider {
-                reader?.opener?.changeLayout(.step(delta))
+                app?.changeLayout(.step(delta))
                 return true
             }
             for group in content.groups {
@@ -513,7 +616,7 @@ final class ReadingPanel: ReaderMaterial, NSTextFieldDelegate {
 }
 
 #if GLANCY_BENCH
-extension ReadingPanel {
+extension ReadingControls {
     func inspect(_ action: String) -> [String: Any] {
         if action == "clickWidth", let window {
             let point = exact.convert(NSPoint(x: exact.bounds.midX, y: exact.bounds.midY), to: nil)
@@ -533,10 +636,12 @@ extension ReadingPanel {
         } else if let button = order.first(where: { $0.toolTip == action }) as? NSButton {
             button.performClick(nil)
         }
-        superview?.layoutSubtreeIfNeeded()
+        let panel = content.enclosingScrollView?.superview as? ReadingPanel
+        panel?.superview?.layoutSubtreeIfNeeded()
+        let frame = panel?.frame ?? content.frame
         let focus = order.first { $0 === window?.firstResponder || ($0 as? NSTextField)?.currentEditor() === window?.firstResponder }
         return ["open": true, "frame": [frame.minX, frame.minY, frame.width, frame.height],
-                "solid": solid, "mode": modes.first { $0.state == .on }?.title ?? "",
+                "solid": panel?.solid ?? true, "mode": modes.first { $0.state == .on }?.title ?? "",
                 "theme": themes.first { $0.state == .on }?.title ?? "",
                 "amount": amount.title, "scope": local.stringValue, "room": limit.stringValue,
                 "width": exact.stringValue, "invalid": !error.isHidden, "reset": reset.isEnabled,

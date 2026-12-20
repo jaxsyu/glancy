@@ -69,6 +69,13 @@ final class ReadingHistoryDatabase {
         return (sqlite3_column_int64(query, 0) == 1, sqlite3_column_int64(query, 1))
     }
 
+    func hasRecords() throws -> Bool {
+        let query = try statement("SELECT EXISTS(SELECT 1 FROM positions)")
+        defer { sqlite3_finalize(query) }
+        guard sqlite3_step(query) == SQLITE_ROW else { throw Failure.unavailable }
+        return sqlite3_column_int(query, 0) != 0
+    }
+
     func read(id: Data, generation: Int64) throws -> Data? {
         let query = try statement("""
             SELECT record FROM positions, settings WHERE positions.id = ? AND enabled = 1 AND generation = ?

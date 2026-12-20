@@ -63,12 +63,7 @@ enum ReadingPreferences {
     }
 
     // Only the main thread owns the live settings. Background loads receive a value snapshot.
-    private static var layoutKey: String {
-        #if GLANCY_BENCH
-        if let probe = Probe.shared { return probe.themeKey + ".layout" }
-        #endif
-        return "reading.layout"
-    }
+    private static var layoutKey: String { key("layout") }
 
     private(set) static var layout = Layout(UserDefaults.standard.dictionary(forKey: layoutKey) ?? [:])
     private static var pending: DispatchWorkItem?
@@ -118,12 +113,7 @@ enum ReadingPreferences {
     }
 
     // Only explicit dock toggles seed new windows. Never persist file identity.
-    private static var sidebarKey: String {
-        #if GLANCY_BENCH
-        if let probe = Probe.shared { return probe.themeKey + ".sidebar" }
-        #endif
-        return "reading.sidebar"
-    }
+    private static var sidebarKey: String { key("sidebar") }
 
     static var remembersSidebar: Bool {
         get { UserDefaults.standard.object(forKey: sidebarKey + ".remember") as? Bool ?? true }
@@ -136,6 +126,26 @@ enum ReadingPreferences {
     static var sidebarOpen: Bool {
         get { remembersSidebar && UserDefaults.standard.bool(forKey: sidebarKey) }
         set { if remembersSidebar { UserDefaults.standard.set(newValue, forKey: sidebarKey) } }
+    }
+
+    private static func key(_ suffix: String) -> String {
+        #if GLANCY_BENCH
+        if let probe = Probe.shared { return probe.themeKey + "." + suffix }
+        #endif
+        return "reading." + suffix
+    }
+
+    static var pdfFitPage: Bool {
+        get { UserDefaults.standard.bool(forKey: key("pdfFitPage")) }
+        set { UserDefaults.standard.set(newValue, forKey: key("pdfFitPage")) }
+    }
+
+    static func externalID(pdf: Bool) -> String? {
+        UserDefaults.standard.string(forKey: key(pdf ? "pdfApp" : "markdownApp"))
+    }
+
+    static func setExternalID(_ id: String?, pdf: Bool) {
+        UserDefaults.standard.set(id, forKey: key(pdf ? "pdfApp" : "markdownApp"))
     }
 
     static var theme: Theme {

@@ -525,7 +525,7 @@ final class Probe {
                 }
             }
             let keys: [String: (UInt16, String)] = [
-                "c": (8, "c"), "w": (13, "w"),
+                ",": (43, ","), "c": (8, "c"), "w": (13, "w"),
                 "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
                 "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
                 "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
@@ -534,7 +534,9 @@ final class Probe {
             ]
             let name = arg.replacingOccurrences(of: "shift-", with: "")
             result["delivered"] = false
-            if let (code, chars) = keys[name], let window = r.window, window.isKeyWindow {
+            let target = app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window
+            let sheet = app.settings?.window?.attachedSheet
+            if let (code, chars) = keys[name], let window = sheet ?? target, window.isKeyWindow {
                 var flags: NSEvent.ModifierFlags = name.count == 1 ? [.command] : []
                 if code >= 116 { flags.insert(.function) }
                 if arg.hasPrefix("shift-") || name == "+" { flags.insert(.shift) }
@@ -548,7 +550,8 @@ final class Probe {
                 }
             }
         case "type", "mark":
-            if let editor = r.window?.firstResponder as? NSTextView, editor.isFieldEditor {
+            let target = app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window
+            if let editor = target?.firstResponder as? NSTextView, editor.isFieldEditor {
                 let range = NSRange(location: NSNotFound, length: 0)
                 if args[0] == "mark" {
                     editor.setMarkedText(arg, selectedRange: NSRange(location: arg.utf16.count, length: 0),
@@ -589,6 +592,16 @@ final class Probe {
                 times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
             }
             result["ms"] = times
+        case "settings":
+            if arg == "menu", let menu = NSApp.mainMenu?.items.first?.submenu,
+               let item = menu.item(withTitle: "设置…") {
+                menu.performActionForItem(at: menu.index(of: item))
+            }
+            if arg == "external" { r.openExternally() }
+            if let settings = app.settings {
+                closedObjects.add(settings)
+                result = settings.inspect(arg)
+            } else { result["open"] = false }
         case "panel":
             if arg == "toolbar" { r.bar.preferences.performClick(nil) }
             if arg == "menu", let menu = NSApp.mainMenu?.item(withTitle: "显示")?.submenu,
@@ -598,7 +611,7 @@ final class Probe {
             }
             if let panel = r.preferencesPanel {
                 closedObjects.add(panel)
-                result = panel.inspect(arg)
+                result = panel.controls.inspect(arg)
             } else { result["open"] = false }
         case "toolbar":
             guard let root = r.window?.contentView, let frame = root.superview else { break }

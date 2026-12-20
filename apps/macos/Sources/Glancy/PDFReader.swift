@@ -266,7 +266,8 @@ final class PDFReader {
     var didNavigate: ((CGFloat) -> Void)?
     var copyFailed: (() -> Void)?
 
-    init() {
+    init(defaultZoom: ZoomMode = .width) {
+        zoomMode = defaultZoom
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         // In continuous mode PDFKit's autoScales fits the widest page.

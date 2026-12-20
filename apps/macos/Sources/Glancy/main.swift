@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private weak var preferredReader: ReaderWindow?
     private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
     private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读记录…", action: #selector(confirmClear), keyEquivalent: "")
-    var externalApps: [Bool: URL] = [:] // Per format, for this launch only.
+    var settings: SettingsController?
+    var failedMemoryAction: MemoryAction?
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -179,56 +180,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateLater
     }
 
-    @objc private func toggleMemory() {
-        changeMemory(enabled: remember.state != .on)
-    }
-
-    private var alertWindow: NSWindow? {
-        NSApp.keyWindow ?? NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeKey }) ?? emptyWindow
-    }
-
-    @objc private func confirmClear() {
-        let alert = NSAlert()
-        alert.messageText = "清除所有阅读记录？"
-        alert.informativeText = "此操作无法撤销。当前阅读位置和记忆开关将保持不变。"
-        alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "清除").hasDestructiveAction = true
-        let decide: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            if response == .alertSecondButtonReturn { self?.changeMemory(enabled: nil) }
-        }
-        if let window = alertWindow {
-            alert.beginSheetModal(for: window, completionHandler: decide)
-        } else {
-            decide(alert.runModal())
-        }
-    }
-
-    private func changeMemory(enabled: Bool?) {
-        remember.isEnabled = false
-        clearMemory.isEnabled = false
-        for reader in readers.values { reader.session.history.forget() }
-        HistoryWrites.submit { store in
-            let success: Bool
-            if let enabled { success = await store.setEnabled(enabled) }
-            else { success = await store.clear() }
-            DispatchQueue.main.async {
-                self.remember.isEnabled = true
-                self.clearMemory.isEnabled = true
-                if success {
-                    if let enabled { self.remember.state = enabled ? .on : .off }
-                    return
-                }
-                let alert = NSAlert()
-                alert.messageText = enabled == true ? "无法开启阅读位置记忆" : "未能清除阅读记录"
-                alert.informativeText = "无法写入本地存储。请检查磁盘空间和访问权限后重试。"
-                alert.addButton(withTitle: "知道了")
-                if let window = self.alertWindow {
-                    alert.beginSheetModal(for: window)
-                } else { alert.runModal() }
-            }
-        }
-    }
-
     private weak var themeMenu: NSMenu?
 
     @objc private func chooseTheme(_ sender: NSMenuItem) {
@@ -239,10 +190,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard ReadingPreferences.theme != theme else { return }
         ReadingPreferences.theme = theme
         NSApp.appearance = theme.appearance
+        settings?.refreshGeneral()
         for item in themeMenu?.items ?? [] {
             item.state = item.representedObject as? ReadingPreferences.Theme == theme ? .on : .off
         }
-        for reader in readers.values { reader.preferencesPanel?.refresh() }
+        for reader in readers.values { reader.preferencesPanel?.controls.refresh() }
     }
 
     private func makeMenu(theme: ReadingPreferences.Theme) {
@@ -255,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let application = menu("Glancy")
         application.autoenablesItems = false
+        application.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        application.addItem(.separator())
         let themes = NSMenu(title: "主题")
         application.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
         themeMenu = themes
@@ -274,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             remember.state = await HistoryWrites.store.isEnabled ? .on : .off
             remember.isEnabled = true
             clearMemory.isEnabled = true
+            settings?.refreshPrivacy()
         }
         application.addItem(.separator())
         application.addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

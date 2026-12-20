@@ -50,6 +50,11 @@ def history(d):
             d.send("confirm" if confirm else "dismiss", owner)
         else:
             assert item["title"] == "记住阅读位置"
+            if before["memory"]:
+                owner = PDF if before["windows"] == 2 and d.state(PDF, lambda s: s["sheet"])["sheet"] else MD
+                assert d.state(owner, lambda s: s["sheet"])["sheet"]
+                labels = d.send("confirm" if confirm else "dismiss", owner)["labels"]
+                assert "关闭位置记忆并清除记录？" in labels
 
     def menu(action, enabled=True, confirm=True):
         invoke(action, confirm)

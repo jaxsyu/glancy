@@ -96,7 +96,7 @@ final class ReaderSession {
         beginLoading()
         reload(received: received)
         if url.pathExtension.lowercased() == "pdf" {
-            pdf = PDFReader()
+            pdf = PDFReader(defaultZoom: ReadingPreferences.pdfFitPage ? .page : .width)
         } else {
             markdown = MarkdownReader()
         }

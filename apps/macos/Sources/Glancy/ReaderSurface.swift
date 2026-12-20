@@ -71,7 +71,7 @@ final class ReaderSurface: FileDropView {
 
     func updateFocus() {
         bar.updateFocus()
-        (window?.windowController as? ReaderWindow)?.preferencesPanel?.updateFocus()
+        (window?.windowController as? ReaderWindow)?.preferencesPanel?.controls.updateFocus()
         divider?.needsDisplay = true
         visibleSidebar?.outline.needsDisplay = true
     }
@@ -232,23 +232,6 @@ final class ReaderSurface: FileDropView {
         if edge.isHidden != hidden { edge.isHidden = hidden }
     }
 
-    // Keep AppKit's top border on the window edge. The standard buttons
-    // are bottom-aligned in the compact title bar.
-    func alignWindowButtons() {
-        guard let window, !window.styleMask.contains(.fullScreen),
-              let close = window.standardWindowButton(.closeButton),
-              let titleBar = close.siblingContainer(of: self),
-              titleBar.frame.height <= 32, titleBar.frame.width == bounds.width else { return }
-        let center = close.convert(close.bounds, to: self).midY
-        let delta = bounds.maxY - 29 - center
-        if delta < -0.5 {
-            var frame = titleBar.frame
-            frame.origin.y += delta
-            frame.size.height -= delta
-            titleBar.frame = frame
-        }
-    }
-
     override func layout() {
         super.layout()
         alignWindowButtons()
@@ -284,6 +267,23 @@ final class ReaderSurface: FileDropView {
 }
 
 extension NSView {
+    // Keep AppKit's top border on the window edge. The standard buttons
+    // are bottom-aligned in the compact title bar.
+    func alignWindowButtons() {
+        guard let window, !window.styleMask.contains(.fullScreen),
+              let close = window.standardWindowButton(.closeButton),
+              let titleBar = close.siblingContainer(of: self),
+              titleBar.frame.height <= 32, titleBar.frame.width == bounds.width else { return }
+        let center = close.convert(close.bounds, to: self).midY
+        let delta = isFlipped ? center - 29 : bounds.maxY - 29 - center
+        if delta < -0.5 {
+            var frame = titleBar.frame
+            frame.origin.y += delta
+            frame.size.height -= delta
+            titleBar.frame = frame
+        }
+    }
+
     func siblingContainer(of content: NSView) -> NSView? {
         var view: NSView? = self
         while let current = view, current.superview !== content.superview { view = current.superview }

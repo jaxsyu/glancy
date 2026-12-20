@@ -30,9 +30,10 @@ extension AppDelegate {
             resetSize = true
         }
         ReadingPreferences.update(value)
+        settings?.refreshReading()
         for window in readers.values {
             window.markdown?.applyPreferences(resetSize: resetSize)
-            window.preferencesPanel?.refresh()
+            window.preferencesPanel?.controls.refresh()
         }
     }
 

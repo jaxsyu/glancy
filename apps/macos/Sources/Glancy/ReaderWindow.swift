@@ -30,7 +30,7 @@ private final class DocumentWindow: NSWindow {
                 let inside = preferences.bounds.contains(preferences.convert(point, from: nil))
                 if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
                     if inside {
-                        if !preferences.handleMouseDown(event) { super.sendEvent(event) }
+                        if !preferences.controls.handleMouseDown(event) { super.sendEvent(event) }
                         return
                     }
                     let bar = reader.bar
@@ -56,7 +56,7 @@ private final class DocumentWindow: NSWindow {
                    event.type != .scrollWheel || event.momentumPhase.isEmpty {
                     if event.type == .magnify, let md = reader.markdown {
                         md.magnify(by: event.magnification, phase: event.phase)
-                        reader.preferencesPanel?.refresh()
+                        reader.preferencesPanel?.controls.refresh()
                         return
                     }
                     reader.pdf?.userMoved()
@@ -259,13 +259,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func windowDidBecomeKey(_ notification: Notification) {
         surface?.alignWindowButtons()
         bar.updateFocus()
-        preferencesPanel?.updateFocus()
+        preferencesPanel?.controls.updateFocus()
         session.monitor?.recheck()
     }
 
     func windowDidResignKey(_ notification: Notification) {
         bar.updateFocus()
-        preferencesPanel?.updateFocus()
+        preferencesPanel?.controls.updateFocus()
     }
 
     @objc private func cancelReading() {
@@ -372,7 +372,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowWillClose(_ notification: Notification) {
-        preferencesPanel?.cancelEditing()
+        preferencesPanel?.controls.cancelEditing()
         dismissPreferences(restore: false)
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
@@ -438,7 +438,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func pageChanged() {
         guard let pdf else { return }
-        preferencesPanel?.refresh()
+        preferencesPanel?.controls.refresh()
         surface?.visibleSidebar?.scheduleUpdate()
         let number = pdf.pageNumber
         if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
@@ -526,13 +526,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc private func pdfScaleChanged() {
         _ = pdf?.scaleDidChange()
-        preferencesPanel?.refresh()
+        preferencesPanel?.controls.refresh()
     }
 
     func selectZoom(_ mode: PDFReader.ZoomMode) {
         session.history.userAction()
         pdf?.setZoomMode(mode)
-        preferencesPanel?.refresh()
+        preferencesPanel?.controls.refresh()
     }
 
     func canZoom(inward: Bool) -> Bool {
@@ -547,12 +547,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         if let step, !canZoom(inward: step > 0) { return }
         if let markdown {
             markdown.adjustSize(by: step)
-            preferencesPanel?.refresh()
+            preferencesPanel?.controls.refresh()
         } else if let pdf {
             guard let step else { return selectZoom(.width) }
             session.history.userAction()
             pdf.zoom(inward: step > 0)
-            preferencesPanel?.refresh()
+            preferencesPanel?.controls.refresh()
         }
     }
 
@@ -665,7 +665,7 @@ extension ReaderWindow {
               let body: NSView = markdown?.text ?? pdf?.view,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
-        if let preferencesPanel { return preferencesPanel.handleKey(event) }
+        if let preferencesPanel { return preferencesPanel.controls.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
         if let panel = surface?.visibleSidebar {

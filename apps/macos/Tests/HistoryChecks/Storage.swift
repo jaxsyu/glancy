@@ -90,10 +90,13 @@ func clearing(_ directory: URL, _ history: ReadingHistory, _ second: ReadingHist
     for n in 1...100 {
         guard await history.save(book.capture(pdf(n))) else { throw CheckFailure("enqueue save") }
     }
+    try check(await history.hasRecords == true, "pending samples count before debounce")
+    try check(await history.disableIfEmpty() == nil, "pending position needs confirmation")
     try check(page(await history.load(book))?.page == 100, "read latest pending sample")
     try check(await second.load(other) == nil, "no writes during burst")
     try await Task.sleep(nanoseconds: 650_000_000)
     try check(page(await second.load(other))?.page == 100, "idle timer commits latest page")
+    try check(await history.disableIfEmpty() == nil, "stored position needs confirmation")
     try check(await history.save(book.capture(pdf(30))), "enqueue before close")
     try check(await history.flush(book), "close flush")
     try check(page(await second.load(other))?.page == 30, "close committed")
@@ -101,6 +104,7 @@ func clearing(_ directory: URL, _ history: ReadingHistory, _ second: ReadingHist
     try check(await second.save(other.capture(pdf(32))), "queue independent writer")
     try check(await history.clear(), "clear history")
     try check(await history.isEnabled, "clear keeps memory on")
+    try check(await history.hasRecords == false, "clear removes both pending and stored samples")
     let database = directory.appendingPathComponent("positions.sqlite")
     try check(try Data(contentsOf: database).range(of: book.id) == nil, "cleared ID absent from database bytes")
     try check(await !second.save(other.capture(pdf()), immediately: true), "late close from other writer rejected")

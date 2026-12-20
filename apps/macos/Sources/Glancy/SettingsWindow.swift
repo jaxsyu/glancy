@@ -1,0 +1,610 @@
+import AppKit
+import UniformTypeIdentifiers
+
+extension AppDelegate {
+    @objc func showSettings() {
+        if settings == nil { settings = SettingsController(app: self) }
+        settings?.present()
+    }
+}
+
+private final class SettingsWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        if let controller = windowController as? SettingsController, attachedSheet == nil {
+            if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               (firstResponder as? NSTextView)?.hasMarkedText() != true, controller.handleKey(event) { return }
+            if event.type == .leftMouseDown, controller.mouseDownInForm(event) { return }
+        }
+        super.sendEvent(event)
+    }
+}
+
+private final class SettingsSurface: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { true }
+    private static let paper = MarkdownStyle.color(0xF3F4F6, 0x242528)
+    private static let header = MarkdownStyle.color(0xE8F0FB, 0x323944)
+
+    override func layout() {
+        super.layout()
+        alignWindowButtons()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Self.paper.setFill()
+        bounds.fill()
+        if !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            NSGradient(starting: Self.header, ending: Self.paper)?
+                .draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: 75), angle: 90)
+        }
+    }
+}
+
+final class SettingsController: NSWindowController, NSWindowDelegate {
+    private enum Page: Int { case general, reading, privacy, about }
+    private unowned let app: AppDelegate
+    private weak var origin: NSWindow?
+    private let root = SettingsSurface()
+    private var tabs: [NSButton] = []
+    private var page = Page.general
+    private var form = PanelContent()
+    private var order: [NSControl] = []
+    private var reading: ReadingControls?
+    private var appearances: [NSButton] = []
+    private var pickers: [NSPopUpButton] = []
+    private weak var memorySwitch: NSSwitch?
+    private weak var memoryStatus: NSTextField?
+    private weak var clearButton: NSButton?
+    private weak var retryButton: NSButton?
+    private weak var memoryError: NSTextField?
+    private var footnotes: [NSView] = []
+    private weak var updateStatus: NSTextField?
+    private var lookup = 0
+    private(set) var keyboardNavigation = false {
+        didSet { tabs.forEach { $0.needsDisplay = true } }
+    }
+
+    init(app: AppDelegate) {
+        self.app = app
+        let window = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
+                                    styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                                    backing: .buffered, defer: false)
+        super.init(window: window)
+        window.title = "Glancy 设置"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.tabbingMode = .disallowed
+        window.collectionBehavior = [.fullScreenAuxiliary]
+        window.contentView = root
+        window.delegate = self
+        for (i, item) in [("通用", "gearshape"), ("阅读", "textformat.size"),
+                          ("隐私", "lock.shield"), ("关于", "info.circle")].enumerated() {
+            let tab = SettingsTab(frame: NSRect(x: 149 + 67*i, y: 10, width: 62, height: 54))
+            tab.configure(item.0, symbol: item.1)
+            tab.tag = i
+            tab.target = self
+            tab.action = #selector(selectTab(_:))
+            tabs.append(tab)
+            root.addSubview(tab)
+        }
+        show(.general)
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func present() {
+        guard let window else { return }
+        if let key = NSApp.keyWindow, key !== window, key.sheetParent == nil { origin = key }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        if NSApp.currentEvent?.type == .keyDown { keyboardNavigation = true }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let restore = window?.isKeyWindow == true
+        window?.makeFirstResponder(nil)
+        lookup += 1
+        app.settings = nil
+        if restore, let origin, origin.isVisible { origin.makeKeyAndOrderFront(nil) }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        root.alignWindowButtons()
+        refreshApplications()
+        refreshPrivacy()
+        tabs.forEach { $0.needsDisplay = true }
+        form.needsDisplay = true
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        tabs.forEach { $0.needsDisplay = true }
+        form.needsDisplay = true
+    }
+
+    func fitPage() {
+        guard let window else { return }
+        var frame = window.frame
+        let height = form.frame.height + 75
+        guard height != frame.height else { return }
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+    }
+
+    @objc private func selectTab(_ sender: NSButton) {
+        if let page = Page(rawValue: sender.tag) { show(page) }
+    }
+
+    private func show(_ section: Page) {
+        let tab = tabs[section.rawValue]
+        move(to: tab)
+        for item in tabs {
+            item.state = item === tab ? .on : .off
+            item.setAccessibilityValue(item === tab)
+        }
+        footnotes = []
+        guard section != page || form.superview == nil else { return }
+        lookup += 1
+        form.removeFromSuperview()
+        order = []
+        pickers = []
+        appearances = []
+        reading = nil
+        page = section
+        if section == .reading {
+            let controls = ReadingControls(app: app)
+            reading = controls
+            form = controls.content
+            order = controls.order
+        } else {
+            form = PanelContent(frame: NSRect(x: 0, y: 0, width: 560, height: 360))
+            switch section {
+            case .general:
+                general()
+                if window?.isKeyWindow == true { refreshApplications() }
+            case .privacy: privacy()
+            case .about: about()
+            case .reading: break
+            }
+        }
+        form.frame.origin.y = 75
+        root.addSubview(form)
+        fitPage()
+        if window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            form.wantsLayer = true
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.13
+            form.layer?.add(fade, forKey: "reveal")
+        }
+    }
+
+    private func move(to target: NSControl) {
+        if let reading, order.contains(target) { reading.move(to: target); return }
+        window?.makeFirstResponder(target)
+        tabs.forEach { $0.needsDisplay = true }
+        form.focus = order.contains(target) ? target : nil
+    }
+
+    fileprivate func mouseDownInForm(_ event: NSEvent) -> Bool {
+        keyboardNavigation = false
+        form.focus = nil
+        return reading?.handleMouseDown(event) ?? false
+    }
+
+    fileprivate func handleKey(_ event: NSEvent) -> Bool {
+        keyboardNavigation = true
+        let current = reading?.current ?? window?.firstResponder as? NSControl
+        let key = event.keyCode
+        if let current, order.contains(current), reading?.handleKey(event) == true { return true }
+        if key == 53 { window?.performClose(nil); return true }
+        if key == 48 {
+            let all = (tabs + order).filter { $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor }
+            let i = all.firstIndex { $0 === current } ?? page.rawValue
+            move(to: all[(i + (event.modifierFlags.contains(.shift) ? -1 : 1) + all.count) % all.count])
+            return true
+        }
+        if key == 123 || key == 124 {
+            for buttons in [tabs, appearances] {
+                guard let i = buttons.firstIndex(where: { $0 === current }) else { continue }
+                let next = buttons[(i + (key == 123 ? -1 : 1) + buttons.count) % buttons.count]
+                move(to: next)
+                next.performClick(nil)
+                return true
+            }
+        }
+        if let current, key == 36 || key == 76 || (key == 49 && current is NSSwitch) {
+            current.performClick(nil)
+            return true
+        }
+        return false
+    }
+
+    @discardableResult
+    private func label(_ text: String, _ y: CGFloat, x: CGFloat = 38, width: CGFloat = 320,
+                       size: CGFloat = 13, weight: NSFont.Weight = .regular, note: Bool = false) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: size, weight: weight)
+        label.frame = NSRect(x: x, y: y, width: width, height: ceil(size * 1.5))
+        if note { label.textColor = MarkdownStyle.secondary }
+        form.addSubview(label)
+        return label
+    }
+
+    @discardableResult
+    private func button(_ title: String, _ action: Selector, _ frame: NSRect, link: Bool = false) -> NSButton {
+        let b = ToolbarButton(frame: frame)
+        b.isBordered = false
+        b.title = title
+        b.font = .systemFont(ofSize: 13)
+        b.target = self
+        b.action = action
+        b.focusRingType = .none
+        b.contentTintColor = link ? .linkColor : .labelColor
+        if !link { form.wells.append(frame) }
+        form.addSubview(b)
+        order.append(b)
+        return b
+    }
+
+    private func toggle(_ title: String, _ hint: String, _ y: CGFloat, action: Selector) -> NSSwitch {
+        label(title, y + 13)
+        label(hint, y + 35, width: 400, size: 12, note: true)
+        let control = NSSwitch(frame: NSRect(x: 484, y: y + 19, width: 38, height: 28))
+        control.setAccessibilityLabel(title)
+        control.target = self
+        control.action = action
+        control.focusRingType = .none
+        form.addSubview(control)
+        order.append(control)
+        return control
+    }
+}
+
+// MARK: - General
+
+extension SettingsController {
+    private func general() {
+        form.frame.size.height = 369
+        form.cards = [NSRect(x: 23, y: 14, width: 514, height: 173), NSRect(x: 23, y: 234, width: 514, height: 92)]
+        form.separators = [119, 280]
+        label("外观", 56, width: 100)
+        for (i, theme) in ReadingPreferences.Theme.allCases.enumerated() {
+            let b = AppearanceButton(frame: NSRect(x: 242 + i*96, y: 26, width: 88, height: 84))
+            b.configure(theme)
+            b.tag = i
+            b.target = self
+            b.action = #selector(chooseTheme(_:))
+            appearances.append(b)
+            form.addSubview(b)
+            order.append(b)
+        }
+        refreshGeneral()
+        toggle("记住目录展开状态", "窄窗口临时收起目录，不改变你的选择。", 119,
+               action: #selector(sidebar(_:))).state = ReadingPreferences.remembersSidebar ? .on : .off
+        label("用其他应用打开", 206, x: 27, weight: .semibold)
+        for (index, format) in ["Markdown", "PDF"].enumerated() {
+            let y = CGFloat(234 + index*46)
+            label(format, y + 14)
+            let picker = NSPopUpButton(frame: NSRect(x: 335, y: y + 11, width: 180, height: 24))
+            picker.isBordered = false
+            picker.tag = index
+            picker.setAccessibilityLabel("用其他应用打开 " + format)
+            picker.target = self
+            picker.focusRingType = .none
+            picker.action = #selector(selectApplication(_:))
+            pickers.append(picker)
+            order.append(picker)
+            form.wells.append(NSRect(x: 327, y: y + 9, width: 195, height: 28))
+            form.addSubview(picker)
+        }
+        label("仅用于 Glancy 工具栏，不会更改 Mac 的默认打开方式。", 334, x: 27, width: 506, size: 12, note: true)
+    }
+
+    @objc private func sidebar(_ control: NSSwitch) { ReadingPreferences.remembersSidebar = control.state == .on }
+    @objc private func chooseTheme(_ control: NSButton) {
+        let value = ReadingPreferences.Theme.allCases[control.tag]
+        if value == ReadingPreferences.theme { refreshGeneral() }
+        else { app.changeTheme(value) }
+    }
+
+    func refreshGeneral() {
+        for (button, theme) in zip(appearances, ReadingPreferences.Theme.allCases) {
+            let selected = theme == ReadingPreferences.theme
+            button.state = selected ? .on : .off
+            button.setAccessibilityValue(selected)
+        }
+    }
+
+    func refreshReading() { reading?.refresh() }
+
+    func refreshApplications() {
+        for picker in pickers {
+            let pdf = picker.tag == 1
+            let types: [UTType] = pdf ? [.pdf] : [UTType(filenameExtension: "md"), UTType("public.markdown"),
+                                                UTType("net.daringfireball.markdown")].compactMap { $0 }
+            let workspace = NSWorkspace.shared
+            let urls = Set(types.flatMap { workspace.urlsForApplications(toOpen: $0) })
+            let preferred = ReadingPreferences.externalID(pdf: pdf)
+            picker.autoenablesItems = false
+            picker.removeAllItems()
+            picker.addItem(withTitle: "未指定")
+            var seen = Set<String>()
+            for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                guard ReaderWindow.externalApplication(url), let id = Bundle(url: url)?.bundleIdentifier,
+                      seen.insert(id).inserted else { continue }
+                let item = NSMenuItem(title: FileManager.default.displayName(atPath: url.path), action: nil, keyEquivalent: "")
+                item.representedObject = url
+                let icon = workspace.icon(forFile: url.path)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                picker.menu?.addItem(item)
+                if preferred == id { picker.select(item) }
+            }
+            if let preferred, !seen.contains(preferred) {
+                picker.addItem(withTitle: "指定的应用不可用")
+                picker.selectItem(at: picker.numberOfItems - 1)
+                picker.lastItem?.isEnabled = false
+            }
+        }
+    }
+
+    @objc private func selectApplication(_ picker: NSPopUpButton) {
+        var id: String?
+        if picker.indexOfSelectedItem != 0 {
+            guard let url = picker.selectedItem?.representedObject as? URL, ReaderWindow.externalApplication(url),
+                  let identifier = Bundle(url: url)?.bundleIdentifier else { refreshApplications(); return }
+            id = identifier
+        }
+        ReadingPreferences.setExternalID(id, pdf: picker.tag == 1)
+    }
+}
+
+// MARK: - Privacy
+
+extension SettingsController {
+    var showingPrivacy: Bool { page == .privacy && window?.isKeyWindow == true }
+
+    private func privacy() {
+        form.cards = [NSRect(x: 23, y: 42, width: 514, height: 122)]
+        form.separators = [110]
+        label("阅读记录", 14, x: 27, weight: .semibold)
+        memorySwitch = toggle("记住阅读位置", "重新打开文档时，回到上次读到的地方。", 42,
+                              action: #selector(toggleMemory))
+        memoryStatus = label("", 128, note: true)
+        clearButton = button("清除阅读记录…", #selector(clear), NSRect(x: 401, y: 122, width: 121, height: 30))
+        memoryError = label("", 187, width: 400, size: 12)
+        memoryError?.textColor = MarkdownStyle.color(0xAD301E, 0xFF998B)
+        memoryError?.maximumNumberOfLines = 2
+        memoryError?.cell?.wraps = true
+        memoryError?.frame.size.height = 40
+        retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 188, width: 68, height: 29), link: true)
+        let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 173,
+                         x: 27, width: 506, size: 12, note: true)
+        let lock = NSImageView(frame: NSRect(x: 27, y: 226, width: 25, height: 25))
+        lock.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
+        lock.imageScaling = .scaleProportionallyUpOrDown
+        lock.contentTintColor = .secondaryLabelColor
+        form.addSubview(lock)
+        let title = label("只保存在这台 Mac 上", 215, x: 65, weight: .semibold)
+        let note = label("Glancy 只保存恢复位置所需的信息，不保存正文副本或查找词。文档、文件路径和阅读记录都不会上传。",
+                         238, x: 65, width: 462, size: 12, note: true)
+        note.cell?.wraps = true
+        note.maximumNumberOfLines = 2
+        note.frame.size.height = 40
+        footnotes = [hint, lock, title, note]
+        refreshPrivacy()
+    }
+
+    @objc private func toggleMemory() {
+        memorySwitch?.state = app.remember.state
+        app.toggleMemory()
+    }
+
+    @objc private func clear() { app.confirmClear() }
+
+    @objc private func retry() {
+        if let action = app.failedMemoryAction { app.changeMemory(action) }
+    }
+
+    func refreshPrivacy() {
+        guard page == .privacy else { return }
+        let failure = app.failedMemoryAction
+        let ready = app.clearMemory.isEnabled
+        memorySwitch?.state = app.remember.state
+        memorySwitch?.isEnabled = ready && failure == nil
+        clearButton?.isEnabled = ready && failure == nil
+        retryButton?.isHidden = failure == nil
+        retryButton?.isEnabled = ready && failure != nil
+        memoryError?.isHidden = failure == nil
+        let failed = failure != nil
+        let offset: CGFloat = failed ? 68 : 0
+        form.frame.size.height = 302 + offset
+        form.cards = [NSRect(x: 23, y: 42, width: 514, height: 122)]
+        if failed { form.cards.append(NSRect(x: 23, y: 176, width: 514, height: 56)) }
+        for (view, top) in zip(footnotes, [173, 226, 215, 238]) { view.frame.origin.y = CGFloat(top) + offset }
+        form.needsDisplay = true
+        fitPage()
+        lookup += 1
+        let request = lookup
+        if let failure {
+            memoryStatus?.stringValue = failure == .enable ? "无法开启位置记忆" : "清除未完成"
+            let message = failure == .disable ? "未能关闭记忆并清除记录。" : "无法写入本地存储。"
+            memoryError?.stringValue = message + "旧记录可能仍在本机。\n保存和恢复阅读位置已暂停。"
+            if ready, let retryButton { move(to: retryButton) }
+        } else if ready {
+            Task { @MainActor [weak self] in
+                let saved = await HistoryWrites.store.hasRecords
+                guard let self, self.lookup == request else { return }
+                self.memoryStatus?.stringValue = saved.map { $0 ? "本机保存的阅读位置" : "暂无阅读记录" }
+                    ?? "暂时无法读取本地记录"
+                self.clearButton?.isEnabled = saved != false
+            }
+        }
+    }
+
+    func memoryChanged(_ action: AppDelegate.MemoryAction) {
+        guard page == .privacy else { return }
+        if action != .enable {
+            lookup += 1
+            memoryStatus?.stringValue = "已清除阅读记录"
+            clearButton?.isEnabled = false
+        }
+        if let memorySwitch { move(to: memorySwitch) }
+    }
+}
+
+// MARK: - About
+
+extension SettingsController {
+    private func about() {
+        form.frame.size.height = 338
+        let mark = NSImageView(frame: NSRect(x: 231, y: 17, width: 98, height: 94))
+        mark.image = GlancyMark.image()
+        form.addSubview(mark)
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        label("Glancy", 118, x: 0, width: 560, size: 25, weight: .semibold).alignment = .center
+        let versionText = label("版本 \(version)（\(build)）", 155, x: 0, width: 560, size: 12.5, note: true)
+        versionText.alignment = .center
+        versionText.isSelectable = true
+        label("免费的 Markdown 与 PDF 只读阅读器", 191, x: 0, width: 560).alignment = .center
+        button("检查更新", #selector(checkUpdates), NSRect(x: 234, y: 227, width: 92, height: 31))
+        updateStatus = label("", 268, x: 0, width: 560, size: 12, note: true)
+        updateStatus?.alignment = .center
+        form.separators = [285]
+        for (i, title) in ["GitHub 项目", "反馈问题", "开源声明"].enumerated() {
+            let b = button(title, #selector(aboutLink(_:)), NSRect(x: 124 + i*106, y: 297, width: 100, height: 27), link: true)
+            b.tag = i
+            if i < 2 {
+                b.image = NSImage(systemSymbolName: "arrow.up.right", accessibilityDescription: nil)
+                b.imagePosition = .imageTrailing
+            }
+        }
+    }
+
+    @objc private func checkUpdates() {
+        let message = "检查更新暂不可用，尚未接入更新服务。"
+        updateStatus?.stringValue = message
+        form.frame.size.height = 365
+        form.separators = [312]
+        for link in order.dropFirst() { link.frame.origin.y = 324 }
+        form.needsDisplay = true
+        fitPage()
+        NSAccessibility.post(element: form, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+
+    @objc private func aboutLink(_ sender: NSButton) {
+        guard let window, window.attachedSheet == nil else { return }
+        move(to: sender)
+        if sender.tag == 2 { showNotices(in: window); return }
+        let project = "https://github.com/jaxsyu/glancy"
+        guard let target = URL(string: sender.tag == 0 ? project : project + "/issues") else { return }
+        WebLink.confirm(target, in: window) { [weak self] browser in
+            guard let self, self.window?.isVisible == true else { return }
+            guard let browser, ReaderWindow.externalApplication(browser) else { self.browserFailed(); return }
+            #if GLANCY_BENCH
+            if let probe = Probe.shared {
+                if probe.interceptHandoff(target, original: Bundle.main.bundleURL) { self.browserFailed() }
+                return
+            }
+            #endif
+            NSWorkspace.shared.open([target], withApplicationAt: browser, configuration: .init()) { [weak self] app, error in
+                if error != nil || app == nil { DispatchQueue.main.async { self?.browserFailed() } }
+            }
+        }
+    }
+
+    private func browserFailed() {
+        guard let window, window.isVisible else { return }
+        let alert = NSAlert()
+        alert.icon = GlancyMark.image()
+        alert.messageText = "无法用默认浏览器打开网页"
+        alert.addButton(withTitle: "完成").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window)
+    }
+
+    private func showNotices(in window: NSWindow) {
+        let alert = NSAlert()
+        alert.icon = GlancyMark.image()
+        alert.messageText = "开源许可与第三方声明"
+        alert.informativeText = "Glancy 的项目许可证尚未确定。以下是本构建使用的开源组件及随附声明。"
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 415, height: 285)
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.isRichText = false
+            text.font = .systemFont(ofSize: 12)
+            text.textContainerInset = NSSize(width: 10, height: 10)
+            text.string = [("Swift Markdown", "NOTICE.txt"), ("Swift Markdown", "LICENSE.txt"), ("swift-cmark", "COPYING")]
+                .map { name, file in
+                    let path = Bundle.main.url(forResource: file, withExtension: nil)
+                    let body = path.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "无法读取随附声明。"
+                    return name + " · " + file + "\n\n" + body
+                }.joined(separator: "\n\n")
+        }
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: "完成").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window)
+    }
+}
+
+#if GLANCY_BENCH
+extension SettingsController {
+    func inspect(_ action: String) -> [String: Any] {
+        guard let window else { return [:] }
+        if let sheet = window.attachedSheet, ["dismiss", "confirm"].contains(action) {
+            window.endSheet(sheet, returnCode: action == "confirm" ? .alertSecondButtonReturn : .cancel)
+        } else if !action.isEmpty, let button = (tabs + order.compactMap { $0 as? NSButton }).first(where: { $0.title == action && !$0.isHidden }) {
+            button.performClick(nil)
+        } else if action == "memory" {
+            memorySwitch?.performClick(nil)
+        } else if action == "sidebar" {
+            order.first { $0 is NSSwitch }?.performClick(nil)
+        } else if action == "missing" {
+            ReadingPreferences.setExternalID("org.glancy.bench.absent", pdf: false)
+            refreshApplications()
+        } else if action.hasPrefix("pick") {
+            let parts = action.split(separator: " ")
+            let picker = pickers[parts[1] == "md" ? 0 : 1]
+            if parts[2] == "none" || picker.numberOfItems > 1 {
+                picker.selectItem(at: parts[2] == "none" ? 0 : 1)
+            }
+            picker.sendAction(picker.action, to: picker.target)
+        }
+        let editor = window.firstResponder as? NSTextView
+        let focus = reading?.current ?? window.firstResponder as? NSControl
+        let popup = pickers.flatMap { $0.itemArray.compactMap { $0.representedObject as? URL } }
+        var result: [String: Any] = ["open": window.isVisible, "number": window.windowNumber,
+            "selected": tabs.filter { $0.state == .on }.map(\.title),
+            "appearance": appearances.filter { $0.state == .on }.map(\.title),
+            "page": tabs[page.rawValue].title, "width": window.frame.width, "key": window.isKeyWindow,
+            "tab": tabs.first { $0 === focus }?.title ?? "", "input": editor?.string ?? "",
+            "length": editor?.selectedRange().length ?? 0, "sidebar": ReadingPreferences.remembersSidebar,
+            "theme": ReadingPreferences.theme.title, "pdfPage": ReadingPreferences.pdfFitPage,
+            "memory": memorySwitch?.state == .on, "history": memoryStatus?.stringValue ?? "",
+            "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,
+            "ready": app.clearMemory.isEnabled, "sheet": window.attachedSheet != nil,
+            "update": updateStatus?.stringValue ?? "", "apps": pickers.map { $0.titleOfSelectedItem ?? "" },
+            "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy(ReaderWindow.externalApplication)]
+        if let reading { result["controls"] = reading.inspect(action) }
+        if let sheet = window.attachedSheet {
+            func labels(_ node: NSView) -> [String] {
+                if let button = node as? NSButton { return [button.title] }
+                if let text = node as? NSTextField { return [text.stringValue] }
+                if let text = node as? NSTextView { return [String(text.string.prefix(100))] }
+                return node.subviews.flatMap(labels)
+            }
+            result["labels"] = sheet.contentView.map(labels)
+        }
+        return result
+    }
+}
+#endif

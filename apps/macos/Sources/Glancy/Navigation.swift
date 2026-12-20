@@ -91,51 +91,34 @@ extension ReaderWindow {
 
     private func confirmWebsite(_ target: URL) {
         guard let window else { return }
-        let alert = NSAlert()
-        alert.messageText = "用默认浏览器打开此网页？"
-        let address = target.absoluteString
-        if address.utf8.count <= 240 {
-            alert.informativeText = address
-        } else {
-            // Keep the full URL inspectable even when it cannot fit in the sheet.
-            let scroll = NSTextView.scrollableTextView()
-            scroll.frame = NSRect(x: 0, y: 0, width: 380, height: 110)
-            let text = scroll.documentView as? NSTextView
-            text?.isEditable = false
-            text?.isRichText = false
-            text?.string = address
-            alert.accessoryView = scroll
-        }
-        alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "打开网页")
-        alert.beginSheetModal(for: window) { [weak self, revision = session.revision] response in
-            guard response == .alertSecondButtonReturn, let self, self.opener != nil,
-                  self.session.revision == revision else { return }
-            // Resolve the default handler independently of the document's host
-            // so a universal link cannot select a native app instead.
-            guard let browser = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https:")!) else {
-                self.showMessage("未找到默认浏览器")
-                return
-            }
+        WebLink.confirm(target, in: window) { [weak self, revision = session.revision] browser in
+            guard let self, self.opener != nil, self.session.revision == revision else { return }
+            guard let browser else { self.showMessage("未找到默认浏览器"); return }
             self.handoff(target, to: browser)
         }
     }
 
     static func externalApplication(_ application: URL) -> Bool {
-        guard application != Bundle.main.bundleURL, let id = Bundle(url: application)?.bundleIdentifier else { return false }
-        return id != "org.glancy.reader" && id != "org.glancy.reader.bench"
+        guard application != Bundle.main.bundleURL, let bundle = Bundle(url: application),
+              let id = bundle.bundleIdentifier, let executable = bundle.executablePath else { return false }
+        return id != Bundle.main.bundleIdentifier && id != "org.glancy.reader" && id != "org.glancy.reader.bench"
+            && FileManager.default.isExecutableFile(atPath: executable)
     }
 
     @objc func openExternally() {
-        guard let app = opener?.externalApps[pdf != nil], Self.externalApplication(app),
-              NSWorkspace.shared.urlsForApplications(toOpen: url).contains(app) else {
-            chooseApplication()
-            return
+        guard let id = ReadingPreferences.externalID(pdf: pdf != nil) else { return chooseApplication() }
+        if let app = NSWorkspace.shared.urlsForApplications(toOpen: url).first(where: {
+            Bundle(url: $0)?.bundleIdentifier == id && Self.externalApplication($0)
+        }) {
+            handoff(url, to: app)
+        } else {
+            presentApplications(unavailable: true)
         }
-        handoff(url, to: app)
     }
 
-    @objc func chooseApplication() {
+    @objc func chooseApplication() { presentApplications(unavailable: false) }
+
+    private func presentApplications(unavailable: Bool) {
         guard let window, window.attachedSheet == nil else { return }
         session.cancelLink()
         let applications = NSWorkspace.shared.urlsForApplications(toOpen: url).filter(Self.externalApplication)
@@ -146,22 +129,26 @@ extension ReaderWindow {
             item.toolTip = app.path
             picker.menu?.addItem(item)
         }
-        picker.selectItem(at: 0)
+        let preferred = ReadingPreferences.externalID(pdf: pdf != nil)
+        picker.selectItem(at: applications.firstIndex { Bundle(url: $0)?.bundleIdentifier == preferred } ?? 0)
         let alert = NSAlert()
-        alert.messageText = "用其他应用打开"
+        alert.messageText = unavailable ? "指定的应用不可用，请另选应用" : "用其他应用打开"
         alert.informativeText = url.lastPathComponent
         alert.accessoryView = picker
         alert.showsSuppressionButton = true
         let format = pdf == nil ? "Markdown" : "PDF"
-        alert.suppressionButton?.title = "本次运行中用此应用打开其他 \(format) 文件"
-        alert.suppressionButton?.state = opener?.externalApps[pdf != nil] == nil ? .off : .on
+        alert.suppressionButton?.title = "在 Glancy 中始终用此应用打开 \(format) 文件"
+        alert.suppressionButton?.state = preferred == nil ? .off : .on
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "打开")
         alert.beginSheetModal(for: window) { [weak self, remember = alert.suppressionButton] response in
             guard response == .alertSecondButtonReturn, let self, self.opener != nil,
                   applications.indices.contains(picker.indexOfSelectedItem) else { return }
             let app = applications[picker.indexOfSelectedItem]
-            self.opener?.externalApps[self.pdf != nil] = remember?.state == .on ? app : nil
+            if remember?.state == .on, Self.externalApplication(app) {
+                ReadingPreferences.setExternalID(Bundle(url: app)?.bundleIdentifier, pdf: self.pdf != nil)
+                self.opener?.settings?.refreshApplications()
+            }
             self.handoff(self.url, to: app)
         }
     }
@@ -177,6 +164,34 @@ extension ReaderWindow {
         #endif
         NSWorkspace.shared.open([target], withApplicationAt: application, configuration: .init()) { app, error in
             if error != nil || app == nil { DispatchQueue.main.async { failed() } }
+        }
+    }
+}
+
+enum WebLink {
+    static func confirm(_ target: URL, in window: NSWindow, open: @escaping (URL?) -> Void) {
+        let alert = NSAlert()
+        if window.windowController is SettingsController { alert.icon = GlancyMark.image() }
+        alert.messageText = "用默认浏览器打开此网页？"
+        let address = target.absoluteString
+        if address.utf8.count <= 240 {
+            alert.informativeText = address
+        } else {
+            // Keep the full URL inspectable even when it cannot fit in the sheet.
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x: 0, y: 0, width: 380, height: 110)
+            let text = scroll.documentView as? NSTextView
+            text?.isEditable = false
+            text?.isRichText = false
+            text?.string = address
+            alert.accessoryView = scroll
+        }
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "打开网页")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertSecondButtonReturn else { return }
+            // Resolve the default browser independently of the universal link's host.
+            open(NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https:")!))
         }
     }
 }

@@ -289,6 +289,8 @@ final class Probe {
         case "close":
             closedObjects.add(r)
             closedObjects.add(r.window)
+            closedObjects.add(r.bar)
+            closedObjects.add(r.window?.contentView)
             closedObjects.add(r.session)
             closedObjects.add(r.session.monitor)
             closedObjects.add(r.session.history)
@@ -437,6 +439,7 @@ final class Probe {
                 "right": (124, "\u{f703}"), "pgup": (116, "\u{f72c}"), "pgdn": (121, "\u{f72d}")
             ]
             let name = arg.replacingOccurrences(of: "shift-", with: "")
+            result["delivered"] = false
             if let (code, chars) = keys[name], let window = r.window, window.isKeyWindow {
                 var flags: NSEvent.ModifierFlags = name.count == 1 ? [.command] : []
                 if code >= 116 { flags.insert(.function) }
@@ -445,7 +448,10 @@ final class Probe {
                 if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
-                    keyCode: code) { NSApp.sendEvent(key) }
+                    keyCode: code) {
+                    NSApp.sendEvent(key)
+                    result["delivered"] = true
+                }
             }
         case "type", "mark":
             if let editor = r.window?.firstResponder as? NSTextView, editor.isFieldEditor {
@@ -464,6 +470,64 @@ final class Probe {
             md?.magnify(by: 0, phase: .began)
             for value in values { md?.magnify(by: CGFloat(value), phase: .changed) }
             md?.magnify(by: 0, phase: .ended)
+        case "material":
+            let contrast = arg == "contrast"
+            r.window?.appearance = contrast ? NSAppearance(named: .accessibilityHighContrastDarkAqua) : nil
+            let workspace = NSWorkspace.shared
+            r.bar.applyMaterial(reduceTransparency: arg != "reset" || workspace.accessibilityDisplayShouldReduceTransparency,
+                                increaseContrast: contrast || workspace.accessibilityDisplayShouldIncreaseContrast)
+            result["solid"] = r.bar.solidGroups
+        case "motion":
+            guard let window = r.window, let root = window.contentView,
+                  let clip = md?.view.contentView ?? pdf?.view.documentView?.enclosingScrollView?.contentView else { break }
+            var times: [Double] = []
+            for i in 0..<24 {
+                let start = DispatchTime.now().uptimeNanoseconds
+                if arg == "resize" {
+                    window.setContentSize(NSSize(width: CGFloat(540 + (i % 12) * 12), height: root.bounds.height))
+                } else {
+                    var bounds = clip.bounds
+                    bounds.origin.y += (clip.isFlipped ? 1 : -1) * (i < 12 ? 25 : -25)
+                    clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                }
+                root.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            }
+            result["ms"] = times
+        case "toolbar":
+            guard let root = r.window?.contentView, let frame = root.superview else { break }
+            let bar = r.bar
+            root.layoutSubtreeIfNeeded()
+            result["width"] = root.bounds.width
+            result["height"] = bar.bounds.height
+            result["top"] = root.bounds.maxY - (md?.view.frame.maxY ?? pdf?.view.frame.maxY ?? 0)
+            result["name"] = !bar.filename.isHidden
+            result["outline"] = !bar.outline.isHiddenOrHasHiddenAncestor
+            result["aa"] = !bar.preferences.isHiddenOrHasHiddenAncestor
+            result["external"] = !bar.external.isHiddenOrHasHiddenAncestor
+            result["search"] = bar.searching
+            result["pageError"] = (root as? ReaderSurface)?.pageErrorFrame
+            result["fade"] = (root as? ReaderSurface)?.showsFade
+            var rects: [NSRect] = []
+            var blocked: [String] = []
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { r.window?.standardWindowButton($0) }
+            result["lights"] = buttons.map { root.bounds.height - $0.convert($0.bounds, to: root).midY }
+            if let titleBar = buttons.first?.siblingContainer(of: root) {
+                result["titleInset"] = root.bounds.height - titleBar.convert(titleBar.bounds, to: root).maxY
+            }
+            for control in bar.tabOrder + buttons where !control.isHiddenOrHasHiddenAncestor {
+                let box = control.convert(control.bounds, to: frame)
+                let hit = frame.hitTest(NSPoint(x: box.midX, y: box.midY))
+                if box.isEmpty || !frame.bounds.contains(box) || rects.contains(where: { $0.intersects(box) })
+                    || (hit !== control && hit?.isDescendant(of: control) != true &&
+                        (control as? NSTextField)?.currentEditor() == nil) {
+                    blocked.append(String(describing: type(of: control)) + " hit " + String(describing: type(of: hit as Any)))
+                }
+                rects.append(box)
+            }
+            result["blocked"] = blocked
         case "keyboard":
             let focus = r.window?.firstResponder
             result["body"] = focus === md?.text || focus === pdf?.view
@@ -474,6 +538,7 @@ final class Probe {
                 result["input"] = editor.string
                 result["marked"] = editor.hasMarkedText()
                 result["length"] = editor.selectedRange().length
+                result["caret"] = editor.selectedRange().location
             }
             var items: [String: Bool] = [:]
             for item in NSApp.mainMenu?.items ?? [] where ["编辑", "显示"].contains(item.title) {
@@ -490,6 +555,7 @@ final class Probe {
                 charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
                 NSApp.postEvent(key, atStart: false)
             }
+        case "top": r.backToTop()
         case "width":
             if let w = r.window, let width = Double(arg) {
                 w.setContentSize(NSSize(width: width, height: w.contentView!.bounds.height))
@@ -569,15 +635,10 @@ final class Probe {
             // Both design fixtures open with a heading and two ordinary paragraphs.
             guard let md, let blocks = md.text.model?.blocks, blocks.count >= 3,
                   let storage = md.text.textStorage else { break }
-            let sample = arg == "360" ? MarkdownReader() : md
-            if arg == "360" {
-                // Exercise the same document view below the current minimum window width.
-                sample.text.setFrameSize(NSSize(width: 360, height: 700))
-                let range = NSRange(location: 0, length: NSMaxRange(blocks[2].range))
-                sample.text.textStorage?.setAttributedString(storage.attributedSubstring(from: range))
-                if let layout = sample.text.textLayoutManager { layout.ensureLayout(for: layout.documentRange) }
-            }
-            let text = sample.text
+            let text = md.text
+            result["window"] = r.window?.frame.width
+            result["origin"] = md.view.contentView.bounds.minY
+            result["top"] = r.bar.bounds.height + text.textContainerOrigin.y
             guard let layout = text.textLayoutManager, let manager = layout.textContentManager else { break }
             result["area"] = text.frame.width
             result["column"] = text.textContainer?.containerSize.width

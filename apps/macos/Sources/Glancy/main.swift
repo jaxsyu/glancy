@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private weak var preferredReader: ReaderWindow?
     private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
     private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读记录…", action: #selector(confirmClear), keyEquivalent: "")
+    var externalApps: [Bool: URL] = [:] // Per format, for this launch only.
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -286,6 +287,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let windows = menu("窗口")
         windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "缩放窗口", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+            .keyEquivalentModifierMask = [.command, .control]
         NSApp.windowsMenu = windows
         NSApp.mainMenu = main
     }

@@ -36,7 +36,7 @@ def typography(d, *, scenario=None):
         return state
 
     def measure(name, area, column):
-        result = d.send("typography", name, "360" if area == 360 else "")
+        result = d.send("typography", name)
         first, second = result["baselines"]
         d.check(f"{name} {area} pt", result["area"] == area and result["size"] == 16
                 and result["padding"] == 0 and abs(result["column"] - column) < .5
@@ -64,7 +64,9 @@ def typography(d, *, scenario=None):
             resize(name, 580)
             capture(name, "深色", name + "-dark")
             measure(name, 580, 526)
+            resize(name, 360)
             measure(name, 360, 318)
+            resize(name, 580)
 
         d.send("focus", plan)
         d.send("find", plan, "维护成本")

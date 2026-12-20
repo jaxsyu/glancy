@@ -106,6 +106,11 @@ final class ReadingText: LinkedText {
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
+        // NSTextView may align the first line to the clip edge, discarding
+        // the document inset even when no reflow was needed.
+        if resizeAnchor?.fraction == 0, visibleRect.minY > 0, visibleRect.minY <= textContainerOrigin.y + 0.5 {
+            reader?.backToTop()
+        }
         resizeAnchor = nil
     }
 
@@ -116,18 +121,22 @@ final class ReadingText: LinkedText {
         }
         // The document view tracks the clip (already excluding any scroller).
         // Only the container wraps. Moving a capped column needs no new line layout.
-        let width = style.columnWidth(available: newSize.width,
-                                              windowWidth: window?.frame.width ?? newSize.width)
+        let windowWidth = window?.frame.width ?? newSize.width
+        let width = style.columnWidth(available: newSize.width, windowWidth: windowWidth)
         let wrap = width != container.containerSize.width
         let anchor = wrap ? resizeAnchor ?? reader.captureAnchor() : nil
         let follow = wrap && reader.matchIsVisible
         super.setFrameSize(newSize)
-        textContainerInset.width = (newSize.width - width) / 2
+        // Together with the 58 pt toolbar, the first block starts at 84 / 75 pt.
+        textContainerInset = NSSize(width: (newSize.width - width) / 2, height: windowWidth < 460 ? 17 : 26)
         if wrap {
             container.containerSize.width = width
             if let anchor, let model {
-                reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
-                                viewportOffset: anchor.viewportOffset)
+                if anchor.fraction == 0 { reader.backToTop() }
+                else {
+                    reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
+                                    viewportOffset: anchor.viewportOffset)
+                }
             }
             if follow { reader.revealMatch() }
         }
@@ -241,7 +250,7 @@ final class MarkdownReader {
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.textContainer?.widthTracksTextView = false
         text.textContainer?.lineFragmentPadding = 0
-        text.textContainerInset = NSSize(width: 0, height: 20)
+        text.textContainerInset = NSSize(width: 0, height: 26)
         text.backgroundColor = MarkdownStyle.paper
         view.backgroundColor = MarkdownStyle.paper
         text.reader = self
@@ -342,9 +351,10 @@ final class MarkdownReader {
     }
 
     private var topPosition: Int {
-        // Use the same top inset as first display. After a prefix is inserted,
-        // the preserved inset can now contain the preceding paragraph's gap.
-        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: text.visibleRect.minY + text.textContainerOrigin.y + 1)
+        // Sample just below the largest navigation inset in both layouts.
+        // Moving this probe at the narrow breakpoint can pick the clipped
+        // heading above the paragraph we just restored.
+        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: text.visibleRect.minY + 27)
         return text.characterIndexForInsertion(at: p)
     }
 
@@ -355,6 +365,8 @@ final class MarkdownReader {
         let screen = text.firstRect(forCharacterRange: range, actualRange: nil)
         return text.convert(window.convertFromScreen(screen), from: nil)
     }
+
+    func backToTop() { scroll(y: 0) }
 
     private func scroll(y: CGFloat) {
         view.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, text.frame.height - view.contentSize.height))))
@@ -459,15 +471,17 @@ final class MarkdownReader {
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double = 3) {
+    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil) {
         let offset = min(localOffset, block.range.length - 1)
         let range = NSRange(location: block.range.location + offset, length: 1)
         text.scrollRangeToVisible(range)
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         if let bounds = rect(for: range) {
-            // Only intentional block-start navigation uses the original top spacing.
-            scroll(y: bounds.minY - viewportOffset)
+            // Keep a new destination below the fade and inside the topPosition
+            // sample. Restoring a saved position always retains its exact offset.
+            let inset = view.bounds.width < 460 ? 18 : text.textContainerOrigin.y
+            scroll(y: bounds.minY - (viewportOffset ?? inset))
         }
     }
 
@@ -536,7 +550,7 @@ final class MarkdownReader {
             // A block can be taller than the viewport. Follow the actual line, not the whole attachment.
             if let content = highlighted.content, let rect = highlighted.matchRect {
                 let line = text.convert(rect, from: content).insetBy(dx: 0, dy: -6)
-                text.scrollToVisible(line)
+                text.scrollToVisible(line.union(line.offsetBy(dx: 0, dy: -12)))
                 text.textLayoutManager?.textViewportLayoutController.layoutViewport()
                 text.syncAttachments()
             }
@@ -548,6 +562,9 @@ final class MarkdownReader {
     private func revealBodyMatch(_ range: NSRange) {
         let previous = text.visibleRect
         text.scrollRangeToVisible(range)
+        if let bounds = rect(for: range), text.visibleRect.minY > 0, bounds.minY < text.visibleRect.minY + 17 {
+            scroll(y: bounds.minY - 18)
+        }
         // AppKit can scroll cached glyphs without advancing the viewport range
         // used by decorations, accessibility and search overlays.
         if previous != text.visibleRect {

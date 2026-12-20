@@ -6,7 +6,7 @@ extension ReaderWindow {
     @objc func showOutline(_ sender: Any?) {
         guard outlineButton.isEnabled else { return }
         let menu = outlineMenu()
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: outlineButton.bounds.maxY), in: outlineButton)
+        popUp(menu, from: outlineButton)
     }
 
     func outlineMenu() -> NSMenu {
@@ -113,6 +113,10 @@ extension ReaderWindow {
         }
     }
 
+    @objc func showPath() {
+        showMessage(url.lastPathComponent, detail: url.path)
+    }
+
     private func showMessage(_ message: String, detail: String = "") {
         guard let window, opener != nil else { return }
         let alert = NSAlert()
@@ -158,6 +162,15 @@ extension ReaderWindow {
         return id != "org.glancy.reader" && id != "org.glancy.reader.bench"
     }
 
+    @objc func openExternally() {
+        guard let app = opener?.externalApps[pdf != nil], Self.externalApplication(app),
+              NSWorkspace.shared.urlsForApplications(toOpen: url).contains(app) else {
+            chooseApplication()
+            return
+        }
+        handoff(url, to: app)
+    }
+
     @objc func chooseApplication() {
         guard let window, window.attachedSheet == nil else { return }
         session.cancelLink()
@@ -174,12 +187,18 @@ extension ReaderWindow {
         alert.messageText = "用其他应用打开"
         alert.informativeText = url.lastPathComponent
         alert.accessoryView = picker
+        alert.showsSuppressionButton = true
+        let format = pdf == nil ? "Markdown" : "PDF"
+        alert.suppressionButton?.title = "本次运行中用此应用打开其他 \(format) 文件"
+        alert.suppressionButton?.state = opener?.externalApps[pdf != nil] == nil ? .off : .on
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "打开")
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginSheetModal(for: window) { [weak self, remember = alert.suppressionButton] response in
             guard response == .alertSecondButtonReturn, let self, self.opener != nil,
                   applications.indices.contains(picker.indexOfSelectedItem) else { return }
-            self.handoff(self.url, to: applications[picker.indexOfSelectedItem])
+            let app = applications[picker.indexOfSelectedItem]
+            self.opener?.externalApps[self.pdf != nil] = remember?.state == .on ? app : nil
+            self.handoff(self.url, to: app)
         }
     }
 

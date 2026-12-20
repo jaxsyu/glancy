@@ -81,7 +81,7 @@ final class PassiveView: PDFView, NSMenuItemValidation {
             return
         }
         // Capture the page before PDFKit moves the viewport midpoint.
-        reader.adjustLayout(keeping: page) { super.setFrameSize(newSize) }
+        reader.adjustLayout(keeping: page, resizing: true) { super.setFrameSize(newSize) }
     }
 
     override func perform(_ action: PDFAction) {}
@@ -239,9 +239,11 @@ final class PDFReader {
     var searching: Bool { search?.running == true }
     var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
+    var didNavigate: ((CGFloat) -> Void)?
     var copyFailed: (() -> Void)?
 
     init() {
+        view.backgroundColor = MarkdownStyle.color(0xEFF0F2, 0x202123)
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         // In continuous mode PDFKit's autoScales fits the widest page.
@@ -387,24 +389,42 @@ final class PDFReader {
 
     // Scale and reposition as a single operation. PDFKit can synchronously
     // report intermediate page and scale changes from either step.
-    fileprivate func adjustLayout(keeping page: PDFPage, _ change: () -> Void) {
+    fileprivate func adjustLayout(keeping page: PDFPage, resizing: Bool = false, _ change: () -> Void) {
         guard !adjusting else { change(); return }
         adjusting = true
         defer { adjusting = false }
         // Keep a visible hit in view, but never pull the reader back to an
         // off-screen result or to a selection on another page.
+        // At the start, retaining the viewport midpoint crops the cover when
+        // growing a narrow window. Only pin an already unscrolled first page.
+        let atStart = resizing && zoomMode == .width && pageNumber == 1 &&
+            view.documentView?.enclosingScrollView?.contentView.atDocumentStart == true
+        let anchor = resizing && !atStart && zoomMode != .page ? captureAnchor() : nil
         var match: NSRect?
         if hits.indices.contains(current), let selection = view.currentSelection,
            selection.pages.contains(page) {
             let rect = selection.bounds(for: page)
             if viewport.intersects(view.convert(rect, from: page)) { match = rect }
         }
+        let oldHeight = viewport.height
         change()
         fit(page)
+        if atStart, let clip = view.documentView?.enclosingScrollView?.contentView {
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.documentStartY))
+        }
+        if let anchor, let unit = anchor.point, oldHeight > 0 {
+            // Keep the same page point at the same relative height across
+            // single/double-row transitions, also during full-screen resize.
+            let offset = CGPoint(x: anchor.viewportOffset.x, y: anchor.viewportOffset.y * viewport.height / oldHeight)
+            let resized = Anchor(page: anchor.page, point: unit, viewportOffset: offset,
+                                 zoomMode: anchor.zoomMode, manualScale: anchor.manualScale)
+            _ = place(resized, on: page)
+        }
         align(page)
         if let match, let content = view.documentView {
             let rect = view.convert(match, from: page)
-            if !viewport.intersects(rect) { content.scrollToVisible(content.convert(rect, from: view)) }
+            let target = rect.union(rect.offsetBy(dx: 0, dy: 17))
+            if !viewport.contains(target) { content.scrollToVisible(content.convert(target, from: view)) }
         }
     }
 
@@ -518,6 +538,10 @@ final class PDFReader {
             view.go(to: page)
         }
         align(page)
+        // A visible match below the top edge needs no exception to the fade.
+        // Page and bookmark destinations can start at the very first pixel.
+        let clearance = selection.map { viewport.maxY - view.convert($0.bounds(for: page), from: page).maxY }
+        didNavigate?(clearance ?? 0)
     }
 
     private func position(_ page: PDFPage, at point: NSPoint) {
@@ -582,6 +606,7 @@ final class PDFReader {
     func unload() {
         view.reader = nil
         changed = nil
+        didNavigate = nil
         copyFailed = nil
         cancelSearch()
         view.document = nil

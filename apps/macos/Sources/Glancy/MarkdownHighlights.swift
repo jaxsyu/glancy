@@ -24,6 +24,7 @@ private let currentFill = MarkdownStyle.color(0xFFCA6B, 0xFFC56B)
 private let ordinaryInk = MarkdownStyle.color(0x44340F, 0xFFEFB8)
 private let currentInk = MarkdownStyle.color(0x3B2607, 0x302207)
 private let markUnderline = MarkdownStyle.color(0x754700, 0x392200)
+private let selectedUnderline = MarkdownStyle.color(0x754700, 0xFFD18A)
 private let selectionFill = MarkdownStyle.color(0xB4D7FF, 0x315E8C)
 private let selectionInk = MarkdownStyle.color(0x26272A, 0xF7F8FA)
 
@@ -101,7 +102,10 @@ extension LinkedText {
               let context = NSGraphicsContext.current?.cgContext else { return }
         let origin = textContainerOrigin
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let selection = includeSelection && hasExplicitSelection
+            ? layout.textSelections.first?.textRanges.first?.intersection(viewport) : nil
         var underlines: [NSRect] = []
+        var overlaps: [NSRect] = []
         func paint(_ span: NSTextRange, fill: NSColor, ink: NSColor, current: Bool = false, radius: CGFloat = 3) {
             if current && automaticSelection {
                 // A native selection includes the trailing whitespace at a soft wrap.
@@ -131,10 +135,22 @@ extension LinkedText {
                 }
                 let path = NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius)
                 path.addClip()
+                // The mark extends past TextKit's selection band. Cover its full
+                // height, but only across the selected glyphs on this line.
+                if radius > 0, let common = selection?.intersection(range), !common.isEmpty {
+                    layout.enumerateTextSegments(in: common, type: .standard, options: .rangeNotRequired) { _, part, _, _ in
+                        let band = NSRect(x: part.minX + origin.x, y: frame.minY,
+                                          width: part.width, height: frame.height).intersection(frame)
+                        if !band.isEmpty { overlaps.append(band) }
+                        return true
+                    }
+                }
                 fill.setFill()
                 frame.fill(using: .sourceOver)
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
-                let point = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y).origin
+                // The line fragments already include the paragraph's horizontal
+                // indent. Adding it twice paints neighbouring glyphs in lists.
+                let point = NSPoint(x: origin.x, y: origin.y + fragment.layoutFragmentFrame.minY)
                 fragment.draw(at: point, in: context)
                 ink.setFill()
                 frame.fill(using: .sourceIn)
@@ -154,9 +170,10 @@ extension LinkedText {
         forEachMark(in: viewport) { span, current in
             paint(span, fill: current ? currentFill : ordinary, ink: current ? currentInk : ordinaryInk, current: current)
         }
-        if includeSelection, selectedRange().length > 0, !automaticSelection,
-           let selection = layout.textSelections.first?.textRanges.first?.intersection(viewport),
+        if let selection,
            let manager = layout.textContentManager, let storage = textStorage {
+            selectionFill.setFill()
+            for band in overlaps { band.fill(using: .sourceOver) }
             // A selection can span the whole document. Leave images, tables and
             // code attachments untouched, including the original bitmap colours.
             let start = manager.documentRange.location
@@ -169,7 +186,13 @@ extension LinkedText {
                 paint(span, fill: selectionFill, ink: selectionInk, radius: 0)
             }
         }
-        markUnderline.setFill()
-        for rect in underlines { rect.fill(using: .sourceOver) }
+        for rect in underlines {
+            markUnderline.setFill()
+            rect.fill(using: .sourceOver)
+            selectedUnderline.setFill()
+            for part in overlaps where rect.intersects(part) {
+                rect.intersection(part).fill(using: .sourceOver)
+            }
+        }
     }
 }

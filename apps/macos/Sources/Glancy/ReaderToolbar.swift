@@ -181,15 +181,18 @@ final class ReaderToolbar: NSView {
         page.toolTip = "输入页码并回车"
         pages.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         pages.textColor = .secondaryLabelColor
-        count.textColor = .secondaryLabelColor
+        let secondary = MarkdownStyle.color(0x565B64, 0xC5C9D1)
+        count.textColor = secondary
         count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         count.alignment = .center
         field.font = .systemFont(ofSize: 13.5)
         field.focusRingType = .none
-        field.placeholderString = "在文档中查找"
+        field.cell?.isScrollable = true
+        field.placeholderAttributedString = NSAttributedString(string: "在文档中查找", attributes: [.foregroundColor: secondary])
         field.setAccessibilityLabel("在文档中查找")
         lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-        lens.contentTintColor = .secondaryLabelColor
+        lens.contentTintColor = secondary
+        clear.contentTintColor = secondary
         previousHit.isEnabled = false
         nextHit.isEnabled = false
         search.isEnabled = false
@@ -228,7 +231,7 @@ final class ReaderToolbar: NSView {
     #endif
 
     func updateFocus() {
-        finder.focused = window?.isKeyWindow == true && field.currentEditor() != nil
+        finder.focused = window?.isKeyWindow == true && window?.firstResponder is SearchEditor
         alphaValue = window?.isKeyWindow == false ? 0.76 : 1
     }
 
@@ -325,6 +328,31 @@ final class ReaderToolbar: NSView {
             filename.font = .systemFont(ofSize: narrow ? 12.5 : 13.5, weight: .semibold)
             place(filename, left, y + 2, min(right - left, filename.intrinsicContentSize.width + 6))
         }
+    }
+
+    func setResults(_ total: Int, current: Int, searching: Bool, empty: String) {
+        previousHit.isEnabled = total > 0
+        nextHit.isEnabled = total > 0
+        let label: String
+        let spoken: String
+        if searching {
+            label = "查找中…"
+            spoken = label
+        } else if total == 0 {
+            label = empty
+            spoken = empty
+        } else if current < 0 {
+            label = "共 \(total) 处"
+            spoken = label
+        } else {
+            label = "\(current + 1) / \(total)"
+            spoken = "第 \(current + 1) 处，共 \(total) 处"
+        }
+        guard count.stringValue != label else { return }
+        count.stringValue = label
+        count.setAccessibilityLabel(spoken)
+        count.setAccessibilityValue(spoken)
+        if self.searching { layoutSearch() }
     }
 
     func layoutSearch() {

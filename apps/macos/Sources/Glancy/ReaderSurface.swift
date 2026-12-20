@@ -1,15 +1,5 @@
 import AppKit
 
-extension NSClipView {
-    var documentStartY: CGFloat {
-        isFlipped ? documentRect.minY : documentRect.maxY - bounds.height
-    }
-
-    var atDocumentStart: Bool {
-        (bounds.minY - documentStartY) * (isFlipped ? 1 : -1) <= 0.5
-    }
-}
-
 // The document owns its viewport. Only this non-interactive edge fades over it.
 private final class ReadingEdge: NSView {
     var paper = NSColor.white

@@ -65,6 +65,7 @@ final class Probe {
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
+    private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
     private var handedTarget = ""
     private var simulateFailure = false
@@ -347,6 +348,7 @@ final class Probe {
             closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
             closedObjects.add(r.pdf?.view)
+            closedObjects.add(r.pdf?.view.subviews.first { $0 is PDFHighlights })
             closedObjects.add(r.pdf?.view.document)
             let document = pdf?.view.document
             r.window?.close()
@@ -508,7 +510,21 @@ final class Probe {
         case "focus": r.focusSearch()
         case "key":
             // Local NSEvents exercise menu dispatch and the real first responder.
+            if arg == "c" {
+                guard let editor = r.field.currentEditor() as? SearchEditor,
+                      editor === r.window?.firstResponder, editor.selectedRange().length == 0,
+                      !editor.hasMarkedText() else { break }
+                pasteboard.clearContents()
+                copyDestination = pasteboard
+            }
+            defer {
+                if copyDestination != nil {
+                    result["copy"] = pasteboard.string(forType: .string) ?? ""
+                    copyDestination = nil
+                }
+            }
             let keys: [String: (UInt16, String)] = [
+                "c": (8, "c"), "w": (13, "w"),
                 "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
                 "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
                 "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
@@ -651,6 +667,13 @@ final class Probe {
                 let local = pdf.view.convert(point, to: nil)
                 let area = clip.convert(clip.bounds, to: nil)
                 result["xy"] = [local.x - area.minX, area.maxY - local.y]
+            }
+        case "mdScroll":
+            if let md, let delta = Double(arg) {
+                r.session.history.userAction()
+                let clip = md.view.contentView
+                clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: delta)).origin)
+                md.view.reflectScrolledClipView(clip)
             }
         case "pdfScroll":
             r.session.history.userAction()
@@ -851,6 +874,8 @@ final class Probe {
             result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
             result["focused"] = r.field.currentEditor() != nil
             result["count"] = r.countLabel
+            result["spoken"] = r.bar.count.accessibilityLabel()
+            result["canStep"] = r.bar.nextHit.isEnabled && r.bar.previousHit.isEnabled
             result["warning"] = !r.status.isHidden
             result["message"] = r.status.stringValue
             result["action"] = r.noticeButton
@@ -911,10 +936,15 @@ final class Probe {
                     result["otherOffsets"] = doc.blocks.filter { $0.embedded && $0.range != block.range }
                         .compactMap { md.attachment($0)?.content?.enclosingScrollView?.contentView.bounds.minX }
                     let target = md.attachment(block)?.content ?? md.text
-                    let range = target.selectedRange()
-                    result["selection"] = (target.string as NSString).substring(with: range)
+                    result["selection"] = (target.string as NSString).substring(with: target.selectedRange())
+                    // An explicit selection can be several screens away from
+                    // the current match. Measure the match independently.
+                    let range = block.embedded ? hit.local :
+                        NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
+                    result["currentMarkdown"] = block.plainText(in: hit.local)
                     result["offset"] = target.visibleRect.minX
-                    let rect = target.firstRect(forCharacterRange: range, actualRange: nil)
+                    let rect = block.embedded && target === md.text ? NSRect.zero :
+                        target.firstRect(forCharacterRange: range, actualRange: nil)
                     if let window = r.window {
                         var local = target.convert(window.convertFromScreen(rect), from: nil)
                         var viewport = target.visibleRect
@@ -923,8 +953,11 @@ final class Probe {
                             result["pinned"] = width
                             // firstRect returns zero when the original cell is offscreen.
                             // Measure the separately drawn pinned segment in the clip.
-                            if width > 0, let layout = target.textLayoutManager,
-                               let span = layout.textSelections.first?.textRanges.first {
+                            if width > 0, target !== md.text, let layout = target.textLayoutManager,
+                               let manager = layout.textContentManager,
+                               let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+                               let end = manager.location(start, offsetBy: range.length),
+                               let span = NSTextRange(location: start, end: end) {
                                 layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) {
                                     _, frame, _, _ in
                                     let origin = target.textContainerOrigin
@@ -947,6 +980,9 @@ final class Probe {
             }
             if let pdf {
                 result["page"] = pdf.pageNumber
+                result["markedPages"] = pdf.view.subviews.contains { $0 is PDFHighlights }
+                result["explicitPDF"] = pdf.explicitSelection != nil
+                result["currentPDF"] = pdf.currentHit?.string ?? ""
                 result["textNotice"] = r.pdfTextNotice
                 result["bodyFocused"] = r.window?.firstResponder === pdf.view
                 result["allowsCopy"] = pdf.view.document?.allowsCopying
@@ -962,6 +998,11 @@ final class Probe {
                     result["rotation"] = page.rotation
                     if let selection = pdf.view.currentSelection, selection.pages.contains(page) {
                         result["matchVisible"] = area.intersects(pdf.view.convert(selection.bounds(for: page), from: page))
+                    }
+                    if let hit = pdf.currentHit, hit.pages.contains(page) {
+                        let rect = pdf.view.convert(hit.bounds(for: page), from: page)
+                        result["hitClearance"] = area.maxY - rect.maxY
+                        result["hitVisible"] = area.contains(rect)
                     }
                 }
                 result["pages"] = pdf.view.document?.pageCount

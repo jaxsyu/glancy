@@ -13,7 +13,7 @@ def elements(d, resize, capture):
     def find(word):
         d.send("focus", name)
         d.send("find", name, word)
-        return d.state(name, lambda s: s.get("selection") == word and s.get("fullyVisible"))
+        return d.state(name, lambda s: s.get("currentMarkdown") == word and s.get("fullyVisible"))
 
     def jump(title, last=False):
         item = d.send("lastHeading" if last else "heading", name, title)
@@ -99,6 +99,8 @@ def elements(d, resize, capture):
             and current["focused"] and current["fullyVisible"] and not scrolled["enabled"]
             and scrolled["labels"] == ["已完成，只读"] * 3 + ["未完成，只读"] * 2,
             tasks=scrolled, state=current)
+    d.check("heading navigation preserves cross-block selection", current["currentMarkdown"] == "巡检记录"
+            and d.send("copySelection", name)["copy"] == copied, state=current)
     d.send("close", name)
     name = "方案.md"
     d.launch(name, foreground=True)

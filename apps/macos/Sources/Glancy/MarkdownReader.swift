@@ -17,6 +17,7 @@ class LinkedText: NSTextView {
     var currentMark: NSRange?
     var markView: MarkView?
     private(set) var automaticSelection = false
+    var hasExplicitSelection: Bool { !automaticSelection && selectedRange().length > 0 }
 
     func markBackground(at y: CGFloat) -> NSColor { MarkdownStyle.paper }
 
@@ -390,7 +391,22 @@ final class MarkdownReader {
     func rect(for range: NSRange) -> NSRect? {
         guard let window = text.window else { return nil }
         let screen = text.firstRect(forCharacterRange: range, actualRange: nil)
-        return text.convert(window.convertFromScreen(screen), from: nil)
+        let rect = text.convert(window.convertFromScreen(screen), from: nil)
+        // At the leading margin of a wrapped quote, the insertion point
+        // can refer to a clipped or entirely hidden first line. firstRect
+        // then reports the clip edge or NSZeroRect in screen coordinates.
+        guard !query.isEmpty, rect.isEmpty || rect.minY <= text.visibleRect.minY + 0.5,
+              let layout = text.textLayoutManager, let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+              let end = manager.location(start, offsetBy: 1),
+              let span = NSTextRange(location: start, end: end) else { return rect }
+        var line = rect
+        layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, part, _, _ in
+            let origin = self.text.textContainerOrigin
+            line = part.offsetBy(dx: origin.x, dy: origin.y)
+            return false
+        }
+        return line.height > 0 ? line : nil
     }
 
     func backToTop() { scroll(y: 0) }
@@ -430,7 +446,8 @@ final class MarkdownReader {
         guard let model = text.model else { return }
         switch destination {
         case .block(let index):
-            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset)
+            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset,
+                     verifyAfterReplacement: !query.isEmpty)
         case .section(let index):
             position(model.blocks[index])
         case .fraction:
@@ -503,7 +520,8 @@ final class MarkdownReader {
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil) {
+    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil,
+                  verifyAfterReplacement: Bool = false) {
         let offset = min(localOffset, block.range.length - 1)
         let range = NSRange(location: block.range.location + offset, length: 1)
         text.scrollRangeToVisible(range)
@@ -514,6 +532,15 @@ final class MarkdownReader {
             // sample. Restoring a saved position always retains its exact offset.
             let inset = view.bounds.width < 460 ? 18 : text.textContainerOrigin.y
             scroll(y: bounds.minY - (viewportOffset ?? inset))
+        }
+        // A replacement can revise the estimated heights above a distant
+        // match. Correct once, before search resumes or the user can scroll.
+        if verifyAfterReplacement, let viewportOffset {
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            if let rect = rect(for: range), rect.height > 0,
+               abs(rect.minY - text.visibleRect.minY - viewportOffset) > 0.5 {
+                scroll(y: rect.minY - viewportOffset)
+            }
         }
     }
 
@@ -561,9 +588,10 @@ final class MarkdownReader {
         if let highlighted {
             return text.selectedRange().length == 0 && highlighted.isMatchVisible
         }
-        guard let range = selectedHitRange, text.selectedRange() == range,
+        guard let range = selectedHitRange, !text.hasExplicitSelection,
               let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
-              let start = layout.textSelections.first?.textRanges.first?.location, viewport.contains(start),
+              let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: range.location), viewport.contains(start),
               let bounds = rect(for: range) else { return false }
         return bounds.maxY > text.visibleRect.minY && bounds.minY < text.visibleRect.maxY
     }
@@ -687,7 +715,7 @@ final class MarkdownReader {
                 if case let .first(origin, originalSelection) = target,
                    self.text.visibleRect.origin == origin, selection == originalSelection {
                     self.highlight(scroll: true)
-                } else if selection.length == 0 {
+                } else {
                     var offset: CGFloat?
                     if case let .restore(_, _, saved) = target { offset = saved }
                     self.highlight(scroll: false, restoring: offset)
@@ -730,10 +758,12 @@ final class MarkdownReader {
             highlighted = attachment
             attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }
-            text.setSelectedRange(NSRange(location: block.range.location, length: 0))
+            if !text.hasExplicitSelection {
+                text.setSelectedRange(NSRange(location: block.range.location, length: 0))
+            }
             revealMatch()
         } else if let range = selectedHitRange {
-            text.selectHit(range)
+            if !text.hasExplicitSelection { text.selectHit(range) }
             if scroll { revealBodyMatch(range) }
         }
     }

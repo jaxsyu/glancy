@@ -103,6 +103,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }()
     private lazy var searchEditor: SearchEditor = {
         let editor = SearchEditor()
+        editor.drawsBackground = false
+        editor.focusRingType = .none
         editor.isFieldEditor = true
         return editor
     }()
@@ -180,6 +182,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         guard let opener, let reader: NSView = markdown?.view ?? pdf?.view else { return }
         markdown?.changed = { [weak self] in self?.updateCount() }
         if let pdf {
+            pdf.view.backgroundColor = MarkdownStyle.color(0xEFF0F2, 0x202123)
             pageChanged()
             pdf.didNavigate = { [weak self] in self?.surface?.showDestination(clearance: $0) }
             pdf.changed = { [weak self] in self?.updateCount() }
@@ -597,34 +600,25 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         guard bar.nextHit.isEnabled, !searchEditor.hasMarkedText() else { return }
         session.step(delta)
         updateCount()
+        if window?.firstResponder === bar.previousHit || window?.firstResponder === bar.nextHit {
+            window?.makeFirstResponder(field)
+        }
     }
 
     private func updateCount() {
-        defer { if bar.searching { bar.layoutSearch() } }
-        let available = (markdown?.hits.count ?? pdf?.hits.count ?? 0) > 0
-        bar.previousHit.isEnabled = available
-        bar.nextHit.isEnabled = available
         if let md = markdown {
-            let total = md.hits.count
-            if md.query.isEmpty { bar.count.stringValue = "" }
-            else if md.searching { bar.count.stringValue = "查找中…" }
-            else if total == 0 { bar.count.stringValue = "无匹配" }
-            else if md.current < 0 { bar.count.stringValue = "共 \(total) 处" }
-            else { bar.count.stringValue = "\(md.current + 1) / \(total)" }
+            bar.setResults(md.hits.count, current: md.current, searching: md.searching,
+                           empty: md.query.isEmpty ? "" : "无匹配")
         } else if let pdf {
             var message = ""
-            var value = ""
             if pdf.view.document?.allowsCopying == false {
                 message = "此 PDF 限制复制，无法查找或复制文本。"
-            } else if !pdf.query.isEmpty, pdf.view.document != nil {
-                if pdf.searching && pdf.hits.isEmpty { value = "查找中…" }
-                else if !pdf.hits.isEmpty {
-                    value = pdf.current < 0 ? "共 \(pdf.hits.count) 处" : "\(pdf.current + 1) / \(pdf.hits.count)"
-                } else if pdf.textLayer == .empty { message = "此文档没有可搜索的文本" }
+            } else if !pdf.query.isEmpty, !pdf.searching, pdf.hits.isEmpty {
+                if pdf.textLayer == .empty { message = "此文档没有可搜索的文本" }
                 else if pdf.textLayer == .failed { message = "文本提取失败，可继续阅读页面。" }
-                else { value = "无匹配" }
             }
-            bar.count.stringValue = value
+            bar.setResults(pdf.hits.count, current: pdf.current, searching: pdf.searching,
+                           empty: pdf.query.isEmpty || !message.isEmpty ? "" : "无匹配")
             if textNotice.stringValue != message {
                 textNotice.stringValue = message
                 textNotice.isHidden = message.isEmpty
@@ -647,7 +641,7 @@ extension ReaderWindow {
         if let panel = surface?.visibleSidebar {
             if event.keyCode == 53, panel.floating || focus === panel.outline || focus === panel.locate || focus === surface?.divider {
                 surface?.dismissOverlay()
-                window.makeFirstResponder(body)
+                window.makeFirstResponder(bar.searching ? field : body)
                 return true
             }
             if focus === panel.outline, panel.handleKey(event.keyCode) { return true }

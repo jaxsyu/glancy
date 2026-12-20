@@ -5,6 +5,7 @@ from clean import result_dir
 from elements import elements
 from preferences import preferences
 from keyboard import keyboard
+from find import find
 from sidebar import sidebar
 from slow_images import slow_images
 import hashlib
@@ -467,6 +468,12 @@ def continuity(d):
             and selected["bodySelection"] == preserved["bodySelection"]
             and preserved["count"] == "1 / 1", state=preserved)
 
+    # Navigation cannot take over an explicit selection. Deselect as a reader
+    # would before testing the automatic selection and its cleanup below.
+    d.send("next")
+    d.check("explicit selection survives navigation", d.send("copySelection")["copy"].startswith("段落 Alpha")
+            and d.state()["bodySelection"] == preserved["bodySelection"])
+    assert d.send("overlap", MD, "clear")["length"] == d.state()["bodySelection"] == 0
     d.send("find")
     pair = title + "甲项维护成本，乙项维护成本\n\n" + source
     save(pair)
@@ -1523,6 +1530,16 @@ def pdf_refresh(d):
     jump(42)  # The only page without this term.
     replace(original)
     refreshed("PDF multiple passive hits", 6, 42, 49)
+    # With no current match, resume from the viewport. Exercise both
+    # directions at the gap, then wrap at the document boundaries.
+    for version, action, page in ((7, "back", 41), (8, "next", 43)):
+        d.send(action, PDF)
+        state = finished(49)
+        d.check("PDF viewport " + action, state["page"] == page and state["selection"] == "样本数量", state=state)
+        jump(42)
+        replace(original)
+        refreshed("PDF passive after " + action, version, 42, 49)
+    jump(1)
     for action, page in (("back", 50), ("next", 1)):
         d.send(action, PDF)
         state = finished(49)
@@ -1907,7 +1924,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,

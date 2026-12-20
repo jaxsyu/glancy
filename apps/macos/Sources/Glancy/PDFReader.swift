@@ -72,6 +72,17 @@ enum PassivePDF {
     }
 }
 
+// Shared by the PDF resize anchor and the toolbar fade.
+extension NSClipView {
+    var documentStartY: CGFloat {
+        isFlipped ? documentRect.minY : documentRect.maxY - bounds.height
+    }
+
+    var atDocumentStart: Bool {
+        (bounds.minY - documentStartY) * (isFlipped ? 1 : -1) <= 0.5
+    }
+}
+
 final class PassiveView: PDFView, NSMenuItemValidation {
     weak var reader: PDFReader?
 
@@ -174,18 +185,13 @@ final class PDFReader {
                   TextLayer.classify(text) != .failed else { return }
             reader.textLayer = .available
             reader.hits.append(instance)
-            if navigateToFirst {
-                if instance.pages.first === preferredPage {
-                    reader.current = reader.hits.count - 1
-                    reader.navigate(to: instance.pages[0], selection: instance)
-                }
-            } else if reader.hits.count == 1, reader.view.currentPage === instance.pages.first,
-                      reader.view.currentSelection == nil {
-                // Restore an on-page highlight without moving the viewport.
-                reader.current = 0
-                reader.selectHit(instance)
+            if reader.highlights == nil { reader.highlights = PDFHighlights(in: reader.view) }
+            reader.highlights?.append(instance, at: reader.hits.count - 1)
+            if navigateToFirst, let page = instance.pages.first, page === preferredPage {
+                reader.current = reader.hits.count - 1
+                reader.navigate(to: page, selection: instance)
             }
-            reader.changed?()
+            if reader.hits.count == 1 { reader.changed?() }
         }
 
         func documentDidEndDocumentFind(_ notification: Notification) {
@@ -208,7 +214,15 @@ final class PDFReader {
                 reader.textLayer = layer
             }
             running = false
-            if navigateToFirst && !reader.hits.isEmpty { reader.step(1) }
+            if navigateToFirst, let first = reader.hits.first, let page = first.pages.first {
+                reader.current = 0
+                reader.navigate(to: page, selection: first)
+            } else if reader.current < 0, reader.hits.count == 1, let hit = reader.hits.first,
+                      reader.view.currentPage === hit.pages.first, reader.explicitSelection == nil {
+                // A passive replacement must not pick one of several similar results.
+                reader.current = 0
+                reader.selectHit(hit)
+            }
             reader.changed?()
         }
     }
@@ -221,6 +235,11 @@ final class PDFReader {
     private(set) var restoration = Restoration.exact
     private var search: Search?
     private weak var automaticSelection: PDFSelection?
+    private var highlights: PDFHighlights?
+
+    var explicitSelection: PDFSelection? {
+        view.currentSelection === automaticSelection ? nil : view.currentSelection
+    }
 
     var currentHit: PDFSelection? {
         guard hits.indices.contains(current), let document = view.document, document.allowsCopying,
@@ -229,7 +248,12 @@ final class PDFReader {
     }
 
     private func selectHit(_ selection: PDFSelection) {
-        view.setCurrentSelection(selection, animate: false)
+        highlights?.needsDisplay = true
+        // Preserve the native copy/keyboard anchor unless a user drag owns it.
+        // Never let PDFKit extend or recolour a hit in the result list.
+        guard explicitSelection == nil, let anchor = selection.copy() as? PDFSelection else { return }
+        anchor.color = .clear
+        view.setCurrentSelection(anchor, animate: false)
         automaticSelection = view.currentSelection
     }
 
@@ -243,7 +267,6 @@ final class PDFReader {
     var copyFailed: (() -> Void)?
 
     init() {
-        view.backgroundColor = MarkdownStyle.color(0xEFF0F2, 0x202123)
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         // In continuous mode PDFKit's autoScales fits the widest page.
@@ -267,6 +290,9 @@ final class PDFReader {
     func display(_ pdf: PDFDocument, initial: Anchor? = nil) {
         let anchor = captureAnchor()
         cancelSearch()
+        // PDFView can retain a user selection from the previous document,
+        // including through a replacement that disallows copying.
+        view.clearSelection()
         textLayer = nil
         adjusting = true
         view.document = pdf
@@ -401,7 +427,7 @@ final class PDFReader {
             view.documentView?.enclosingScrollView?.contentView.atDocumentStart == true
         let anchor = resizing && !atStart && zoomMode != .page ? captureAnchor() : nil
         var match: NSRect?
-        if hits.indices.contains(current), let selection = view.currentSelection,
+        if let selection = currentHit,
            selection.pages.contains(page) {
             let rect = selection.bounds(for: page)
             if viewport.intersects(view.convert(rect, from: page)) { match = rect }
@@ -421,11 +447,14 @@ final class PDFReader {
             _ = place(resized, on: page)
         }
         align(page)
-        if let match, let content = view.documentView {
-            let rect = view.convert(match, from: page)
-            let target = rect.union(rect.offsetBy(dx: 0, dy: 17))
-            if !viewport.contains(target) { content.scrollToVisible(content.convert(target, from: view)) }
-        }
+        if let match { reveal(match, on: page) }
+    }
+
+    private func reveal(_ bounds: NSRect, on page: PDFPage) {
+        guard let content = view.documentView else { return }
+        let rect = view.convert(bounds, from: page)
+        let target = rect.union(rect.offsetBy(dx: 0, dy: 18))
+        if !viewport.contains(target) { content.scrollToVisible(content.convert(target, from: view)) }
     }
 
     func pageDidChange() {
@@ -545,6 +574,7 @@ final class PDFReader {
             view.go(to: page)
         }
         align(page)
+        if let selection { reveal(selection.bounds(for: page), on: page) }
         // A visible match below the top edge needs no exception to the fade.
         // Page and bookmark destinations can start at the very first pixel.
         let clearance = selection.map { viewport.maxY - view.convert($0.bounds(for: page), from: page).maxY }
@@ -604,6 +634,8 @@ final class PDFReader {
         search = nil
         view.document?.delegate = nil
         view.document?.cancelFindString()
+        highlights?.removeFromSuperview()
+        highlights = nil
         hits = []
         current = -1
         if let automaticSelection, view.currentSelection === automaticSelection { view.clearSelection() }
@@ -616,13 +648,13 @@ final class PDFReader {
         didNavigate = nil
         copyFailed = nil
         cancelSearch()
+        view.clearSelection()
         view.document = nil
     }
 
     func find(_ string: String, navigateToFirst: Bool = true) {
         cancelSearch()
         if !string.isEmpty {
-            view.clearSelection()
             let request = Search(string, reader: self, navigateToFirst: navigateToFirst)
             search = request
             if let document = view.document, document.allowsCopying, textLayer != .empty {
@@ -636,7 +668,16 @@ final class PDFReader {
 
     func step(_ direction: Int) {
         guard !hits.isEmpty else { return }
-        if current < 0 {
+        if current < 0, let document = view.document, let page = view.visiblePages.first {
+            let start = document.index(for: page)
+            let top = viewport.maxY
+            let next = hits.firstIndex { hit in
+                guard let first = hit.pages.first else { return false }
+                if first !== page { return document.index(for: first) > start }
+                return view.convert(hit.bounds(for: page), from: page).maxY <= top
+            } ?? hits.count
+            current = (next + (direction < 0 ? hits.count - 1 : 0)) % hits.count
+        } else if current < 0 {
             current = direction > 0 ? 0 : hits.count - 1
         } else {
             current = (current + direction + hits.count) % hits.count

@@ -30,6 +30,9 @@ final class SearchEditor: NSTextView {
 
     override func copy(_ sender: Any?) {
         guard canCopyHit else { super.copy(sender); return }
+        #if GLANCY_BENCH
+        if let board = Probe.shared?.copyDestination { copyHit(to: board); return }
+        #endif
         copyHit(to: .general)
     }
 

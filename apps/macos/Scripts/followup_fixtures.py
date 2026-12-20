@@ -204,6 +204,24 @@ def create(folder):
     (folder / "paste.txt").write_text("")
 
 
+def search_pages():
+    """Identical searchable ink positions on light, dark and coloured paper."""
+    pages = [(b"1 1 1", b".09 .16 .23"), (b".08 .14 .21", b".96 .98 1"), (b".74 .89 .84", b".05 .21 .19")]
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>",
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for number, (paper, ink) in enumerate(pages, 1):
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 444] /Contents %d 0 R "
+                       b"/Resources << /Font << /F1 3 0 R >> >> >>" % (2 * number + 3))
+        objects.append(stream(paper + b" rg 0 0 612 444 re f " + ink + b" rg "
+                              b"BT /F1 12 Tf 48 392 Td (NORTH BANK LIBRARY    /    0%d) Tj "
+                              b"/F1 32 Tf 0 -76 Td (Night reading) Tj /F1 19 Tf "
+                              b"0 -72 Td (Budget review for September) Tj "
+                              b"0 -42 Td (Monthly budget       3,200) Tj "
+                              b"0 -42 Td (Pilot period                3 months) Tj "
+                              b"0 -42 Td (Total BUDGET         9,600) Tj ET" % number))
+    return assemble(objects)
+
+
 if __name__ == "__main__":
     base = Path(sys.argv[1])
     base.mkdir(parents=True, exist_ok=False)

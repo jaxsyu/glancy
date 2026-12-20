@@ -34,7 +34,7 @@ final class BlockAttachment: NSTextAttachment {
         let previous = match
         match = range
         if range != nil {
-            savedSelection = nil
+            if savedSelection?.length == 0 { savedSelection = nil }
             savedOffset = offset
             selectMatch()
         } else if content?.automaticSelection == true, content?.selectedRange() == previous {
@@ -94,7 +94,7 @@ final class BlockAttachment: NSTextAttachment {
         inner.populate(self, width: scroll.frame.width)
         inner.setHighlights(highlights, current: current)
         if let savedSelection { inner.setSelectedRange(savedSelection) }
-        if match != nil && savedSelection == nil { selectMatch() }
+        if match != nil { selectMatch() }
         else if let savedOffset { position(in: scroll, restoring: savedOffset) }
     }
 
@@ -120,15 +120,18 @@ final class BlockAttachment: NSTextAttachment {
 
     private func selectMatch() {
         guard let content, let match, let scroll else { return }
-        content.selectHit(match)
+        if !content.hasExplicitSelection { content.selectHit(match) }
         position(in: scroll, restoring: savedOffset)
     }
 
     // TextKit accounts for actual row heights, column alignment, attachments
     // and tab stops. Neither the code bar nor the pinned column enters the text.
     private var logicalRect: NSRect? {
-        guard let content, let match, content.selectedRange() == match,
-              let layout = content.textLayoutManager, let range = layout.textSelections.first?.textRanges.first
+        guard let content, let match, let layout = content.textLayoutManager,
+              let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: match.location),
+              let end = manager.location(start, offsetBy: match.length),
+              let range = NSTextRange(location: start, end: end)
         else { return nil }
         layout.ensureLayout(for: range)
         var rect = NSRect.null

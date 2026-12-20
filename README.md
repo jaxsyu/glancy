@@ -38,7 +38,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - PDF 初始默认「适合宽度」，可在「设置 → 阅读」改为「适合页面」。只影响没有有效记录的新开 PDF，已有记录优先恢复。从 Aa 或「显示 → 阅读偏好…」选择「适合页面」可看到当前整页。放大或缩小进入手动模式，也可以点 Aa 中的百分比固定当前比例。各窗口独立缩放，调整窗口大小时保留手动比例，刷新时保留模式。
 - PDF 可查找文本层，按 Esc 取消查找并回到正文。选中文字后用 ⌘C 复制纯文本。文档禁止复制时可继续阅读，查找和复制不可用。扫描封面不影响后续文字查找，纯扫描件可翻页、缩放，不做 OCR。
 - 需要密码、损坏或暂不支持的 PDF 会提示原因，可重试或使用「文件 → 用其他应用打开…」。含表单或打开动作的 PDF 仍会被拒绝，静态批注仅验证了无动作高亮。
-- 首次打开空 Markdown 可等待写入。刷新失败或原件移走时仍可阅读旧版，恢复文件后可点「重试」。文件持续为空时，点「查看空版本」才会切换。取消首次加载会关闭该窗口，取消刷新则继续显示旧版。
+- 首次打开空 Markdown 可等待写入。首次读取较慢时可取消并关闭该窗口。文件缺失、没有权限、编码或 PDF 读取失败时可按提示重试、重新选择或交给其他应用。批量打开时，不支持的项目在独立窗口列出。
+- 更新未完成、失败或取消时仍可阅读和查找旧版。收起提示后点「旧版」可重新展开。原件移走时可用「重新定位…」选择同格式文件，读取成功才切换标题和监听。也可恢复原文件后点「重试」。Markdown 持续为空时，点「查看空版本」才会切换。缺失的本地图片可单独重试。
 
 ## 测试
 
@@ -52,6 +53,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ./Scripts/check_release.sh
 /usr/bin/python3 -B Scripts/bench.py functional
 /usr/bin/python3 -B Scripts/followup.py files
+/usr/bin/python3 -B Scripts/followup.py feedback
 /usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py links
 /usr/bin/python3 -B Scripts/followup.py images
@@ -76,6 +78,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 ```
 
 `functional` 在独立只读目录验证两种格式的查找、复制、重新读取和关闭，另查 Markdown 阅读位置和 PDF 缩放跳页。对比前后的目录清单、文件大小、修改时间和 SHA-256。T03 改稿使用另一套可写临时副本。`files` 验证空文件、权限和编码异常、文件移走、监听恢复、重试、取消和迟到回调。
+
+`feedback` 在 360 pt 查找窗口跟踪 Markdown 同一行与 PDF 同一页内点，核对展开、折叠、恢复时相对窗口和阅读区的坐标。另测缺图重试、系统面板取消、不可读目标、迟到结果、重新定位及换绑后的多窗口焦点。对设计样本「报告.pdf」第 42 页，另在正常保存、失败和恢复后直接采样「维护成本」所在的窗口画面，分别检查底色、底线、查找焦点和 ⌘C。
 
 `check_history.py` 使用内存密钥和 `out/tests/` 下的独立临时数据库，检查双格式重开、记录字段与落盘字节、写入合并、清除代次、损坏和写入失败。无需桌面。已构建 GlancyBench 后，可在本机运行 `/usr/bin/python3 -B Scripts/check_history.py --bench --keychain`。它用相同的优化和本地签名方式编译测试程序，创建唯一的临时钥匙串项，跨进程验证恢复第 42 页，再删除该项并检查清理结果。两个命令都不访问应用的正式记录。
 

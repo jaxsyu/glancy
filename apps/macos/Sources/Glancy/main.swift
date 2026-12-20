@@ -13,6 +13,7 @@ extension URL {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var readers: [URL: ReaderWindow] = [:]
     private(set) var emptyWindow: NSWindow?
+    private(set) var rejectedWindow: NSWindow?
     private weak var preferredReader: ReaderWindow?
     private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
     private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读记录…", action: #selector(confirmClear), keyEquivalent: "")
@@ -50,9 +51,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView = root
         let button = NSButton(title: "打开文件", target: self, action: #selector(choose))
         button.keyEquivalent = "\r"
+        button.controlSize = .large
+        button.bezelColor = .controlAccentColor
+        button.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.font = .systemFont(ofSize: 14, weight: .medium)
+        button.widthAnchor.constraint(equalToConstant: 136).isActive = true
+        let mark = NSImageView(image: GlancyMark.image())
+        mark.setAccessibilityElement(false)
         let hint = NSTextField(labelWithString: "将 Markdown 或 PDF 拖到这里")
         hint.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [button, hint])
+        let stack = NSStackView(views: [mark, button, hint])
+        stack.spacing = 12
+        stack.setCustomSpacing(24, after: mark)
         stack.orientation = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
@@ -70,7 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        emptyWindow = nil
+        if notification.object as? NSWindow === rejectedWindow { rejectedWindow = nil }
+        else { emptyWindow = nil }
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
@@ -88,24 +100,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var target: ReaderWindow?
         for url in urls {
             guard url.isSupportedDocument else {
-                rejected.append(url.isFileURL ? url.path : url.lastPathComponent)
+                rejected.append(url.lastPathComponent)
                 continue
             }
             target = openDocument(url, fromLink: fromLink, received: received)
             target?.navigateToHeading(heading)
         }
         if target != nil { emptyWindow?.close() }
-        if !rejected.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "无法打开以下项目，仅支持 Markdown（.md、.markdown）和 PDF（.pdf）文件"
-            alert.informativeText = rejected.joined(separator: "\n")
-            if let window = target?.window ?? emptyWindow ?? NSApp.mainWindow {
-                alert.beginSheetModal(for: window)
-            } else {
-                DispatchQueue.main.async { alert.runModal() }
-            }
-        }
+        if !rejected.isEmpty { showRejected(rejected) }
         return target != nil
+    }
+
+    // A batch error must never put a modal sheet over a readable document.
+    private func showRejected(_ names: [String]) {
+        let window = rejectedWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Glancy"
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.minSize = NSSize(width: 360, height: 320)
+        window.delegate = self
+        let root = FileDropView(opener: self)
+        window.contentView = root
+        let button = NSButton(title: "重新选择…", target: self, action: #selector(choose))
+        button.keyEquivalent = "\r"
+        let notice = OpeningNotice("暂不支持此格式", detail: "请选择 Markdown（.md、.markdown）或 PDF 文件。\n"
+            + names.joined(separator: "、"), symbol: "doc", buttons: [button])
+        notice.frame = root.bounds
+        notice.autoresizingMask = [.width, .height]
+        root.addSubview(notice)
+        window.initialFirstResponder = button
+        if rejectedWindow == nil { window.center() }
+        rejectedWindow = window
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func openDocument(_ url: URL, fromLink: Bool, received: UInt64?) -> ReaderWindow {
@@ -124,7 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         readers[key] = controller
         preferredReader = controller
         controller.closed = { [weak self, weak controller] in
-            guard let self, self.readers[key] === controller else { return }
+            guard let self, let controller else { return }
+            let key = controller.url.standardizedFileURL
+            guard self.readers[key] === controller else { return }
             self.readers[key] = nil
             if self.preferredReader === controller { self.preferredReader = nil }
             self.updateTitles(for: key.lastPathComponent)
@@ -138,6 +167,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             cascadePoint = NSPoint(x: window.frame.minX + 22, y: window.frame.maxY - 22)
         }
         return controller
+    }
+
+    func moved(_ reader: ReaderWindow, from previous: URL) {
+        let oldKey = previous.standardizedFileURL
+        guard readers[oldKey] === reader else { return }
+        readers[oldKey] = nil
+        readers[reader.url.standardizedFileURL] = reader
+        reader.window?.title = reader.url.lastPathComponent
+        reader.bar.updateName(reader.url)
+        updateTitles(for: previous.lastPathComponent)
+        updateTitles(for: reader.url.lastPathComponent)
     }
 
     func present(_ reader: ReaderWindow) {
@@ -157,12 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    @objc private func choose() {
+    @objc func choose() {
         let panel = NSOpenPanel()
         panel.message = "可选择一个或多个 Markdown（.md、.markdown）或 PDF（.pdf）文件。"
         panel.allowsMultipleSelection = true
         panel.begin { [weak self] response in
-            if response == .OK { self?.openDocuments(panel.urls) }
+            if response == .OK, self?.openDocuments(panel.urls) == true,
+               panel.urls.allSatisfy(\.isSupportedDocument) { self?.rejectedWindow?.close() }
         }
     }
 

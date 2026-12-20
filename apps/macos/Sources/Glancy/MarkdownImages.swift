@@ -20,6 +20,7 @@ final class MarkdownImages {
     private var resolving = Set<String>()
     private var aliases: [String: [String]] = [:]
     private var cache: [String: Bitmap] = [:]
+    private var missing: [String: [MarkdownStyle.Target]] = [:]
     private(set) var choices: [String: [MarkdownStyle.Target]] = [:]
     private(set) var grants: [String: ImageGrant]
 
@@ -82,6 +83,7 @@ final class MarkdownImages {
 
     func resume() {
         if pending.isEmpty {
+            cursor = 0
             references.removeAll()
             cache.removeAll()
             return
@@ -131,7 +133,13 @@ final class MarkdownImages {
         var targets: [MarkdownStyle.Target] = []
         for name in names {
             resolving.remove(name)
-            targets += pending.removeValue(forKey: name) ?? []
+            let group = pending.removeValue(forKey: name) ?? []
+            if case .failure(.missing) = result {
+                missing[name] = group
+                reader?.displayImage(result, at: group, access: .retry(name))
+            } else {
+                targets += group
+            }
         }
         var access: Illustration.Access?
         if let path, case .failure(.unauthorized) = result {
@@ -139,6 +147,21 @@ final class MarkdownImages {
             access = inside ? .denied : .outside
         }
         reader?.displayImage(result, at: targets, access: access)
+    }
+
+    // Retry the original relative reference through the normal directory and
+    // identity checks. Never reuse a failed resolution or reload the document.
+    func retryMissing(_ name: String) {
+        guard let targets = missing.removeValue(forKey: name), let first = targets.first else { return }
+        cache = cache.filter { if case .failure(.missing) = $0.value { return false }; return true }
+        // A settled batch released its ordered reference list.
+        if references.isEmpty || !references.contains(where: { $0.relative == name }) {
+            references.append((first.offset, name))
+            references.sort { $0.offset < $1.offset }
+        }
+        cursor = 0
+        pending[name] = targets
+        resume()
     }
 
     func selected(_ path: String, selection: ImageSelection, result: Result<(stat, NSImage), Error>) {

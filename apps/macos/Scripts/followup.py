@@ -8,6 +8,7 @@ from panel import panel
 from settings import settings
 from keyboard import keyboard
 from find import find
+from feedback import feedback
 from sidebar import sidebar
 from slow_images import slow_images
 import hashlib
@@ -1103,7 +1104,7 @@ def navigation(d):
             and ready == {md, pdf}, state=batch)
     alert = d.send("dismiss", pdf)
     message = "\n".join(alert.get("labels", []))
-    d.check("each rejected file named", alert.get("visible") and "拒绝.txt" in message
+    d.check("each rejected file named", alert.get("visible") and not alert["modal"] and "拒绝.txt" in message
             and "其他.png" in message and ".markdown" in message, state=alert)
 
     d.check("reader drop targets", window(md)["dropTarget"] and window(pdf)["dropTarget"])
@@ -1866,6 +1867,7 @@ def pdf_text(d):
         state = d.state(file)
         d.check("PDF " + file, reason in error["reason"] and "其他应用" in error["reason"]
                 and not state["version"] and state["action"] == "重试" and not state["handoffs"], state=state)
+        d.check("PDF no pager " + file, not state["controls"]["visible"] and not state["controls"]["total"])
         if file == "locked.pdf":
             d.send("handoff", file)
             assert d.state(file, lambda s: s["sheet"])["sheet"]
@@ -1877,6 +1879,9 @@ def pdf_text(d):
             (d.data / file).write_bytes(original)
             d.wait("ready")
             recovered = d.state(file)
+            d.check("PDF pager after repair", recovered["controls"]["visible"]
+                    and recovered["controls"]["input"] == "1" and recovered["controls"]["total"] == "/ 2"
+                    and recovered["controls"]["next"], state=recovered)
             d.check("PDF repair", recovered["version"] == 1 and recovered["pages"] == 2
                     and not recovered["warning"], state=recovered)
         d.send("close", file)
@@ -1900,6 +1905,8 @@ def pdf_range(d):
         d.record("open", kind=kind, sha256=hashlib.sha256((d.data/name).read_bytes()).hexdigest(), **result)
         if protected:
             d.check(kind, "主动内容" in result["reason"] and result["version"] == 0)
+            controls = d.state(name)["controls"]
+            d.check(kind + " no pager", not controls["visible"] and not controls["total"], controls=controls)
             reason = "表单" if kind == "form" else "文档动作"
             d.check(kind + " explanation", reason in result["reason"] and "其他应用" in result["reason"]
                     and not d.state(name)["handoffs"])
@@ -1926,7 +1933,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,

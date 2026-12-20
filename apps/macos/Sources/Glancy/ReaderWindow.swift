@@ -112,9 +112,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
     var surface: ReaderSurface? { window?.contentView as? ReaderSurface }
-    let status = NSTextField(labelWithString: "")
-    private let notice = NSStackView()
-    private let action = NSButton(title: "重试", target: nil, action: nil)
+    private(set) var announcement = ""
+    private var feedbackButtons: [NSButton] {
+        surface?.banner?.buttons ?? surface?.opening?.buttons ?? []
+    }
     private weak var pageHint: NSTextField?
     private lazy var pageEditor: PageEditor = {
         let editor = PageEditor()
@@ -139,7 +140,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var countLabel: String { bar.count.stringValue }
     var positionHint: String { pageHint?.stringValue ?? "" }
     var pdfTextNotice: String { pdf == nil || textNotice.isHidden ? "" : textNotice.stringValue }
-    var noticeButton: String { notice.isHidden || action.isHidden ? "" : action.title }
+    private var noticeAction: NSButton? {
+        feedbackButtons.first { $0.action == #selector(retryReading) || $0.action == #selector(cancelReading) }
+    }
+    var noticeButton: String { noticeAction?.title ?? "" }
     func enterPage(_ value: String) {
         page.stringValue = value
         page.sendAction(page.action, to: page.target)
@@ -151,11 +155,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
     func turnPage(_ forward: Bool) { (forward ? bar.nextPage : bar.previousPage).performClick(nil) }
     var pageControls: [String: Any] {
-        ["input": page.stringValue, "total": bar.pages.stringValue, "hint": pageHint?.stringValue ?? "",
+        ["visible": !page.isHiddenOrHasHiddenAncestor, "input": page.stringValue, "total": bar.pages.stringValue, "hint": pageHint?.stringValue ?? "",
          "previous": bar.previousPage.isEnabled, "next": bar.nextPage.isEnabled,
          "outline": outlineButton.isEnabled, "tooltip": outlineButton.toolTip ?? ""]
     }
-    func clickNotice() { action.performClick(nil) }
+    func clickNotice() { noticeAction?.performClick(nil) }
     #endif
 
     init(url: URL, fromLink: Bool) {
@@ -172,6 +176,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
         }
         #endif
+        session.canMove = { [weak opener] in opener?.readers[$0] == nil }
+        session.didMove = { [weak self, weak opener] previous in
+            guard let self else { return }
+            opener?.moved(self, from: previous)
+        }
         session.start(received: received)
         let w = DocumentWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -209,27 +218,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             NotificationCenter.default.addObserver(self, selector: #selector(pdfScaleChanged),
                                                    name: .PDFViewScaleChanged, object: pdf.view)
         }
-        status.lineBreakMode = .byTruncatingMiddle
-        status.isHidden = true
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        action.target = self
-        notice.addArrangedSubview(status)
-        notice.addArrangedSubview(action)
-        notice.isHidden = true
         textNotice.isHidden = true
         textNotice.textColor = .secondaryLabelColor
-        let banner = NSStackView(views: [notice, textNotice])
-        banner.orientation = .vertical
-        banner.alignment = .leading
-        banner.spacing = 6
-        banner.isHidden = true
-        window.contentView = ReaderSurface(opener: opener, bar: bar, reader: reader, banner: banner)
+        window.contentView = ReaderSurface(opener: opener, bar: bar, reader: reader, textNotice: textNotice)
         window.initialFirstResponder = markdown?.text ?? pdf?.view
         surface?.observe(markdown?.view.contentView)
     }
 
     private func layoutControls() {
-        surface?.updateBanner()
+        surface?.needsLayout = true
         surface?.layoutSubtreeIfNeeded()
     }
 
@@ -245,7 +242,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func focus() {
         guard let window else { return }
-        if !window.isVisible && session.revision == 0 && status.isHidden {
+        if !window.isVisible && session.revision == 0 && announcement.isEmpty {
             present(.loading)
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -274,52 +271,132 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         else { session.cancelRefresh() }
     }
 
-    @objc private func retryReading() {
+    @objc func retryReading() {
         if session.state != .loading { session.retryRead() }
     }
 
-    private func present(_ state: ReaderSession.State) {
-        let message: String
-        let title: String
+    @objc func foldNotice() {
+        guard let banner = surface?.banner else { return }
+        layoutFeedback { banner.toggle() }
+    }
+
+    @objc func locateOriginal() {
+        guard let window, window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.message = "选择移动后的原文件。只有在读取成功后，才会替换当前内容。"
+        panel.prompt = "重新定位"
+        panel.allowedContentTypes = pdf != nil ? [.pdf] : ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
+        panel.beginSheetModal(for: window) { [weak self, revision = session.revision] result in
+            guard result == .OK, let target = panel.url, let self, self.opener != nil,
+                  self.session.revision == revision else { return }
+            self.session.relocate(to: target)
+        }
+    }
+
+    @objc private func selectAgain() {
+        guard let window, window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.message = "请选择 Markdown 或 PDF 文件。"
+        panel.beginSheetModal(for: window) { [weak self, revision = session.revision] result in
+            guard result == .OK, let target = panel.url, let self, let opener = self.opener,
+                  self.session.revision == revision else { return }
+            if target.standardizedFileURL == self.url.standardizedFileURL { self.session.retryRead() }
+            else if opener.openDocuments([target]), revision == 0 { self.window?.close() }
+        }
+    }
+
+    private func openingNotice(_ state: ReaderSession.State) -> OpeningNotice? {
+        func button(_ title: String, _ action: Selector) -> NSButton {
+            NSButton(title: title, target: self, action: action)
+        }
+        switch state {
+        case .empty:
+            announcement = "此文件暂无内容"
+            return OpeningNotice(announcement, symbol: "doc", buttons: [button("打开其他文件…", #selector(selectAgain))])
+        case .loading:
+            announcement = "正在打开…"
+            return OpeningNotice(announcement, symbol: "hourglass", buttons: [button("取消", #selector(cancelReading))])
+        case .failed(let reason):
+            let info = reason.explanation
+            announcement = info.title + "。" + info.detail
+            let retry = button("重试", #selector(retryReading))
+            let choose = button("重新选择…", #selector(selectAgain))
+            let external = button("用其他应用打开…", #selector(chooseApplication))
+            let buttons: [NSButton]
+            switch reason {
+            case .permission: buttons = [choose, retry]
+            case .missing, .unreadable: buttons = [retry, choose]
+            case .unknownPDF: buttons = [retry, choose, external]
+            default: buttons = [external, choose, retry]
+            }
+            return OpeningNotice(info.title, detail: info.detail, symbol: info.symbol, buttons: buttons)
+        default: return nil
+        }
+    }
+
+    private func updateWarning(_ state: ReaderSession.State, in root: ReaderSurface) {
+        var title = "重试"
+        var selector = #selector(retryReading)
+        var message: String
         switch state {
         case .loading:
-            message = session.revision == 0 ? "正在加载…" : "正在更新，当前显示上次读取的内容"
+            message = session.writing ? "文件正在写入" : "正在更新文档"
             title = "取消"
-        case .ready:
-            message = ""
-            title = ""
-        case .empty:
-            message = "此文件暂无内容，等待外部写入"
-            title = ""
+            selector = #selector(cancelReading)
         case .emptyUpdate:
-            message = "文件现在为空，当前显示上次读取的内容"
+            message = "文件现在为空"
             title = "查看空版本"
-        case .cancelled:
-            message = "已取消更新，当前显示上次读取的内容"
-            title = "重试"
-        case .failed(let reason):
-            if session.revision > 0 {
-                message = "文件更新失败，当前显示上次读取的内容。" + reason
-            } else {
-                message = pdf == nil ? reason : reason + " 可从「文件」菜单用其他应用打开。"
-            }
-            title = "重试"
+        case .cancelled(false): message = "已取消更新"
+        case .failed(.missing), .failed(.relocation), .cancelled(true):
+            message = "原文件已不可用"
+            title = "重新定位…"
+            selector = #selector(locateOriginal)
+        case .failed: message = "文件更新失败"
+        case .ready, .empty: return
         }
-        let hidden = message.isEmpty
+        message += "，当前显示上次读取的内容。"
+        if state == .cancelled(relocating: true) { message += "已取消重新定位。" }
+        if case .failed(let problem) = state {
+            switch problem {
+            case .permission: message += "没有读取权限。"
+            case .encoding: message += "无法识别 UTF-8 编码。"
+            case .relocation(let detail): message += detail
+            default: break
+            }
+        }
+        announcement = message
+        let banner = root.banner ?? UpdateBanner(owner: self)
+        banner.update(message, title: title, selector: selector)
+        root.banner = banner
+    }
+
+    private func layoutFeedback(_ change: () -> Void) {
         func layout() {
-            status.stringValue = message
-            status.toolTip = message
-            action.action = state == .loading ? #selector(cancelReading) : #selector(retryReading)
-            action.title = title
-            action.isHidden = title.isEmpty
-            status.isHidden = hidden
-            notice.isHidden = hidden
+            change()
             layoutControls()
         }
-        if !hidden || !notice.isHidden {
-            if let markdown { markdown.preservePosition(during: layout) }
-            else if let pdf { pdf.preservePosition(during: layout) }
-            else { layout() }
+        if let markdown { markdown.preservePosition(during: layout) }
+        else if let pdf { pdf.preservePosition(during: layout) }
+        else { layout() }
+    }
+
+    private func present(_ state: ReaderSession.State) {
+        guard let root = surface else { return }
+        let previous = announcement
+        if state != .ready || !previous.isEmpty {
+            let focused = feedbackButtons.contains { $0 === window?.firstResponder }
+            layoutFeedback {
+                if state == .ready || state == .empty || session.revision == 0 {
+                    announcement = ""
+                    root.banner = nil
+                    root.opening = openingNotice(state)
+                } else {
+                    updateWarning(state, in: root)
+                }
+            }
+            if focused || (!presented && root.opening != nil) {
+                window?.makeFirstResponder(feedbackButtons.first ?? markdown?.text ?? pdf?.view)
+            }
         }
         if state == .ready || state == .empty {
             field.isEnabled = pdf?.view.document?.allowsCopying != false
@@ -336,8 +413,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         }
         if state == .ready, let markdown {
             switch markdown.restoration {
-            case .section: showPageHint("原段落已变更，已定位到所在章节")
-            case .fraction: showPageHint("未找到原位置，已按阅读比例定位")
+            case .section: showPageHint("原段落已变更，已回到原章节")
+            case .fraction: showPageHint("已恢复到接近上次阅读的位置（按阅读比例）")
             default: showPageHint("")
             }
         }
@@ -348,7 +425,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             outlineButton.isEnabled = pdf.hasBookmarks
             outlineButton.toolTip = outlineButton.isEnabled ? "书签目录" : "此 PDF 没有内嵌书签"
             switch pdf.restoration {
-            case .lastPage: showPageHint("页数已减少，已转到最后一页")
+            case .lastPage: showPageHint("原页已不存在，已移至最后一页")
             case .approximate: showPageHint("无法精确恢复，已定位到原页附近")
             case .exact: showPageHint("")
             }
@@ -361,6 +438,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             presented = true
             opener?.present(self)
         }
+        if previous != announcement { announce(announcement) }
         if state != .loading, let pendingHeading { navigateToHeading(pendingHeading, pending: true) }
         #if GLANCY_BENCH
         switch state {
@@ -369,6 +447,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         default: break
         }
         #endif
+    }
+
+    private func announce(_ text: String) {
+        guard !text.isEmpty, let window, window.isKeyWindow else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -442,7 +526,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         surface?.visibleSidebar?.scheduleUpdate()
         let number = pdf.pageNumber
         if page.currentEditor() == nil { page.stringValue = number > 0 ? String(number) : "" }
-        let total = "/ \(pdf.pageCount)"
+        let total = pdf.pageCount > 0 ? "/ \(pdf.pageCount)" : ""
         if bar.pages.stringValue != total {
             bar.pages.stringValue = total
             bar.needsLayout = true
@@ -458,7 +542,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func showPageHint(_ message: String, invalidPage: Bool = false) {
         pageHint?.removeFromSuperview()
         guard !message.isEmpty, let root = surface else { return }
-        let hint = invalidPage ? PageErrorHint(labelWithString: message) : NSTextField(labelWithString: message)
+        let hint = PageErrorHint(labelWithString: message)
         if invalidPage {
             hint.font = .systemFont(ofSize: 12)
             hint.wantsLayer = true
@@ -471,14 +555,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         } else {
             hint.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(hint)
-            hint.drawsBackground = true
-            hint.backgroundColor = .windowBackgroundColor
-            hint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14).isActive = true
-            if let pdf {
-                hint.topAnchor.constraint(equalTo: pdf.view.topAnchor).isActive = true
-            } else {
-                hint.bottomAnchor.constraint(equalTo: root.bottomAnchor).isActive = true
-            }
+            hint.font = .systemFont(ofSize: 13)
+            hint.alignment = .center
+            let target: NSView = markdown?.view ?? pdf?.view ?? root
+            hint.centerXAnchor.constraint(equalTo: target.centerXAnchor).isActive = true
+            hint.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18).isActive = true
+            announce(message)
         }
         pageHint = hint
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak hint] in hint?.removeFromSuperview() }
@@ -635,6 +717,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     private func updateCount() {
+        if surface?.banner != nil { surface?.needsLayout = true }
         if let md = markdown {
             bar.setResults(md.hits.count, current: md.current, searching: md.searching,
                            empty: md.query.isEmpty ? "" : "无匹配")
@@ -682,7 +765,10 @@ extension ReaderWindow {
             return true
         }
         if event.keyCode == 53 {
-            if page.currentEditor() != nil { finishPage() }
+            if let banner = surface?.banner, !banner.collapsed, feedbackButtons.contains(where: { $0 === focus }) {
+                foldNotice()
+                window.makeFirstResponder(banner.fold)
+            } else if page.currentEditor() != nil { finishPage() }
             else if bar.searching { exitSearch() }
             else if focus !== body { window.makeFirstResponder(body) }
             else { return false }
@@ -694,7 +780,7 @@ extension ReaderWindow {
                 return true
             }
             let navigation = surface?.navigationOrder ?? []
-            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + [action, body]
+            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body]
             order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
             guard !order.isEmpty else { return false }
             let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }

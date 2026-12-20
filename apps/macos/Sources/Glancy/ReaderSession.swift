@@ -47,12 +47,23 @@ private enum Snapshot {
 /// to this instance, never to a path that could be reopened by another session.
 final class ReaderSession {
     enum State: Equatable {
-        case loading, ready, empty, emptyUpdate, cancelled, failed(String)
+        case loading, ready, empty, emptyUpdate, cancelled(relocating: Bool), failed(Problem)
     }
 
-    let url: URL
+    enum Problem: Equatable {
+        case missing, permission, encoding, locked, damaged, interactive(String), unknownPDF, unreadable
+        case relocation(String)
+    }
+
+    private(set) var url: URL
+    private(set) var writing = false
+    private var candidate: URL?
+    private var originalChanged = false
+    private var candidateMonitor: FileMonitor?
+    var canMove: ((URL) -> Bool)?
+    var didMove: ((URL) -> Void)?
     lazy var history = SessionHistory(self)
-    private let fromLink: Bool
+    private var fromLink: Bool
     private var linkTask: BlockOperation?
     private(set) var markdown: MarkdownReader?
     private(set) var pdf: PDFReader?
@@ -82,16 +93,26 @@ final class ReaderSession {
         loader.qualityOfService = .userInitiated
     }
 
-    func start(received: UInt64?) {
-        monitor = FileMonitor(url, noFollow: fromLink, invalidated: { [weak self] in
-            self?.beginLoading()
+    private func watch(_ path: URL, noFollow: Bool) -> FileMonitor {
+        FileMonitor(path, noFollow: noFollow, invalidated: { [weak self] in
+            guard let self else { return }
+            if self.candidate != nil, self.url == path {
+                self.originalChanged = true
+                return
+            }
+            guard (self.candidate ?? self.url) == path else { return }
+            self.beginLoading()
             #if GLANCY_BENCH
-            self?.onInvalidation?()
+            self.onInvalidation?()
             #endif
         }, changed: { [weak self] in
-            guard let self, self.state == .loading else { return }
+            guard let self, (self.candidate ?? self.url) == path, self.state == .loading else { return }
             self.reload()
         })
+    }
+
+    func start(received: UInt64?) {
+        monitor = watch(url, noFollow: fromLink)
         // Overlap file preparation with construction of the native views.
         beginLoading()
         reload(received: received)
@@ -117,6 +138,7 @@ final class ReaderSession {
     private func beginLoading() {
         guard !closed else { return }
         cancelLoad()
+        writing = state == .loading && progress != nil && revision > 0
         state = .loading
         // Keep fast opens and saves free of intermediate UI. A continuous
         // burst shares one deadline even when individual tasks are cancelled.
@@ -129,6 +151,10 @@ final class ReaderSession {
     private func finish(_ result: State) {
         progress?.cancel()
         progress = nil
+        if candidate != nil && originalChanged && monitor !== candidateMonitor { monitor?.recheck(force: true) }
+        originalChanged = false
+        candidateMonitor = nil
+        candidate = nil
         state = result
         didChange?(result)
         images?.resume()
@@ -137,7 +163,7 @@ final class ReaderSession {
     func cancelRefresh() {
         guard !closed, state == .loading else { return }
         cancelLoad()
-        finish(.cancelled)
+        finish(.cancelled(relocating: candidate != nil))
     }
 
     func retryRead() {
@@ -152,6 +178,27 @@ final class ReaderSession {
         }
     }
 
+    // A user-selected replacement gets its own watch before reading. Keep the
+    // original binding, grants and history until the new bytes actually display.
+    func relocate(to target: URL) {
+        guard !closed, revision > 0, target.isSupportedDocument,
+              (target.pathExtension.lowercased() == "pdf") == (pdf != nil) else { return }
+        switch state {
+        case .failed(.missing), .failed(.relocation), .cancelled(true): break
+        default: return
+        }
+        let selected = target.standardizedFileURL
+        if selected == url.standardizedFileURL { retryRead(); return }
+        guard canMove?(selected) == true else {
+            finish(.failed(.relocation("该文件已在其他窗口打开。")))
+            return
+        }
+        candidate = selected
+        candidateMonitor = watch(selected, noFollow: false)
+        beginLoading()
+        reload()
+    }
+
     private func reload(received: UInt64? = nil, showEmpty: Bool = false, attempt: Int = 0) {
         guard !closed else { return }
         cancelLoad()
@@ -162,11 +209,13 @@ final class ReaderSession {
         attempts += 1
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
-        task.addExecutionBlock { [weak self, weak task, url, fromLink, layout = markdown?.settings] in
+        let target = candidate ?? url
+        let restricted = candidate == nil && fromLink
+        task.addExecutionBlock { [weak self, weak task, layout = markdown?.settings] in
             guard let task else { return }
             let result = autoreleasepool {
                 Result {
-                    try Snapshot.read(url, fromLink: fromLink, layout: layout ?? .init(),
+                    try Snapshot.read(target, fromLink: restricted, layout: layout ?? .init(),
                                       task: task, allowEmpty: allowEmpty)
                 }
             }
@@ -191,7 +240,19 @@ final class ReaderSession {
                     guard let self, !self.closed, self.load === task else { return }
                     self.load = nil
                     do {
-                        try self.display(snapshot, position: position)
+                        if self.candidate != nil, self.canMove?(target) != true {
+                            self.finish(.failed(.relocation("该文件已在其他窗口打开。")))
+                            return
+                        }
+                        try self.display(snapshot, position: position, file: target)
+                        if self.candidate != nil {
+                            let previous = self.url
+                            self.history.forget()
+                            self.url = target
+                            self.fromLink = false
+                            self.monitor = self.candidateMonitor
+                            self.didMove?(previous)
+                        }
                         self.revision += 1
                         self.history.displayed()
                         let empty = model?.blocks.isEmpty == true
@@ -215,36 +276,36 @@ final class ReaderSession {
     }
 
     private func failed(_ error: Error, attempt: Int) {
-        let reason: String
+        let reason: Problem
         switch error {
         case FileIssue.changed, FileIssue.emptyUpdate, ReadError.empty:
             // Confirm an empty update before offering it. Never replace the
             // old document automatically, even after all retries expire.
             let delays = [180, 400]
             if attempt < delays.count {
+                if revision > 0 { writing = true }
                 let item = DispatchWorkItem { [weak self] in self?.reload(attempt: attempt + 1) }
                 retry = item
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt]), execute: item)
                 return
             }
-            if case FileIssue.emptyUpdate = error { finish(.emptyUpdate); return }
-            reason = "文件尚未写入完成"
-        case FileIssue.encoding:
-            reason = "无法识别文本编码，仅支持 UTF-8"
-        case let error as ReadError:
-            reason = error.localizedDescription
+            if candidate == nil, case FileIssue.emptyUpdate = error { finish(.emptyUpdate); return }
+            reason = pdf == nil ? .unreadable : .unknownPDF
+        case FileIssue.encoding: reason = .encoding
+        case ReadError.locked: reason = .locked
+        case ReadError.damaged: reason = .damaged
+        case ReadError.active(let type): reason = .interactive(type)
         case let error as POSIXError where error.code == .ENOENT || error.code == .ENOTDIR:
-            reason = revision == 0 ? "找不到文件" : "原文件已不可用"
-        case let error as CocoaError where error.code == .fileReadNoSuchFile:
-            reason = revision == 0 ? "找不到文件" : "原文件已不可用"
+            reason = .missing
+        case let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile:
+            reason = .missing
         case let error as POSIXError where error.code == .EACCES || error.code == .EPERM:
-            reason = "没有读取权限"
+            reason = .permission
         case let error as CocoaError where error.code == .fileReadNoPermission:
-            reason = "没有读取权限"
-        default:
-            reason = "无法读取文件"
+            reason = .permission
+        default: reason = pdf == nil ? .unreadable : .unknownPDF
         }
-        finish(.failed(reason))
+        finish(.failed(candidate == nil ? reason : .relocation("无法打开所选文件。")))
     }
 
     func resume(_ position: ResumePosition) {
@@ -256,7 +317,7 @@ final class ReaderSession {
         didChange?(.ready)
     }
 
-    private func display(_ snapshot: Snapshot, position: ResumePosition?) throws {
+    private func display(_ snapshot: Snapshot, position: ResumePosition?, file: URL) throws {
         // Readers capture the latest scroll position here, not at load start.
         // Replacing the model invalidates the reader's previous search ID.
         switch snapshot {
@@ -264,9 +325,9 @@ final class ReaderSession {
             guard let markdown else { throw ReadError.invalid }
             try markdown.display(model, content: content)
             if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
-            let grants = images?.grants ?? [:]
+            let grants = candidate == nil ? images?.grants ?? [:] : [:]
             images = content.references.isEmpty && grants.isEmpty ? nil
-                : MarkdownImages(content, file: url, reader: markdown, grants: grants)
+                : MarkdownImages(content, file: file, reader: markdown, grants: grants)
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
@@ -367,6 +428,7 @@ final class ReaderSession {
         cancelLoad()
         images = nil
         monitor = nil
+        candidateMonitor = nil
         progress?.cancel()
         progress = nil
         didChange = nil

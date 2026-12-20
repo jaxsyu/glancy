@@ -3,7 +3,7 @@ import AppKit
 // Each state occupies one UTF-16 unit. The complete alternative text stays
 // available to copy and in the tooltip, even when the card truncates its title.
 final class Illustration {
-    enum Access { case outside, denied }
+    enum Access: Equatable { case outside, denied, retry(String) }
 
     let attachment: NSTextAttachment
     let alt: String
@@ -93,12 +93,13 @@ private final class PictureAttachment: NSTextAttachment {
 }
 
 private struct ImageNotice {
-    let choose: Bool
+    let access: Illustration.Access?
+    var choose: Bool { access != nil }
     private let title: NSAttributedString
     private let reason: NSAttributedString
 
     init(title: String, reason: ImageFailure?, access: Illustration.Access?) {
-        choose = access != nil
+        self.access = access
         let message: String
         switch reason {
         case nil: message = "正在加载图片…"
@@ -160,7 +161,9 @@ private struct ImageNotice {
                 let button = buttonFrame(in: rect)
                 MarkdownStyle.paper.setFill()
                 NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
-                let action = NSAttributedString(string: "选择原图…", attributes: [
+                let caption: String
+                if case .retry = access { caption = "重试" } else { caption = "选择原图…" }
+                let action = NSAttributedString(string: caption, attributes: [
                     .font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: MarkdownStyle.link
                 ])
                 action.draw(at: NSPoint(x: button.midX - action.size().width / 2,
@@ -180,7 +183,7 @@ extension LinkedText {
     }
 
     func handleImageChoice(at point: NSPoint) -> Bool {
-        guard let reader = window?.windowController as? ReaderWindow, reader.session.canChooseImage,
+        guard let reader = window?.windowController as? ReaderWindow, reader.session.state != .loading,
               let layout = textLayoutManager, let manager = layout.textContentManager,
               let storage = textStorage else { return false }
         let caret = characterIndexForInsertion(at: point)
@@ -193,7 +196,8 @@ extension LinkedText {
             let frame = fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
             if card.buttonFrame(in: frame).contains(point) {
-                reader.chooseImage()
+                if case .retry(let name) = card.access { reader.session.images?.retryMissing(name) }
+                else { reader.chooseImage() }
                 return true
             }
         }

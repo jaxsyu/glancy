@@ -156,10 +156,9 @@ final class ReaderToolbar: NSView {
         clear = button("xmark.circle.fill", "清除查找", #selector(reader.clearSearch), size: 13)
         super.init(frame: .zero)
         filename.alignment = .left
-        filename.setAccessibilityHelp(reader.url.path)
+        updateName(reader.url)
         filename.cell?.lineBreakMode = .byTruncatingMiddle
         filename.cell?.usesSingleLineMode = true
-        filename.toolTip = reader.url.lastPathComponent + "\n" + reader.url.path
         preferences.title = "Aa"
         preferences.font = .systemFont(ofSize: 17, weight: .medium)
         done.font = .systemFont(ofSize: 13, weight: .medium)
@@ -234,6 +233,14 @@ final class ReaderToolbar: NSView {
     var solidGroups: Bool { subviews.compactMap { $0 as? ReaderMaterial }.allSatisfy(\.solid) }
     #endif
 
+    func updateName(_ url: URL) {
+        filename.title = url.lastPathComponent
+        filename.setAccessibilityLabel(url.lastPathComponent)
+        filename.setAccessibilityHelp(url.path)
+        filename.toolTip = url.lastPathComponent + "\n" + url.path
+        needsLayout = true
+    }
+
     func updateFocus() {
         finder.focused = window?.isKeyWindow == true && window?.firstResponder is SearchEditor
         alphaValue = window?.isKeyWindow == false ? 0.76 : 1
@@ -286,6 +293,7 @@ final class ReaderToolbar: NSView {
         let input = min(maximum, CGFloat(min(6, digits)) * 9 + (narrow ? 7 : 10))
         let total = input + 8
         let pagerWidth = 6 + arrow * 2 + input + total
+        pager.isHidden = !isPDF || !page.isEnabled
         finder.isHidden = !searching
         done.isHidden = !searching
         if searching {
@@ -293,7 +301,7 @@ final class ReaderToolbar: NSView {
             let available = right - start
             let preferred = isPDF ? min(369, max(290, w * 0.43)) : min(390, max(310, w * 0.52))
             let full = twoRows || w < (isPDF ? 735 : 620)
-            let reserved: CGFloat = (narrow ? 0 : 46 + gap) + (isPDF ? pagerWidth + gap : 0)
+            let reserved: CGFloat = (narrow ? 0 : 46 + gap) + (pager.isHidden ? 0 : pagerWidth + gap)
             let width = twoRows ? available : (full ? available - reserved : preferred)
             let x = right - width
             let row = twoRows ? 54 : y
@@ -319,14 +327,14 @@ final class ReaderToolbar: NSView {
             place(external, 2, 2, 33)
             place(choose, 35, 2, 24)
         }
-        if isPDF {
+        if !pager.isHidden {
             trailing(pager, pagerWidth)
             place(previousPage, 3, 2, arrow)
             place(page, 3 + arrow, 8, input, 19)
             place(pages, 3 + arrow + input, 8, total, 19)
             place(nextPage, 3 + arrow + input + total, 2, arrow)
         }
-        let hideName = searching ? !twoRows && w < (isPDF ? 735 : 620) : isPDF && w < 415
+        let hideName = searching ? !twoRows && w < (isPDF ? 735 : 620) : !pager.isHidden && w < 415
         filename.isHidden = hideName || right - left < 38
         if !filename.isHidden {
             filename.font = .systemFont(ofSize: narrow ? 12.5 : 13.5, weight: .semibold)

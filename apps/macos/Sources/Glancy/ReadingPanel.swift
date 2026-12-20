@@ -158,7 +158,7 @@ final class ReadingPanel: ReaderMaterial {
             let anchor = reader.bar.preferences.isHiddenOrHasHiddenAncestor ? reader.field : reader.bar.preferences
             let center = anchor.convert(anchor.bounds, to: surface).midX
             rect.origin.x = min(right, max(12, (center - w / 2).rounded()))
-            if let match = matchFrame(in: surface), rect.intersects(match.insetBy(dx: -9, dy: 0)) {
+            if let match = reader.matchFrame(in: surface), rect.intersects(match.insetBy(dx: -9, dy: 0)) {
                 if match.maxX + 9 <= right { rect.origin.x = right }
                 else if match.minX > w + 24 { rect.origin.x = 12 }
             }
@@ -170,11 +170,14 @@ final class ReadingPanel: ReaderMaterial {
         controls.showLimit()
     }
 
-    private func matchFrame(in surface: ReaderSurface) -> NSRect? {
-        if let md = reader?.markdown, let rect = md.visibleMatchRect {
+}
+
+extension ReaderWindow {
+    func matchFrame(in surface: ReaderSurface) -> NSRect? {
+        if let md = markdown, let rect = md.visibleMatchRect {
             return md.text.convert(rect, to: surface)
         }
-        if let pdf = reader?.pdf, let hit = pdf.currentHit, let page = hit.pages.first {
+        if let pdf, let hit = pdf.currentHit, let page = hit.pages.first {
             let rect = pdf.view.convert(hit.bounds(for: page), from: page)
             return pdf.view.convert(rect, to: surface)
         }

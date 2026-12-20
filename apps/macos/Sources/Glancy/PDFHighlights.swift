@@ -35,7 +35,11 @@ final class PDFHighlights: NSView {
         guard let view = superview as? PassiveView, let reader = view.reader,
               view.document?.allowsCopying == true else { return }
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        for page in view.visiblePages {
+        // After a document swap PDFKit can leave visiblePages empty until
+        // the next scroll, even with a valid current page and transform.
+        var pages = view.visiblePages
+        if pages.isEmpty, let page = view.currentPage { pages = [page] }
+        for page in pages {
             guard let matches = indices[ObjectIdentifier(page)] else { continue }
             func frame(_ selection: PDFSelection) -> NSRect {
                 convert(view.convert(selection.bounds(for: page), from: page), from: view)

@@ -128,10 +128,10 @@ final class Probe {
     }
 
     func emptyDocument(_ reader: ReaderWindow) {
-        emit("emptyDocument", reader, ["reason": reader.status.stringValue])
+        emit("emptyDocument", reader, ["reason": reader.announcement])
     }
 
-    func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
+    func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.announcement]) }
     func focused(_ reader: ReaderWindow) { emit("focused", reader) }
 
     func loaded(_ reader: ReaderWindow, received: UInt64?, start: UInt64, prepared: UInt64) {
@@ -326,6 +326,7 @@ final class Probe {
         var result: [String: Any] = [:]
         switch args[0] {
         case "imageRead": result = imageRead.command(arg)
+        case "retryImage": r.session.images?.retryMissing("gone.png")
         case "toggleMemory", "clearMemory":
             let item = args[0] == "toggleMemory" ? app.remember : app.clearMemory
             if let menu = item.menu, item.isEnabled {
@@ -390,8 +391,16 @@ final class Probe {
             heldResult = nil
         case "reload": r.session.retryRead()
         case "notice": r.clickNotice()
+        case "foldNotice": r.surface?.banner?.fold.performClick(nil)
+        case "relocate":
+            if arg == "panel" { r.locateOriginal() }
+            else if ["moved.md", "bad.md", "second.markdown", "moved.pdf"].contains(arg) {
+                r.session.relocate(to: dir.appendingPathComponent("data").appendingPathComponent(arg))
+            }
         case "recheck": r.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: r.window))
         case "navigation":
+            result["filename"] = r.bar.filename.title
+            result["title"] = r.window?.title
             result["front"] = NSApp.orderedWindows.first === r.window
             result["active"] = NSApp.isActive
             result["onActiveSpace"] = r.window?.isOnActiveSpace
@@ -475,7 +484,7 @@ final class Probe {
             result["excludesSelf"] = !ReaderWindow.externalApplication(Bundle.main.bundleURL)
             r.chooseApplication()
         case "dismiss", "confirm":
-            if let window = r.window, let sheet = window.attachedSheet {
+            if let window = r.window, let sheet = window.attachedSheet ?? app.rejectedWindow {
                 func labels(_ view: NSView) -> [String] {
                     if let text = view as? NSTextView { return [text.string] }
                     if let label = view as? NSTextField { return [label.stringValue] }
@@ -483,7 +492,9 @@ final class Probe {
                 }
                 result["labels"] = sheet.contentView.map(labels)
                 result["visible"] = sheet.isVisible
-                window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel)
+                result["modal"] = window.attachedSheet != nil
+                if sheet === app.rejectedWindow { sheet.close() }
+                else { window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel) }
             }
         case "openSample", "holdOpen", "holdRestore":
             guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }
@@ -557,6 +568,34 @@ final class Probe {
                     editor.setMarkedText(arg, selectedRange: NSRange(location: arg.utf16.count, length: 0),
                                          replacementRange: range)
                 } else { editor.insertText(arg, replacementRange: range) }
+            }
+        case "pdfHitPaint":
+            // Inspect the WindowServer composite without forcing another display pass.
+            // The report fixture has a single horizontal hit over a cool paper tint.
+            if let pdf, let hit = pdf.currentHit, let page = hit.pages.first,
+               let window = r.window, let image = capture(window) {
+                let line = pdf.view.convert(hit.bounds(for: page), from: page)
+                let rect = pdf.view.convert(line, to: nil)
+                let area = CGRect(x: rect.minX, y: CGFloat(image.height) - rect.maxY,
+                                  width: rect.width, height: rect.height + 1).integral
+                if let tile = image.cropping(to: area) {
+                    let bitmap = NSBitmapImageRep(cgImage: tile)
+                    var wash = 0, rule = 0
+                    for y in 0..<tile.height {
+                        var row = 0
+                        for x in 0..<tile.width {
+                            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                            let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+                            if y < tile.height - 4 {
+                                if r > 0.74 && r - b > 0.10 && g - b > 0.06 { wash += 1 }
+                            } else if r - g > 0.09 && g - b > 0.08 { row += 1 }
+                        }
+                        rule = max(rule, row)
+                    }
+                    result["wash"] = wash
+                    result["rule"] = rule
+                    result["width"] = tile.width
+                }
             }
         case "copyHit":
             pasteboard.clearContents()
@@ -692,6 +731,7 @@ final class Probe {
                 let local = pdf.view.convert(point, to: nil)
                 let area = clip.convert(clip.bounds, to: nil)
                 result["xy"] = [local.x - area.minX, area.maxY - local.y]
+                result["windowY"] = (r.surface?.bounds.height ?? 0) - local.y
             }
         case "mdScroll":
             if let md, let delta = Double(arg) {
@@ -786,6 +826,7 @@ final class Probe {
                     let clip = md.view.contentView
                     let local = clip.convert(window.convertFromScreen(rect), from: nil)
                     result["y"] = local.minY - clip.bounds.minY
+                    result["windowY"] = window.frame.maxY - rect.maxY
                     result["visible"] = clip.bounds.intersects(local)
                 }
             }
@@ -908,9 +949,16 @@ final class Probe {
             result["count"] = r.countLabel
             result["spoken"] = r.bar.count.accessibilityLabel()
             result["canStep"] = r.bar.nextHit.isEnabled && r.bar.previousHit.isEnabled
-            result["warning"] = !r.status.isHidden
-            result["message"] = r.status.stringValue
+            result["warning"] = !r.announcement.isEmpty
+            result["message"] = r.announcement
             result["action"] = r.noticeButton
+            result["feedback"] = (r.surface?.banner?.buttons ?? r.surface?.opening?.buttons ?? []).map(\.title)
+            if let banner = r.surface?.banner {
+                result["collapsed"] = banner.collapsed
+                result["gap"] = r.bar.frame.minY - banner.frame.maxY
+                result["toolbarHeight"] = r.bar.frame.height
+                result["height"] = banner.frame.height
+            }
             result["attempts"] = r.session.attempts
             result["window"] = r.window?.windowNumber
             result["sheet"] = r.window?.attachedSheet != nil

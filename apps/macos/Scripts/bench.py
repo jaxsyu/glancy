@@ -96,7 +96,9 @@ class Driver:
         expected = (event,) if isinstance(event, str) else event
         until = time.monotonic() + timeout
         while time.monotonic() < until:
-            for f in self.tmp.glob("*.json"):
+            # A small failed read can finish before the driver polls its command
+            # acknowledgement. Consume pid-sequence files in emission order.
+            for f in sorted(self.tmp.glob("*.json"), key=lambda p: (len(p.name), p.name)):
                 message = json.loads(f.read_text())
                 f.unlink()
                 if self.pid is None:

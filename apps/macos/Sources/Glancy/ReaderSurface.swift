@@ -12,7 +12,25 @@ private final class ReadingEdge: NSView {
 final class ReaderSurface: FileDropView {
     private let bar: ReaderToolbar
     private let reader: NSView
-    private let banner: NSStackView
+    private let textNotice: NSTextField
+    var opening: OpeningNotice? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let opening { addSubview(opening, positioned: .below, relativeTo: bar) }
+        }
+    }
+    private var reservesBanner = false
+    var banner: UpdateBanner? {
+        didSet {
+            guard oldValue !== banner else { return }
+            oldValue?.removeFromSuperview()
+            reservesBanner = false
+            if let banner {
+                banner.paper = paper
+                addSubview(banner, positioned: .below, relativeTo: bar)
+            }
+        }
+    }
     private let edge = ReadingEdge()
     private weak var pageError: NSTextField?
     #if GLANCY_BENCH
@@ -25,17 +43,17 @@ final class ReaderSurface: FileDropView {
     private weak var clip: NSClipView?
     private let paper: NSColor
 
-    init(opener: AppDelegate, bar: ReaderToolbar, reader: NSView, banner: NSStackView) {
+    init(opener: AppDelegate, bar: ReaderToolbar, reader: NSView, textNotice: NSTextField) {
         self.bar = bar
         self.reader = reader
-        self.banner = banner
+        self.textNotice = textNotice
         paper = (reader as? PassiveView)?.backgroundColor ?? MarkdownStyle.paper
         super.init(opener: opener)
         edge.paper = paper
         edge.isHidden = true
         addSubview(reader)
         addSubview(edge)
-        addSubview(banner)
+        addSubview(textNotice)
         addSubview(bar)
     }
 
@@ -203,11 +221,6 @@ final class ReaderSurface: FileDropView {
         needsLayout = true
     }
 
-    func updateBanner() {
-        banner.isHidden = banner.arrangedSubviews.allSatisfy(\.isHidden)
-        needsLayout = true
-    }
-
     func showDestination(clearance: CGFloat) {
         if clearance < edge.frame.height { edge.isHidden = true }
         else { scrolled() }
@@ -230,6 +243,7 @@ final class ReaderSurface: FileDropView {
         visibleSidebar?.scheduleUpdate()
         let hidden = clip.atDocumentStart
         if edge.isHidden != hidden { edge.isHidden = hidden }
+        if banner != nil, !reservesBanner { needsLayout = true }
     }
 
     override func layout() {
@@ -240,22 +254,32 @@ final class ReaderSurface: FileDropView {
         let top = bounds.height - height
         bar.frame = NSRect(x: 0, y: top, width: width, height: height)
         bar.needsLayout = true
-        let message = banner.isHidden ? 0 : banner.fittingSize.height + 8
-        banner.frame = NSRect(x: 14, y: top - message + 4, width: max(0, width - 28), height: max(0, message - 8))
-        let h = max(0, top - message)
-        let left = layoutSidebar(height: h)
+        let left = layoutSidebar(height: top)
+        let space = banner?.place(left: left, right: width, top: top) ?? 0
+        let local = textNotice.isHidden ? 0 : textNotice.intrinsicContentSize.height + 10
+        // In mid-document the strip masks the scrolled edge, leaving the
+        // window coordinates of the paper and its scroll clips untouched.
+        // Reserve room at the beginning or if a visible hit needs protection.
+        if let banner, !reservesBanner {
+            let owner = window?.windowController as? ReaderWindow
+            reservesBanner = clip?.atDocumentStart != false || local > 0
+                || owner?.matchFrame(in: self)?.intersects(banner.frame) == true
+        }
+        let h = max(0, top - (reservesBanner ? space : 0) - local)
+        textNotice.frame = NSRect(x: left + 14, y: h + 5, width: width - left - 28, height: max(0, local - 10))
+        opening?.frame = NSRect(x: left, y: 0, width: width - left, height: h)
         reader.frame = NSRect(x: left, y: 0, width: width - left, height: h)
-        edge.frame = NSRect(x: left, y: h - 17, width: width - left, height: 17)
+        edge.frame = NSRect(x: left, y: top - space - local - 17, width: width - left, height: 17)
         if let panel = (window?.windowController as? ReaderWindow)?.preferencesPanel {
             bar.layoutSubtreeIfNeeded()
-            panel.position(in: self, top: h + 3)
+            panel.position(in: self, top: top - space - local + 3)
         }
         if let hint = pageError, hint.superview === self {
             bar.layoutSubtreeIfNeeded()
             let size = hint.intrinsicContentSize
             let center = bar.page.convert(bar.page.bounds, to: self).midX
             let x = max(10, min(width - size.width - 10, center - size.width / 2))
-            hint.frame = NSRect(x: x.rounded(), y: h - 4 - size.height, width: size.width, height: size.height)
+            hint.frame = NSRect(x: x.rounded(), y: top - space - local - 4 - size.height, width: size.width, height: size.height)
         }
         if let button = window?.firstResponder as? NSButton, button.isDescendant(of: bar) {
             bar.layoutSubtreeIfNeeded()

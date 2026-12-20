@@ -469,26 +469,31 @@ final class MarkdownReader {
         if !query.isEmpty { request(target) }
     }
 
-    func displayImage(_ result: Result<NSImage, ImageFailure>, at targets: [MarkdownStyle.Target]) {
-        guard let storage = text.textStorage else { return }
+    func displayImage(_ result: MarkdownImages.Bitmap, at targets: [MarkdownStyle.Target],
+                      access: Illustration.Access? = nil) {
+        guard let storage = text.textStorage, !targets.isEmpty else { return }
+        let follow = matchIsVisible
         preservePosition {
-            storage.beginEditing()
-            for target in targets {
-                let offset = target.offset
-                if let cell = target.cell,
-                   let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
-                    table.replaceImage(at: cell, with: result)
-                    storage.edited(.editedAttributes, range: NSRange(location: offset, length: 1), changeInLength: 0)
-                    continue
+            // An editing transaction across distant references would invalidate
+            // the entire intervening range. Edit just the affected characters.
+            for (offset, group) in Dictionary(grouping: targets, by: \.offset) {
+                let range = NSRange(location: offset, length: 1)
+                if let old = inlineImages[offset] {
+                    let item = Illustration(result, alt: old.alt, access: access)
+                    inlineImages[offset] = item
+                    storage.addAttributes([.attachment: item.attachment, .toolTip: item.label], range: range)
+                } else if let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
+                    table.replaceImages(at: group.compactMap(\.cell), with: result, access: access)
+                    storage.edited(.editedAttributes, range: range, changeInLength: 0)
                 }
-                guard let old = inlineImages[offset] else { continue }
-                let item = Illustration(result, alt: old.alt)
-                inlineImages[offset] = item
-                storage.addAttributes([.attachment: item.attachment, .toolTip: item.label],
-                                      range: NSRange(location: offset, length: 1))
             }
-            storage.endEditing()
+            // A fast read can finish in the same turn as a refresh. Resolve
+            // the changed fragment heights before measuring the anchor again.
+            view.layoutSubtreeIfNeeded()
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
+        text.syncAttachments()
+        if follow && !matchIsVisible { revealMatch() }
     }
 
     // Images and warnings change geometry without changing the block mapping.

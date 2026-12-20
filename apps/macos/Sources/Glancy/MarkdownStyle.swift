@@ -55,40 +55,26 @@ struct MarkdownStyle {
         let settings: ReadingPreferences.Layout
         let text: NSAttributedString
         let inlineImages: [Int: Illustration]
+        let references: [(offset: Int, relative: String)]
         let targets: [String: [Target]]
     }
 
-    func render(_ document: ReadingDocument, file: URL, grants: [String: ImageGrant],
-                       task: Operation) throws -> Content {
+    func render(_ document: ReadingDocument, task: Operation) throws -> Content {
+        var references: [(offset: Int, relative: String)] = []
         var targets: [String: [Target]] = [:]
-        var loaded: [String: Result<NSImage, ImageFailure>] = [:]
-        lazy var directory = DocumentDirectory(file)
         func image(_ source: ImageSource, alt: String, at target: Target) -> Illustration {
-            func item(_ result: Result<NSImage, ImageFailure>, access: Illustration.Access? = nil) -> Illustration {
-                Illustration(result, alt: alt, inTable: target.cell != nil, access: access)
-            }
-            let path: String
+            let result: Result<NSImage, ImageFailure>?
             switch source {
-            case .remote: return item(.failure(.remote))
-            case .unsupported: return item(.failure(.unsupported))
-            case .invalid: return item(.failure(.invalid))
+            case .remote: result = .failure(.remote)
+            case .unsupported: result = .failure(.unsupported)
+            case .invalid: result = .failure(.invalid)
             case .local(let relative):
-                do { path = try directory.resolve(relative) }
-                catch { return item(.failure(error as? ImageFailure ?? .unreadable)) }
+                // Even canonicalization and link resolution can block on disk.
+                references.append((target.offset, relative))
+                targets[relative, default: []].append(target)
+                result = nil
             }
-            let grant = grants[path]
-            guard directory.contains(path) || grant != nil else {
-                targets[path, default: []].append(target)
-                return item(.failure(.unauthorized), access: .outside)
-            }
-            let result = loaded[path] ?? Result { try ImageGrant.read(path, previous: grant).1 }
-                .mapError { $0 as? ImageFailure ?? .unreadable }
-            loaded[path] = result
-            if case .failure(.unauthorized) = result {
-                targets[path, default: []].append(target)
-                return item(result, access: directory.contains(path) ? .denied : .outside)
-            }
-            return item(result)
+            return Illustration(result, alt: alt, inTable: target.cell != nil)
         }
 
         var inlineImages: [Int: Illustration] = [:]
@@ -127,7 +113,8 @@ struct MarkdownStyle {
             }
             output.append(line)
         }
-        return Content(settings: settings, text: output, inlineImages: inlineImages, targets: targets)
+        return Content(settings: settings, text: output, inlineImages: inlineImages,
+                       references: references, targets: targets)
     }
 
     private func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {

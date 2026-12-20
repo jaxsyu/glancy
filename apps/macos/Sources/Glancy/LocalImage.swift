@@ -56,6 +56,9 @@ struct ImageGrant {
                   old.birth.tv_sec == info.st_birthtimespec.tv_sec,
                   old.birth.tv_nsec == info.st_birthtimespec.tv_nsec else { throw ImageFailure.unauthorized }
         }
+        #if GLANCY_BENCH
+        Probe.shared?.imageRead.beforeRead(path)
+        #endif
         // The provider owns the handle until ImageIO releases its last reference.
         // ImageIO can fetch only the ranges it needs. Do not allocate the
         // full size of an arbitrary file just because its name ends in .png.

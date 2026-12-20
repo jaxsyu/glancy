@@ -41,7 +41,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`theme`、`typography`、`elements`、`preferences`、`keyboard` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`preferences`、`keyboard` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -54,6 +54,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py navigation
 /usr/bin/python3 -B Scripts/followup.py links
 /usr/bin/python3 -B Scripts/followup.py images
+/usr/bin/python3 -B Scripts/followup.py slow-images
 /usr/bin/python3 -B Scripts/followup.py anchors
 /usr/bin/python3 -B Scripts/followup.py continuity
 /usr/bin/python3 -B Scripts/followup.py session
@@ -79,6 +80,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 `pdf-anchors` 组在第 42 页测量图片中心相对正文视口的位置，混排样本用红色方块标记同一页内位置。三次刷新依次使用原子替换、原地写入、原子替换。页面和布局不变时，横纵坐标与首次保存前各相差不超过 1 pt。另测旋转与纸张尺寸变化、页尾滚动受限、刷新期间查找和滚动，以及读取失败后恢复。
 
 T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射、复制受限、需要密码、截断文件和未知格式。权限样本由 Core Graphics 在测试临时目录生成。窗口组用独立剪贴板核对纯文本复制和拒绝复制时的原内容，验证重试、取消外部打开及其他窗口的查找状态。无桌面时可用 `Scripts/check_pdf.py` 检查解析、文本层和保护策略。
+
+`slow-images` 组在前台打开 GlancyBench，在打开图片文件后、读取字节前暂停至少 5 秒。等待期间检查目标首行的窗口采样、滚动、查找、替代文字复制、目录和调窗。放行后核对同一行的位置（误差不超过 1 pt）、正文与表格实际绘制、重复引用读取次数。另测可见图片优先、换图连存、取消刷新及关窗重开。首屏计时独立于图片完成，普通版不编入读取控制。
 
 `anchors` 组在 580 pt 窗口中分别原地写入和原子替换临时副本。每次刷新后测量标题与正文视口上缘的距离，与首次保存前相比误差须在 1 pt 内。同时验证长段落、图片加载、删除段落和章节，以及刷新期间的滚动、跳转与选区。
 

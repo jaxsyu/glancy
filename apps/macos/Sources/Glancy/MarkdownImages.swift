@@ -1,0 +1,154 @@
+import AppKit
+
+/// One batch per displayed revision. Only the main thread owns the pending
+/// references, grants and results. Workers never retain a reader or session.
+final class MarkdownImages {
+    typealias Bitmap = Result<NSImage, ImageFailure>
+    static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    private weak var reader: MarkdownReader?
+    private let file: URL
+    private var references: [(offset: Int, relative: String)]
+    private var pending: [String: [MarkdownStyle.Target]]
+    private var cursor = 0
+    private var jobs = Set<BlockOperation>()
+    private var resolving = Set<String>()
+    private var aliases: [String: [String]] = [:]
+    private var cache: [String: Bitmap] = [:]
+    private(set) var choices: [String: [MarkdownStyle.Target]] = [:]
+    private(set) var grants: [String: ImageGrant]
+
+    init(_ content: MarkdownStyle.Content, file: URL, reader: MarkdownReader, grants: [String: ImageGrant]) {
+        self.reader = reader
+        self.file = file
+        self.grants = grants
+        references = content.references
+        pending = content.targets
+    }
+
+    // A failed or cancelled refresh can restart just the unresolved references.
+    func pause() {
+        for job in jobs { job.cancel() }
+        jobs.removeAll()
+        resolving.removeAll()
+        aliases.removeAll()
+        cursor = 0
+    }
+
+    private func submit<T>(_ work: @escaping () -> T, then apply: @escaping (MarkdownImages, T) -> Void) {
+        let job = BlockOperation()
+        jobs.insert(job)
+        job.addExecutionBlock { [weak self, weak job] in
+            guard let job, !job.isCancelled else { return }
+            let value = autoreleasepool(invoking: work)
+            guard !job.isCancelled else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.jobs.remove(job) != nil else { return }
+                apply(self, value)
+                self.resume()
+            }
+        }
+        Self.queue.addOperation(job)
+    }
+
+    // Recheck the viewport whenever a slot opens. Keep document order for
+    // offscreen work and avoid enqueuing an operation for every attachment.
+    private func next() -> String? {
+        func available(_ key: String) -> Bool { pending[key] != nil && !resolving.contains(key) }
+        while cursor < references.count && !available(references[cursor].relative) { cursor += 1 }
+        guard cursor < references.count else { return nil }
+        let first = references[cursor]
+        guard pending.count > 1, let text = reader?.text, !text.visibleRect.isEmpty else { return first.relative }
+        let clip = text.visibleRect
+        let start = text.characterIndexForInsertion(at: NSPoint(x: clip.minX, y: clip.minY))
+        guard first.offset < start else { return first.relative }
+        let end = text.characterIndexForInsertion(at: NSPoint(x: clip.maxX, y: clip.maxY))
+        var low = cursor, high = references.count
+        while low < high {
+            let mid = (low + high) / 2
+            if references[mid].offset < start { low = mid + 1 } else { high = mid }
+        }
+        for item in references[low...] {
+            if item.offset > end { break }
+            if available(item.relative) { return item.relative }
+        }
+        return first.relative
+    }
+
+    func resume() {
+        if pending.isEmpty {
+            references.removeAll()
+            cache.removeAll()
+            return
+        }
+        while jobs.count < Self.queue.maxConcurrentOperationCount, let relative = next() {
+            resolving.insert(relative)
+            submit({ [file] in
+                Result { () -> (String, Bool) in
+                    let directory = DocumentDirectory(file)
+                    let path = try directory.resolve(relative)
+                    return (path, directory.contains(path))
+                }
+            }) { batch, result in
+                switch result {
+                case .failure(let error):
+                    batch.display(.failure(error as? ImageFailure ?? .unreadable), for: [relative])
+                case let .success((path, inside)):
+                    batch.read(path, inside: inside, relative: relative)
+                }
+            }
+        }
+    }
+
+    private func read(_ path: String, inside: Bool, relative: String) {
+        if let result = cache[path] {
+            display(result, for: [relative], path: path, inside: inside)
+            return
+        }
+        let grant = grants[path]
+        guard inside || grant != nil else {
+            display(.failure(.unauthorized), for: [relative], path: path, inside: false)
+            return
+        }
+        aliases[path, default: []].append(relative)
+        guard aliases[path]?.count == 1 else { return }
+        submit({
+            Result { try ImageGrant.read(path, previous: grant).1 }
+                .mapError { $0 as? ImageFailure ?? .unreadable }
+        }) { batch, result in
+            batch.cache[path] = result
+            let names = batch.aliases.removeValue(forKey: path) ?? []
+            batch.display(result, for: names, path: path, inside: inside)
+        }
+    }
+
+    private func display(_ result: Bitmap, for names: [String], path: String? = nil, inside: Bool = true) {
+        var targets: [MarkdownStyle.Target] = []
+        for name in names {
+            resolving.remove(name)
+            targets += pending.removeValue(forKey: name) ?? []
+        }
+        var access: Illustration.Access?
+        if let path, case .failure(.unauthorized) = result {
+            choices[path, default: []] += targets
+            access = inside ? .denied : .outside
+        }
+        reader?.displayImage(result, at: targets, access: access)
+    }
+
+    func selected(_ path: String, selection: ImageSelection, result: Result<(stat, NSImage), Error>) {
+        guard let targets = choices[path] else { return }
+        let image = result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable }
+        if case let .success((info, _)) = result {
+            grants[path] = ImageGrant(selection, info)
+            choices[path] = nil
+            if !pending.isEmpty { cache[path] = image }
+        }
+        reader?.displayImage(image, at: targets)
+    }
+}

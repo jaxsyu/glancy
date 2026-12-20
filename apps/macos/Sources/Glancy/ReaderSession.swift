@@ -10,7 +10,7 @@ private enum Snapshot {
     case markdown(ReadingDocument, MarkdownStyle.Content)
     case pdf(PDFDocument)
 
-    static func read(_ url: URL, fromLink: Bool, grants: [String: ImageGrant], layout: ReadingPreferences.Layout,
+    static func read(_ url: URL, fromLink: Bool, layout: ReadingPreferences.Layout,
                      task: Operation, allowEmpty: Bool) throws -> Snapshot {
         let before = try FileMonitor.Stamp(at: url, noFollow: fromLink)
         let data: Data
@@ -35,9 +35,9 @@ private enum Snapshot {
             let model = ReadingDocument(markdown: source)
             if task.isCancelled { throw CancellationError() }
             guard allowEmpty || !model.blocks.isEmpty else { throw FileIssue.emptyUpdate }
-            snapshot = .markdown(model, try MarkdownStyle(layout).render(model, file: url, grants: grants, task: task))
+            snapshot = .markdown(model, try MarkdownStyle(layout).render(model, task: task))
         }
-        // Parsing and image preparation can outlast another save.
+        // Parsing and styling can outlast another save.
         guard try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else { throw FileIssue.changed }
         return snapshot
     }
@@ -65,12 +65,10 @@ final class ReaderSession {
     private var retry: DispatchWorkItem?
     private var progress: DispatchWorkItem?
     private var imageTask: BlockOperation?
-    private var imageGrants: [String: ImageGrant] = [:]
-    private var imageTargets: [String: [MarkdownStyle.Target]] = [:]
-    var canChooseImage: Bool { !closed && state != .loading && !imageTargets.isEmpty }
+    private(set) var images: MarkdownImages?
+    var canChooseImage: Bool { !closed && state != .loading && images?.choices.isEmpty == false }
     var didChange: ((State) -> Void)?
     #if GLANCY_BENCH
-    var selections: [ImageSelection] { imageGrants.values.map(\.selection) }
     var onInvalidation: (() -> Void)?
     var interceptLoad: ((@escaping () -> Void) -> Void)?
     var measured: ((UInt64?, UInt64, UInt64) -> Void)?
@@ -109,6 +107,7 @@ final class ReaderSession {
         cancelLink()
         retry?.cancel()
         retry = nil
+        images?.pause()
         imageTask?.cancel()
         imageTask = nil
         load?.cancel()
@@ -132,6 +131,7 @@ final class ReaderSession {
         progress = nil
         state = result
         didChange?(result)
+        images?.resume()
     }
 
     func cancelRefresh() {
@@ -162,11 +162,11 @@ final class ReaderSession {
         attempts += 1
         let start = DispatchTime.now().uptimeNanoseconds
         #endif
-        task.addExecutionBlock { [weak self, weak task, url, fromLink, imageGrants, layout = markdown?.settings] in
+        task.addExecutionBlock { [weak self, weak task, url, fromLink, layout = markdown?.settings] in
             guard let task else { return }
             let result = autoreleasepool {
                 Result {
-                    try Snapshot.read(url, fromLink: fromLink, grants: imageGrants, layout: layout ?? .init(),
+                    try Snapshot.read(url, fromLink: fromLink, layout: layout ?? .init(),
                                       task: task, allowEmpty: allowEmpty)
                 }
             }
@@ -264,7 +264,9 @@ final class ReaderSession {
             guard let markdown else { throw ReadError.invalid }
             try markdown.display(model, content: content)
             if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
-            imageTargets = content.targets
+            let grants = images?.grants ?? [:]
+            images = content.references.isEmpty && grants.isEmpty ? nil
+                : MarkdownImages(content, file: url, reader: markdown, grants: grants)
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
@@ -285,10 +287,10 @@ final class ReaderSession {
             let selection = url.map(ImageSelection.init)
             guard let self, self.imageTask === task else { return }
             guard let selection else { self.imageTask = nil; return }
-            let targets = self.imageTargets
+            guard let targets = self.images?.choices else { return }
             task.addExecutionBlock { [weak self, weak task] in
                 guard let task, !task.isCancelled else { return }
-                guard let path = DocumentDirectory.canonical(selection.url), let offsets = targets[path] else {
+                guard let path = DocumentDirectory.canonical(selection.url), targets[path] != nil else {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.imageTask === task else { return }
                         self.imageTask = nil
@@ -301,12 +303,7 @@ final class ReaderSession {
                 let commit = { [weak self] in
                     guard let self, self.imageTask === task else { return }
                     self.imageTask = nil
-                    if case let .success((info, _)) = result {
-                        self.imageGrants[path] = ImageGrant(selection, info)
-                        self.imageTargets[path] = nil
-                    }
-                    let image = result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable }
-                    self.markdown?.displayImage(image, at: offsets)
+                    self.images?.selected(path, selection: selection, result: result)
                 }
                 DispatchQueue.main.async { [weak self] in
                     #if GLANCY_BENCH
@@ -315,7 +312,7 @@ final class ReaderSession {
                     commit()
                 }
             }
-            self.loader.addOperation(task)
+            MarkdownImages.queue.addOperation(task)
         }
     }
 
@@ -368,8 +365,7 @@ final class ReaderSession {
         history.close()
         closed = true
         cancelLoad()
-        imageGrants.removeAll()
-        imageTargets.removeAll()
+        images = nil
         monitor = nil
         progress?.cancel()
         progress = nil

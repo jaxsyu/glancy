@@ -8,21 +8,24 @@ final class Illustration {
     let attachment: NSTextAttachment
     let alt: String
     let failure: ImageFailure?
+    let loading: Bool
     var label: String {
         let title = alt.isEmpty ? "图片" : alt
+        if loading { return "〔正在加载图片〕 " + title }
         return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? title
     }
 
-    init(_ result: Result<NSImage, ImageFailure>, alt: String, inTable: Bool = false, access: Access? = nil) {
+    init(_ result: Result<NSImage, ImageFailure>?, alt: String, inTable: Bool = false, access: Access? = nil) {
         self.alt = alt
+        loading = result == nil
         let title = alt.isEmpty ? "图片" : alt
         switch result {
         case let .success(bitmap):
             failure = nil
             attachment = PictureAttachment(bitmap: bitmap, title: title, inTable: inTable)
-        case let .failure(reason):
-            failure = reason
-            let card = ImageNotice(title: title, reason: reason, access: access)
+        case .failure, .none:
+            if case let .failure(reason) = result { failure = reason } else { failure = nil }
+            let card = ImageNotice(title: title, reason: failure, access: access)
             attachment = PictureAttachment(card: card, inTable: inTable)
         }
     }
@@ -94,15 +97,16 @@ private struct ImageNotice {
     private let title: NSAttributedString
     private let reason: NSAttributedString
 
-    init(title: String, reason: ImageFailure, access: Illustration.Access?) {
+    init(title: String, reason: ImageFailure?, access: Illustration.Access?) {
         choose = access != nil
         let message: String
         switch reason {
+        case nil: message = "正在加载图片…"
         case .unauthorized: message = access == .outside ? "图片在文档目录外。" : "没有这张图片的读取权限。"
         case .missing: message = "找不到图片。"
         case .decode, .unreadable: message = "无法显示此图片。"
         case .remote: message = "未加载远程图片。"
-        default: message = reason.rawValue + "。"
+        case let .some(reason): message = reason.rawValue + "。"
         }
         let size = CGFloat(14)
         self.title = NSAttributedString(string: title, attributes: [

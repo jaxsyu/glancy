@@ -45,6 +45,7 @@ def preferences(d, resize, capture):
     try:
         d.launch(notes, True, foreground=True)
         resize(notes, 580)
+        d.images_ready(notes)
         initial = change()
         d.check("missing defaults", initial["settings"] == defaults and initial["column"] == 526)
         find("北窗")

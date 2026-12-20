@@ -4,6 +4,49 @@ import PDFKit
 import ReaderCore
 import os.log
 
+// Hold the first read of a fixture after open, so a replacement can race a
+// real descriptor. A missing driver must not leave a worker parked forever.
+final class ImageReadGate {
+    private let condition = NSCondition()
+    private var reads = 0
+    private var preceding = 0
+    private var waiting = false
+    private var start: UInt64 = 0
+    private var end: UInt64 = 0
+
+    func beforeRead(_ path: String) {
+        condition.lock()
+        defer { condition.unlock() }
+        guard path.hasSuffix("/slow.png") else {
+            if waiting && reads == 0 { preceding += 1 }
+            return
+        }
+        reads += 1
+        guard waiting, reads == 1 else { return }
+        start = DispatchTime.now().uptimeNanoseconds
+        let deadline = Date(timeIntervalSinceNow: 12)
+        while waiting && condition.wait(until: deadline) {}
+        waiting = false
+        end = DispatchTime.now().uptimeNanoseconds
+    }
+
+    func command(_ action: String) -> [String: Any] {
+        condition.lock()
+        defer { condition.unlock() }
+        if action == "arm", !waiting, start == 0 || end != 0 {
+            preceding = 0
+            reads = 0
+            start = 0
+            end = 0
+            waiting = true
+        } else if action == "release" {
+            waiting = false
+            condition.broadcast()
+        }
+        return ["reads": reads, "preceding": preceding, "start": start, "end": end, "held": waiting && start != 0]
+    }
+}
+
 /// Opt-in instrumentation for Scripts/bench.py. No timer or observer on ordinary launches.
 final class Probe {
     static let shared = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"].flatMap(Probe.init)
@@ -31,6 +74,7 @@ final class Probe {
         return simulateFailure
     }
     private var heldResult: (() -> Void)?
+    let imageRead = ImageReadGate()
 
     private init?(_ path: String) {
         dir = URL(fileURLWithPath: path, isDirectory: true)
@@ -280,6 +324,7 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "imageRead": result = imageRead.command(arg)
         case "toggleMemory", "clearMemory":
             let item = args[0] == "toggleMemory" ? app.remember : app.clearMemory
             if let menu = item.menu, item.isEnabled {
@@ -296,6 +341,7 @@ final class Probe {
             closedObjects.add(r.window?.contentView)
             closedObjects.add(r.session)
             closedObjects.add(r.session.monitor)
+            closedObjects.add(r.session.images)
             closedObjects.add(r.session.history)
             closedObjects.add(md)
             closedObjects.add(pdf)
@@ -767,7 +813,7 @@ final class Probe {
                 $0 == .string || $0.rawValue == "NSStringPboardType"
             } == true && pasteboard.types?.contains(.string) == true
         case "trackImages":
-            for selection in r.session.selections { closedObjects.add(selection) }
+            r.session.images?.grants.values.forEach { closedObjects.add($0.selection) }
             func track(_ item: Illustration) {
                 closedObjects.add(item)
                 closedObjects.add(item.attachment.image)
@@ -832,6 +878,7 @@ final class Probe {
                 result["bodySelection"] = md.text.selectedRange().length
                 result["height"] = md.text.frame.height
                 result["hasTable"] = doc.blocks.contains { $0.kind == .table }
+                var loading = 0
                 var pictures: [Bool] = []
                 var reasons: [String] = []
                 for block in doc.blocks {
@@ -846,10 +893,13 @@ final class Probe {
                             let item = md.inlineImages[offset]
                             attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
-                        pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil)
+                        if attachment?.loading == true { loading += 1 }
+                        pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil
+                                        && attachment?.loading == false)
                         reasons.append(attachment.map { $0.failure?.rawValue ?? "" } ?? "附件缺失")
                     }
                 }
+                result["pendingImages"] = loading
                 result["picture"] = pictures
                 result["imageReasons"] = reasons
                 if md.hits.indices.contains(md.current) {

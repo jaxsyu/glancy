@@ -162,13 +162,19 @@ class Driver:
                 return result
             time.sleep(.03)
 
+    def images_ready(self, name=MD):
+        # Image assertions wait separately. Never shift the ready/updated clock.
+        state = self.state(name, lambda s: s["pendingImages"] == 0)
+        assert not state["pendingImages"], state
+        return state
+
     def rss(self):
         return int(info(["ps", "-p", str(self.pid), "-o", "rss="])) * 1024
 
     def functional(self):
         self.trace = True
         self.record("first-md", **self.launch(MD, True))
-        state = self.state()
+        state = self.images_ready()
         self.check("TK2 + image policy", state["beforeTK2"] and state["afterTK2"] and state["hasTable"]
                    and state["picture"] == [True, False], state=state)
         self.launch(MD, event="focused")

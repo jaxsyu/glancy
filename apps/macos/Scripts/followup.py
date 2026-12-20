@@ -6,6 +6,7 @@ from elements import elements
 from preferences import preferences
 from keyboard import keyboard
 from sidebar import sidebar
+from slow_images import slow_images
 import hashlib
 import os
 from pathlib import Path
@@ -385,7 +386,7 @@ def anchors(d):
     time.sleep(.2)
     after = measure(marker)
     d.check("scroll in long paragraph before commit", abs(after - before) <= 1, y=[before, after])
-    initial = d.state()
+    initial = d.images_ready()
     d.send("chooseFixture")
     granted = d.state(condition=lambda s: s["picture"] == [True])
     time.sleep(.2)
@@ -618,7 +619,7 @@ def unicode_images(d):
               "![父级](../%CC%81other/card.png)\n\n![链接](linked.png)\n\n")
     (d.data / MD).write_text(source + "Unicode 路径测试，正文仍然可读。\n\n" * 60)
     d.launch(MD, True)
-    state = d.state()
+    state = d.images_ready()
     d.check("combining marks preserve local filenames", state["picture"][:2] == [True, True], state=state)
     d.check("combining marks cannot hide a parent component",
             state["picture"][2:] == [False, False] and all("未授权" in s for s in state["imageReasons"][2:])
@@ -653,7 +654,7 @@ def html_images(d):
     path = d.data / MD
     path.write_bytes(source.replace("\n", "\r\n").encode("utf-8-sig"))
     d.launch(MD, True)
-    first = d.state()
+    first = d.images_ready()
     d.check("HTML image policy", first["picture"] == [True] * 3 + [False] * 3 and not first["sheet"]
             and all(word in x for word, x in zip(["未授权", "缺失", "远程"], first["imageReasons"][3:])),
             state=first)
@@ -669,7 +670,7 @@ def html_images(d):
     d.state(condition=lambda s: s.get("selection") == "保留源码")
     path.write_text("前言\n\n" + source)
     d.wait("updated")
-    after = d.state(condition=lambda s: s.get("selection") == "保留源码")
+    after = d.state(condition=lambda s: s.get("selection") == "保留源码" and not s["pendingImages"])
     d.check("HTML search and grant after LF refresh", after["picture"] == granted["picture"]
             and after["hits"] == 1 and after["visible"], state=after)
     d.stop()
@@ -722,7 +723,7 @@ def images(d):
 """ + "读者仍能查看正文。\n\n" * 60
     path.write_text(source)
     d.launch(MD, True)
-    first = d.state()
+    first = d.images_ready()
     expected = [True] * 5 + [False] * 11
     reasons = first["imageReasons"]
     d.check("automatic and denied images", first["picture"] == expected and not first["sheet"]
@@ -737,14 +738,14 @@ def images(d):
             copied=copied)
     d.send("chooseFixture", MD, "cancel")
     assert d.send("chooseFixture", MD, "wrong")["mismatch"]
-    d.check("cancel and mismatch", d.state()["picture"] == first["picture"])
+    d.check("cancel and mismatch", d.images_ready()["picture"] == first["picture"])
     d.send("holdLoad")
     d.send("chooseFixture")
     assert d.state(condition=lambda s: s["held"])["held"]
     path.write_text(source + "更新\n")
     d.wait("updated")
     d.send("release")
-    d.check("stale grant discarded", d.state()["picture"] == first["picture"])
+    d.check("stale grant discarded", d.images_ready()["picture"] == first["picture"])
     d.send("chooseFixture")
     granted = d.state(condition=lambda s: s["picture"][5])
     expected[5:8] = [True] * 3
@@ -754,24 +755,24 @@ def images(d):
     d.check("painted after grant", rows == 7, rows=rows)
     path.write_text(source)
     d.wait("updated")
-    d.check("grant survives refresh", d.state()["picture"] == expected)
+    d.check("grant survives refresh", d.images_ready()["picture"] == expected)
     (d.data / HOT).write_text(source)
     d.send("openSample", MD, HOT)
     assert d.wait("ready")["file"] == HOT
-    d.check("independent grants", d.state(HOT)["picture"] == first["picture"])
+    d.check("independent grants", d.images_ready(HOT)["picture"] == first["picture"])
     (d.tmp / "more/wrong.png").replace(d.tmp / "more/outside.png")
     path.write_text(source + "替换\n")
     d.wait("updated")
-    d.check("replacement revokes grant", d.state()["picture"] == first["picture"])
+    d.check("replacement revokes grant", d.images_ready()["picture"] == first["picture"])
     d.send("chooseFixture")
     assert d.state(condition=lambda s: s["picture"] == expected)["picture"] == expected
     assert d.send("trackImages")["tracked"] > len(expected)
     d.send("close")
     d.send("openSample", HOT, MD)
     d.wait("ready")
-    d.check("reopen requires selection", d.state()["picture"] == first["picture"])
+    d.check("reopen requires selection", d.images_ready()["picture"] == first["picture"])
     time.sleep(3)
-    released = d.state()
+    released = d.images_ready()
     d.check("released images and selection", not released["retained"], state=released)
     d.stop()
     unicode_images(d)
@@ -1224,6 +1225,16 @@ def session(d, system_open=False):
     d.check("scroll before commit", moved["version"] == 4 and not moved["warning"] and moved["focused"]
             and before["top"] == moved["top"] and moved["top"].startswith("锚点段落")
             and moved.get("selection") == "English" and not moved["visible"], state=moved)
+
+    # An immediate image fill after commit can invalidate estimated heights
+    # again on the following display pass, even after the correct first frame.
+    first = d.send("measure", MD, "锚点段落 3-6")
+    d.images_ready()
+    time.sleep(.15)
+    settled = d.send("measure", MD, "锚点段落 3-6")
+    d.check("stable line after fast image fill", first["visible"] and settled["visible"]
+            and abs(first["y"] - settled["y"]) <= 1 and d.state()["top"] == moved["top"],
+            first=first, settled=settled)
 
     # Deliver the prepared result at invalidation, before the next read starts.
     prepare(b"obsolete")
@@ -1896,7 +1907,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,

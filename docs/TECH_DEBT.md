@@ -2,6 +2,8 @@
 
 [技术验证总结](reports/macos-validation.md)中的 MD-01、MD-02 已通过[首轮改造复测](reports/macos-search-continuity.md)，MD-03 已通过 D7.1 复测。MD-08 已通过 D10.5a 验收并保留回归。NAV-01 已修正测试并通过普通 Release 验证。MD-04、MD-05、MD-06、MD-07、MD-09、MD-10、PDF-01、PERF-01、MEM-01、阶段 C 发现的 MEM-02、TEST-01 和 TEST-02 继续跟踪。外部保存仅操作临时副本。
 
+**[阶段 D 最终裁决](reports/macos-d10.5.md#阶段-d-最终验收)。** 保留 b-3 和 c-3 优化，D10.5d 已验收。MEM-01 继续跟踪，不追加内存实验、跨窗口测宽缓存或 TextKit 策略变更。MEM-02 系统开窗 46/48，保留两项 3 秒零残留失败。PERF-01 热开 P95 ≤150 ms 目标不变。以上风险随开发分支送审，稳定版仍按 PRD §7 单独验收。
+
 ## MD-01 · 外部刷新后查找计数变成 0/1
 
 - **已解决。** 原复现步骤如下。用普通 Release 打开 `sample.md` 的副本，⌘F 搜索 `Field notes`。保持查找框焦点，在文件开头插入标题并保存，保留原命中词。计数由 1/1 变为 0/1，高亮消失，按 ⌘G 可恢复。[复测结果](reports/macos-search-continuity.md)

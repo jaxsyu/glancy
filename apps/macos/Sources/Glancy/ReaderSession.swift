@@ -74,7 +74,10 @@ final class ReaderSession {
     private let loader = OperationQueue()
     private var load: BlockOperation?
     private var retry: DispatchWorkItem?
+    private static let progressDelay = DispatchTimeInterval.milliseconds(320)
     private var progress: DispatchWorkItem?
+    private var progressVisible = false
+    private var writeDeadline: DispatchTime?
     private var imageTask: BlockOperation?
     private(set) var images: MarkdownImages?
     var canChooseImage: Bool { !closed && state != .loading && images?.choices.isEmpty == false }
@@ -138,19 +141,38 @@ final class ReaderSession {
     private func beginLoading() {
         guard !closed else { return }
         cancelLoad()
-        writing = state == .loading && progress != nil && revision > 0
         state = .loading
-        // Keep fast opens and saves free of intermediate UI. A continuous
-        // burst shares one deadline even when individual tasks are cancelled.
-        guard progress == nil else { return }
-        let item = DispatchWorkItem { [weak self] in self?.didChange?(.loading) }
+        // Invalidate the previous read's timer too. Only actual changes spanning
+        // the deadline (or an unstable snapshot) establish a continuing write.
+        guard revision > 0, !progressVisible, !writing else { return }
+        progress?.cancel()
+        progress = nil
+        let now = DispatchTime.now()
+        if let writeDeadline {
+            if now >= writeDeadline { scheduleProgress(at: writeDeadline, writing: true) }
+        } else {
+            writeDeadline = now + Self.progressDelay
+        }
+    }
+
+    private func scheduleProgress(at deadline: DispatchTime, writing: Bool) {
+        progress?.cancel()
+        self.writing = writing
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, self.state == .loading else { return }
+            self.progressVisible = true
+            self.didChange?(.loading)
+        }
         progress = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(320), execute: item)
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: item)
     }
 
     private func finish(_ result: State) {
         progress?.cancel()
         progress = nil
+        progressVisible = false
+        writing = false
+        writeDeadline = nil
         if candidate != nil && originalChanged && monitor !== candidateMonitor { monitor?.recheck(force: true) }
         originalChanged = false
         candidateMonitor = nil
@@ -204,6 +226,11 @@ final class ReaderSession {
         cancelLoad()
         let task = BlockOperation()
         load = task
+        // FileMonitor's quiet period is not time spent preparing this candidate.
+        // First opens, confirmed writes and retries keep their original feedback.
+        if progress == nil {
+            scheduleProgress(at: .now() + Self.progressDelay, writing: false)
+        }
         let allowEmpty = revision == 0 || markdown?.text.model?.blocks.isEmpty == true || showEmpty
         #if GLANCY_BENCH
         attempts += 1
@@ -283,7 +310,9 @@ final class ReaderSession {
             // old document automatically, even after all retries expire.
             let delays = [180, 400]
             if attempt < delays.count {
-                if revision > 0 { writing = true }
+                if let writeDeadline, !writing, !progressVisible {
+                    scheduleProgress(at: writeDeadline, writing: true)
+                }
                 let item = DispatchWorkItem { [weak self] in self?.reload(attempt: attempt + 1) }
                 retry = item
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt]), execute: item)

@@ -950,6 +950,8 @@ final class Probe {
             result["spoken"] = r.bar.count.accessibilityLabel()
             result["canStep"] = r.bar.nextHit.isEnabled && r.bar.previousHit.isEnabled
             result["warning"] = !r.announcement.isEmpty
+            result["bannerCount"] = r.surface?.bannerCount
+            result["maxBannerInset"] = r.surface?.maxBannerInset
             result["message"] = r.announcement
             result["action"] = r.noticeButton
             result["feedback"] = (r.surface?.banner?.buttons ?? r.surface?.opening?.buttons ?? []).map(\.title)

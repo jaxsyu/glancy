@@ -1,6 +1,6 @@
 # Glancy · macOS 技术债
 
-[技术验证总结](reports/macos-validation.md)中的 MD-01、MD-02 已通过[首轮改造复测](reports/macos-search-continuity.md)，MD-03 已通过 D7.1 复测。NAV-01 已修正测试并通过普通 Release 验证。MD-04、MD-05、MD-06、MD-07、PDF-01、PERF-01、MEM-01、阶段 C 发现的 MEM-02、TEST-01 和 TEST-02 继续跟踪。外部保存仅操作临时副本。
+[技术验证总结](reports/macos-validation.md)中的 MD-01、MD-02 已通过[首轮改造复测](reports/macos-search-continuity.md)，MD-03 已通过 D7.1 复测。MD-08 已通过 D10.5a 验收并保留回归。NAV-01 已修正测试并通过普通 Release 验证。MD-04、MD-05、MD-06、MD-07、MD-09、PDF-01、PERF-01、MEM-01、阶段 C 发现的 MEM-02、TEST-01 和 TEST-02 继续跟踪。外部保存仅操作临时副本。
 
 ## MD-01 · 外部刷新后查找计数变成 0/1
 
@@ -45,9 +45,17 @@
 
 ## MD-08 · 快速连续保存时写入提示短暂推移正文
 
-- **D10.5 复现，建议合并前修复。** 普通 Release，100 KiB `sample.md` 临时副本，文首查找 Alpha。保持标题和目标段不变，下一段 Beta 依次原子替换为 Test、Read、DONE，间隔约 40 ms。下一轮末稿交替用 Beta 和 DONE。连续截取应用窗口至末次写完后 1.35 秒。
+- **已解决，保留回归。D10.5a 验收通过。** 原计时从首次变化开始，第二个事件就标记为写入中。末稿合并等待和准备过程消耗了同一份时间，320 ms 到时可能误报。现按实际变化跨度或不稳定读取判断写入，按当前候选的准备时长判断慢更新。普通 Release 修前 40 轮中 28 轮出现提示、15 轮下移 48 pt，修后 40 轮均无提示、位移 0 pt。保留以下原始失败记录。[定向复测和截图索引](reports/macos-d10.5.md#d105a-md-08)
+- **D10.5 原始复现。** 普通 Release，100 KiB `sample.md` 临时副本，文首查找 Alpha。保持标题和目标段不变，下一段 Beta 依次原子替换为 Test、Read、DONE，间隔约 40 ms。下一轮末稿交替用 Beta 和 DONE。连续截取应用窗口至末次写完后 1.35 秒。
 - **同机深色对照。** `fb00629` 5 次中有 3 次出现更新条，原段下移 26 pt 后复位。`812e50d` 有 4 次出现写入条，原段下移 48 pt 后复位，另 1 次仅见查找重算。候选的提示位移增加 22 pt，浅色也复现。最终落点、焦点和 1 秒刷新时限均满足。MD-03 只检查稳定后坐标，仍通过。
 - **验收标准。** 依据 R03 和 `docs/design/04-states.md`，无须干预的快速刷新静默，观察中间帧确认没有提示条引起的正文跳动。真正的写入等待、短空和失败仍须保留旧版、状态提示与操作能力。证据见 `docs/reports/macos-d10.5.md` 及验收包的 `raw/dark-offset.csv`。
+- **自动回归。** 保留 GlancyBench 的 `saves`、`files`、`feedback` 用例。连续原子替换和原地保存时，检查提示条出现次数和布局占用峰值均为零，独立核对未高亮文字的窗口坐标。
+
+## MD-09 · Markdown 换版中间帧的表格区域短暂留白
+
+- **独立观察，暂不修复。** D10.5a 修复 MD-08 前后均在深色文首原子替换第 1 轮抓到表格区域留白。上下两段位置未变，末帧表格完整。原因、持续时间和出现频率尚未确认。
+- **复现条件。** macOS 15.8.4，普通 Release，860 × 710 pt。打开 100 KiB `sample.md` 临时副本，在文首查找 Alpha 并保持焦点。每隔约 40 ms 原子替换一次，将下一段 Beta 依次改为 Test、Read、DONE。连续抓取窗口至末次保存后 1.35 秒，比较查找重算期间与稳定后的表格内容。
+- **证据。** 本地 `apps/macos/out/tests/d105a/images/` 中的 `before-dark-top-atomic-1-during.png` 和 `after-dark-top-atomic-1-during.png` 分别对应末次写完后约 262、258 ms。对照 `after-dark-top-atomic-1-initial.png` 和 `after-dark-top-atomic-1-end.png`。[测量方法与数据索引](reports/macos-d10.5.md#d105a-md-08)
 
 ## TEST-01 · GlancyBench 首个调窗指令偶发超时
 

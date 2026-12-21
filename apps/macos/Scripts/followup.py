@@ -314,6 +314,51 @@ def saves(d):
             before=before, after=repeated)
     d.stop()
 
+    # MD-08. The count and peak inset include intermediate layouts, even if a
+    # search repaint changes the highlight colour without moving the text.
+    file = d.data / MD
+    write(original)
+    start_without_history(d, MD)
+    d.send("focus")
+    d.send("find", MD, "Alpha")
+    assert d.state(condition=lambda s: s.get("selection") == "Alpha")["focused"]
+    point = d.send("measure", MD, "English text")
+    assert point["visible"]
+    for i, (mode, interval, final) in enumerate([("atomic", .04, "DONE"), ("in-place", .08, "Beta")], 2):
+        d.send("holdLoad")
+        for token in ("Test", "Read", final):
+            stamp = write(original.replace("Beta", token), mode == "atomic")
+            if token != final:
+                time.sleep(interval)
+        assert d.state(condition=lambda s: s["held"])["held"]
+        # Cross the old 320 ms deadline with a prepared, still-current result.
+        time.sleep(.06)
+        held = d.state()
+        d.send("release")
+        update = d.wait("updated")
+        saved = d.state(condition=lambda s: s["count"] == "1 / 1")
+        end = d.send("measure", MD, "English text")
+        d.check("MD-08 quiet " + mode, held["version"] == i - 1 and saved["version"] == saved["attempts"] == i
+                and 0 < (update["observed"] - stamp) / 1e6 < 1000
+                and d.send("measure", MD, "复制起点 " + final).get("visible")
+                and all(s["focused"] and s["count"] == "1 / 1" and s.get("selection") == "Alpha"
+                        and not s["warning"] and s["bannerCount"] == s["maxBannerInset"] == 0
+                        for s in (held, saved)) and end["visible"] and abs(end["windowY"] - point["windowY"]) <= 1,
+                held=held, saved=saved, before=point, after=end)
+
+    for i in range(7):
+        write(original + f"\n{i}\n")
+        time.sleep(.07)
+    writing = d.state()
+    d.wait("updated")
+    recovered = d.state(condition=lambda s: s["count"] == "1 / 1")
+    d.check("MD-08 sustained writes", "正在写入" in writing["message"] and writing["action"] == "取消"
+            and writing["version"] == 3 and writing["maxBannerInset"] > 0
+            and recovered["version"] == 4 and not recovered["warning"]
+            and all(s["focused"] and s.get("selection") == "Alpha" for s in (writing, recovered)),
+            writing=writing, recovered=recovered)
+    d.stop()
+
 
 def start_without_history(d, name):
     # Independent refresh/zoom cases use the same paths and expect the
@@ -874,8 +919,9 @@ def files(d):
     d.send("notice")
     d.send("release")
     cancelled = d.state()
-    d.check("cancel refresh rejects delayed result", cancelled["version"] == 9 and cancelled["hits"] == 1
-            and cancelled["action"] == "重试" and "取消" in cancelled["message"], state=cancelled)
+    d.check("cancel refresh rejects delayed result", "正在更新文档" in loading["message"]
+            and cancelled["version"] == 9 and cancelled["hits"] == 1
+            and cancelled["action"] == "重试" and "取消" in cancelled["message"], loading=loading, state=cancelled)
     d.send("notice")
     d.wait("updated")
     retried = d.state(condition=lambda s: s["count"] == "无匹配")

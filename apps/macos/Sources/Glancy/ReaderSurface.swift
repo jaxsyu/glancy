@@ -26,6 +26,9 @@ final class ReaderSurface: FileDropView {
             oldValue?.removeFromSuperview()
             reservesBanner = false
             if let banner {
+                #if GLANCY_BENCH
+                bannerCount += 1
+                #endif
                 banner.paper = paper
                 addSubview(banner, positioned: .below, relativeTo: bar)
             }
@@ -34,6 +37,9 @@ final class ReaderSurface: FileDropView {
     private let edge = ReadingEdge()
     private weak var pageError: NSTextField?
     #if GLANCY_BENCH
+    // A transient banner can be gone by the time the driver polls the next frame.
+    private(set) var bannerCount = 0
+    private(set) var maxBannerInset: CGFloat = 0
     var pageErrorFrame: [CGFloat]? {
         guard let hint = pageError, hint.superview === self else { return nil }
         return [hint.frame.minX, bounds.height - hint.frame.maxY, hint.frame.width, hint.frame.height]
@@ -269,6 +275,9 @@ final class ReaderSurface: FileDropView {
         textNotice.frame = NSRect(x: left + 14, y: h + 5, width: width - left - 28, height: max(0, local - 10))
         opening?.frame = NSRect(x: left, y: 0, width: width - left, height: h)
         reader.frame = NSRect(x: left, y: 0, width: width - left, height: h)
+        #if GLANCY_BENCH
+        if banner != nil { maxBannerInset = max(maxBannerInset, top - local - reader.frame.maxY) }
+        #endif
         edge.frame = NSRect(x: left, y: top - space - local - 17, width: width - left, height: 17)
         if let panel = (window?.windowController as? ReaderWindow)?.preferencesPanel {
             bar.layoutSubtreeIfNeeded()

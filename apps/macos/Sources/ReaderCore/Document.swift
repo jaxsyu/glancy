@@ -3,6 +3,37 @@ import Markdown
 
 /// All ranges use UTF-16 so the model, TextKit and pasteboard agree.
 public struct Block {
+    public struct ListMarker {
+        public let depth: Int
+        public let ordered: Bool
+        public let checked: Bool?
+        public let continuation: Bool
+    }
+
+    // Preserve structural information without inserting formatting characters
+    // or changing the kind used by existing reading positions.
+    public enum Alignment { case left, center, right }
+    fileprivate enum Detail {
+        case none, list(ListMarker), rule, table([Alignment]), code(String?)
+    }
+    fileprivate let detail: Detail
+    public var alignments: [Alignment] {
+        if case let .table(columns) = detail { return columns }
+        return []
+    }
+    public var language: String? {
+        if case let .code(language) = detail { return language }
+        return nil
+    }
+    public var list: ListMarker? {
+        if case let .list(marker) = detail { return marker }
+        return nil
+    }
+    public var isRule: Bool {
+        if case .rule = detail { return true }
+        return false
+    }
+
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
     public enum Style { case bold, emphasis, mono, link(String), strikethrough, listMarker, image(source: ImageSource, alt: String) }
     public let kind: Kind
@@ -82,7 +113,7 @@ private struct Builder {
     var headingPath: [String] = []
     var position = 0
 
-    mutating func add(_ kind: Block.Kind, _ content: InlineText) {
+    mutating func add(_ kind: Block.Kind, _ content: InlineText, detail: Block.Detail = .none) {
         if case .heading(let level) = kind {
             // Keep skipped levels distinct, sharing the path until the next heading.
             headingPath = Array(headingPath.prefix(level - 1))
@@ -91,7 +122,7 @@ private struct Builder {
         }
         let count = kind == .table || kind == .code ? 1 : content.text.utf16.count
         guard count > 0 else { return }
-        blocks.append(Block(kind: kind, text: content.text, spans: content.spans, headingPath: headingPath,
+        blocks.append(Block(detail: detail, kind: kind, text: content.text, spans: content.spans, headingPath: headingPath,
                             range: NSRange(location: position, length: count)))
         position += count + 1
     }
@@ -109,7 +140,8 @@ private struct Builder {
         }
     }
 
-    mutating func visit(_ node: Markup, prefix: String = "", inQuote: Bool = false, depth: Int = 0, dropping: Int = 0) {
+    mutating func visit(_ node: Markup, prefix: String = "", inQuote: Bool = false, depth: Int = 0,
+                        dropping: Int = 0, detail: Block.Detail = .none) {
         switch node {
         case let table as Table:
             let rows = [table.head as Markup] + Array(table.body.children)
@@ -133,9 +165,16 @@ private struct Builder {
                     offset += value.text.utf16.count
                 }
             }
-            add(.table, content)
+            add(.table, content, detail: .table(table.columnAlignments.map {
+                switch $0 {
+                case .center: return .center
+                case .right: return .right
+                default: return .left
+                }
+            }))
         case let code as CodeBlock:
-            add(.code, InlineText(text: code.code))
+            let language = code.language?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+            add(.code, InlineText(text: code.code), detail: .code(language))
         case is Heading, is Paragraph, is HTMLBlock:
             var content = InlineText(text: prefix)
             if !prefix.isEmpty { content.spans.append((NSRange(location: 0, length: prefix.utf16.count), .listMarker)) }
@@ -148,7 +187,7 @@ private struct Builder {
                 content.append(node, source: source, dropping: dropping)
             }
             let kind = (node as? Heading).map { Block.Kind.heading($0.level) }
-            add(kind ?? (inQuote ? .quote : .paragraph), content)
+            add(kind ?? (inQuote ? .quote : .paragraph), content, detail: detail)
         case let list as ListItemContainer:
             for (index, item) in list.listItems.enumerated() {
                 let number = (node as? OrderedList).map { "\($0.startIndex + UInt(index)). " }
@@ -159,17 +198,27 @@ private struct Builder {
                     + (number ?? (box == nil ? "•  " : "")) + (box ?? "")
                 // A task can be empty or start with a sublist or fenced block.
                 let separate = !(first is Paragraph || first is Heading || first is HTMLBlock || first is BlockQuote)
-                if separate { add(inQuote ? .quote : .paragraph, InlineText(text: marker)) }
+                func itemStyle(continuation: Bool) -> Block.Detail {
+                    .list(.init(depth: depth, ordered: number != nil, checked: task.box.map { $0 == .checked },
+                                continuation: continuation))
+                }
+                if separate {
+                    let span = NSRange(location: 0, length: marker.utf16.count)
+                    add(inQuote ? .quote : .paragraph, InlineText(text: marker, spans: [(span, .listMarker)]),
+                        detail: itemStyle(continuation: false))
+                }
                 for (i, child) in item.children.enumerated() {
                     let indent = i == 0 && !separate ? marker : String(repeating: " ", count: marker.count)
-                    visit(child, prefix: indent, inQuote: inQuote, depth: depth + 1, dropping: i == 0 ? task.skip : 0)
+                    visit(child, prefix: indent, inQuote: inQuote, depth: depth + 1, dropping: i == 0 ? task.skip : 0,
+                          detail: itemStyle(continuation: i > 0 || separate))
                 }
             }
         case is ThematicBreak:
-            add(.quote, InlineText(text: "────────"))
+            add(.quote, InlineText(text: "────────"), detail: .rule)
         default:
             for (index, child) in node.children.enumerated() {
-                visit(child, prefix: index == 0 ? prefix : "", inQuote: inQuote || node is BlockQuote, depth: depth)
+                visit(child, prefix: index == 0 ? prefix : "", inQuote: inQuote || node is BlockQuote, depth: depth,
+                      detail: index == 0 ? detail : .none)
             }
         }
     }

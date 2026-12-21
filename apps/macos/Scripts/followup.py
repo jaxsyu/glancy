@@ -2,16 +2,216 @@
 import argparse
 import base64
 from clean import result_dir
+from elements import elements
+from preferences import preferences
+from panel import panel
+from settings import settings
+from keyboard import keyboard
+from find import find
+from feedback import feedback
+from sidebar import sidebar
+from slow_images import slow_images
 import hashlib
 import os
 from pathlib import Path
 import shutil
 import statistics
+import subprocess
 import time
 
-from bench import APP, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
-from history import history, history_startup
+from bench import APP, ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
+from history import history, history_startup, rows
 from followup_fixtures import create, create_text_pdfs, sizes
+
+
+def typography(d, *, scenario=None):
+    samples = ROOT.parents[1] / "docs/design/samples"
+    shutil.copytree(samples, d.data, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
+    key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
+    notes, plan = "排版测试.md", "方案.md"
+
+    def resize(name, width):
+        d.send("width", name, width)
+        time.sleep(.2)
+        state = d.state(name)
+        if state["viewport"] != width:  # Account for non-overlay scrollbars.
+            d.send("width", name, width + width - state["viewport"])
+            time.sleep(.2)
+            state = d.state(name)
+        assert state["viewport"] == width
+        return state
+
+    def measure(name, area, column):
+        result = d.send("typography", name)
+        first, second = result["baselines"]
+        d.check(f"{name} {area} pt", result["area"] == area and result["size"] == 16
+                and result["padding"] == 0 and abs(result["column"] - column) < .5
+                and abs(result["left"] - (area - column) / 2) < .5
+                and len(first) >= 2 and second and abs(second[0] - first[-1] - 40) < .5
+                and all(abs(y - x - 27.2) < .5 for lines in (first, second) for x, y in zip(lines, lines[1:])),
+                metrics=result)
+
+    def capture(name, theme, label):
+        d.send("theme", name, theme)
+        time.sleep(.35)
+        assert d.send("theme", name)["dark"] == (theme == "深色")
+        d.send("snapshot", name)
+        snapshot, = d.tmp.glob("check-*.png")
+        snapshot.rename(d.output / f"{label}-{d.state(name)['viewport']}-1.png")
+
+    try:
+        if scenario:
+            return scenario(d, resize, capture)
+        for name in (notes, plan):
+            d.launch(name, cold=name == notes, foreground=True)
+            resize(name, 920)
+            capture(name, "浅色", name + "-light")
+            measure(name, 920, 630)
+            resize(name, 580)
+            capture(name, "深色", name + "-dark")
+            measure(name, 580, 526)
+            resize(name, 360)
+            measure(name, 360, 318)
+            resize(name, 580)
+
+        d.send("focus", plan)
+        d.send("find", plan, "维护成本")
+        assert d.state(plan, lambda s: s["count"] == "1 / 2")["focused"]
+        d.send("next", plan)
+        hit = resize(plan, 920)
+        d.check("body hit survives reflow", hit["focused"] and hit["count"] == "2 / 2"
+                and hit["selection"] == "维护成本" and hit["fullyVisible"], state=hit)
+        d.send("anchor", plan, "周三傍晚")
+        before = d.send("measure", plan, "周三傍晚")
+        copied = d.send("copy", plan, "周三傍晚~我们想把")["copy"]
+        after = resize(plan, 580)
+        point = d.send("measure", plan, "周三傍晚")
+        d.check("keep anchor and selection away from hit", before["visible"] and point["visible"]
+                and abs(before["y"] - point["y"]) <= 1 and after["focused"] and after["count"] == "2 / 2"
+                and after["attempts"] == after["version"] == 1 and "晚上九点" in copied
+                and d.send("copySelection", plan)["copy"] == copied, state=after, y=[before["y"], point["y"]])
+        d.send("close", plan)
+        resize(notes, 860)
+        d.send("focus", notes)
+        d.send("find", notes, "NB-2049")
+        wide = d.state(notes, lambda s: s.get("fullyVisible"))
+        narrow = resize(notes, 580)
+        d.check("T02 last column", wide.get("fullyVisible") and narrow.get("fullyVisible")
+                and narrow["selection"] == "NB-2049" and narrow["outerX"] == 0
+                and narrow["focused"] and narrow["attempts"] == narrow["version"] == 1, state=narrow)
+        d.send("clearMemory", notes)
+        assert d.state(notes, lambda s: s["sheet"])["sheet"]
+        d.send("confirm", notes)
+        assert d.state(notes, lambda s: not s["sheet"] and s["menuReady"])["menuReady"]
+        resize(notes, 920)
+        resize(notes, 580)
+        d.stop()
+        d.check("passive reflow after clear", not rows(d))
+
+        # A single attachment can span several screens. Its range alone cannot identify a row.
+        body = "# Reading\n\n" + ("长段落 PQRST 111 abc 中文。" * 30 + "\n\n") * 6
+        code = "".join(f"line{i:03d} : " + "wx" * 80 + f"Token{i:03d}\n" for i in range(100))
+        (d.data / MD).write_text(body + "~~~\n" + code + "~~~\n\n" + body)
+        d.launch(MD, True, foreground=True)
+        d.send("focus")
+        for word in ("Token004", "Token050", "Token096"):
+            d.send("find", MD, word)
+            wide = d.state(condition=lambda s: s.get("selection") == word and s.get("fullyVisible"))
+            narrow = resize(MD, 580)
+            back = resize(MD, 920)
+            d.check("tall code " + word, all(s.get("fullyVisible") and s.get("selection") == word
+                    and s["focused"] and s["outerX"] == 0 for s in (wide, narrow, back)),
+                    wide=wide, narrow=narrow, back=back)
+    finally:
+        d.stop()
+        if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
+            subprocess.run(["defaults", "delete", *key], check=True)
+
+
+def theme(d):
+    key = ["org.glancy.reader.bench", d.tmp.name + ".theme"]
+    path = d.data / MD
+    path.write_text(path.read_text().replace("段落 Alpha", "段落 [链接](#阅读实验) Alpha")
+                    .replace("1. 记录时间\n2. 校验数据\n\n", ""))
+    original = fingerprint(d.data)
+
+    def matches(name, title):
+        state = d.send("theme", name)
+        d.record("appearance", expected=title, state=state)
+        return (state["checked"] == [title] and state["system"] == (title == "跟随系统")
+                and state["dark"] == (system_dark if title == "跟随系统" else title == "深色"))
+
+    def switch(title, name=MD):
+        d.send("theme", name, title)
+        # AppKit propagates the change on the next turn of the event loop.
+        time.sleep(.35)
+        d.check("theme " + title, matches(name, title))
+
+    try:
+        d.launch("", True, event="empty", foreground=True)
+        system_dark = d.send("theme", "")["dark"]
+        d.check("initial system appearance", matches("", "跟随系统"))
+        switch("浅色", "")
+        d.launch(MD)
+        d.launch(PDF)
+        d.check("new windows", matches(MD, "浅色") and matches(PDF, "浅色"))
+        d.send("zoom", PDF)
+        d.send("find", PDF, "维护成本")
+        pdf = d.state(PDF, lambda s: not s["finding"] and s["page"] == 42)
+        assert pdf["selection"] == "维护成本" and pdf["zoomMode"] == "manual"
+        d.send("activate")
+        d.send("focus")
+        d.send("find", MD, "表格末列值")
+        md = d.state(condition=lambda s: s.get("visible") and s["focused"])
+        assert md["selection"] == "表格末列值" and md["offset"] > 0
+        for title in ("深色", "跟随系统", "浅色"):
+            switch(title)
+            current, report = d.state(), d.state(PDF)
+            common = ("window", "version", "attempts", "count", "hits", "selection", "focused")
+            painted = d.send("cards", MD, 1)["rows"]
+            d.check("table hit and image " + title, all(current[k] == md[k] for k in
+                    common + ("index", "topBlock", "offset", "visible")) and painted == 1,
+                    state=current, rows=painted)
+            d.check("PDF continuity " + title, matches(PDF, title) and all(report[k] == pdf[k] for k in
+                    common + ("page", "pageRect", "zoomMode", "zoom", "matchVisible")), state=report)
+
+        word = "锚点段落 3-6"
+        d.send("find", MD, word)
+        assert d.state(condition=lambda s: s.get("selection") == word)["selection"] == word
+        selected = d.send("copy", MD, word)["copy"]
+        assert selected.startswith(word) and selected != word
+        before = d.send("measure", MD, word)
+        assert before["visible"] and d.send("copy", PDF, "72846")["copy"] == "72846"
+        switch("深色")
+        after = d.send("measure", MD, word)
+        current = d.state()
+        d.check("scrolled text and user selections", current["selection"] == selected and current["focused"]
+                and current["count"] == "1 / 1" and after["visible"] and abs(before["y"] - after["y"]) <= 1
+                and d.state(PDF)["selection"] == "72846", state=current)
+        d.stop()
+        d.launch(MD, True, foreground=True)
+        d.check("restart restores theme and position", matches(MD, "深色") and len(rows(d)) == 2
+                and d.send("measure", MD, word)["visible"])
+        d.send("clearMemory")
+        assert d.state(condition=lambda s: s["sheet"])["sheet"]
+        d.send("confirm")
+        assert d.state(condition=lambda s: s["menuReady"] and not s["sheet"])["menuReady"]
+        d.check("clear keeps theme", not rows(d) and matches(MD, "深色"))
+        switch("跟随系统")
+        switch("浅色")
+        d.stop()
+        d.launch(MD, True)
+        d.check("passive changes never rearm history", matches(MD, "浅色") and not rows(d)
+                and d.state()["topBlock"] == 0 and fingerprint(d.data) == original)
+        d.stop()
+        d.check("Bench defaults domain", info(["defaults", "read", *key]) == "light")
+        subprocess.run(["defaults", "write", *key, "-string", "unknown"], check=True)
+        d.launch(MD, True)
+        d.check("unknown theme follows system", matches(MD, "跟随系统"))
+    finally:
+        d.stop()
+        if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
+            subprocess.run(["defaults", "delete", *key], check=True)
 
 
 def hot(d):
@@ -114,6 +314,51 @@ def saves(d):
             before=before, after=repeated)
     d.stop()
 
+    # MD-08. The count and peak inset include intermediate layouts, even if a
+    # search repaint changes the highlight colour without moving the text.
+    file = d.data / MD
+    write(original)
+    start_without_history(d, MD)
+    d.send("focus")
+    d.send("find", MD, "Alpha")
+    assert d.state(condition=lambda s: s.get("selection") == "Alpha")["focused"]
+    point = d.send("measure", MD, "English text")
+    assert point["visible"]
+    for i, (mode, interval, final) in enumerate([("atomic", .04, "DONE"), ("in-place", .08, "Beta")], 2):
+        d.send("holdLoad")
+        for token in ("Test", "Read", final):
+            stamp = write(original.replace("Beta", token), mode == "atomic")
+            if token != final:
+                time.sleep(interval)
+        assert d.state(condition=lambda s: s["held"])["held"]
+        # Cross the old 320 ms deadline with a prepared, still-current result.
+        time.sleep(.06)
+        held = d.state()
+        d.send("release")
+        update = d.wait("updated")
+        saved = d.state(condition=lambda s: s["count"] == "1 / 1")
+        end = d.send("measure", MD, "English text")
+        d.check("MD-08 quiet " + mode, held["version"] == i - 1 and saved["version"] == saved["attempts"] == i
+                and 0 < (update["observed"] - stamp) / 1e6 < 1000
+                and d.send("measure", MD, "复制起点 " + final).get("visible")
+                and all(s["focused"] and s["count"] == "1 / 1" and s.get("selection") == "Alpha"
+                        and not s["warning"] and s["bannerCount"] == s["maxBannerInset"] == 0
+                        for s in (held, saved)) and end["visible"] and abs(end["windowY"] - point["windowY"]) <= 1,
+                held=held, saved=saved, before=point, after=end)
+
+    for i in range(7):
+        write(original + f"\n{i}\n")
+        time.sleep(.07)
+    writing = d.state()
+    d.wait("updated")
+    recovered = d.state(condition=lambda s: s["count"] == "1 / 1")
+    d.check("MD-08 sustained writes", "正在写入" in writing["message"] and writing["action"] == "取消"
+            and writing["version"] == 3 and writing["maxBannerInset"] > 0
+            and recovered["version"] == 4 and not recovered["warning"]
+            and all(s["focused"] and s.get("selection") == "Alpha" for s in (writing, recovered)),
+            writing=writing, recovered=recovered)
+    d.stop()
+
 
 def start_without_history(d, name):
     # Independent refresh/zoom cases use the same paths and expect the
@@ -190,7 +435,7 @@ def anchors(d):
     time.sleep(.2)
     after = measure(marker)
     d.check("scroll in long paragraph before commit", abs(after - before) <= 1, y=[before, after])
-    initial = d.state()
+    initial = d.images_ready()
     d.send("chooseFixture")
     granted = d.state(condition=lambda s: s["picture"] == [True])
     time.sleep(.2)
@@ -271,6 +516,12 @@ def continuity(d):
             and selected["bodySelection"] == preserved["bodySelection"]
             and preserved["count"] == "1 / 1", state=preserved)
 
+    # Navigation cannot take over an explicit selection. Deselect as a reader
+    # would before testing the automatic selection and its cleanup below.
+    d.send("next")
+    d.check("explicit selection survives navigation", d.send("copySelection")["copy"].startswith("段落 Alpha")
+            and d.state()["bodySelection"] == preserved["bodySelection"])
+    assert d.send("overlap", MD, "clear")["length"] == d.state()["bodySelection"] == 0
     d.send("find")
     pair = title + "甲项维护成本，乙项维护成本\n\n" + source
     save(pair)
@@ -423,7 +674,7 @@ def unicode_images(d):
               "![父级](../%CC%81other/card.png)\n\n![链接](linked.png)\n\n")
     (d.data / MD).write_text(source + "Unicode 路径测试，正文仍然可读。\n\n" * 60)
     d.launch(MD, True)
-    state = d.state()
+    state = d.images_ready()
     d.check("combining marks preserve local filenames", state["picture"][:2] == [True, True], state=state)
     d.check("combining marks cannot hide a parent component",
             state["picture"][2:] == [False, False] and all("未授权" in s for s in state["imageReasons"][2:])
@@ -458,12 +709,12 @@ def html_images(d):
     path = d.data / MD
     path.write_bytes(source.replace("\n", "\r\n").encode("utf-8-sig"))
     d.launch(MD, True)
-    first = d.state()
+    first = d.images_ready()
     d.check("HTML image policy", first["picture"] == [True] * 3 + [False] * 3 and not first["sheet"]
             and all(word in x for word, x in zip(["未授权", "缺失", "远程"], first["imageReasons"][3:])),
             state=first)
     time.sleep(.15)
-    d.check("painted HTML cards", d.send("cards")["rows"] == 3)
+    d.check("painted HTML cards", d.send("cards", MD, 3)["rows"] == 3)
     copied = d.send("copy", MD, "Field notes~待办")["copy"]
     d.check("HTML copy and read-only tasks", copied == "Field notes · HTML 图片\n独立色卡\n内联🙂子目录正文\n"
             "颜色\t内容\n表内\t旧值末列\n越界\t外部\n☑  完成\n    ☐  待办", copied=copied)
@@ -474,7 +725,7 @@ def html_images(d):
     d.state(condition=lambda s: s.get("selection") == "保留源码")
     path.write_text("前言\n\n" + source)
     d.wait("updated")
-    after = d.state(condition=lambda s: s.get("selection") == "保留源码")
+    after = d.state(condition=lambda s: s.get("selection") == "保留源码" and not s["pendingImages"])
     d.check("HTML search and grant after LF refresh", after["picture"] == granted["picture"]
             and after["hits"] == 1 and after["visible"], state=after)
     d.stop()
@@ -500,7 +751,10 @@ def images(d):
     (d.data / "tiny.webp").write_bytes(base64.b64decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA"))
     info(["/usr/bin/sips", "-s", "format", "jpeg", str(card), "--out", str(d.data / "card.jpg")])
     path = d.data / MD
+    # Keep the JPEG above the 84 pt failure cards so all 4 / 7 swatches fit in one frame.
     source = """# Field notes · 图片与正文
+
+![小图](tiny.webp) ![照片](card.jpg)
 
 同目录 ![图一](sample.png)
 
@@ -519,63 +773,61 @@ def images(d):
 
 ![格式](file.svg) ![循环](cycle.png) ![路径](/tmp/sample.png)
 
-![小图](tiny.webp) ![照片](card.jpg)
-
 ![拒读](denied.png) ![目录](folder.png)
 
 """ + "读者仍能查看正文。\n\n" * 60
     path.write_text(source)
     d.launch(MD, True)
-    first = d.state()
-    expected = [True] * 3 + [False] * 9 + [True] * 2 + [False] * 2
+    first = d.images_ready()
+    expected = [True] * 5 + [False] * 11
     reasons = first["imageReasons"]
     d.check("automatic and denied images", first["picture"] == expected and not first["sheet"]
-            and all("未授权" in x for x in reasons[3:6]) and "未授权" in reasons[14] and "普通文件" in reasons[15]
-            and all(word in x for word, x in zip(["缺失", "解码", "远程", "格式", "循环", "路径"], reasons[6:12])),
+            and all("未授权" in x for x in reasons[5:8]) and "未授权" in reasons[14] and "普通文件" in reasons[15]
+            and all(word in x for word, x in zip(["缺失", "解码", "远程", "格式", "循环", "路径"], reasons[8:14])),
             state=first)
     time.sleep(.15)
-    rows = d.send("cards")["rows"]
+    rows = d.send("cards", MD, 4)["rows"]
     d.check("painted inline and table cards", rows == 4, rows=rows)
     copied = d.send("copy", MD, "同目录~重复 ")["copy"]
     d.check("copy alt across table", copied == "同目录 图一\n子目录 图二\n观测\t说明\n图三\t色卡\n外部\t目录外\n正文 父级\n重复 越界",
             copied=copied)
     d.send("chooseFixture", MD, "cancel")
     assert d.send("chooseFixture", MD, "wrong")["mismatch"]
-    d.check("cancel and mismatch", d.state()["picture"] == first["picture"])
+    d.check("cancel and mismatch", d.images_ready()["picture"] == first["picture"])
     d.send("holdLoad")
     d.send("chooseFixture")
     assert d.state(condition=lambda s: s["held"])["held"]
     path.write_text(source + "更新\n")
     d.wait("updated")
     d.send("release")
-    d.check("stale grant discarded", d.state()["picture"] == first["picture"])
+    d.check("stale grant discarded", d.images_ready()["picture"] == first["picture"])
     d.send("chooseFixture")
-    granted = d.state(condition=lambda s: s["picture"][3])
-    expected[3:6] = [True] * 3
+    granted = d.state(condition=lambda s: s["picture"][5])
+    expected[5:8] = [True] * 3
     d.check("grant repeated references", granted["picture"] == expected, state=granted)
     time.sleep(.15)
-    rows = d.send("cards")["rows"]
+    rows = d.send("cards", MD, 7)["rows"]
     d.check("painted after grant", rows == 7, rows=rows)
     path.write_text(source)
     d.wait("updated")
-    d.check("grant survives refresh", d.state()["picture"] == expected)
+    d.check("grant survives refresh", d.images_ready()["picture"] == expected)
     (d.data / HOT).write_text(source)
     d.send("openSample", MD, HOT)
     assert d.wait("ready")["file"] == HOT
-    d.check("independent grants", d.state(HOT)["picture"] == first["picture"])
+    d.check("independent grants", d.images_ready(HOT)["picture"] == first["picture"])
     (d.tmp / "more/wrong.png").replace(d.tmp / "more/outside.png")
     path.write_text(source + "替换\n")
     d.wait("updated")
-    d.check("replacement revokes grant", d.state()["picture"] == first["picture"])
+    d.check("replacement revokes grant", d.images_ready()["picture"] == first["picture"])
     d.send("chooseFixture")
     assert d.state(condition=lambda s: s["picture"] == expected)["picture"] == expected
     assert d.send("trackImages")["tracked"] > len(expected)
     d.send("close")
     d.send("openSample", HOT, MD)
     d.wait("ready")
-    d.check("reopen requires selection", d.state()["picture"] == first["picture"])
+    d.check("reopen requires selection", d.images_ready()["picture"] == first["picture"])
     time.sleep(3)
-    released = d.state()
+    released = d.images_ready()
     d.check("released images and selection", not released["retained"], state=released)
     d.stop()
     unicode_images(d)
@@ -667,8 +919,9 @@ def files(d):
     d.send("notice")
     d.send("release")
     cancelled = d.state()
-    d.check("cancel refresh rejects delayed result", cancelled["version"] == 9 and cancelled["hits"] == 1
-            and cancelled["action"] == "重试" and "取消" in cancelled["message"], state=cancelled)
+    d.check("cancel refresh rejects delayed result", "正在更新文档" in loading["message"]
+            and cancelled["version"] == 9 and cancelled["hits"] == 1
+            and cancelled["action"] == "重试" and "取消" in cancelled["message"], loading=loading, state=cancelled)
     d.send("notice")
     d.wait("updated")
     retried = d.state(condition=lambda s: s["count"] == "无匹配")
@@ -897,7 +1150,7 @@ def navigation(d):
             and ready == {md, pdf}, state=batch)
     alert = d.send("dismiss", pdf)
     message = "\n".join(alert.get("labels", []))
-    d.check("each rejected file named", alert.get("visible") and "拒绝.txt" in message
+    d.check("each rejected file named", alert.get("visible") and not alert["modal"] and "拒绝.txt" in message
             and "其他.png" in message and ".markdown" in message, state=alert)
 
     d.check("reader drop targets", window(md)["dropTarget"] and window(pdf)["dropTarget"])
@@ -1028,6 +1281,16 @@ def session(d, system_open=False):
     d.check("scroll before commit", moved["version"] == 4 and not moved["warning"] and moved["focused"]
             and before["top"] == moved["top"] and moved["top"].startswith("锚点段落")
             and moved.get("selection") == "English" and not moved["visible"], state=moved)
+
+    # An immediate image fill after commit can invalidate estimated heights
+    # again on the following display pass, even after the correct first frame.
+    first = d.send("measure", MD, "锚点段落 3-6")
+    d.images_ready()
+    time.sleep(.15)
+    settled = d.send("measure", MD, "锚点段落 3-6")
+    d.check("stable line after fast image fill", first["visible"] and settled["visible"]
+            and abs(first["y"] - settled["y"]) <= 1 and d.state()["top"] == moved["top"],
+            first=first, settled=settled)
 
     # Deliver the prepared result at invalidation, before the next read starts.
     prepare(b"obsolete")
@@ -1316,6 +1579,16 @@ def pdf_refresh(d):
     jump(42)  # The only page without this term.
     replace(original)
     refreshed("PDF multiple passive hits", 6, 42, 49)
+    # With no current match, resume from the viewport. Exercise both
+    # directions at the gap, then wrap at the document boundaries.
+    for version, action, page in ((7, "back", 41), (8, "next", 43)):
+        d.send(action, PDF)
+        state = finished(49)
+        d.check("PDF viewport " + action, state["page"] == page and state["selection"] == "样本数量", state=state)
+        jump(42)
+        replace(original)
+        refreshed("PDF passive after " + action, version, 42, 49)
+    jump(1)
     for action, page in (("back", 50), ("next", 1)):
         d.send(action, PDF)
         state = finished(49)
@@ -1640,6 +1913,7 @@ def pdf_text(d):
         state = d.state(file)
         d.check("PDF " + file, reason in error["reason"] and "其他应用" in error["reason"]
                 and not state["version"] and state["action"] == "重试" and not state["handoffs"], state=state)
+        d.check("PDF no pager " + file, not state["controls"]["visible"] and not state["controls"]["total"])
         if file == "locked.pdf":
             d.send("handoff", file)
             assert d.state(file, lambda s: s["sheet"])["sheet"]
@@ -1651,6 +1925,9 @@ def pdf_text(d):
             (d.data / file).write_bytes(original)
             d.wait("ready")
             recovered = d.state(file)
+            d.check("PDF pager after repair", recovered["controls"]["visible"]
+                    and recovered["controls"]["input"] == "1" and recovered["controls"]["total"] == "/ 2"
+                    and recovered["controls"]["next"], state=recovered)
             d.check("PDF repair", recovered["version"] == 1 and recovered["pages"] == 2
                     and not recovered["warning"], state=recovered)
         d.send("close", file)
@@ -1674,6 +1951,8 @@ def pdf_range(d):
         d.record("open", kind=kind, sha256=hashlib.sha256((d.data/name).read_bytes()).hexdigest(), **result)
         if protected:
             d.check(kind, "主动内容" in result["reason"] and result["version"] == 0)
+            controls = d.state(name)["controls"]
+            d.check(kind + " no pager", not controls["visible"] and not controls["total"], controls=controls)
             reason = "表单" if kind == "form" else "文档动作"
             d.check(kind + " explanation", reason in result["reason"] and "其他应用" in result["reason"]
                     and not d.state(name)["handoffs"])
@@ -1700,7 +1979,9 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+    groups = {"feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+              "elements": lambda d: typography(d, scenario=elements), "typography": typography,
+              "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)

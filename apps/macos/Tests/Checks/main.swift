@@ -271,6 +271,12 @@ func checkSyntax() {
     let b = base.blocks
     check(b[1...5].map(\.text) == ["3. ☑  已完成", "    ☐  待办🙂", "        1. 子项", "           续段", "4. 后续"]
           && b[6].kind == .quote && b[6].text == "☑  引用任务", "ordered tasks, nested items and continuation indent")
+    check(b[1].list?.ordered == true && b[1].list?.checked == true
+          && b[2].list?.depth == 1 && b[2].list?.checked == false && b[3].list?.depth == 2
+          && b[4].list?.continuation == true && b[5].list?.checked == nil && b[6].list?.checked == true,
+          "list styling preserves hierarchy and read-only task state")
+    let rule = ReadingDocument(markdown: "> ────────\n\n---").blocks
+    check(!rule[0].isRule && rule[1].isRule && rule[0].text == rule[1].text, "distinguish a rule from quoted text")
     func struck(_ block: Block) -> [String] {
         block.spans.compactMap { range, style in
             guard case .strikethrough = style else { return nil }
@@ -281,6 +287,10 @@ func checkSyntax() {
           "strikethrough spans survive nesting and skip inline code")
     check(struck(b[8]) == ["旧"] && base.plainText(in: b[8].range) == "版本\t内容\n🙂旧\t图末列",
           "table strike and HTML image use local UTF-16 offsets")
+    let table = ReadingDocument(markdown: "a|b|c|d\n---|:---:|---:|:---\n1|2|3|4").blocks[0]
+    check(table.alignments == [.left, .center, .right, .left] && table.text == "a\tb\tc\td\n1\t2\t3\t4",
+          "source alignments do not change table coordinates")
+    check(b[9].language == "mermaid", "keep fence language apart from code")
     check(base.plainText(in: b[9].range) == "graph TD\n    A --> B[\"~~原文~~\"]\n# 非标题\n"
           && base.plainText(in: b[10].range) == "  \\sum_{i=1}^n i\n", "literal Mermaid and math code blocks")
     check(b[11].text == #"行内 $a *b* + \{x\} -- c$ 和 \(x_1 + \[y\]\) 尾部"# && struck(b[11]) == ["尾部"],

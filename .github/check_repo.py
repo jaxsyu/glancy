@@ -40,6 +40,9 @@ def anchors(path):
             yield re.sub(r"[^\w -]", "", heading[1].strip().lower()).replace(" ", "-")
 
 
+# T02 checks the placeholder and alt text for exactly one deliberately absent photo.
+typesetting_sample = "docs/design/samples/排版测试.md"
+missing_photo_count = 0
 for name in sorted(files):
     path = Path(name)
     if path.suffix == ".sh":
@@ -49,7 +52,7 @@ for name in sorted(files):
     elif path.suffix == ".md":
         for number, line in prose(path):
             for link in re.findall(r"\]\(([^)]+)\)", line):
-                url = urlsplit(link)
+                url = urlsplit(link[1:-1] if link.startswith("<") and link.endswith(">") else link)
                 if url.scheme or url.netloc:
                     continue
                 raw = unquote(url.path)
@@ -59,12 +62,20 @@ for name in sorted(files):
                     errors.append(f"{name}:{number}: outside repository: {link}")
                     continue
                 rel = str(target.relative_to(root))
+                if name == typesetting_sample and re.fullmatch(
+                        r"!\[[^]]+\]\(<\./图件 样本/缺失照片\.png>\)", line):
+                    missing_photo_count += 1
+                    if target.exists() or rel in files:
+                        errors.append(f"{name}:{number}: sample photo must stay missing: {link}")
+                    continue
                 if not target.exists() or (rel not in files and rel != "." and
                                            not any(f.startswith(rel + "/") for f in files)):
                     errors.append(f"{name}:{number}: missing target: {link}")
                 elif url.fragment and target.suffix == ".md" and unquote(url.fragment) not in anchors(target):
                     errors.append(f"{name}:{number}: missing heading: {link}")
 
+if typesetting_sample in files and missing_photo_count != 1:
+    errors.append(f"{typesetting_sample}: expected one missing photo example with alt text")
 if errors:
     sys.exit("\n".join(errors))
 print("Required files, Markdown links and script syntax OK")

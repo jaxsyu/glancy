@@ -7,11 +7,60 @@ extension NSMutableAttributedString {
     func addMarkdownLink(_ destination: String, in range: NSRange) {
         // Only an inert fragment reaches AppKit's link previews and contextual actions.
         addAttributes([.link: "#glancy-\(range.location)", destinationKey: destination,
-                       .foregroundColor: NSColor.linkColor], range: range)
+                       .foregroundColor: MarkdownStyle.link], range: range)
     }
 }
 
 class LinkedText: NSTextView {
+    lazy var linkLines = MarkdownLinkLines(self)
+    var marks: [NSRange] = []
+    var currentMark: NSRange?
+    var markView: MarkView?
+    private(set) var automaticSelection = false
+    var hasExplicitSelection: Bool { !automaticSelection && selectedRange().length > 0 }
+
+    func markBackground(at y: CGFloat) -> NSColor { MarkdownStyle.paper }
+
+    func selectHit(_ range: NSRange) {
+        setSelectedRange(range)
+        automaticSelection = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if !handleImageChoice(event) { super.mouseDown(with: event) }
+    }
+
+    override func draw(_ rect: NSRect) {
+        super.draw(rect)
+        syncHighlights()
+    }
+
+    override func setSelectedRange(_ range: NSRange, affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
+        super.setSelectedRange(range, affinity: affinity, stillSelecting: flag)
+        selectionChanged()
+    }
+
+    // Keyboard extension can update the TextKit selection without calling
+    // setSelectedRange. Repaint the overlap even when no glyphs changed.
+    @objc private func selectionChanged() {
+        automaticSelection = false
+        linkLines.updateFocus()
+        markView?.needsDisplay = true
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        (self as? ReadingText)?.drawMarkdownDecorations(in: rect)
+        linkLines.draw(in: rect)
+    }
+
+    func configureReadingText() {
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged),
+            name: NSTextView.didChangeSelectionNotification, object: self)
+        configureSelection()
+        linkTextAttributes = [.foregroundColor: MarkdownStyle.link, .underlineStyle: 0, .cursor: NSCursor.pointingHand]
+    }
+
     override func clicked(onLink link: Any, at charIndex: Int) {
         guard let storage = textStorage, charIndex >= 0, charIndex < storage.length,
               let target = storage.attribute(destinationKey, at: charIndex, effectiveRange: nil) as? String,
@@ -25,8 +74,25 @@ class LinkedText: NSTextView {
 }
 
 final class ReadingText: LinkedText {
+    weak var reader: MarkdownReader?
+    var style = MarkdownStyle(ReadingPreferences.layout) {
+        didSet { lastReflow = nil }
+    }
+    private var resizeAnchor: ReadingDocument.Anchor?
+    private var followResizeMatch = false
+    private var lastReflow: (anchor: ReadingDocument.Anchor, width: CGFloat, y: CGFloat)?
+    var lines: [Int: NSView] = [:]
+    var taskElements: [Int: NSAccessibilityElement] = [:]
+
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + accessibleTaskBoxes()
+    }
+
     var model: ReadingDocument? {
         didSet {
+            lastReflow = nil
+            taskElements.removeAll()
+            resizeAnchor = nil
             for block in embedded where !block.spans.isEmpty {
                 let value = textStorage?.attribute(.attachment, at: block.range.location, effectiveRange: nil)
                 (value as? BlockAttachment)?.releaseImages()
@@ -38,6 +104,71 @@ final class ReadingText: LinkedText {
     }
     private var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
+
+    // Between consecutive resizes TextKit hit testing can report a distant
+    // fragment even though the same line is still at the top of the clip.
+    // Reuse that line only while the rendered width and scroll origin match.
+    private func anchorForResize() -> ReadingDocument.Anchor? {
+        if let lastReflow, lastReflow.width == frame.width,
+           abs(lastReflow.y - visibleRect.minY) <= 0.5 { return lastReflow.anchor }
+        return reader?.captureAnchor()
+    }
+
+    func beginResize() {
+        resizeAnchor = anchorForResize()
+        followResizeMatch = reader?.matchIsVisible == true
+    }
+
+    override func viewWillStartLiveResize() {
+        beginResize()
+        super.viewWillStartLiveResize()
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        endResize()
+    }
+
+    func endResize() {
+        // NSTextView may align the first line to the clip edge, discarding
+        // the document inset even when no reflow was needed.
+        if resizeAnchor?.fraction == 0, visibleRect.minY > 0, visibleRect.minY <= textContainerOrigin.y + 0.5 {
+            reader?.backToTop()
+        }
+        resizeAnchor = nil
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize.width != frame.width, let container = textContainer, let reader else {
+            super.setFrameSize(newSize)
+            return
+        }
+        // The document view tracks the clip (already excluding any scroller).
+        // Only the container wraps. Moving a capped column needs no new line layout.
+        let windowWidth = window?.frame.width ?? newSize.width
+        let width = style.columnWidth(available: newSize.width, windowWidth: windowWidth)
+        let wrap = width != container.containerSize.width
+        let anchor = wrap ? resizeAnchor ?? anchorForResize() : nil
+        let follow = wrap && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
+        super.setFrameSize(newSize)
+        // Together with the 58 pt toolbar, the first block starts at 84 / 75 pt.
+        textContainerInset = NSSize(width: (newSize.width - width) / 2, height: windowWidth < 460 ? 17 : 26)
+        if wrap {
+            container.containerSize.width = width
+            if let anchor, let model {
+                if anchor.fraction == 0 { reader.backToTop() }
+                else {
+                    reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
+                                    viewportOffset: anchor.viewportOffset)
+                }
+            }
+            lastReflow = nil
+            if follow { reader.revealMatch() }
+            else if let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
+                lastReflow = (anchor, frame.width, visibleRect.minY)
+            }
+        }
+    }
 
     // AppKit reserves attachment space on macOS 15 but can leave a generic
     // file icon there. Host provider views for the current viewport explicitly.
@@ -123,6 +254,7 @@ final class MarkdownReader {
     private(set) var query = ""
     private(set) var hits: [ReadingDocument.Hit] = []
     private(set) var current = -1
+    private var highlights = MarkdownHighlights()
     private weak var highlighted: BlockAttachment?
     private let search = OperationQueue()
     private var generation = 0
@@ -138,16 +270,97 @@ final class MarkdownReader {
         text.isEditable = false
         text.isSelectable = true
         text.isRichText = true
+        text.configureReadingText()
         text.allowsUndo = false
         text.isVerticallyResizable = true
         text.isHorizontallyResizable = false
         text.autoresizingMask = .width
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        text.textContainer?.widthTracksTextView = true
-        text.textContainerInset = NSSize(width: 34, height: 20)
+        text.textContainer?.widthTracksTextView = false
+        text.textContainer?.lineFragmentPadding = 0
+        text.textContainerInset = NSSize(width: 0, height: 26)
+        text.backgroundColor = MarkdownStyle.paper
+        view.backgroundColor = MarkdownStyle.paper
+        text.reader = self
         view.documentView = text
         search.maxConcurrentOperationCount = 1
         search.qualityOfService = .userInitiated
+    }
+
+    var settings: ReadingPreferences.Layout { text.style.settings }
+    private(set) var temporarySize: Int?
+    private var pinch: (base: CGFloat, remainder: CGFloat)?
+    private var adjustment: (anchor: ReadingDocument.Anchor, origin: NSPoint, time: TimeInterval)?
+
+    // Magnification is incremental. Accumulate sub-point deltas for one
+    // gesture, and touch TextKit only after crossing a whole font-size step.
+    func magnify(by delta: CGFloat, phase: NSEvent.Phase) {
+        if phase.contains(.began) { pinch = nil }
+        defer {
+            if !phase.isDisjoint(with: [.ended, .cancelled]) { pinch = nil }
+        }
+        guard !phase.contains(.cancelled), delta.isFinite else { return }
+        // The same gesture must produce the same size regardless of event batching.
+        let base = pinch?.base ?? settings.bodySize
+        let bounds = ReadingPreferences.Layout.sizes
+        let amount = min(CGFloat(bounds.upperBound - settings.size),
+                         max(CGFloat(bounds.lowerBound - settings.size), (pinch?.remainder ?? 0) + delta * base))
+        let step = Int(amount)
+        pinch = (base, amount - CGFloat(step))
+        if step != 0 { adjustSize(by: step) }
+    }
+
+    // Window zoom is an absolute size and never enters UserDefaults.
+    func adjustSize(by step: Int?) {
+        if let step {
+            let limits = ReadingPreferences.Layout.sizes
+            temporarySize = min(limits.upperBound, max(limits.lowerBound, settings.size + step))
+        } else {
+            temporarySize = nil
+        }
+        applyPreferences(resetSize: false)
+    }
+
+    func applyPreferences(resetSize: Bool) {
+        if resetSize { temporarySize = nil }
+        var next = ReadingPreferences.layout
+        if let temporarySize { next.size = temporarySize }
+        let previous = settings
+        guard next != previous, let container = text.textContainer else { return }
+        let style = MarkdownStyle(next)
+        let width = style.columnWidth(available: text.frame.width, windowWidth: text.window?.frame.width ?? text.frame.width)
+        let restyle = next.size != previous.size || next.font != previous.font || next.spacing != previous.spacing
+        let wrap = width != container.containerSize.width
+        guard restyle || wrap else { text.style = style; return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let anchor: ReadingDocument.Anchor?
+        if let adjustment, now - adjustment.time < 0.5, adjustment.origin == text.visibleRect.origin {
+            anchor = adjustment.anchor
+        } else {
+            anchor = captureAnchor()
+        }
+        let follow = matchIsVisible
+        text.style = style
+        if wrap {
+            text.textContainerInset.width = (text.frame.width - width) / 2
+            container.containerSize.width = width
+        }
+        guard let model = text.model, let storage = text.textStorage else { return }
+        if restyle { style.restyle(model, in: storage) }
+        // Finish synchronously so no queued restoration can override a later scroll.
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        if let anchor {
+            if anchor.fraction == 0 { scroll(y: 0) }
+            else {
+                position(model.blocks[anchor.index], localOffset: anchor.localOffset,
+                         viewportOffset: anchor.viewportOffset)
+            }
+        }
+        text.syncAttachments()
+        if follow { revealMatch() }
+        text.setNeedsDisplay(text.visibleRect)
+        adjustment = anchor.map { ($0, text.visibleRect.origin, ProcessInfo.processInfo.systemUptime) }
     }
 
     private var cachedOutline: MarkdownOutline?
@@ -166,7 +379,10 @@ final class MarkdownReader {
     }
 
     private var topPosition: Int {
-        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: max(text.textContainerOrigin.y + 1, text.visibleRect.minY + 8))
+        // Sample just below the largest navigation inset in both layouts.
+        // Moving this probe at the narrow breakpoint can pick the clipped
+        // heading above the paragraph we just restored.
+        let p = NSPoint(x: text.textContainerOrigin.x + 8, y: text.visibleRect.minY + 27)
         return text.characterIndexForInsertion(at: p)
     }
 
@@ -175,8 +391,25 @@ final class MarkdownReader {
     func rect(for range: NSRange) -> NSRect? {
         guard let window = text.window else { return nil }
         let screen = text.firstRect(forCharacterRange: range, actualRange: nil)
-        return text.convert(window.convertFromScreen(screen), from: nil)
+        let rect = text.convert(window.convertFromScreen(screen), from: nil)
+        // At the leading margin of a wrapped quote, the insertion point
+        // can refer to a clipped or entirely hidden first line. firstRect
+        // then reports the clip edge or NSZeroRect in screen coordinates.
+        guard !query.isEmpty, rect.isEmpty || rect.minY <= text.visibleRect.minY + 0.5,
+              let layout = text.textLayoutManager, let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+              let end = manager.location(start, offsetBy: 1),
+              let span = NSTextRange(location: start, end: end) else { return rect }
+        var line = rect
+        layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, part, _, _ in
+            let origin = self.text.textContainerOrigin
+            line = part.offsetBy(dx: origin.x, dy: origin.y)
+            return false
+        }
+        return line.height > 0 ? line : nil
     }
+
+    func backToTop() { scroll(y: 0) }
 
     private func scroll(y: CGFloat) {
         view.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, text.frame.height - view.contentSize.height))))
@@ -213,7 +446,8 @@ final class MarkdownReader {
         guard let model = text.model else { return }
         switch destination {
         case .block(let index):
-            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset)
+            position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset,
+                     verifyAfterReplacement: !query.isEmpty)
         case .section(let index):
             position(model.blocks[index])
         case .fraction:
@@ -240,35 +474,43 @@ final class MarkdownReader {
         text.didPaint = false
         #endif
         cachedOutline = nil
+        adjustment = nil
         text.model = model
         inlineImages = content.inlineImages
         storage.setAttributedString(content.text)
+        // A pending open or refresh may have been prepared before the latest change.
+        if content.settings != settings { text.style.restyle(model, in: storage) }
         text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         restoration = anchor.map(restoreAnchor)
         if !query.isEmpty { request(target) }
     }
 
-    func displayImage(_ result: Result<NSImage, ImageFailure>, at targets: [MarkdownStyle.Target]) {
-        guard let storage = text.textStorage else { return }
+    func displayImage(_ result: MarkdownImages.Bitmap, at targets: [MarkdownStyle.Target],
+                      access: Illustration.Access? = nil) {
+        guard let storage = text.textStorage, !targets.isEmpty else { return }
+        let follow = matchIsVisible
         preservePosition {
-            storage.beginEditing()
-            for target in targets {
-                let offset = target.offset
-                if let cell = target.cell,
-                   let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
-                    table.replaceImage(at: cell, with: result)
-                    storage.edited(.editedAttributes, range: NSRange(location: offset, length: 1), changeInLength: 0)
-                    continue
+            // An editing transaction across distant references would invalidate
+            // the entire intervening range. Edit just the affected characters.
+            for (offset, group) in Dictionary(grouping: targets, by: \.offset) {
+                let range = NSRange(location: offset, length: 1)
+                if let old = inlineImages[offset] {
+                    let item = Illustration(result, alt: old.alt, access: access)
+                    inlineImages[offset] = item
+                    storage.addAttributes([.attachment: item.attachment, .toolTip: item.label], range: range)
+                } else if let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
+                    table.replaceImages(at: group.compactMap(\.cell), with: result, access: access)
+                    storage.edited(.editedAttributes, range: range, changeInLength: 0)
                 }
-                guard let old = inlineImages[offset] else { continue }
-                let item = Illustration(result, alt: old.alt)
-                inlineImages[offset] = item
-                storage.addAttributes([.attachment: item.attachment, .toolTip: item.label],
-                                      range: NSRange(location: offset, length: 1))
             }
-            storage.endEditing()
+            // A fast read can finish in the same turn as a refresh. Resolve
+            // the changed fragment heights before measuring the anchor again.
+            view.layoutSubtreeIfNeeded()
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
+        text.syncAttachments()
+        if follow && !matchIsVisible { revealMatch() }
     }
 
     // Images and warnings change geometry without changing the block mapping.
@@ -278,15 +520,27 @@ final class MarkdownReader {
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double = 3) {
+    func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil,
+                  verifyAfterReplacement: Bool = false) {
         let offset = min(localOffset, block.range.length - 1)
         let range = NSRange(location: block.range.location + offset, length: 1)
         text.scrollRangeToVisible(range)
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         if let bounds = rect(for: range) {
-            // Only intentional block-start navigation uses the original top spacing.
-            scroll(y: bounds.minY - viewportOffset)
+            // Keep a new destination below the fade and inside the topPosition
+            // sample. Restoring a saved position always retains its exact offset.
+            let inset = view.bounds.width < 460 ? 18 : text.textContainerOrigin.y
+            scroll(y: bounds.minY - (viewportOffset ?? inset))
+        }
+        // A replacement can revise the estimated heights above a distant
+        // match. Correct once, before search resumes or the user can scroll.
+        if verifyAfterReplacement, let viewportOffset {
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            if let rect = rect(for: range), rect.height > 0,
+               abs(rect.minY - text.visibleRect.minY - viewportOffset) > 0.5 {
+                scroll(y: rect.minY - viewportOffset)
+            }
         }
     }
 
@@ -304,6 +558,7 @@ final class MarkdownReader {
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         inlineImages.removeAll()
         cachedOutline = nil
+        adjustment = nil
         text.model = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
@@ -326,9 +581,75 @@ final class MarkdownReader {
         return NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
     }
 
+    // A floating control can avoid a visible match without scrolling to it.
+    var visibleMatchRect: NSRect? {
+        if let highlighted, let content = highlighted.content, let rect = highlighted.matchRect {
+            guard content.visibleRect.intersects(rect) else { return nil }
+            return text.convert(rect, from: content)
+        }
+        return visibleBodyMatch
+    }
+
+    private var visibleBodyMatch: NSRect? {
+        guard let range = selectedHitRange,
+              let layout = text.textLayoutManager, let viewport = layout.textViewportLayoutController.viewportRange,
+              let manager = layout.textContentManager,
+              let start = manager.location(manager.documentRange.location, offsetBy: range.location), viewport.contains(start),
+              let bounds = rect(for: range), bounds.maxY > text.visibleRect.minY,
+              bounds.minY < text.visibleRect.maxY else { return nil }
+        return bounds
+    }
+
+    // Never bring back a hit the reader has scrolled away from or selected over.
+    fileprivate var matchIsVisible: Bool {
+        // The outer clip may already be narrower than the old lines. Only the
+        // block's own horizontal scroll position can indicate a manual pan.
+        if let highlighted {
+            return text.selectedRange().length == 0 && highlighted.isMatchVisible
+        }
+        return !text.hasExplicitSelection && visibleBodyMatch != nil
+    }
+
+    fileprivate func revealMatch() {
+        if let highlighted {
+            text.syncAttachments()
+            // Providers are mounted up to 100 pt beyond the viewport. Their
+            // estimated outer positions can still refer to the previous layout.
+            if highlighted.content?.visibleRect.isEmpty != false {
+                // Resolve the outer fragment before measuring the actual hit line.
+                position(highlighted.block)
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                text.syncAttachments()
+            }
+            // A block can be taller than the viewport. Follow the actual line, not the whole attachment.
+            if let content = highlighted.content, let rect = highlighted.matchRect {
+                let line = text.convert(rect, from: content).insetBy(dx: 0, dy: -6)
+                text.scrollToVisible(line.union(line.offsetBy(dx: 0, dy: -12)))
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                text.syncAttachments()
+            }
+        } else if let range = selectedHitRange {
+            revealBodyMatch(range)
+        }
+    }
+
+    private func revealBodyMatch(_ range: NSRange) {
+        let previous = text.visibleRect
+        text.scrollRangeToVisible(range)
+        if let bounds = rect(for: range), text.visibleRect.minY > 0, bounds.minY < text.visibleRect.minY + 17 {
+            scroll(y: bounds.minY - 18)
+        }
+        // AppKit can scroll cached glyphs without advancing the viewport range
+        // used by decorations, accessibility and search overlays.
+        if previous != text.visibleRect {
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            text.setNeedsDisplay(text.visibleRect)
+        }
+    }
+
     private func userSelection(in model: ReadingDocument) -> NSRange? {
         let range = text.selectedRange()
-        guard range.length > 0, range != selectedHitRange, let old = text.model,
+        guard range.length > 0, (!text.automaticSelection || range != selectedHitRange), let old = text.model,
               let first = old.index(at: range.location),
               case .block(let restored) = model.restore(old.anchor(at: first, fraction: fraction)) else { return nil }
         let start = model.blocks[restored].range.location + range.location - old.blocks[first].range.location
@@ -338,13 +659,34 @@ final class MarkdownReader {
         return moved
     }
 
+    private func updateHighlights(previous: Int? = nil) {
+        guard let blocks = text.model?.blocks else { return }
+        let active = hits.indices.contains(current) ? hits[current] : nil
+        text.setHighlights(highlights.body, current: selectedHitRange)
+        func update(_ index: Int) {
+            guard let marks = highlights.embedded[index] else { return }
+            attachment(blocks[index])?.setHighlights(marks, current: index == active?.block ? active?.local : nil)
+        }
+        if let previous {
+            if hits.indices.contains(previous) { update(hits[previous].block) }
+            if let active { update(active.block) }
+        } else {
+            highlights.embedded.keys.forEach(update)
+        }
+    }
+
     private func cancelSearch() {
         generation += 1
         search.cancelAllOperations()
         pending = nil
-        if text.selectedRange() == selectedHitRange {
+        if text.automaticSelection && text.selectedRange() == selectedHitRange {
             text.setSelectedRange(NSRange(location: 0, length: 0))
         }
+        text.setHighlights([], current: nil)
+        if let blocks = text.model?.blocks {
+            for index in highlights.embedded.keys { attachment(blocks[index])?.setHighlights([], current: nil) }
+        }
+        highlights = MarkdownHighlights()
         hits = []
         current = -1
         highlighted?.setMatch(nil)
@@ -368,6 +710,7 @@ final class MarkdownReader {
         operation.addExecutionBlock { [weak self, weak operation, query] in
             let hits = model.matches(query) { operation?.isCancelled != false }
             guard operation?.isCancelled == false else { return }
+            let marks = MarkdownHighlights(matches: hits, in: model.blocks)
             let index: Int?
             switch target {
             case .first: index = hits.indices.first
@@ -378,14 +721,15 @@ final class MarkdownReader {
                 guard let self, self.generation == request, let target = self.pending else { return }
                 self.pending = nil
                 self.hits = hits
-                defer { self.changed?() }
+                self.highlights = marks
+                defer { self.updateHighlights(); self.changed?() }
                 guard let index else { return }
                 self.current = index
                 guard self.text.selectedRange() == selection else { return }
                 if case let .first(origin, originalSelection) = target,
                    self.text.visibleRect.origin == origin, selection == originalSelection {
                     self.highlight(scroll: true)
-                } else if selection.length == 0 {
+                } else {
                     var offset: CGFloat?
                     if case let .restore(_, _, saved) = target { offset = saved }
                     self.highlight(scroll: false, restoring: offset)
@@ -405,6 +749,7 @@ final class MarkdownReader {
         guard let model = text.model, !hits.isEmpty else { return }
         highlighted?.setMatch(nil)
         highlighted = nil
+        let previous = current
         if current < 0 {
             let start = topPosition
             let next = hits.firstIndex { hit in
@@ -416,6 +761,7 @@ final class MarkdownReader {
             current = (current + direction + hits.count) % hits.count
         }
         highlight(scroll: true)
+        updateHighlights(previous: previous)
     }
 
     private func highlight(scroll: Bool, restoring offset: CGFloat? = nil) {
@@ -426,17 +772,13 @@ final class MarkdownReader {
             highlighted = attachment
             attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }
-            text.setSelectedRange(NSRange(location: block.range.location, length: 0))
-            text.scrollRangeToVisible(block.range)
-            text.syncAttachments()
-            // Taller blocks need vertical navigation in the outer view.
-            let row = (block.text as NSString).substring(to: hit.local.location).filter { $0 == "\n" }.count
-            if let rect = rect(for: block.range) {
-                text.scrollToVisible(NSRect(x: rect.minX, y: rect.minY + CGFloat(row) * 22, width: 1, height: 38))
+            if !text.hasExplicitSelection {
+                text.setSelectedRange(NSRange(location: block.range.location, length: 0))
             }
+            revealMatch()
         } else if let range = selectedHitRange {
-            text.setSelectedRange(range)
-            if scroll { text.scrollRangeToVisible(range) }
+            if !text.hasExplicitSelection { text.selectHit(range) }
+            if scroll { revealBodyMatch(range) }
         }
     }
 }

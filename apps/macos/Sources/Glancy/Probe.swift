@@ -4,11 +4,56 @@ import PDFKit
 import ReaderCore
 import os.log
 
+// Hold the first read of a fixture after open, so a replacement can race a
+// real descriptor. A missing driver must not leave a worker parked forever.
+final class ImageReadGate {
+    private let condition = NSCondition()
+    private var reads = 0
+    private var preceding = 0
+    private var waiting = false
+    private var start: UInt64 = 0
+    private var end: UInt64 = 0
+
+    func beforeRead(_ path: String) {
+        condition.lock()
+        defer { condition.unlock() }
+        guard path.hasSuffix("/slow.png") else {
+            if waiting && reads == 0 { preceding += 1 }
+            return
+        }
+        reads += 1
+        guard waiting, reads == 1 else { return }
+        start = DispatchTime.now().uptimeNanoseconds
+        let deadline = Date(timeIntervalSinceNow: 12)
+        while waiting && condition.wait(until: deadline) {}
+        waiting = false
+        end = DispatchTime.now().uptimeNanoseconds
+    }
+
+    func command(_ action: String) -> [String: Any] {
+        condition.lock()
+        defer { condition.unlock() }
+        if action == "arm", !waiting, start == 0 || end != 0 {
+            preceding = 0
+            reads = 0
+            start = 0
+            end = 0
+            waiting = true
+        } else if action == "release" {
+            waiting = false
+            condition.broadcast()
+        }
+        return ["reads": reads, "preceding": preceding, "start": start, "end": end, "held": waiting && start != 0]
+    }
+}
+
 /// Opt-in instrumentation for Scripts/bench.py. No timer or observer on ordinary launches.
 final class Probe {
     static let shared = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"].flatMap(Probe.init)
     private weak var app: AppDelegate?
     private let dir: URL
+    // Scope automated relaunches to one test run without creating extra plist files.
+    var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
         return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
@@ -20,6 +65,7 @@ final class Probe {
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
+    private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
     private var handedTarget = ""
     private var simulateFailure = false
@@ -29,6 +75,7 @@ final class Probe {
         return simulateFailure
     }
     private var heldResult: (() -> Void)?
+    let imageRead = ImageReadGate()
 
     private init?(_ path: String) {
         dir = URL(fileURLWithPath: path, isDirectory: true)
@@ -81,10 +128,10 @@ final class Probe {
     }
 
     func emptyDocument(_ reader: ReaderWindow) {
-        emit("emptyDocument", reader, ["reason": reader.status.stringValue])
+        emit("emptyDocument", reader, ["reason": reader.announcement])
     }
 
-    func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.status.stringValue]) }
+    func error(_ reader: ReaderWindow) { emit("error", reader, ["reason": reader.announcement]) }
     func focused(_ reader: ReaderWindow) { emit("focused", reader) }
 
     func loaded(_ reader: ReaderWindow, received: UInt64?, start: UInt64, prepared: UInt64) {
@@ -240,6 +287,18 @@ final class Probe {
         let reader = app.readers.values.first {
             $0.url.lastPathComponent == args[1] || $0.url.path.hasSuffix("/" + args[1])
         }
+        if args[0] == "theme", let window = reader?.window ?? app.emptyWindow,
+           let menu = NSApp.mainMenu?.items.first?.submenu?.item(withTitle: "主题")?.submenu {
+            if let title = args.last, let item = menu.item(withTitle: title), item.isEnabled {
+                menu.performActionForItem(at: menu.index(of: item))
+            }
+            let body: NSView? = reader?.markdown?.text ?? reader?.pdf?.view
+            let appearance = body?.effectiveAppearance ?? window.effectiveAppearance
+            emit("theme", reader, ["checked": menu.items.filter { $0.state == .on }.map(\.title),
+                                   "system": NSApp.appearance == nil,
+                                   "dark": appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua])
+            return
+        }
         if args[0] == "drop" {
             let window = reader?.window ?? app.emptyWindow
             guard let root = window?.contentView as? FileDropView else { emit("missing", nil); return }
@@ -266,6 +325,8 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "imageRead": result = imageRead.command(arg)
+        case "retryImage": r.session.images?.retryMissing("gone.png")
         case "toggleMemory", "clearMemory":
             let item = args[0] == "toggleMemory" ? app.remember : app.clearMemory
             if let menu = item.menu, item.isEnabled {
@@ -275,13 +336,21 @@ final class Probe {
         case "close":
             closedObjects.add(r)
             closedObjects.add(r.window)
+            closedObjects.add(r.bar)
+            closedObjects.add(r.preferencesPanel)
+            closedObjects.add(r.surface?.sidebar)
+            closedObjects.add(r.surface?.sidebar?.outline)
+            closedObjects.add(r.surface?.sidebar?.tree)
+            closedObjects.add(r.window?.contentView)
             closedObjects.add(r.session)
             closedObjects.add(r.session.monitor)
+            closedObjects.add(r.session.images)
             closedObjects.add(r.session.history)
             closedObjects.add(md)
             closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
             closedObjects.add(r.pdf?.view)
+            closedObjects.add(r.pdf?.view.subviews.first { $0 is PDFHighlights })
             closedObjects.add(r.pdf?.view.document)
             let document = pdf?.view.document
             r.window?.close()
@@ -322,8 +391,16 @@ final class Probe {
             heldResult = nil
         case "reload": r.session.retryRead()
         case "notice": r.clickNotice()
+        case "foldNotice": r.surface?.banner?.fold.performClick(nil)
+        case "relocate":
+            if arg == "panel" { r.locateOriginal() }
+            else if ["moved.md", "bad.md", "second.markdown", "moved.pdf"].contains(arg) {
+                r.session.relocate(to: dir.appendingPathComponent("data").appendingPathComponent(arg))
+            }
         case "recheck": r.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: r.window))
         case "navigation":
+            result["filename"] = r.bar.filename.title
+            result["title"] = r.window?.title
             result["front"] = NSApp.orderedWindows.first === r.window
             result["active"] = NSApp.isActive
             result["onActiveSpace"] = r.window?.isOnActiveSpace
@@ -338,17 +415,45 @@ final class Probe {
                 }
                 result["dropTarget"] = view === root
             }
-        case "heading", "holdHeading", "outline":
-            let menu = r.outlineMenu()
-            let index = menu.indexOfItem(withTitle: arg)
+        case "heading", "lastHeading", "holdHeading", "outline":
+            let tree = r.surface?.visibleSidebar?.tree ?? NavigationTree(r)
+            let index = (args[0] == "lastHeading" ? tree.items.lastIndex { $0.title == arg }
+                : tree.items.firstIndex { $0.title == arg }) ?? -1
             if args[0] == "outline" {
-                result["titles"] = menu.items.map(\.title)
-                result["levels"] = menu.items.map(\.indentationLevel)
+                result["titles"] = tree.items.map(\.title)
+                result["levels"] = tree.items.map { $0.level - 1 }
             } else if index >= 0 {
-                if args[0] == "holdHeading" { heldResult = { menu.performActionForItem(at: index) } }
-                else { menu.performActionForItem(at: index) }
+                let target = tree.items[index]
+                if args[0] == "holdHeading" { heldResult = { [weak r] in r?.navigate(target) } }
+                else { r.navigate(target) }
             }
             result["index"] = index
+        case "sidebar":
+            if arg == "toggle" { r.showOutline(nil) }
+            if arg == "reveal" { r.surface?.visibleSidebar?.reveal() }
+            if let width = Double(arg) { r.surface?.resizeSidebar(width) }
+            if let root = r.surface {
+                root.layoutSubtreeIfNeeded()
+                result["remembered"] = ReadingPreferences.sidebarOpen
+                result["open"] = root.visibleSidebar != nil
+                if let panel = root.visibleSidebar {
+                    let list = panel.outline
+                    result["block"] = panel.current?.heading?.block
+                    result["selected"] = list.selectedRow
+                    result["rows"] = list.numberOfRows
+                    if list.numberOfRows > 0 {
+                        result["rowWidth"] = list.rect(ofRow: 0).width
+                        result["clipWidth"] = list.enclosingScrollView?.contentSize.width
+                    }
+                    result["current"] = panel.current?.title
+                    result["marked"] = panel.marked?.title
+                    result["floating"] = panel.floating
+                    result["width"] = panel.frame.width
+                    result["top"] = root.bounds.height - panel.frame.maxY
+                    result["focused"] = r.window?.firstResponder === list
+                    result["divider"] = r.window?.firstResponder === root.divider
+                }
+            }
         case "activate": r.focus()
         case "link", "clickLink":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.contains(arg) }) {
@@ -379,7 +484,7 @@ final class Probe {
             result["excludesSelf"] = !ReaderWindow.externalApplication(Bundle.main.bundleURL)
             r.chooseApplication()
         case "dismiss", "confirm":
-            if let window = r.window, let sheet = window.attachedSheet {
+            if let window = r.window, let sheet = window.attachedSheet ?? app.rejectedWindow {
                 func labels(_ view: NSView) -> [String] {
                     if let text = view as? NSTextView { return [text.string] }
                     if let label = view as? NSTextField { return [label.stringValue] }
@@ -387,7 +492,9 @@ final class Probe {
                 }
                 result["labels"] = sheet.contentView.map(labels)
                 result["visible"] = sheet.isVisible
-                window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel)
+                result["modal"] = window.attachedSheet != nil
+                if sheet === app.rejectedWindow { sheet.close() }
+                else { window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel) }
             }
         case "openSample", "holdOpen", "holdRestore":
             guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }
@@ -413,6 +520,191 @@ final class Probe {
         case "next": r.nextMatch()
         case "back": r.previous()
         case "focus": r.focusSearch()
+        case "key":
+            // Local NSEvents exercise menu dispatch and the real first responder.
+            if arg == "c" {
+                guard let editor = r.field.currentEditor() as? SearchEditor,
+                      editor === r.window?.firstResponder, editor.selectedRange().length == 0,
+                      !editor.hasMarkedText() else { break }
+                pasteboard.clearContents()
+                copyDestination = pasteboard
+            }
+            defer {
+                if copyDestination != nil {
+                    result["copy"] = pasteboard.string(forType: .string) ?? ""
+                    copyDestination = nil
+                }
+            }
+            let keys: [String: (UInt16, String)] = [
+                ",": (43, ","), "c": (8, "c"), "w": (13, "w"),
+                "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
+                "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
+                "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
+                "left": (123, "\u{f702}"), "home": (115, "\u{f729}"), "end": (119, "\u{f72b}"),
+                "right": (124, "\u{f703}"), "pgup": (116, "\u{f72c}"), "pgdn": (121, "\u{f72d}")
+            ]
+            let name = arg.replacingOccurrences(of: "shift-", with: "")
+            result["delivered"] = false
+            let target = app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window
+            let sheet = app.settings?.window?.attachedSheet
+            if let (code, chars) = keys[name], let window = sheet ?? target, window.isKeyWindow {
+                var flags: NSEvent.ModifierFlags = name.count == 1 ? [.command] : []
+                if code >= 116 { flags.insert(.function) }
+                if arg.hasPrefix("shift-") || name == "+" { flags.insert(.shift) }
+                let value = flags.contains(.shift) ? chars.uppercased() : chars
+                if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+                    keyCode: code) {
+                    NSApp.sendEvent(key)
+                    result["delivered"] = true
+                }
+            }
+        case "type", "mark":
+            let target = app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window
+            if let editor = target?.firstResponder as? NSTextView, editor.isFieldEditor {
+                let range = NSRange(location: NSNotFound, length: 0)
+                if args[0] == "mark" {
+                    editor.setMarkedText(arg, selectedRange: NSRange(location: arg.utf16.count, length: 0),
+                                         replacementRange: range)
+                } else { editor.insertText(arg, replacementRange: range) }
+            }
+        case "pdfHitPaint":
+            // Inspect the WindowServer composite without forcing another display pass.
+            // The report fixture has a single horizontal hit over a cool paper tint.
+            if let pdf, let hit = pdf.currentHit, let page = hit.pages.first,
+               let window = r.window, let image = capture(window) {
+                let line = pdf.view.convert(hit.bounds(for: page), from: page)
+                let rect = pdf.view.convert(line, to: nil)
+                let area = CGRect(x: rect.minX, y: CGFloat(image.height) - rect.maxY,
+                                  width: rect.width, height: rect.height + 1).integral
+                if let tile = image.cropping(to: area) {
+                    let bitmap = NSBitmapImageRep(cgImage: tile)
+                    var wash = 0, rule = 0
+                    for y in 0..<tile.height {
+                        var row = 0
+                        for x in 0..<tile.width {
+                            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                            let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+                            if y < tile.height - 4 {
+                                if r > 0.74 && r - b > 0.10 && g - b > 0.06 { wash += 1 }
+                            } else if r - g > 0.09 && g - b > 0.08 { row += 1 }
+                        }
+                        rule = max(rule, row)
+                    }
+                    result["wash"] = wash
+                    result["rule"] = rule
+                    result["width"] = tile.width
+                }
+            }
+        case "copyHit":
+            pasteboard.clearContents()
+            (r.field.currentEditor() as? SearchEditor)?.copyHit(to: pasteboard)
+            result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "pinch":
+            let values = arg.split(separator: " ").compactMap { Double($0) }
+            md?.magnify(by: 0, phase: .began)
+            for value in values { md?.magnify(by: CGFloat(value), phase: .changed) }
+            md?.magnify(by: 0, phase: .ended)
+        case "material":
+            let contrast = arg == "contrast"
+            r.window?.appearance = contrast ? NSAppearance(named: .accessibilityHighContrastDarkAqua) : nil
+            let workspace = NSWorkspace.shared
+            r.bar.applyMaterial(reduceTransparency: arg != "reset" || workspace.accessibilityDisplayShouldReduceTransparency,
+                                increaseContrast: contrast || workspace.accessibilityDisplayShouldIncreaseContrast)
+            result["solid"] = r.bar.solidGroups
+        case "motion":
+            guard let window = r.window, let root = window.contentView,
+                  let clip = md?.view.contentView ?? pdf?.view.documentView?.enclosingScrollView?.contentView else { break }
+            var times: [Double] = []
+            for i in 0..<24 {
+                let start = DispatchTime.now().uptimeNanoseconds
+                if arg == "resize" {
+                    window.setContentSize(NSSize(width: CGFloat(540 + (i % 12) * 12), height: root.bounds.height))
+                } else {
+                    var bounds = clip.bounds
+                    bounds.origin.y += (clip.isFlipped ? 1 : -1) * (i < 12 ? 25 : -25)
+                    clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                }
+                root.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            }
+            result["ms"] = times
+        case "settings":
+            if arg == "menu", let menu = NSApp.mainMenu?.items.first?.submenu,
+               let item = menu.item(withTitle: "设置…") {
+                menu.performActionForItem(at: menu.index(of: item))
+            }
+            if arg == "external" { r.openExternally() }
+            if let settings = app.settings {
+                closedObjects.add(settings)
+                result = settings.inspect(arg)
+            } else { result["open"] = false }
+        case "panel":
+            if arg == "toolbar" { r.bar.preferences.performClick(nil) }
+            if arg == "menu", let menu = NSApp.mainMenu?.item(withTitle: "显示")?.submenu,
+               let item = menu.item(withTitle: "阅读偏好…") {
+                menu.update()
+                if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
+            }
+            if let panel = r.preferencesPanel {
+                closedObjects.add(panel)
+                result = panel.controls.inspect(arg)
+            } else { result["open"] = false }
+        case "toolbar":
+            guard let root = r.window?.contentView, let frame = root.superview else { break }
+            let bar = r.bar
+            root.layoutSubtreeIfNeeded()
+            result["width"] = root.bounds.width
+            result["height"] = bar.bounds.height
+            result["top"] = root.bounds.maxY - (md?.view.frame.maxY ?? pdf?.view.frame.maxY ?? 0)
+            result["name"] = !bar.filename.isHidden
+            result["outline"] = !bar.outline.isHiddenOrHasHiddenAncestor
+            result["aa"] = !bar.preferences.isHiddenOrHasHiddenAncestor
+            result["external"] = !bar.external.isHiddenOrHasHiddenAncestor
+            result["search"] = bar.searching
+            result["pageError"] = (root as? ReaderSurface)?.pageErrorFrame
+            result["fade"] = (root as? ReaderSurface)?.showsFade
+            var rects: [NSRect] = []
+            var blocked: [String] = []
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { r.window?.standardWindowButton($0) }
+            result["lights"] = buttons.map { root.bounds.height - $0.convert($0.bounds, to: root).midY }
+            if let titleBar = buttons.first?.siblingContainer(of: root) {
+                result["titleInset"] = root.bounds.height - titleBar.convert(titleBar.bounds, to: root).maxY
+            }
+            for control in bar.tabOrder + buttons where !control.isHiddenOrHasHiddenAncestor {
+                let box = control.convert(control.bounds, to: frame)
+                let hit = frame.hitTest(NSPoint(x: box.midX, y: box.midY))
+                if box.isEmpty || !frame.bounds.contains(box) || rects.contains(where: { $0.intersects(box) })
+                    || (hit !== control && hit?.isDescendant(of: control) != true &&
+                        (control as? NSTextField)?.currentEditor() == nil) {
+                    blocked.append(String(describing: type(of: control)) + " hit " + String(describing: type(of: hit as Any)))
+                }
+                rects.append(box)
+            }
+            result["blocked"] = blocked
+        case "keyboard":
+            let focus = r.window?.firstResponder
+            result["body"] = focus === md?.text || focus === pdf?.view
+            result["automatic"] = md?.text.automaticSelection
+            result["focus"] = (focus as? NSView)?.toolTip ?? String(describing: type(of: focus as Any))
+            if let editor = focus as? NSTextView, editor.isFieldEditor {
+                result["editor"] = editor === r.field.currentEditor() ? "find" : (r.preferencesPanel != nil ? "width" : "page")
+                result["input"] = editor.string
+                result["marked"] = editor.hasMarkedText()
+                result["length"] = editor.selectedRange().length
+                result["caret"] = editor.selectedRange().location
+            }
+            var items: [String: Bool] = [:]
+            for item in NSApp.mainMenu?.items ?? [] where ["编辑", "显示"].contains(item.title) {
+                item.submenu?.update()
+                for entry in item.submenu?.items ?? [] where !entry.title.isEmpty {
+                    items[entry.title] = entry.isEnabled
+                }
+            }
+            result["menu"] = items
         case "escape":
             if let window = r.window, let key = NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -420,6 +712,7 @@ final class Probe {
                 charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
                 NSApp.postEvent(key, atStart: false)
             }
+        case "top": r.backToTop()
         case "width":
             if let w = r.window, let width = Double(arg) {
                 w.setContentSize(NSSize(width: width, height: w.contentView!.bounds.height))
@@ -438,6 +731,14 @@ final class Probe {
                 let local = pdf.view.convert(point, to: nil)
                 let area = clip.convert(clip.bounds, to: nil)
                 result["xy"] = [local.x - area.minX, area.maxY - local.y]
+                result["windowY"] = (r.surface?.bounds.height ?? 0) - local.y
+            }
+        case "mdScroll":
+            if let md, let delta = Double(arg) {
+                r.session.history.userAction()
+                let clip = md.view.contentView
+                clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: delta)).origin)
+                md.view.reflectScrolledClipView(clip)
             }
         case "pdfScroll":
             r.session.history.userAction()
@@ -464,6 +765,59 @@ final class Probe {
             }
         case "pageDown": r.session.history.userAction(); md?.text.scrollPageDown(nil)
         case "pageUp": r.session.history.userAction(); md?.text.scrollPageUp(nil)
+        case "layout":
+            guard let md else { break }
+            let started = ProcessInfo.processInfo.systemUptime
+            for command in arg.split(separator: " ") {
+                if command == "reset" { app.changeLayout(.reset) }
+                else if command == "global" { md.adjustSize(by: nil) }
+                else if command == "+" || command == "-" { md.adjustSize(by: command == "+" ? 1 : -1) }
+                else if let number = Int(command) { app.changeLayout(number > 100 ? .width(number) : .size(number)) }
+                else if let face = ReadingPreferences.Typeface(rawValue: String(command)) { app.changeLayout(.font(face)) }
+                else if let line = ReadingPreferences.Spacing(rawValue: String(command)) { app.changeLayout(.spacing(line)) }
+            }
+            result["ms"] = (ProcessInfo.processInfo.systemUptime - started) * 1000
+            result["settings"] = md.settings.values
+            result["global"] = ReadingPreferences.layout.values
+            result["origin"] = md.text.visibleRect.minY
+            result["column"] = md.text.textContainer?.containerSize.width
+            result["latin"] = md.text.style.bodyFont.fontName
+            let chinese = CTFontCreateForString(md.text.style.bodyFont, "宋" as CFString, CFRange(location: 0, length: 1))
+            result["chinese"] = CTFontCopyPostScriptName(chinese)
+            result["images"] = md.inlineImages.values.map { ObjectIdentifier($0).hashValue }.sorted()
+        case "overlap":
+            if let md, let doc = md.text.model, md.hits.indices.contains(md.current) {
+                let hit = md.hits[md.current]
+                let block = doc.blocks[hit.block]
+                let target = md.attachment(block)?.content ?? md.text
+                let offset = block.embedded ? 0 : block.range.location
+                let range = NSRange(location: offset + hit.local.location, length: arg == "clear" ? 0 : hit.local.length)
+                target.setSelectedRange(range, affinity: .downstream, stillSelecting: false)
+                result["explicit"] = !target.automaticSelection
+                result["length"] = target.selectedRange().length
+            }
+        case "typography":
+            // Both design fixtures open with a heading and two ordinary paragraphs.
+            guard let md, let blocks = md.text.model?.blocks, blocks.count >= 3,
+                  let storage = md.text.textStorage else { break }
+            let text = md.text
+            result["window"] = r.window?.frame.width
+            result["origin"] = md.view.contentView.bounds.minY
+            result["top"] = r.bar.bounds.height + text.textContainerOrigin.y
+            guard let layout = text.textLayoutManager, let manager = layout.textContentManager else { break }
+            result["area"] = text.frame.width
+            result["column"] = text.textContainer?.containerSize.width
+            result["left"] = text.textContainerOrigin.x
+            result["padding"] = text.textContainer?.lineFragmentPadding
+            let offset = blocks[1].range.location
+            result["size"] = (storage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont)?.pointSize
+            result["baselines"] = blocks[1...2].map { block -> [CGFloat] in
+                guard let location = manager.location(manager.documentRange.location, offsetBy: block.range.location),
+                      let fragment = layout.textLayoutFragment(for: location) else { return [] }
+                return fragment.textLineFragments.map {
+                    fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY + $0.glyphOrigin.y
+                }
+            }
         case "measure":
             if let md, let window = r.window {
                 let range = (md.text.string as NSString).range(of: arg)
@@ -472,6 +826,7 @@ final class Probe {
                     let clip = md.view.contentView
                     let local = clip.convert(window.convertFromScreen(rect), from: nil)
                     result["y"] = local.minY - clip.bounds.minY
+                    result["windowY"] = window.frame.maxY - rect.maxY
                     result["visible"] = clip.bounds.intersects(local)
                 }
             }
@@ -488,9 +843,7 @@ final class Probe {
             r.find(r.field.stringValue)
             if arg == "next" { r.turnPage(true) }
             else {
-                let menu = r.outlineMenu()
-                let index = menu.indexOfItem(withTitle: arg)
-                if index >= 0 { menu.performActionForItem(at: index) }
+                if let item = NavigationTree(r).items.first(where: { $0.title == arg }) { r.navigate(item) }
             }
         case "jump": if pdf?.jump(Int(arg) ?? 0) == true { r.session.history.userAction() }
         case "zoom": r.enlarge()
@@ -518,17 +871,45 @@ final class Probe {
                 }
             }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
+        case "codeCopy", "codeStatus":
+            if let md, let block = md.text.model?.blocks.first(where: { $0.kind == .code && $0.text.contains(arg) }),
+               let item = md.attachment(block) {
+                if args[0] == "codeCopy" {
+                    result["copied"] = item.copyCode(to: pasteboard)
+                    result["copy"] = pasteboard.string(forType: .string)
+                }
+                result["button"] = item.copyTitle
+                result["language"] = block.language
+            }
+        case "pinThresholds":
+            let cases: [(CGFloat, CGFloat, CGFloat)] = [(160, 481, 480), (160, 482, 480),
+                                                        (159, 482, 479), (161, 482, 480)]
+            result["pinned"] = cases.map { TableLayout.pinnedWidth(first: $0.0, total: $0.1, viewport: $0.2) }
+        case "tasks":
+            if let text = md?.text {
+                let boxes = text.accessibleTaskBoxes()
+                result["labels"] = boxes.compactMap { $0.accessibilityLabel() }
+                result["enabled"] = boxes.contains { $0.isAccessibilityEnabled() }
+            }
         case "copySelection":
             pasteboard.clearContents()
             pasteboard.setString("unchanged", forType: .string)
-            pdf?.view.writePlainText(to: pasteboard)
+            if arg == "block" {
+                if let md, md.hits.indices.contains(md.current), let block = md.text.model?.blocks[md.hits[md.current].block],
+                   let inner = md.attachment(block)?.content, inner.hasExplicitSelection {
+                    pasteboard.setString(block.plainText(in: inner.selectedRange()), forType: .string)
+                }
+            } else {
+                md?.text.writePlainText(to: pasteboard)
+                pdf?.view.writePlainText(to: pasteboard)
+            }
             result["copy"] = pasteboard.string(forType: .string) ?? ""
             // AppKit also publishes the legacy alias of public.utf8-plain-text.
             result["plain"] = pasteboard.types?.allSatisfy {
                 $0 == .string || $0.rawValue == "NSStringPboardType"
             } == true && pasteboard.types?.contains(.string) == true
         case "trackImages":
-            for selection in r.session.selections { closedObjects.add(selection) }
+            r.session.images?.grants.values.forEach { closedObjects.add($0.selection) }
             func track(_ item: Illustration) {
                 closedObjects.add(item)
                 closedObjects.add(item.attachment.image)
@@ -541,7 +922,14 @@ final class Probe {
             }
             result["tracked"] = closedObjects.count
         case "cards":
-            if let window = r.window, let image = capture(window) { result["rows"] = visibleCards(image) }
+            if let window = r.window, let image = capture(window) {
+                let rows = visibleCards(image)
+                result["rows"] = rows
+                if let expected = Int(arg), rows != expected {
+                    // Keep the exact failing frame. A second capture can already look different.
+                    save(image, name: "cards-\(seq)-\(rows)")
+                }
+            }
         case "chooseFixture":
             let selected = arg == "wrong" ? "wrong.png" : "outside.png"
             r.session.chooseImage { complete in
@@ -559,9 +947,20 @@ final class Probe {
             result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
             result["focused"] = r.field.currentEditor() != nil
             result["count"] = r.countLabel
-            result["warning"] = !r.status.isHidden
-            result["message"] = r.status.stringValue
+            result["spoken"] = r.bar.count.accessibilityLabel()
+            result["canStep"] = r.bar.nextHit.isEnabled && r.bar.previousHit.isEnabled
+            result["warning"] = !r.announcement.isEmpty
+            result["bannerCount"] = r.surface?.bannerCount
+            result["maxBannerInset"] = r.surface?.maxBannerInset
+            result["message"] = r.announcement
             result["action"] = r.noticeButton
+            result["feedback"] = (r.surface?.banner?.buttons ?? r.surface?.opening?.buttons ?? []).map(\.title)
+            if let banner = r.surface?.banner {
+                result["collapsed"] = banner.collapsed
+                result["gap"] = r.bar.frame.minY - banner.frame.maxY
+                result["toolbarHeight"] = r.bar.frame.height
+                result["height"] = banner.frame.height
+            }
             result["attempts"] = r.session.attempts
             result["window"] = r.window?.windowNumber
             result["sheet"] = r.window?.attachedSheet != nil
@@ -586,6 +985,7 @@ final class Probe {
                 result["bodySelection"] = md.text.selectedRange().length
                 result["height"] = md.text.frame.height
                 result["hasTable"] = doc.blocks.contains { $0.kind == .table }
+                var loading = 0
                 var pictures: [Bool] = []
                 var reasons: [String] = []
                 for block in doc.blocks {
@@ -600,10 +1000,13 @@ final class Probe {
                             let item = md.inlineImages[offset]
                             attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
-                        pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil)
+                        if attachment?.loading == true { loading += 1 }
+                        pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil
+                                        && attachment?.loading == false)
                         reasons.append(attachment.map { $0.failure?.rawValue ?? "" } ?? "附件缺失")
                     }
                 }
+                result["pendingImages"] = loading
                 result["picture"] = pictures
                 result["imageReasons"] = reasons
                 if md.hits.indices.contains(md.current) {
@@ -615,19 +1018,53 @@ final class Probe {
                     result["otherOffsets"] = doc.blocks.filter { $0.embedded && $0.range != block.range }
                         .compactMap { md.attachment($0)?.content?.enclosingScrollView?.contentView.bounds.minX }
                     let target = md.attachment(block)?.content ?? md.text
-                    let range = target.selectedRange()
-                    result["selection"] = (target.string as NSString).substring(with: range)
+                    result["selection"] = (target.string as NSString).substring(with: target.selectedRange())
+                    // An explicit selection can be several screens away from
+                    // the current match. Measure the match independently.
+                    let range = block.embedded ? hit.local :
+                        NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
+                    result["currentMarkdown"] = block.plainText(in: hit.local)
                     result["offset"] = target.visibleRect.minX
-                    let rect = target.firstRect(forCharacterRange: range, actualRange: nil)
+                    let rect = block.embedded && target === md.text ? NSRect.zero :
+                        target.firstRect(forCharacterRange: range, actualRange: nil)
                     if let window = r.window {
-                        let local = target.convert(window.convertFromScreen(rect), from: nil)
-                        result["visible"] = !local.isEmpty && target.visibleRect.intersects(local)
-                        result["fullyVisible"] = !local.isEmpty && target.visibleRect.contains(local)
+                        var local = target.convert(window.convertFromScreen(rect), from: nil)
+                        var viewport = target.visibleRect
+                        if let item = md.attachment(block) {
+                            let width = item.pinnedWidth
+                            result["pinned"] = width
+                            // firstRect returns zero when the original cell is offscreen.
+                            // Measure the separately drawn pinned segment in the clip.
+                            if width > 0, target !== md.text, let layout = target.textLayoutManager,
+                               let manager = layout.textContentManager,
+                               let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+                               let end = manager.location(start, offsetBy: range.length),
+                               let span = NSTextRange(location: start, end: end) {
+                                layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) {
+                                    _, frame, _, _ in
+                                    let origin = target.textContainerOrigin
+                                    if frame.maxX + origin.x <= width {
+                                        local = frame.offsetBy(dx: origin.x, dy: origin.y)
+                                    }
+                                    return false
+                                }
+                            }
+                            if local.maxX <= width {
+                                local.origin.x += viewport.minX
+                            } else {
+                                viewport = viewport.divided(atDistance: width, from: .minXEdge).remainder
+                            }
+                        }
+                        result["visible"] = !local.isEmpty && viewport.intersects(local)
+                        result["fullyVisible"] = !local.isEmpty && viewport.contains(local)
                     }
                 }
             }
             if let pdf {
                 result["page"] = pdf.pageNumber
+                result["markedPages"] = pdf.view.subviews.contains { $0 is PDFHighlights }
+                result["explicitPDF"] = pdf.explicitSelection != nil
+                result["currentPDF"] = pdf.currentHit?.string ?? ""
                 result["textNotice"] = r.pdfTextNotice
                 result["bodyFocused"] = r.window?.firstResponder === pdf.view
                 result["allowsCopy"] = pdf.view.document?.allowsCopying
@@ -643,6 +1080,11 @@ final class Probe {
                     result["rotation"] = page.rotation
                     if let selection = pdf.view.currentSelection, selection.pages.contains(page) {
                         result["matchVisible"] = area.intersects(pdf.view.convert(selection.bounds(for: page), from: page))
+                    }
+                    if let hit = pdf.currentHit, hit.pages.contains(page) {
+                        let rect = pdf.view.convert(hit.bounds(for: page), from: page)
+                        result["hitClearance"] = area.maxY - rect.maxY
+                        result["hitVisible"] = area.contains(rect)
                     }
                 }
                 result["pages"] = pdf.view.document?.pageCount

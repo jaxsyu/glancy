@@ -96,7 +96,9 @@ class Driver:
         expected = (event,) if isinstance(event, str) else event
         until = time.monotonic() + timeout
         while time.monotonic() < until:
-            for f in self.tmp.glob("*.json"):
+            # A small failed read can finish before the driver polls its command
+            # acknowledgement. Consume pid-sequence files in emission order.
+            for f in sorted(self.tmp.glob("*.json"), key=lambda p: (len(p.name), p.name)):
                 message = json.loads(f.read_text())
                 f.unlink()
                 if self.pid is None:
@@ -162,13 +164,19 @@ class Driver:
                 return result
             time.sleep(.03)
 
+    def images_ready(self, name=MD):
+        # Image assertions wait separately. Never shift the ready/updated clock.
+        state = self.state(name, lambda s: s["pendingImages"] == 0)
+        assert not state["pendingImages"], state
+        return state
+
     def rss(self):
         return int(info(["ps", "-p", str(self.pid), "-o", "rss="])) * 1024
 
     def functional(self):
         self.trace = True
         self.record("first-md", **self.launch(MD, True))
-        state = self.state()
+        state = self.images_ready()
         self.check("TK2 + image policy", state["beforeTK2"] and state["afterTK2"] and state["hasTable"]
                    and state["picture"] == [True, False], state=state)
         self.launch(MD, event="focused")

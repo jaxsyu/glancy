@@ -72,7 +72,18 @@ enum PassivePDF {
     }
 }
 
-final class PassiveView: PDFView {
+// Shared by the PDF resize anchor and the toolbar fade.
+extension NSClipView {
+    var documentStartY: CGFloat {
+        isFlipped ? documentRect.minY : documentRect.maxY - bounds.height
+    }
+
+    var atDocumentStart: Bool {
+        (bounds.minY - documentStartY) * (isFlipped ? 1 : -1) <= 0.5
+    }
+}
+
+final class PassiveView: PDFView, NSMenuItemValidation {
     weak var reader: PDFReader?
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -81,17 +92,26 @@ final class PassiveView: PDFView {
             return
         }
         // Capture the page before PDFKit moves the viewport midpoint.
-        reader.adjustLayout(keeping: page) { super.setFrameSize(newSize) }
+        reader.adjustLayout(keeping: page, resizing: true) { super.setFrameSize(newSize) }
     }
 
     override func perform(_ action: PDFAction) {}
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(copy(_:)) || (document?.allowsCopying == true && currentSelection != nil)
+    }
 
     override func copy(_ sender: Any?) {
         writePlainText(to: .general)
     }
 
     func writePlainText(to pasteboard: NSPasteboard) {
-        guard let document, document.allowsCopying, let selection = currentSelection,
+        guard let currentSelection else { return }
+        writePlainText(currentSelection, to: pasteboard)
+    }
+
+    func writePlainText(_ selection: PDFSelection, to pasteboard: NSPasteboard) {
+        guard let document, document.allowsCopying,
               selection.pages.first?.document === document else { return }
         guard let string = selection.string, PDFReader.TextLayer.classify(string) != .failed else {
             reader?.copyFailed?()
@@ -146,12 +166,14 @@ final class PDFReader {
     private final class Search: NSObject, PDFDocumentDelegate {
         weak var reader: PDFReader?
         let query: String
+        weak var preferredPage: PDFPage?
         var navigateToFirst: Bool
         var running = false
 
         init(_ query: String, reader: PDFReader, navigateToFirst: Bool) {
             self.query = query
             self.reader = reader
+            preferredPage = reader.view.currentPage
             self.navigateToFirst = navigateToFirst
         }
 
@@ -163,16 +185,13 @@ final class PDFReader {
                   TextLayer.classify(text) != .failed else { return }
             reader.textLayer = .available
             reader.hits.append(instance)
-            if reader.hits.count == 1 {
-                if navigateToFirst {
-                    reader.step(1)
-                } else if reader.view.currentPage === instance.pages.first, reader.view.currentSelection == nil {
-                    // Restore an on-page highlight without moving the viewport.
-                    reader.current = 0
-                    reader.view.setCurrentSelection(instance, animate: false)
-                }
+            if reader.highlights == nil { reader.highlights = PDFHighlights(in: reader.view) }
+            reader.highlights?.append(instance, at: reader.hits.count - 1)
+            if navigateToFirst, let page = instance.pages.first, page === preferredPage {
+                reader.current = reader.hits.count - 1
+                reader.navigate(to: page, selection: instance)
             }
-            reader.changed?()
+            if reader.hits.count == 1 { reader.changed?() }
         }
 
         func documentDidEndDocumentFind(_ notification: Notification) {
@@ -195,6 +214,15 @@ final class PDFReader {
                 reader.textLayer = layer
             }
             running = false
+            if navigateToFirst, let first = reader.hits.first, let page = first.pages.first {
+                reader.current = 0
+                reader.navigate(to: page, selection: first)
+            } else if reader.current < 0, reader.hits.count == 1, let hit = reader.hits.first,
+                      reader.view.currentPage === hit.pages.first, reader.explicitSelection == nil {
+                // A passive replacement must not pick one of several similar results.
+                reader.current = 0
+                reader.selectHit(hit)
+            }
             reader.changed?()
         }
     }
@@ -206,13 +234,40 @@ final class PDFReader {
     private(set) var current = -1
     private(set) var restoration = Restoration.exact
     private var search: Search?
+    private weak var automaticSelection: PDFSelection?
+    private var highlights: PDFHighlights?
+
+    var explicitSelection: PDFSelection? {
+        view.currentSelection === automaticSelection ? nil : view.currentSelection
+    }
+
+    var currentHit: PDFSelection? {
+        guard hits.indices.contains(current), let document = view.document, document.allowsCopying,
+              hits[current].pages.first?.document === document else { return nil }
+        return hits[current]
+    }
+
+    private func selectHit(_ selection: PDFSelection) {
+        highlights?.needsDisplay = true
+        // Preserve the native copy/keyboard anchor unless a user drag owns it.
+        // Never let PDFKit extend or recolour a hit in the result list.
+        guard explicitSelection == nil, let anchor = selection.copy() as? PDFSelection else { return }
+        anchor.color = .clear
+        view.setCurrentSelection(anchor, animate: false)
+        automaticSelection = view.currentSelection
+    }
+
+    func userMoved() { search?.navigateToFirst = false }
+
     private(set) var textLayer: TextLayer?
     var searching: Bool { search?.running == true }
     var query: String { search?.query ?? "" }
     var changed: (() -> Void)?
+    var didNavigate: ((CGFloat) -> Void)?
     var copyFailed: (() -> Void)?
 
-    init() {
+    init(defaultZoom: ZoomMode = .width) {
+        zoomMode = defaultZoom
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         // In continuous mode PDFKit's autoScales fits the widest page.
@@ -236,6 +291,9 @@ final class PDFReader {
     func display(_ pdf: PDFDocument, initial: Anchor? = nil) {
         let anchor = captureAnchor()
         cancelSearch()
+        // PDFView can retain a user selection from the previous document,
+        // including through a replacement that disallows copying.
+        view.clearSelection()
         textLayer = nil
         adjusting = true
         view.document = pdf
@@ -358,25 +416,46 @@ final class PDFReader {
 
     // Scale and reposition as a single operation. PDFKit can synchronously
     // report intermediate page and scale changes from either step.
-    fileprivate func adjustLayout(keeping page: PDFPage, _ change: () -> Void) {
+    fileprivate func adjustLayout(keeping page: PDFPage, resizing: Bool = false, _ change: () -> Void) {
         guard !adjusting else { change(); return }
         adjusting = true
         defer { adjusting = false }
         // Keep a visible hit in view, but never pull the reader back to an
         // off-screen result or to a selection on another page.
+        // At the start, retaining the viewport midpoint crops the cover when
+        // growing a narrow window. Only pin an already unscrolled first page.
+        let atStart = resizing && zoomMode == .width && pageNumber == 1 &&
+            view.documentView?.enclosingScrollView?.contentView.atDocumentStart == true
+        let anchor = resizing && !atStart && zoomMode != .page ? captureAnchor() : nil
         var match: NSRect?
-        if hits.indices.contains(current), let selection = view.currentSelection,
+        if let selection = currentHit,
            selection.pages.contains(page) {
             let rect = selection.bounds(for: page)
             if viewport.intersects(view.convert(rect, from: page)) { match = rect }
         }
+        let oldHeight = viewport.height
         change()
         fit(page)
-        align(page)
-        if let match, let content = view.documentView {
-            let rect = view.convert(match, from: page)
-            if !viewport.intersects(rect) { content.scrollToVisible(content.convert(rect, from: view)) }
+        if atStart, let clip = view.documentView?.enclosingScrollView?.contentView {
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.documentStartY))
         }
+        if let anchor, let unit = anchor.point, oldHeight > 0 {
+            // Keep the same page point at the same relative height across
+            // single/double-row transitions, also during full-screen resize.
+            let offset = CGPoint(x: anchor.viewportOffset.x, y: anchor.viewportOffset.y * viewport.height / oldHeight)
+            let resized = Anchor(page: anchor.page, point: unit, viewportOffset: offset,
+                                 zoomMode: anchor.zoomMode, manualScale: anchor.manualScale)
+            _ = place(resized, on: page)
+        }
+        align(page)
+        if let match { reveal(match, on: page) }
+    }
+
+    private func reveal(_ bounds: NSRect, on page: PDFPage) {
+        guard let content = view.documentView else { return }
+        let rect = view.convert(bounds, from: page)
+        let target = rect.union(rect.offsetBy(dx: 0, dy: 18))
+        if !viewport.contains(target) { content.scrollToVisible(content.convert(target, from: view)) }
     }
 
     func pageDidChange() {
@@ -393,9 +472,11 @@ final class PDFReader {
 
     func zoom(inward: Bool) {
         guard let page = view.currentPage else { return }
+        let anchor = captureAnchor()
         adjustLayout(keeping: page) {
             zoomMode = .manual
             if inward { view.zoomIn(nil) } else { view.zoomOut(nil) }
+            if let anchor { _ = place(anchor, on: page) }
         }
     }
 
@@ -423,12 +504,14 @@ final class PDFReader {
     }
 
     func jump(input: String) -> Bool {
-        guard input.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(input) else { return false }
+        let digits = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? ""
+        guard digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits) else { return false }
         return jump(number)
     }
 
     // Check only the root link on first display. Let PDFKit resolve the tree
-    // and its named destinations when the reader actually opens the menu.
+    // and its named destinations when the reader opens the sidebar.
     var hasBookmarks: Bool {
         var outline: CGPDFDictionaryRef?
         guard let catalog = view.document?.documentRef?.catalog,
@@ -447,6 +530,13 @@ final class PDFReader {
                 stack.append((child, 0))
             }
         }
+    }
+
+    func pageNumber(for bookmark: PDFOutline) -> Int? {
+        guard let doc = view.document, bookmark.document === doc,
+              let page = bookmark.destination?.page, page.document === doc else { return nil }
+        let index = doc.index(for: page)
+        return (0..<doc.pageCount).contains(index) ? index + 1 : nil
     }
 
     func jump(bookmark: PDFOutline) -> Bool {
@@ -477,7 +567,7 @@ final class PDFReader {
         defer { adjusting = false }
         fit(page)
         if let selection {
-            view.setCurrentSelection(selection, animate: false)
+            selectHit(selection)
             view.go(to: selection)
         } else if let point, zoomMode != .page {
             position(page, at: point)
@@ -485,6 +575,11 @@ final class PDFReader {
             view.go(to: page)
         }
         align(page)
+        if let selection { reveal(selection.bounds(for: page), on: page) }
+        // A visible match below the top edge needs no exception to the fade.
+        // Page and bookmark destinations can start at the very first pixel.
+        let clearance = selection.map { viewport.maxY - view.convert($0.bounds(for: page), from: page).maxY }
+        didNavigate?(clearance ?? 0)
     }
 
     private func position(_ page: PDFPage, at point: NSPoint) {
@@ -540,16 +635,21 @@ final class PDFReader {
         search = nil
         view.document?.delegate = nil
         view.document?.cancelFindString()
+        highlights?.removeFromSuperview()
+        highlights = nil
         hits = []
         current = -1
-        view.clearSelection()
+        if let automaticSelection, view.currentSelection === automaticSelection { view.clearSelection() }
+        automaticSelection = nil
     }
 
     func unload() {
         view.reader = nil
         changed = nil
+        didNavigate = nil
         copyFailed = nil
         cancelSearch()
+        view.clearSelection()
         view.document = nil
     }
 
@@ -569,7 +669,16 @@ final class PDFReader {
 
     func step(_ direction: Int) {
         guard !hits.isEmpty else { return }
-        if current < 0 {
+        if current < 0, let document = view.document, let page = view.visiblePages.first {
+            let start = document.index(for: page)
+            let top = viewport.maxY
+            let next = hits.firstIndex { hit in
+                guard let first = hit.pages.first else { return false }
+                if first !== page { return document.index(for: first) > start }
+                return view.convert(hit.bounds(for: page), from: page).maxY <= top
+            } ?? hits.count
+            current = (next + (direction < 0 ? hits.count - 1 : 0)) % hits.count
+        } else if current < 0 {
             current = direction > 0 ? 0 : hits.count - 1
         } else {
             current = (current + direction + hits.count) % hits.count

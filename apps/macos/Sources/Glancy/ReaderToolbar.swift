@@ -1,0 +1,383 @@
+import AppKit
+
+final class ToolbarButton: NSButton {
+    private var tracking: NSTrackingArea?
+    private var hovering = false { didSet { needsDisplay = true } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isEnabled, isHighlighted || (hovering && window?.isKeyWindow == true) {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            NSColor.labelColor.withAlphaComponent(isHighlighted ? (dark ? 0.14 : 0.10) : (dark ? 0.08 : 0.05)).setFill()
+            drawFocusRingMask()
+        }
+        super.draw(dirtyRect)
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 15, yRadius: 15).fill()
+    }
+}
+
+class ReaderMaterial: NSView {
+    var radius: CGFloat { 17.5 }
+    var background: NSColor { Self.fill }
+    private static let fill = MarkdownStyle.color(0xFBFBFC, 0x37383B)
+    private static let edge = MarkdownStyle.color(0xDDDFE3, 0x515256)
+    private var glass: NSView?
+    var focused = false {
+        didSet {
+            guard focused != oldValue else { return }
+            needsDisplay = true
+            needsLayout = true
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let inset: CGFloat = focused ? 2.5 : 0
+        glass?.frame = bounds.insetBy(dx: inset, dy: inset)
+    }
+
+    private(set) var contrast = false
+    var solid: Bool { glass?.isHidden != false }
+
+    func updateMaterial(reduceTransparency: Bool, increaseContrast: Bool) {
+        contrast = increaseContrast
+        let fallback = reduceTransparency || increaseContrast
+        // Resolve the public AppKit class at runtime for builds with the macOS 13 SDK.
+        if #available(macOS 26, *), !fallback, glass == nil,
+           let type = NSClassFromString("NSGlassEffectView") as? NSView.Type {
+            let effect = type.init()
+            effect.frame = bounds
+            effect.autoresizingMask = [.width, .height]
+            effect.setValue(radius, forKey: "cornerRadius")
+            addSubview(effect, positioned: .below, relativeTo: nil)
+            glass = effect
+        }
+        glass?.isHidden = fallback
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let stroke: CGFloat = focused ? 2.5 : (contrast ? 1.5 : 0.75)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: stroke / 2, dy: stroke / 2),
+                                 xRadius: radius, yRadius: radius)
+        if solid {
+            background.setFill()
+            shape.fill()
+        }
+        if focused || solid {
+            (focused ? NSColor.keyboardFocusIndicatorColor : (contrast ? .secondaryLabelColor : Self.edge)).setStroke()
+            shape.lineWidth = stroke
+            shape.stroke()
+        }
+    }
+}
+
+// A single set of controls remains attached to the window, including the two
+// field editors. Width changes move frames without detaching or replacing them.
+final class ReaderToolbar: NSView {
+    let field = NSTextField()
+    let count = NSTextField(labelWithString: "")
+    let page = NSTextField()
+    let pages = NSTextField(labelWithString: "")
+    let outline: NSButton
+    let previousPage: NSButton
+    let nextPage: NSButton
+    let previousHit: NSButton
+    let nextHit: NSButton
+    let filename: NSButton
+    let preferences: NSButton
+    let external: NSButton
+    let choose: NSButton
+    let more: NSButton
+    let search: NSButton
+    let done: NSButton
+    private let clear: NSButton
+    private let lens = NSImageView()
+    private let navigation = ReaderMaterial()
+    private let handoff = ReaderMaterial()
+    private let actions = ReaderMaterial()
+    private let pager = ReaderMaterial()
+    private let finder = ReaderMaterial()
+    private let isPDF: Bool
+    var searching = false
+    override var isFlipped: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) }
+        else { window?.performDrag(with: event) }
+    }
+
+    init(_ reader: ReaderWindow) {
+        func button(_ symbol: String?, _ label: String, _ action: Selector, size: CGFloat = 16) -> NSButton {
+            let b = ToolbarButton()
+            b.target = reader
+            b.action = action
+            b.isBordered = false
+            b.contentTintColor = .labelColor
+            b.toolTip = label
+            b.setAccessibilityLabel(label)
+            if let symbol {
+                b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+                    .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
+                b.imagePosition = .imageOnly
+            } else {
+                b.title = label
+            }
+            return b
+        }
+        isPDF = reader.pdf != nil
+        outline = button("sidebar.left", isPDF ? "书签目录" : "目录", #selector(reader.showOutline(_:)))
+        previousPage = button("chevron.left", "上一页", #selector(reader.turnPageButton(_:)), size: 13)
+        nextPage = button("chevron.right", "下一页", #selector(reader.turnPageButton(_:)), size: 13)
+        previousHit = button("chevron.up", "上一个", #selector(reader.previous), size: 13)
+        nextHit = button("chevron.down", "下一个", #selector(reader.nextMatch), size: 13)
+        filename = button(nil, reader.url.lastPathComponent, #selector(reader.showPath))
+        external = button("arrow.up.forward.square", "用其他应用打开", #selector(reader.openExternally), size: 15)
+        choose = button("chevron.down", "另选应用", #selector(reader.chooseApplication), size: 11)
+        preferences = button(nil, "阅读偏好", #selector(reader.showPreferences(_:)))
+        search = button("magnifyingglass", "查找", #selector(reader.focusSearch))
+        more = button("ellipsis", "更多", #selector(reader.showMore))
+        done = button(nil, "完成", #selector(reader.exitSearch))
+        clear = button("xmark.circle.fill", "清除查找", #selector(reader.clearSearch), size: 13)
+        super.init(frame: .zero)
+        filename.alignment = .left
+        updateName(reader.url)
+        filename.cell?.lineBreakMode = .byTruncatingMiddle
+        filename.cell?.usesSingleLineMode = true
+        preferences.title = "Aa"
+        preferences.font = .systemFont(ofSize: 17, weight: .medium)
+        done.font = .systemFont(ofSize: 13, weight: .medium)
+        done.contentTintColor = .controlAccentColor
+        outline.isEnabled = false
+        preferences.isEnabled = false
+        for editor in [field, page] {
+            editor.isBordered = false
+            editor.isBezeled = false
+            editor.drawsBackground = false
+            editor.usesSingleLineMode = true
+            editor.delegate = reader
+            editor.isEnabled = false
+        }
+        page.target = reader
+        page.action = #selector(reader.jump)
+        page.alignment = .center
+        page.cell?.isScrollable = true
+        page.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        page.setAccessibilityLabel("当前页")
+        page.toolTip = "输入页码并回车"
+        pages.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        pages.textColor = .secondaryLabelColor
+        let secondary = MarkdownStyle.color(0x565B64, 0xC5C9D1)
+        count.textColor = secondary
+        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        count.alignment = .center
+        field.font = .systemFont(ofSize: 13.5)
+        field.focusRingType = .none
+        field.cell?.isScrollable = true
+        field.placeholderAttributedString = NSAttributedString(string: "在文档中查找", attributes: [.foregroundColor: secondary])
+        field.setAccessibilityLabel("在文档中查找")
+        lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        lens.contentTintColor = secondary
+        clear.contentTintColor = secondary
+        previousHit.isEnabled = false
+        nextHit.isEnabled = false
+        search.isEnabled = false
+        func group(_ group: ReaderMaterial, _ views: [NSView]) {
+            addSubview(group)
+            views.forEach { group.addSubview($0) }
+        }
+        group(navigation, [outline])
+        addSubview(filename)
+        if isPDF { group(pager, [previousPage, page, pages, nextPage]) }
+        group(handoff, [external, choose])
+        group(actions, [preferences, search, more])
+        group(finder, [lens, field, clear, count, previousHit, nextHit])
+        addSubview(done)
+        updateMaterial()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateMaterial),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func updateMaterial() {
+        let workspace = NSWorkspace.shared
+        applyMaterial(reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
+                      increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast)
+    }
+
+    func applyMaterial(reduceTransparency: Bool, increaseContrast: Bool) {
+        (window?.windowController as? ReaderWindow)?.preferencesPanel?.updateMaterial(
+            reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        for case let group as ReaderMaterial in subviews {
+            group.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        }
+    }
+
+    #if GLANCY_BENCH
+    var solidGroups: Bool { subviews.compactMap { $0 as? ReaderMaterial }.allSatisfy(\.solid) }
+    #endif
+
+    func updateName(_ url: URL) {
+        filename.title = url.lastPathComponent
+        filename.setAccessibilityLabel(url.lastPathComponent)
+        filename.setAccessibilityHelp(url.path)
+        filename.toolTip = url.lastPathComponent + "\n" + url.path
+        needsLayout = true
+    }
+
+    func updateFocus() {
+        finder.focused = window?.isKeyWindow == true && window?.firstResponder is SearchEditor
+        alphaValue = window?.isKeyWindow == false ? 0.76 : 1
+    }
+
+    var tabOrder: [NSView] {
+        var items: [NSView] = [outline, filename]
+        if isPDF { items += [previousPage, nextPage] }
+        items += [external, choose, preferences]
+        // The page editor and the find entry are adjacent in both directions.
+        if isPDF { items.append(page) }
+        items += [search, more, field, clear, previousHit, nextHit, done]
+        return items
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        // Leave space for two monospaced numbers on longer PDFs.
+        let extra = CGFloat(min(4, max(0, pages.stringValue.count - 4))) * 18
+        return isPDF && searching && width < 588 + extra ? 98 : 58
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let narrow = w < 460
+        let twoRows = height(for: w) > 58
+        let gap: CGFloat = narrow ? 6 : (w < 620 ? 8 : 11)
+        let margin: CGFloat = narrow ? 10 : (w < 620 ? 12 : 14)
+        var left: CGFloat = narrow ? 72 : 78
+        var right = w - margin
+        let y: CGFloat = twoRows ? 10 : 11.5
+        func place(_ v: NSView, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 31) {
+            v.frame = NSRect(x: x, y: y, width: max(0, width), height: height)
+        }
+        func trailing(_ group: NSView, _ width: CGFloat) {
+            right -= width
+            place(group, right, y, width, 35)
+            right -= gap
+        }
+        navigation.isHidden = searching && narrow && !isPDF
+        if !navigation.isHidden {
+            place(navigation, left, y, 40, 35)
+            place(outline, 2, 2, 36)
+            left += 40 + gap
+        }
+        let digits = max(2, pages.stringValue.count - 2)
+        let arrow: CGFloat = narrow ? 24 : 27
+        let pageSpace = w - margin - left - 74 - gap - 6 - arrow * 2 - 8
+        let maximum = narrow && !searching ? max(25, floor(pageSpace / 2)) : 64
+        let input = min(maximum, CGFloat(min(6, digits)) * 9 + (narrow ? 7 : 10))
+        let total = input + 8
+        let pagerWidth = 6 + arrow * 2 + input + total
+        pager.isHidden = !isPDF || !page.isEnabled
+        finder.isHidden = !searching
+        done.isHidden = !searching
+        if searching {
+            let start = twoRows ? margin : left
+            let available = right - start
+            let preferred = isPDF ? min(369, max(290, w * 0.43)) : min(390, max(310, w * 0.52))
+            let full = twoRows || w < (isPDF ? 735 : 620)
+            let reserved: CGFloat = (narrow ? 0 : 46 + gap) + (pager.isHidden ? 0 : pagerWidth + gap)
+            let width = twoRows ? available : (full ? available - reserved : preferred)
+            let x = right - width
+            let row = twoRows ? 54 : y
+            place(done, right - 42, row + 2, 42)
+            place(finder, x, row, width - 48, 35)
+            if !twoRows { right = x - gap }
+            layoutSearch()
+        }
+        preferences.isHidden = narrow
+        search.isHidden = searching
+        more.isHidden = searching
+        actions.isHidden = searching && narrow
+        if !actions.isHidden {
+            let aa: CGFloat = narrow ? 0 : 42
+            trailing(actions, aa + (searching ? 4 : 74))
+            place(preferences, 2, 2, aa)
+            place(search, aa + 2, 2, 35)
+            place(more, aa + 37, 2, 35)
+        }
+        handoff.isHidden = searching || w < 620
+        if !handoff.isHidden {
+            trailing(handoff, 61)
+            place(external, 2, 2, 33)
+            place(choose, 35, 2, 24)
+        }
+        if !pager.isHidden {
+            trailing(pager, pagerWidth)
+            place(previousPage, 3, 2, arrow)
+            place(page, 3 + arrow, 8, input, 19)
+            place(pages, 3 + arrow + input, 8, total, 19)
+            place(nextPage, 3 + arrow + input + total, 2, arrow)
+        }
+        let hideName = searching ? !twoRows && w < (isPDF ? 735 : 620) : !pager.isHidden && w < 415
+        filename.isHidden = hideName || right - left < 38
+        if !filename.isHidden {
+            filename.font = .systemFont(ofSize: narrow ? 12.5 : 13.5, weight: .semibold)
+            place(filename, left, y + 2, min(right - left, filename.intrinsicContentSize.width + 6))
+        }
+    }
+
+    func setResults(_ total: Int, current: Int, searching: Bool, empty: String) {
+        previousHit.isEnabled = total > 0
+        nextHit.isEnabled = total > 0
+        let label: String
+        let spoken: String
+        if searching {
+            label = "查找中…"
+            spoken = label
+        } else if total == 0 {
+            label = empty
+            spoken = empty
+        } else if current < 0 {
+            label = "共 \(total) 处"
+            spoken = label
+        } else {
+            label = "\(current + 1) / \(total)"
+            spoken = "第 \(current + 1) 处，共 \(total) 处"
+        }
+        guard count.stringValue != label else { return }
+        count.stringValue = label
+        count.setAccessibilityLabel(spoken)
+        count.setAccessibilityValue(spoken)
+        if self.searching { layoutSearch() }
+    }
+
+    func layoutSearch() {
+        let w = finder.bounds.width
+        let counter = min(max(0, w - 140), ceil(count.intrinsicContentSize.width) + 5)
+        let clearX = w - 54 - counter - 22
+        clear.isHidden = field.stringValue.isEmpty
+        lens.frame = NSRect(x: 9, y: 10, width: 15, height: 15)
+        field.frame = NSRect(x: 28, y: 8, width: max(0, (clear.isHidden ? clearX + 22 : clearX) - 28), height: 19)
+        clear.frame = NSRect(x: clearX, y: 3, width: 22, height: 29)
+        count.frame = NSRect(x: clearX + 22, y: 9, width: counter, height: 17)
+        count.toolTip = count.stringValue
+        previousHit.frame = NSRect(x: w - 54, y: 2, width: 26, height: 31)
+        nextHit.frame = NSRect(x: w - 28, y: 2, width: 26, height: 31)
+    }
+}

@@ -1,7 +1,7 @@
 import AppKit
 
 /// Only accept file URLs. Leave text, links and file promises to their own destinations.
-final class FileDropView: NSView {
+class FileDropView: NSView {
     private weak var opener: AppDelegate?
 
     init(opener: AppDelegate) {

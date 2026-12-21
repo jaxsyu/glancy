@@ -1,0 +1,206 @@
+import AppKit
+
+// Each state occupies one UTF-16 unit. The complete alternative text stays
+// available to copy and in the tooltip, even when the card truncates its title.
+final class Illustration {
+    enum Access: Equatable { case outside, denied, retry(String) }
+
+    let attachment: NSTextAttachment
+    let alt: String
+    let failure: ImageFailure?
+    let loading: Bool
+    var label: String {
+        let title = alt.isEmpty ? "图片" : alt
+        if loading { return "〔正在加载图片〕 " + title }
+        return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? title
+    }
+
+    init(_ result: Result<NSImage, ImageFailure>?, alt: String, inTable: Bool = false, access: Access? = nil) {
+        self.alt = alt
+        loading = result == nil
+        let title = alt.isEmpty ? "图片" : alt
+        switch result {
+        case let .success(bitmap):
+            failure = nil
+            attachment = PictureAttachment(bitmap: bitmap, title: title, inTable: inTable)
+        case .failure, .none:
+            if case let .failure(reason) = result { failure = reason } else { failure = nil }
+            let card = ImageNotice(title: title, reason: failure, access: access)
+            attachment = PictureAttachment(card: card, inTable: inTable)
+        }
+    }
+
+    // TextKit can retain old viewport fragments after a refresh or close.
+    deinit { attachment.image = nil }
+}
+
+private final class PictureAttachment: NSTextAttachment {
+    let card: ImageNotice?
+    private let inTable: Bool
+    private static let cellLimit: CGFloat = 288
+
+    init(bitmap: NSImage, title: String, inTable: Bool) {
+        self.inTable = inTable
+        card = nil
+        super.init(data: nil, ofType: nil)
+        allowsTextAttachmentView = false
+        let scale = inTable ? min(1, Self.cellLimit / bitmap.size.width) : 1
+        let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
+        let picture = NSImage(size: size, flipped: false) { rect in
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            if !inTable && min(rect.width, rect.height) >= 32 {
+                NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
+            }
+            bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        picture.cacheMode = .never
+        picture.accessibilityDescription = title
+        image = picture
+        bounds = NSRect(origin: .zero, size: size)
+    }
+
+    init(card: ImageNotice, inTable: Bool) {
+        self.inTable = inTable
+        self.card = card
+        super.init(data: nil, ofType: nil)
+        allowsTextAttachmentView = false
+        let width = inTable ? Self.cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
+        let size = card.size(width: width)
+        image = card.image(size: size)
+        bounds = NSRect(origin: .zero, size: size)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // Table layout already includes the cell's intrinsic size. The main text
+    // container can narrow on resize without reloading or decoding any pixels.
+    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
+                                   location: NSTextLocation, textContainer: NSTextContainer?,
+                                   proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
+        guard !inTable, line.width > 0, line.width < bounds.width else { return bounds }
+        let size = card?.size(width: line.width)
+            ?? NSSize(width: line.width, height: bounds.height * line.width / bounds.width)
+        return NSRect(origin: .zero, size: size)
+    }
+
+    override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any],
+                        location: NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
+        guard let card, bounds.size != self.bounds.size, !bounds.isEmpty else { return image }
+        return card.image(size: bounds.size)
+    }
+}
+
+private struct ImageNotice {
+    let access: Illustration.Access?
+    var choose: Bool { access != nil }
+    private let title: NSAttributedString
+    private let reason: NSAttributedString
+
+    init(title: String, reason: ImageFailure?, access: Illustration.Access?) {
+        self.access = access
+        let message: String
+        switch reason {
+        case nil: message = "正在加载图片…"
+        case .unauthorized: message = access == .outside ? "图片在文档目录外。" : "没有这张图片的读取权限。"
+        case .missing: message = "找不到图片。"
+        case .decode, .unreadable: message = "无法显示此图片。"
+        case .remote: message = "未加载远程图片。"
+        case let .some(reason): message = reason.rawValue + "。"
+        }
+        let size = CGFloat(14)
+        self.title = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: MarkdownStyle.ink
+        ])
+        self.reason = NSAttributedString(string: message, attributes: [
+            .font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: MarkdownStyle.secondary
+        ])
+    }
+
+    private func stacked(_ width: CGFloat) -> Bool { choose && width < 380 }
+
+    func buttonFrame(in rect: CGRect) -> CGRect {
+        let below = stacked(rect.width)
+        return CGRect(x: below ? rect.minX + 54 : rect.maxX - 110,
+                      y: below ? rect.maxY - 42 : rect.midY - 13.5, width: 94, height: 27)
+    }
+
+    private func textSize(width: CGFloat) -> NSSize {
+        let available = max(1, width - 54 - 16 - (choose && !stacked(width) ? 106 : 0))
+        let limit = NSSize(width: available, height: 3 * ReadingPreferences.Layout().lineHeight)
+        let height = title.boundingRect(with: limit, options: [.usesLineFragmentOrigin]).height
+        return NSSize(width: available, height: max(21, ceil(min(height, limit.height))) + 4 + 19)
+    }
+
+    func size(width: CGFloat) -> NSSize {
+        let height = textSize(width: width).height + 30 + (stacked(width) ? 36 : 0)
+        return NSSize(width: width, height: max(84, height))
+    }
+
+    func image(size: NSSize) -> NSImage {
+        let image = NSImage(size: size, flipped: true) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.3, dy: 0.3), xRadius: 12, yRadius: 12)
+            MarkdownStyle.surface.setFill()
+            path.fill()
+            MarkdownStyle.divider.setStroke()
+            path.lineWidth = 0.6
+            path.stroke()
+            let center = rect.midY - (stacked(rect.width) ? 18 : 0)
+            let icon = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(hierarchicalColor: MarkdownStyle.secondary))
+            icon?.draw(in: NSRect(x: 16, y: center - 11, width: 26, height: 22),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            let text = textSize(width: rect.width)
+            let top = center - text.height / 2
+            title.draw(with: NSRect(x: 54, y: top, width: text.width, height: text.height - 23),
+                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            reason.draw(with: NSRect(x: 54, y: top + text.height - 19, width: text.width, height: 19),
+                        options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            if choose {
+                let button = buttonFrame(in: rect)
+                MarkdownStyle.paper.setFill()
+                NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
+                let caption: String
+                if case .retry = access { caption = "重试" } else { caption = "选择原图…" }
+                let action = NSAttributedString(string: caption, attributes: [
+                    .font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: MarkdownStyle.link
+                ])
+                action.draw(at: NSPoint(x: button.midX - action.size().width / 2,
+                                        y: button.midY - action.size().height / 2))
+            }
+            return true
+        }
+        image.cacheMode = .never
+        image.accessibilityDescription = title.string + "，" + reason.string
+        return image
+    }
+}
+
+extension LinkedText {
+    func handleImageChoice(_ event: NSEvent) -> Bool {
+        handleImageChoice(at: convert(event.locationInWindow, from: nil))
+    }
+
+    func handleImageChoice(at point: NSPoint) -> Bool {
+        guard let reader = window?.windowController as? ReaderWindow, reader.session.state != .loading,
+              let layout = textLayoutManager, let manager = layout.textContentManager,
+              let storage = textStorage else { return false }
+        let caret = characterIndexForInsertion(at: point)
+        for index in [caret, caret - 1] where index >= 0 && index < storage.length {
+            guard let item = storage.attribute(.attachment, at: index, effectiveRange: nil) as? PictureAttachment,
+                  let card = item.card, card.choose,
+                  let location = manager.location(manager.documentRange.location, offsetBy: index),
+                  let fragment = layout.textLayoutFragment(for: location) else { continue }
+            let origin = fragment.layoutFragmentFrame.origin
+            let frame = fragment.frameForTextAttachment(at: location)
+                .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
+            if card.buttonFrame(in: frame).contains(point) {
+                if case .retry(let name) = card.access { reader.session.images?.retryMissing(name) }
+                else { reader.chooseImage() }
+                return true
+            }
+        }
+        return false
+    }
+}

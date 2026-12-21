@@ -56,6 +56,9 @@ struct ImageGrant {
                   old.birth.tv_sec == info.st_birthtimespec.tv_sec,
                   old.birth.tv_nsec == info.st_birthtimespec.tv_nsec else { throw ImageFailure.unauthorized }
         }
+        #if GLANCY_BENCH
+        Probe.shared?.imageRead.beforeRead(path)
+        #endif
         // The provider owns the handle until ImageIO releases its last reference.
         // ImageIO can fetch only the ranges it needs. Do not allocate the
         // full size of an arbitrary file just because its name ends in .png.
@@ -81,11 +84,11 @@ struct ImageGrant {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 960
+            kCGImageSourceThumbnailMaxPixelSize: Int(2 * CGFloat(ReadingPreferences.Layout.widths.upperBound))
         ] as [CFString: Any] as CFDictionary), CGImageSourceGetStatusAtIndex(input, 0) == .statusComplete else {
             throw ImageFailure.decode
         }
-        let scale = min(1, 380 / CGFloat(cg.width), 320 / CGFloat(cg.height))
+        let scale = min(1, CGFloat(ReadingPreferences.Layout.widths.upperBound) / CGFloat(cg.width))
         let size = NSSize(width: CGFloat(cg.width) * scale, height: CGFloat(cg.height) * scale)
         return (info, NSImage(cgImage: cg, size: size))
     }

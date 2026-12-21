@@ -182,9 +182,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             opener?.moved(self, from: previous)
         }
         session.start(received: received)
+        // Keep Markdown layout available for restoration without painting the
+        // empty text view while the window is still off screen.
         let w = DocumentWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
-                         backing: .buffered, defer: false)
+                         backing: .buffered, defer: markdown != nil)
         window = w
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true

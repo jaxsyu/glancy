@@ -65,9 +65,11 @@ final class ReaderSurface: FileDropView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func draw(_ dirtyRect: NSRect) {
-        paper.setFill()
-        dirtyRect.fill()
+    // A solid layer color avoids rasterizing a window-sized backing store for the paper.
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = paper.cgColor
         if waitingForDisplay {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.waitingForDisplay else { return }

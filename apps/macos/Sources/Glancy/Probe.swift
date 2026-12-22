@@ -182,6 +182,8 @@ final class Probe {
         save(image, name: "check-\(seq)")
     }
 
+    private weak var pendingReader: ReaderWindow?
+    private weak var pendingWindow: NSWindow?
     private var heldResult: (() -> Void)?
     let imageRead = ImageReadGate()
 
@@ -382,6 +384,45 @@ final class Probe {
         return rows
     }
 
+    private func recentMenu(_ app: AppDelegate, reader: ReaderWindow?, action: String) {
+        guard let file = NSApp.mainMenu?.item(withTitle: "文件")?.submenu,
+              let menu = file.item(withTitle: "打开最近使用")?.submenu else { emit("missing", nil); return }
+        let store = app.recent.store
+        if action.hasPrefix("limit "), let count = Int(action.dropFirst(6)), count >= 0 {
+            store.maximumRecentDocumentCount = count
+        }
+        if action == "shot", let window = reader?.window, let view = window.contentView {
+            let existing = Set(NSWindow.windowNumbers(options: []) ?? [])
+            let timer = Timer(fire: Date(timeIntervalSinceNow: 0.3), interval: 0, repeats: false) { _ in
+                self.captureMenu(in: window, excluding: existing)
+                menu.cancelTracking()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            menu.popUp(positioning: nil, at: NSPoint(x: 40, y: view.isFlipped ? 60 : view.bounds.height - 60), in: view)
+            timer.invalidate()
+        } else {
+            menu.delegate?.menuNeedsUpdate?(menu)
+        }
+        let entries = menu.items.filter { $0.representedObject is URL }
+        let urls = entries.compactMap { $0.representedObject as? URL }
+        let clear = menu.items.last
+        emit("recent", reader, ["names": urls.map(\.lastPathComponent), "titles": entries.map(\.title),
+                                "paths": zip(entries, urls).allSatisfy { $0.toolTip == $1.path },
+                                "empty": app.emptyWindow != nil, "enabled": app.recent.enabled,
+                                "notes": store.notes, "clear": clear?.title == "清除菜单" && clear?.isEnabled == true])
+        if action == "clear", let clear, clear.isEnabled { menu.performActionForItem(at: menu.index(of: clear)) }
+        if let index = Int(action), entries.indices.contains(index) {
+            menu.performActionForItem(at: menu.index(of: entries[index]))
+        }
+    }
+
+    private func holdLoad(_ reader: ReaderWindow?) {
+        reader?.session.interceptLoad = { [weak self, weak reader] commit in
+            reader?.session.interceptLoad = nil
+            self?.heldResult = commit
+        }
+    }
+
     private func command() {
         guard let cmd = try? String(contentsOf: dir.appendingPathComponent("command"), encoding: .utf8),
               let app else { return }
@@ -407,7 +448,11 @@ final class Probe {
                                    "dark": appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua])
             return
         }
-        if args[0] == "drop" {
+        if args[0] == "recent" {
+            recentMenu(app, reader: reader, action: args.last ?? "")
+            return
+        }
+        if args[0] == "drop" || args[0] == "holdDrop" {
             let window = reader?.window ?? app.emptyWindow
             guard let root = window?.contentView as? FileDropView else { emit("missing", nil); return }
             pasteboard.clearContents()
@@ -420,7 +465,10 @@ final class Probe {
                 pasteboard.writeObjects(urls as [NSURL])
             }
             let accepted = root.acceptFiles(from: pasteboard)
-            emit("drop", reader, ["registered": root.registeredDraggedTypes.contains(.fileURL),
+            if args[0] == "holdDrop", let first = args.last?.components(separatedBy: "~").first {
+                holdLoad(app.readers[dir.appendingPathComponent(first).standardizedFileURL])
+            }
+            emit(args[0], reader, ["registered": root.registeredDraggedTypes.contains(.fileURL),
                                   "accepted": accepted, "empty": app.emptyWindow != nil])
             return
         }
@@ -512,10 +560,7 @@ final class Probe {
             r.field.stringValue = arg
             r.find(arg)
         case "holdLoad":
-            r.session.interceptLoad = { [weak self, weak r] commit in
-                r?.session.interceptLoad = nil
-                self?.heldResult = commit
-            }
+            holdLoad(r)
         case "releaseOnChange":
             r.session.onInvalidation = { [weak self, weak r] in
                 r?.session.onInvalidation = nil
@@ -547,6 +592,7 @@ final class Probe {
             result["onActiveSpace"] = r.window?.isOnActiveSpace
             result["key"] = r.window?.isKeyWindow
             result["main"] = r.window?.isMainWindow
+            result["samePending"] = pendingReader === r && pendingWindow != nil && pendingWindow === r.window
             result["subtitle"] = r.window?.subtitle
             result["empty"] = app.emptyWindow != nil
             if let root = r.window?.contentView {
@@ -674,6 +720,9 @@ final class Probe {
                 if sheet === app.rejectedWindow { sheet.close() }
                 else { window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel) }
             }
+        case "panelResult":
+            guard arg == "cancel" || arg == "second.markdown" else { return }
+            app.finishChoosing(arg == "cancel" ? [] : [sampleHome.appendingPathComponent(arg)])
         case "openSample", "holdOpen", "holdRestore":
             guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }
             let url = dir.appendingPathComponent("data").appendingPathComponent(arg)
@@ -684,10 +733,9 @@ final class Probe {
             }
             guard args[0] == "holdOpen" else { break }
             let loading = app.readers[url.standardizedFileURL]
-            loading?.session.interceptLoad = { [weak self, weak loading] commit in
-                loading?.session.interceptLoad = nil
-                self?.heldResult = commit
-            }
+            holdLoad(loading)
+            pendingReader = loading
+            pendingWindow = loading?.window
             result["window"] = loading?.window?.windowNumber
         case "reopen":
             r.window?.close()
@@ -817,6 +865,9 @@ final class Probe {
             if let settings = app.settings {
                 closedObjects.add(settings)
                 result = settings.inspect(arg)
+                if arg == "snapshot", let window = settings.window, let image = capture(window) {
+                    save(image, name: "check-\(seq)")
+                }
             } else { result["open"] = false }
         case "location":
             guard let root = r.surface else { break }

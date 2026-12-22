@@ -7,6 +7,7 @@ from elements import elements
 from preferences import preferences
 from panel import panel
 from workflow import workflow
+from recent import recent
 from settings import settings
 from keyboard import keyboard
 from find import find
@@ -1186,13 +1187,16 @@ def navigation(d):
     assert d.state(HOT, lambda s: s["held"])["held"]
     d.launch(HOT, event="focused")
     loading = window(HOT)
+    # A deferred NSWindow can have number -1 until its first presentation.
+    # Compare the actual objects as well as every assigned WindowServer ID.
     d.check("repeat during initial read", loading["version"] == 0 and loading["held"] and in_front(loading)
-            and loading["windows"] == 3 and loading["window"] == pending["window"], state=loading)
+            and loading["windows"] == 3 and loading["samePending"] and loading["window"] > 0
+            and pending["window"] in (-1, loading["window"]), pending=pending["window"], state=loading)
     d.launch(pdf, event="focused")
     d.send("release", pdf)
     assert d.wait("ready")["file"] == HOT
     loaded, final = window(HOT), window(pdf)
-    d.check("late completion keeps PDF in front", loaded["window"] == loading["window"] and loaded["version"] == 1
+    d.check("late completion keeps PDF in front", loaded["samePending"] and loaded["window"] == loading["window"] and loaded["version"] == 1
             and in_front(final) and final["page"] == 42 and final["zoom"] == report["zoom"], state=final)
     # This time the first read is still hidden when a newer request arrives.
     assert d.send("close", HOT)["detached"]
@@ -1981,7 +1985,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "attachments": lambda d: typography(d, scenario=attachments),
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
@@ -1989,9 +1993,9 @@ if __name__ == "__main__":
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    isolated = args.group in ("attachments", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
+    isolated = args.group in ("attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
     with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
-        if args.group == "settings":  # Share a disposable test key across process restarts.
+        if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
             (tmp / "memory-key").write_bytes(os.urandom(32))
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),

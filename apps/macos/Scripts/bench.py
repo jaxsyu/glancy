@@ -78,6 +78,7 @@ class Driver:
     def __init__(self, tmp, output):
         self.tmp, self.output = tmp, output
         self.pid = None
+        self.sender = None
         self.data = tmp / "data"
         shutil.copytree(ROOT / "fixtures", self.data)
         self.trace = False
@@ -115,7 +116,31 @@ class Driver:
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
+    def isolate_launch(self):
+        self.sender = self.tmp / "BenchOpen"
+        sp.run(["swiftc", "-module-cache-path", ROOT / ".build/modules", ROOT / "Scripts/BenchOpen.swift",
+                "-o", self.sender], check=True)
+
     def launch(self, name, cold=False, event="ready", folder=None, *, foreground=False):
+        if self.sender:
+            assert not cold or not self.pid
+            cmd = [self.sender, APP, "cold" if cold else "warm", "front" if foreground else "back"]
+            if name:
+                cmd.append((folder or self.data) / name)
+            env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp))
+            sent = now()
+            sp.run(cmd, env=env, check=True, timeout=30)
+        else:
+            sent = self._open(name, cold, folder, foreground)
+        reply = self.wait(event, 30)
+        assert reply["file"] == name, reply
+        if event == "ready":
+            reply["sent"] = sent
+            reply["ms"] = round((reply["observed"] - sent) / 1e6, 3)
+            assert 0 < reply["ms"] < 30000
+        return reply
+
+    def _open(self, name, cold, folder, foreground):
         cmd = ["/usr/bin/open"]
         if not foreground:
             cmd.append("-g")
@@ -131,13 +156,7 @@ class Driver:
             cmd.append(str((folder or self.data) / name))
         sent = now()
         sp.run(cmd, check=True, capture_output=True)
-        reply = self.wait(event, 30)
-        assert reply["file"] == name, reply
-        if event == "ready":
-            reply["sent"] = sent
-            reply["ms"] = round((reply["observed"] - sent) / 1e6, 3)
-            assert 0 < reply["ms"] < 30000
-        return reply
+        return sent
 
     def send(self, action, name=MD, value=""):
         (self.tmp / "command").write_text("|".join([action, name, str(value)]))

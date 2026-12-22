@@ -100,13 +100,19 @@ def exercise(d):
     send("fullscreen", "toggle")
     time.sleep(1.2)
     panel("close")
-    for _ in range(4):
-        panel("toggle")
-        panel("close")
-    d.check("Release after repeated toggles", "LocationPanel" not in d.state(name)["retained"])
+    for i in range(4):
+        opened = panel("toggle")
+        closed = panel("close")
+        d.check(f"Detach on close {i + 1}", opened["open"] and not closed["open"] and not closed["expanded"])
+        # AppKit can hold the sender until the click's autorelease pool drains.
+        start = time.monotonic()
+        retained = d.state(name, lambda s: "LocationPanel" not in s["retained"], timeout=.25)["retained"]
+        d.check("Release after repeated toggles", "LocationPanel" not in retained,
+                retained=retained, elapsedMs=round(1000 * (time.monotonic() - start), 1))
 
-    long = "北岸图书馆 空间改造 & 维护计划 #1（" + "逐层核对与预算说明" * 5 + "）.MARKDOWN"
-    sub = folder / "一楼 览阅区 #1" / ("阅览室与档案室（修订）" * 6) / "资料 100% & 附件"
+    long = "北岸图书馆夜读计划（修订稿）— 一楼阅览区的照明、通风与无障碍设施改造方案 #1.MARKDOWN"
+    sub = (folder / "读者服务部" / "夜间开放试点（秋季）" / "一楼阅览区 #1" / "空间规划与维护预算"
+           / "设计评审" / "第三轮反馈" / "竣工资料 100% & 附件")
     sub.mkdir(parents=True)
     shutil.copy(folder / plan, sub / long)
     name = long
@@ -152,3 +158,122 @@ def exercise(d):
     key("esc")
     restored = d.state(name)
     d.check("PDF find restored", restored["focused"] and restored["count"] == "1 / 1" and restored["page"] == 42)
+
+    def hand(action="state", document=None):
+        return d.send("handoff", document or name, action)
+
+    def updated(document, expected):
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            state = hand(document=document)
+            if state["icon"] == state["preferred"] == expected:
+                return state
+            time.sleep(.04)
+        raise AssertionError((document, expected, state))
+
+    def menu(action, label=None):
+        state = hand(action)
+        d.check("Native menu " + action, state.get("tracking") and state["menu"][0] == "用其他应用打开"
+                and state["ids"] and state["icons"] and state["excludesSelf"] and not state["sheet"]
+                and not state.get("timedOut") and not state["expanded"])
+        if label:
+            images = list(d.tmp.glob("check-*.png"))
+            d.check("Captured menu " + label, len(images) == 1)
+            if images:
+                images[0].rename(d.output / f"{label}-{send('toolbar')['width']}-1.png")
+        return state
+
+    # The file menu remains reachable while finding, with both toolbar segments hidden.
+    pdf = menu("file cancel")
+    d.check("Cancel PDF during find", not pdf["preferred"] and not pdf["handoffs"]
+            and d.state(name)["focused"] and d.state(name)["page"] == 42)
+    key("esc")
+    picked = menu("more key")
+    d.check("PDF keyboard highlight", picked.get("highlighted") == picked["menu"][1], menu=picked)
+    pdf_id = pdf["ids"][0]
+    d.check("Narrow PDF, keyboard selection", updated(name, pdf_id)["color"] and d.state(name)["handoffs"] == 1)
+    menu("other cancel")
+    d.check("Cancel alternate application", hand()["handoffs"] == 1)
+    send("size", "760x540")
+    send("top")
+    shot("pdf-selected")
+    d.launch(long, folder=sub, foreground=True)
+    name = plan
+    send("activate")
+    send("size", "760x620")
+    send("top")
+    source.chmod(0o444)
+    original = source.read_bytes(), source.stat().st_mtime_ns
+    panel("toggle")
+    menu("arrow cancel")
+    d.check("Menu dismisses path", not panel()["open"])
+    send("top")
+    for theme, action, label in [("浅色", "main shot", "applications-light"), ("深色", "arrow shot", "applications-dark")]:
+        send("theme", theme)
+        time.sleep(.3)
+        choices = menu(action, label)
+        d.check("Unassigned " + theme, not choices["preferred"] and not choices["icon"] and not choices["checked"]
+                and choices["handoffs"] == 1 and not panel()["open"])
+    first, second = choices["ids"][:2]
+    selected = menu("main key")
+    d.check("Commit only on completion", selected["handoffs"] == 2 and not selected["preferred"]
+            and selected.get("highlighted") == choices["menu"][1], menu=selected)
+    chosen = updated(plan, first)
+    d.check("Toolbar label and real icon", chosen["color"] and chosen["button"] == chosen["label"]
+            == "用 " + choices["menu"][1] + " 打开")
+    d.check("Single keyboard action", not panel()["open"])
+    d.check("MD, MARKDOWN and PDF", updated(long, first)["color"] and hand(document=PDF)["icon"] == pdf_id)
+    direct = hand("main")
+    d.check("Direct handoff once", direct["handoffs"] == 3 and "menu" not in direct
+            and d.state(name)["handedTarget"] == "original")
+    checked = menu("arrow cancel")
+    d.check("Checkmark and Esc", checked["checked"] == [0] and checked["handoffs"] == 3 and checked["preferred"] == first)
+    menu("arrow second")
+    d.check("Replace across windows", updated(plan, second)["color"] and updated(long, second)["color"]
+            and updated(PDF, pdf_id)["color"] and hand()["handoffs"] == 4)
+    shot("application-selected")
+    menu("arrow shot", "application-checked")
+    menu("arrow fail")
+    assert d.state(name, lambda s: s["sheet"])["sheet"]
+    failure = send("dismiss")
+    d.check("Failure preserves valid choice", "无法使用" in " ".join(failure["labels"])
+            and hand()["preferred"] == second and hand()["handoffs"] == 5)
+    held = menu("arrow hold")
+    menu("arrow second")
+    late = hand("release")
+    d.check("Later selection wins", held["held"] and not late["held"] and updated(plan, second)["color"]
+            and late["handoffs"] == 7)
+    send("link", "最安静的地方")
+    assert d.state(name, lambda s: s["sheet"])["sheet"]
+    web = send("confirm")
+    website = d.state(name, lambda s: s["handoffs"] == 8)
+    d.check("Confirmed website cannot change apps", "example.invalid" in " ".join(web["labels"])
+            and website["handedTarget"].startswith("https://example.invalid") and hand()["preferred"] == second
+            and hand(document=PDF)["preferred"] == pdf_id)
+    d.check("Read-only handoff", original == (source.read_bytes(), source.stat().st_mtime_ns))
+    d.stop()
+    d.launch(name, True, folder=folder, foreground=True)
+    d.launch(PDF, foreground=True)
+    d.check("Persist both on relaunch", updated(name, second)["color"] and updated(PDF, pdf_id)["color"])
+    send("activate")
+    menu("arrow hold")
+    key(",")
+    settings = send("settings")
+    d.check("Toolbar to Settings", settings["apps"][0] == choices["menu"][2])
+    send("settings", "pick md none")
+    hand("release")
+    key("esc")
+    clear = updated(name, "")
+    d.check("Clear beats pending success", not clear["color"] and clear["handoffs"] == 1
+            and clear["button"] == clear["label"] == "用其他应用打开" and updated(PDF, pdf_id)["color"])
+    empty = hand("main empty")
+    assert d.state(name, lambda s: s["sheet"])["sheet"]
+    message = " ".join(send("dismiss")["labels"])
+    d.check("No available applications", "未找到能打开此文件的其他应用" in message
+            and not empty["preferred"] and empty["handoffs"] == 1)
+    menu("arrow hold")
+    send("close")
+    released = hand("release", PDF)
+    d.check("Late completion after close", not released["held"] and released["preferred"] == pdf_id)
+    d.launch(name, folder=folder, foreground=True)
+    d.check("Closed window cannot commit", not hand()["preferred"])

@@ -177,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reader.window?.title = reader.url.lastPathComponent
         reader.bar.updateName(reader.url)
         reader.locationPanel?.update(reader.url)
+        reader.applicationMenu?.cancelTracking()
+        reader.refreshExternalButton()
         updateTitles(for: previous.lastPathComponent)
         updateTitles(for: reader.url.lastPathComponent)
     }

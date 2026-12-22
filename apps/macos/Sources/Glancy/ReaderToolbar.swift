@@ -103,8 +103,8 @@ final class ReaderToolbar: NSView {
     let nextHit: NSButton
     let filename: ToolbarButton
     let preferences: NSButton
-    let external: NSButton
-    let choose: NSButton
+    let external: ToolbarButton
+    let choose: ToolbarButton
     let more: NSButton
     let search: NSButton
     let done: NSButton
@@ -112,6 +112,8 @@ final class ReaderToolbar: NSView {
     private let lens = NSImageView()
     private let navigation = ReaderMaterial()
     private let handoff = ReaderMaterial()
+    private let neutralIcon: NSImage?
+    private(set) var externalID: String?
     private let actions = ReaderMaterial()
     private let pager = ReaderMaterial()
     private let finder = ReaderMaterial()
@@ -149,6 +151,7 @@ final class ReaderToolbar: NSView {
         nextHit = button("chevron.down", "下一个", #selector(reader.nextMatch), size: 13)
         filename = button(nil, reader.url.lastPathComponent, #selector(reader.showPath))
         external = button("arrow.up.forward.square", "用其他应用打开", #selector(reader.openExternally), size: 15)
+        neutralIcon = external.image
         choose = button("chevron.down", "另选应用", #selector(reader.chooseApplication), size: 11)
         preferences = button(nil, "阅读偏好", #selector(reader.showPreferences(_:)))
         search = button("magnifyingglass", "查找", #selector(reader.focusSearch))
@@ -158,6 +161,8 @@ final class ReaderToolbar: NSView {
         super.init(frame: .zero)
         filename.alignment = .center
         filename.expanded = false
+        choose.expanded = false
+        external.expanded = false
         updateName(reader.url)
         filename.cell?.lineBreakMode = .byTruncatingMiddle
         filename.cell?.usesSingleLineMode = true
@@ -234,6 +239,15 @@ final class ReaderToolbar: NSView {
     #if GLANCY_BENCH
     var solidGroups: Bool { subviews.compactMap { $0 as? ReaderMaterial }.allSatisfy(\.solid) }
     #endif
+
+    func showApplication(_ application: ExternalApplication?) {
+        externalID = application?.id
+        external.contentTintColor = application == nil ? .labelColor : nil
+        external.image = application?.icon(size: 18) ?? neutralIcon
+        let title = application.map { "用 \($0.name) 打开" } ?? "用其他应用打开"
+        external.toolTip = title
+        external.setAccessibilityLabel(title)
+    }
 
     func updateName(_ url: URL) {
         filename.title = url.lastPathComponent

@@ -90,76 +90,135 @@ extension ReaderWindow {
         WebLink.confirm(target, in: window) { [weak self, revision = session.revision] browser in
             guard let self, self.opener != nil, self.session.revision == revision else { return }
             guard let browser else { self.showMessage("未找到默认浏览器"); return }
-            self.handoff(target, to: browser)
-        }
-    }
-
-    static func externalApplication(_ application: URL) -> Bool {
-        guard application != Bundle.main.bundleURL, let bundle = Bundle(url: application),
-              let id = bundle.bundleIdentifier, let executable = bundle.executablePath else { return false }
-        return id != Bundle.main.bundleIdentifier && id != "org.glancy.reader" && id != "org.glancy.reader.bench"
-            && FileManager.default.isExecutableFile(atPath: executable)
-    }
-
-    @objc func openExternally() {
-        guard let id = ReadingPreferences.externalID(pdf: pdf != nil) else { return chooseApplication() }
-        if let app = NSWorkspace.shared.urlsForApplications(toOpen: url).first(where: {
-            Bundle(url: $0)?.bundleIdentifier == id && Self.externalApplication($0)
-        }) {
-            handoff(url, to: app)
-        } else {
-            presentApplications(unavailable: true)
-        }
-    }
-
-    @objc func chooseApplication() { presentApplications(unavailable: false) }
-
-    private func presentApplications(unavailable: Bool) {
-        guard let window, window.attachedSheet == nil else { return }
-        session.cancelLink()
-        let applications = NSWorkspace.shared.urlsForApplications(toOpen: url).filter(Self.externalApplication)
-        guard !applications.isEmpty else { showMessage("未找到能打开此文件的其他应用"); return }
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
-        for app in applications {
-            let item = NSMenuItem(title: FileManager.default.displayName(atPath: app.path), action: nil, keyEquivalent: "")
-            item.toolTip = app.path
-            picker.menu?.addItem(item)
-        }
-        let preferred = ReadingPreferences.externalID(pdf: pdf != nil)
-        picker.selectItem(at: applications.firstIndex { Bundle(url: $0)?.bundleIdentifier == preferred } ?? 0)
-        let alert = NSAlert()
-        alert.messageText = unavailable ? "指定的应用不可用，请另选应用" : "用其他应用打开"
-        alert.informativeText = url.lastPathComponent
-        alert.accessoryView = picker
-        alert.showsSuppressionButton = true
-        let format = pdf == nil ? "Markdown" : "PDF"
-        alert.suppressionButton?.title = "在 Glancy 中始终用此应用打开 \(format) 文件"
-        alert.suppressionButton?.state = preferred == nil ? .off : .on
-        alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "打开")
-        alert.beginSheetModal(for: window) { [weak self, remember = alert.suppressionButton] response in
-            guard response == .alertSecondButtonReturn, let self, self.opener != nil,
-                  applications.indices.contains(picker.indexOfSelectedItem) else { return }
-            let app = applications[picker.indexOfSelectedItem]
-            if remember?.state == .on, Self.externalApplication(app) {
-                ReadingPreferences.setExternalID(Bundle(url: app)?.bundleIdentifier, pdf: self.pdf != nil)
-                self.opener?.settings?.refreshApplications()
+            self.handoff(target, to: browser) { [weak self] success in
+                if !success { self?.handoffFailed() }
             }
-            self.handoff(self.url, to: app)
         }
     }
 
-    private func handoff(_ target: URL, to application: URL) {
-        guard Self.externalApplication(application) else { showMessage("无法使用所选应用打开"); return }
-        let failed = { [weak self] in self?.showMessage("无法使用所选应用打开，请重试或选择其他应用") }
+    // Do not enumerate handlers in layout, drawing or the synchronous first-frame path.
+    func refreshExternalButton() {
+        applicationLookup += 1
+        guard let id = ReadingPreferences.externalID(pdf: pdf != nil) else {
+            if bar.externalID != nil { bar.showApplication(nil) }
+            return
+        }
+        if bar.externalID != id { bar.showApplication(nil) }
+        DispatchQueue.global(qos: .utility).async { [weak self, file = url, lookup = applicationLookup] in
+            let match = NSWorkspace.shared.urlsForApplications(toOpen: file).lazy
+                .compactMap(ExternalApplication.init).first { $0.id == id }
+            DispatchQueue.main.async {
+                guard let self, self.opener != nil, self.applicationLookup == lookup, self.url == file else { return }
+                self.bar.showApplication(match)
+            }
+        }
+    }
+
+    @objc func openExternally() { openDocument(choose: false) }
+    @objc func chooseApplication(_ sender: Any?) { openDocument(choose: true, source: sender as? NSButton) }
+
+    private func openDocument(choose: Bool, source: NSButton? = nil) {
+        guard let window, window.attachedSheet == nil, opener != nil, applicationMenu == nil else { return }
+        dismissPanel(restore: true)
+        surface?.dismissOverlay()
+        session.cancelLink()
+        let choices = applications()
+        let id = ReadingPreferences.externalID(pdf: pdf != nil)
+        let preferred = choices.first { $0.id == id }
+        applicationLookup += 1
+        bar.showApplication(preferred)
+        if !choose, let preferred {
+            openOriginal(with: preferred)
+            return
+        }
+        guard !choices.isEmpty else { showMessage("未找到能打开此文件的其他应用"); return }
+
+        let menu = NSMenu(title: "用其他应用打开")
+        menu.autoenablesItems = false
+        menu.minimumWidth = 213
+        func heading(_ title: String) {
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
+        }
+        heading(menu.title)
+        if id != nil && preferred == nil { heading("指定的应用不可用，请另选应用") }
+        for choice in choices {
+            let item = menu.addItem(withTitle: choice.name, action: #selector(selectApplication(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = (url, choice)
+            item.image = choice.icon(size: 19)
+            item.state = choice.id == id ? .on : .off
+        }
+        applicationMenu = menu
+        bar.choose.expanded = choose
+        bar.external.expanded = !choose
+        defer {
+            applicationMenu = nil
+            bar.choose.expanded = false
+            bar.external.expanded = false
+        }
+        #if GLANCY_BENCH
+        Probe.shared?.track(menu, in: window)
+        #endif
+        if let source, !source.isDescendant(of: bar) {
+            popUp(menu, from: source)
+        } else {
+            let anchor = bar.choose.isHiddenOrHasHiddenAncestor ? bar.more : bar.choose
+            let frame = anchor.convert(anchor.bounds, to: bar)
+            let center = anchor.isHiddenOrHasHiddenAncestor ? bar.bounds.midX : frame.midX
+            let x = max(12, min(bar.bounds.width - menu.size.width - 12, center - menu.size.width / 2))
+            let y = anchor.isHiddenOrHasHiddenAncestor ? bar.bounds.maxY : frame.maxY + 11
+            menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: bar)
+        }
+    }
+
+    private func applications() -> [ExternalApplication] {
+        #if GLANCY_BENCH
+        if Probe.shared?.noHandlers == true { return [] }
+        #endif
+        return ExternalApplication.choices(NSWorkspace.shared.urlsForApplications(toOpen: url))
+    }
+
+    @objc private func selectApplication(_ sender: NSMenuItem) {
+        guard opener != nil, let (file, choice) = sender.representedObject as? (URL, ExternalApplication),
+              url == file else { return }
+        // The file or the installed app may have changed during menu tracking.
+        guard let current = applications().first(where: { $0.id == choice.id }) else {
+            refreshExternalButton()
+            showMessage("所选应用已不可用，请另选应用")
+            return
+        }
+        openOriginal(with: current)
+    }
+
+    private func openOriginal(with application: ExternalApplication) {
+        let format = pdf != nil
+        let token = ReadingPreferences.beginChoice(pdf: format)
+        handoff(url, to: application.url) { [weak self, file = url] success in
+            guard let self, let opener = self.opener, self.url == file,
+                  ReadingPreferences.isCurrent(token, pdf: format) else { return }
+            guard success else { self.handoffFailed(); return }
+            if ReadingPreferences.externalID(pdf: format) != application.id {
+                opener.setExternalApplication(application.id, pdf: format)
+                opener.settings?.refreshApplications()
+            }
+        }
+    }
+
+    private func handoffFailed() {
+        guard window?.attachedSheet == nil else { return }
+        showMessage("无法使用所选应用打开，请重试或选择其他应用")
+    }
+
+    private func handoff(_ target: URL, to application: URL, completion: @escaping (Bool) -> Void) {
+        guard ExternalApplication(application) != nil else { completion(false); return }
         #if GLANCY_BENCH
         if let probe = Probe.shared {
-            if probe.interceptHandoff(target, original: url) { failed() }
+            probe.simulateHandoff(target, original: url, completion: completion)
             return
         }
         #endif
         NSWorkspace.shared.open([target], withApplicationAt: application, configuration: .init()) { app, error in
-            if error != nil || app == nil { DispatchQueue.main.async { failed() } }
+            DispatchQueue.main.async { completion(error == nil && app != nil) }
         }
     }
 }

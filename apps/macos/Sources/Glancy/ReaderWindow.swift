@@ -112,11 +112,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     private(set) lazy var bar = ReaderToolbar(self)
     var preferencesPanel: ReadingPanel?
     var locationPanel: LocationPanel?
+    weak var applicationMenu: NSMenu?
+    var applicationLookup = 0
     var activePanel: ReaderPanel? { preferencesPanel ?? locationPanel }
-    func dismissPanel(restore: Bool) {
-        dismissLocation(restore: restore)
-        dismissPreferences(restore: restore)
-    }
     var field: NSTextField { bar.field }
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
@@ -241,6 +239,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         surface?.layoutSubtreeIfNeeded()
     }
 
+    func dismissPanel(restore: Bool) {
+        dismissLocation(restore: restore)
+        dismissPreferences(restore: restore)
+    }
+
     private func setSearching(_ visible: Bool) {
         guard bar.searching != visible else { return }
         bar.searching = visible
@@ -269,6 +272,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()
         session.monitor?.recheck()
+        refreshExternalButton()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -449,6 +453,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         if !presented {
             presented = true
             opener?.present(self)
+            if window?.isKeyWindow != true { refreshExternalButton() }
         }
         if previous != announcement { announce(announcement) }
         if state != .loading, let pendingHeading { navigateToHeading(pendingHeading, pending: true) }
@@ -468,6 +473,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowWillClose(_ notification: Notification) {
+        applicationMenu?.cancelTracking()
         preferencesPanel?.controls.cancelEditing()
         dismissPanel(restore: false)
         if let pdf {

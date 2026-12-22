@@ -141,14 +141,23 @@ def exercise(d):
     ui("missing")
     d.check("Missing preferred app remains removable", ui()["apps"][0] == "指定的应用不可用")
     keys("esc")
-    ui("external")
-    assert d.state(name, lambda s: s["sheet"])["sheet"]
-    labels = send("dismiss")["labels"]
-    d.check("Missing app offers another choice", "指定的应用不可用，请另选应用" in labels and d.state(name)["handoffs"] == 0)
+    menu = send("handoff", "main cancel")
+    d.check("Missing app offers another choice", "指定的应用不可用，请另选应用" in menu["menu"]
+            and menu["ids"] and not menu["icon"] and not menu.get("timedOut") and not menu["sheet"]
+            and menu["preferred"] == "org.glancy.bench.absent" and d.state(name)["handoffs"] == 0)
     ui("menu")
-    ui("pick md first")
+    selected = ui("pick md first")["apps"][0]
+    end = time.monotonic() + 3
+    while True:
+        toolbar = send("handoff", "state")
+        if toolbar["icon"] or time.monotonic() >= end:
+            break
+        time.sleep(.04)
+    d.check("Settings change updates the inactive reader without opening a file",
+            toolbar["icon"] == toolbar["preferred"] and toolbar["color"] and not toolbar["handoffs"]
+            and toolbar["button"] == toolbar["label"] == "用 " + selected + " 打开" and ui()["key"])
     keys("esc")
-    ui("external")
+    send("handoff", "main")
     d.check("Toolbar dispatches original once", d.state(name)["handoffs"] == 1 and d.state(name)["handedTarget"] == "original")
     keys(",")
     ui("关于")

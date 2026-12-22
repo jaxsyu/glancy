@@ -144,7 +144,19 @@ enum ReadingPreferences {
         UserDefaults.standard.string(forKey: key(pdf ? "pdfApp" : "markdownApp"))
     }
 
+    // A newer handoff or an explicit Settings change supersedes pending callbacks of this format.
+    private static var pendingChoice: [Bool: UUID] = [:]
+
+    static func beginChoice(pdf: Bool) -> UUID {
+        let token = UUID()
+        pendingChoice[pdf] = token
+        return token
+    }
+
+    static func isCurrent(_ token: UUID, pdf: Bool) -> Bool { pendingChoice[pdf] == token }
+
     static func setExternalID(_ id: String?, pdf: Bool) {
+        pendingChoice[pdf] = nil
         UserDefaults.standard.set(id, forKey: key(pdf ? "pdfApp" : "markdownApp"))
     }
 

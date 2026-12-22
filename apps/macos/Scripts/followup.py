@@ -1107,19 +1107,19 @@ def links(d):
     dismiss(True)
     confirmed = d.state(md, lambda s: s["handoffs"] == 1)
     d.check("confirm exact web URL", confirmed["handoffs"] == 1 and confirmed["handedTarget"] == website, state=confirmed)
-    chooser = d.send("handoff", md)
-    message = dismiss()
-    cancelled = d.state(md, lambda s: not s["sheet"])
-    d.check("exclude self and cancel", chooser["excludesSelf"] and md in message and cancelled["handoffs"] == 1)
-    d.send("handoff", md, "fail")
-    dismiss(True)
+    chooser = d.send("handoff", md, "arrow cancel")
+    cancelled = d.state(md)
+    d.check("exclude self and cancel", chooser["excludesSelf"] and md == chooser["original"] and chooser["ids"]
+            and chooser["tracking"] and not chooser.get("timedOut") and not chooser["preferred"]
+            and not cancelled["sheet"] and cancelled["handoffs"] == 1, menu=chooser)
+    d.send("handoff", md, "arrow fail")
     assert d.state(md, lambda s: s["handoffs"] == 2)["handoffs"] == 2
     message = dismiss()
     preserved = d.state(md, lambda s: not s["sheet"])
     d.check("launch failure preserves source", "无法使用" in message and preserved["top"] == "成本估算"
             and preserved["hits"] == 1 and preserved["handedTarget"] == "original", state=preserved)
-    d.send("handoff", md)
-    dismiss(True)
+    d.check("No failed preference", not d.send("handoff", md, "state")["preferred"])
+    d.send("handoff", md, "arrow select")
     sent = d.state(md, lambda s: s["handoffs"] == 3 and not s["retained"])
     d.check("handoff original and release linked windows", sent["handoffs"] == 3 and sent["handedTarget"] == "original"
             and sent["windows"] == 1 and not sent["retained"], state=sent)
@@ -1917,10 +1917,10 @@ def pdf_text(d):
                 and not state["version"] and state["action"] == "重试" and not state["handoffs"], state=state)
         d.check("PDF no pager " + file, not state["controls"]["visible"] and not state["controls"]["total"])
         if file == "locked.pdf":
-            d.send("handoff", file)
-            assert d.state(file, lambda s: s["sheet"])["sheet"]
-            sheet = d.send("dismiss", file)
-            d.check("PDF cancel external open", file in sheet["labels"] and not d.state(file)["handoffs"], sheet=sheet)
+            menu = d.send("handoff", file, "error cancel")
+            d.check("PDF cancel external open", menu["original"] == file and menu["ids"] and menu["tracking"]
+                    and not menu.get("timedOut") and not menu["sheet"] and not menu["preferred"]
+                    and not d.state(file)["handoffs"], menu=menu)
         if file == "damaged.pdf":
             d.send("notice", file)
             d.check("PDF retry damaged", reason in d.wait("error")["reason"])
@@ -1989,7 +1989,10 @@ if __name__ == "__main__":
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, workspace(output, memory_key=args.group in ("attachments", "workflow", "keyboard", "panel", "feedback")) as tmp:
+    isolated = args.group in ("attachments", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
+    with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
+        if args.group == "settings":  # Share a disposable test key across process restarts.
+            (tmp / "memory-key").write_bytes(os.urandom(32))
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
@@ -2002,6 +2005,9 @@ if __name__ == "__main__":
             raise
         finally:
             driver.stop()
+            if args.group == "links":
+                subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.markdownApp"],
+                               capture_output=True)
             for pattern in ("*.png", "*.log"):
                 for path in driver.tmp.glob(pattern):
                     shutil.copy(path, output)

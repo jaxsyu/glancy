@@ -58,7 +58,9 @@ final class Probe {
     var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
-        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("memory-key").path) {
+        let memory = dir.appendingPathComponent("memory-key")
+        if FileManager.default.fileExists(atPath: memory.path) {
+            if let data = try? Data(contentsOf: memory), data.count == 32 { return SymmetricKey(data: data) }
             return SymmetricKey(size: .bits256)
         }
         return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
@@ -74,12 +76,96 @@ final class Probe {
     private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
     private var handedTarget = ""
+    private var menuAction = ""
+    var noHandlers: Bool { menuAction == "empty" }
+    private var menuResult: [String: Any] = [:]
+    private var deferredHandoff: (() -> Void)?
     private var simulateFailure = false
     func interceptHandoff(_ target: URL, original: URL) -> Bool {
         handoffs += 1
         handedTarget = target == original ? "original" : target.absoluteString
         return simulateFailure
     }
+    func simulateHandoff(_ target: URL, original: URL, completion: @escaping (Bool) -> Void) {
+        let failed = interceptHandoff(target, original: original)
+        if menuAction == "hold" { deferredHandoff = { completion(!failed) } }
+        else { DispatchQueue.main.async { completion(!failed) } }
+    }
+
+    // Run inside AppKit's menu tracking loop. A timeout never counts as a user cancellation.
+    func track(_ menu: NSMenu, in window: NSWindow) {
+        let entries = menu.items.filter(\.isEnabled)
+        let applications = entries.compactMap { ($0.representedObject as? (URL, ExternalApplication))?.1 }
+        let ids = applications.map(\.id)
+        let reader = window.windowController as? ReaderWindow
+        let own = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Glancy.app")
+        menuResult = ["menu": menu.items.map(\.title), "ids": ids,
+                      "checked": entries.indices.filter { entries[$0].state == .on },
+                      "tracking": reader?.bar.choose.isAccessibilityExpanded() == true || reader?.bar.external.isAccessibilityExpanded() == true,
+                      "icons": entries.allSatisfy { $0.image?.isTemplate == false && $0.image?.size.width == 19 },
+                      "excludesSelf": ExternalApplication(Bundle.main.bundleURL) == nil && ExternalApplication(own) == nil
+                          && ids.count == entries.count && Set(ids).count == ids.count
+                          && !ids.contains("org.glancy.reader") && !ids.contains("org.glancy.reader.bench")]
+        func schedule(_ delay: TimeInterval, _ block: @escaping (NSMenu) -> Void) {
+            let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 0, repeats: false) { [weak menu, weak reader] _ in
+                guard let menu, reader?.applicationMenu === menu else { return }
+                block(menu)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        func post(_ code: UInt16, _ chars: String) {
+            if let event = NSEvent.keyEvent(with: .keyDown, location: window.mouseLocationOutsideOfEventStream,
+                modifierFlags: code == 125 ? [.function, .numericPad] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                isARepeat: false, keyCode: code) {
+                NSApp.postEvent(event, atStart: true)
+            }
+        }
+        if menuAction == "key" {
+            // AppKit can consume the first arrow while switching from pointer tracking.
+            for delay in [0.32, 0.45, 0.6] {
+                schedule(delay) { [weak self] menu in
+                    guard self?.menuResult["highlighted"] == nil else { return }
+                    if let item = menu.highlightedItem, item.isEnabled {
+                        self?.menuResult["highlighted"] = item.title
+                        post(36, "\r")
+                    } else {
+                        post(125, "\u{f701}")
+                    }
+                }
+            }
+        }
+        let existing = Set(NSWindow.windowNumbers(options: []) ?? [])
+        schedule(0.25) { [weak self, weak window] menu in
+            guard let self, let window else { return }
+            if self.menuAction == "shot" { self.captureMenu(in: window, excluding: existing) }
+            if self.menuAction == "key" { post(125, "\u{f701}"); return }
+            if self.menuAction == "cancel" { post(53, "\u{1b}"); return }
+            if ["select", "fail", "hold", "second"].contains(self.menuAction) {
+                let index = self.menuAction == "second" ? 1 : 0
+                if entries.indices.contains(index) { menu.performActionForItem(at: menu.index(of: entries[index])) }
+            }
+            menu.cancelTracking()
+        }
+        schedule(2) { [weak self] menu in
+            self?.menuResult["timedOut"] = true
+            menu.cancelTracking()
+        }
+    }
+
+    private func captureMenu(in window: NSWindow, excluding existing: Set<NSNumber>) {
+        // Only the test process's new popup and the current document are eligible.
+        let added = (NSWindow.windowNumbers(options: []) ?? []).filter {
+            !existing.contains($0) && $0.intValue != window.windowNumber
+        }
+        guard let ids = CFArrayCreateMutable(nil, 0, nil) else { return }
+        for number in added { CFArrayAppendValue(ids, UnsafeRawPointer(bitPattern: number.intValue)) }
+        CFArrayAppendValue(ids, UnsafeRawPointer(bitPattern: window.windowNumber))
+        guard !added.isEmpty, let image = CGImage(windowListFromArrayScreenBounds: .null, windowArray: ids,
+            imageOption: [.boundsIgnoreFraming, .bestResolution]) else { return }
+        save(image, name: "check-\(seq)")
+    }
+
     private var heldResult: (() -> Void)?
     let imageRead = ImageReadGate()
 
@@ -520,9 +606,45 @@ final class Probe {
                 }
             }
         case "handoff":
-            simulateFailure = arg == "fail"
-            result["excludesSelf"] = !ReaderWindow.externalApplication(Bundle.main.bundleURL)
-            r.chooseApplication()
+            let words = arg.components(separatedBy: " ")
+            menuAction = words.last ?? ""
+            menuResult = [:]
+            simulateFailure = menuAction == "fail"
+            switch words.first {
+            case "main": r.bar.external.performClick(nil)
+            case "arrow": r.bar.choose.performClick(nil)
+            case "file":
+                if let menu = NSApp.mainMenu?.item(withTitle: "文件")?.submenu,
+                   let item = menu.item(withTitle: "用其他应用打开…") {
+                    menu.update()
+                    if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
+                }
+            case "more", "other":
+                let menu = r.moreMenu()
+                if let item = menu.item(withTitle: words.first == "more" ? "用其他应用打开…" : "另选应用…") {
+                    menu.performActionForItem(at: menu.index(of: item))
+                }
+            case "error":
+                r.surface?.opening?.buttons.first { $0.action == #selector(r.chooseApplication) }?.performClick(nil)
+            case "release":
+                deferredHandoff?()
+                deferredHandoff = nil
+            case "state": break
+            default: r.chooseApplication(nil)
+            }
+            simulateFailure = false
+            menuAction = ""
+            result = menuResult
+            result["original"] = r.url.lastPathComponent
+            result["handoffs"] = handoffs
+            result["held"] = deferredHandoff != nil
+            result["button"] = r.bar.external.toolTip
+            result["label"] = r.bar.external.accessibilityLabel()
+            result["color"] = r.bar.external.image?.isTemplate == false && r.bar.external.contentTintColor == nil
+            result["preferred"] = ReadingPreferences.externalID(pdf: pdf != nil) ?? ""
+            result["icon"] = r.bar.externalID ?? ""
+            result["expanded"] = r.bar.choose.isAccessibilityExpanded() || r.bar.external.isAccessibilityExpanded()
+            result["sheet"] = r.window?.attachedSheet != nil
         case "dismiss", "confirm":
             if let window = r.window, let sheet = window.attachedSheet ?? app.rejectedWindow {
                 func labels(_ view: NSView) -> [String] {
@@ -676,7 +798,6 @@ final class Probe {
                let item = menu.item(withTitle: "设置…") {
                 menu.performActionForItem(at: menu.index(of: item))
             }
-            if arg == "external" { r.openExternally() }
             if let settings = app.settings {
                 closedObjects.add(settings)
                 result = settings.inspect(arg)

@@ -326,7 +326,8 @@ extension SettingsController {
     func refreshApplications() {
         for picker in pickers {
             let pdf = picker.tag == 1
-            let types: [UTType] = pdf ? [.pdf] : [UTType(filenameExtension: "md"), UTType("public.markdown"),
+            let types: [UTType] = pdf ? [.pdf] : [UTType(filenameExtension: "md"), UTType(filenameExtension: "markdown"),
+                                                UTType("public.markdown"),
                                                 UTType("net.daringfireball.markdown")].compactMap { $0 }
             let workspace = NSWorkspace.shared
             let urls = Set(types.flatMap { workspace.urlsForApplications(toOpen: $0) })
@@ -334,19 +335,15 @@ extension SettingsController {
             picker.autoenablesItems = false
             picker.removeAllItems()
             picker.addItem(withTitle: "未指定")
-            var seen = Set<String>()
-            for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                guard ReaderWindow.externalApplication(url), let id = Bundle(url: url)?.bundleIdentifier,
-                      seen.insert(id).inserted else { continue }
-                let item = NSMenuItem(title: FileManager.default.displayName(atPath: url.path), action: nil, keyEquivalent: "")
-                item.representedObject = url
-                let icon = workspace.icon(forFile: url.path)
-                icon.size = NSSize(width: 16, height: 16)
-                item.image = icon
+            let choices = ExternalApplication.choices(urls.sorted { $0.lastPathComponent < $1.lastPathComponent })
+            for application in choices {
+                let item = NSMenuItem(title: application.name, action: nil, keyEquivalent: "")
+                item.representedObject = application.url
+                item.image = application.icon(size: 16)
                 picker.menu?.addItem(item)
-                if preferred == id { picker.select(item) }
+                if preferred == application.id { picker.select(item) }
             }
-            if let preferred, !seen.contains(preferred) {
+            if let preferred, !choices.contains(where: { $0.id == preferred }) {
                 picker.addItem(withTitle: "指定的应用不可用")
                 picker.selectItem(at: picker.numberOfItems - 1)
                 picker.lastItem?.isEnabled = false
@@ -357,11 +354,11 @@ extension SettingsController {
     @objc private func selectApplication(_ picker: NSPopUpButton) {
         var id: String?
         if picker.indexOfSelectedItem != 0 {
-            guard let url = picker.selectedItem?.representedObject as? URL, ReaderWindow.externalApplication(url),
-                  let identifier = Bundle(url: url)?.bundleIdentifier else { refreshApplications(); return }
-            id = identifier
+            guard let url = picker.selectedItem?.representedObject as? URL,
+                  let choice = ExternalApplication(url) else { refreshApplications(); return }
+            id = choice.id
         }
-        ReadingPreferences.setExternalID(id, pdf: picker.tag == 1)
+        app.setExternalApplication(id, pdf: picker.tag == 1)
     }
 }
 
@@ -509,7 +506,7 @@ extension SettingsController {
         guard let target = URL(string: sender.tag == 0 ? project : project + "/issues") else { return }
         WebLink.confirm(target, in: window) { [weak self] browser in
             guard let self, self.window?.isVisible == true else { return }
-            guard let browser, ReaderWindow.externalApplication(browser) else { self.browserFailed(); return }
+            guard let browser, ExternalApplication(browser) != nil else { self.browserFailed(); return }
             #if GLANCY_BENCH
             if let probe = Probe.shared {
                 if probe.interceptHandoff(target, original: Bundle.main.bundleURL) { self.browserFailed() }
@@ -569,7 +566,7 @@ extension SettingsController {
         } else if action == "sidebar" {
             order.first { $0 is NSSwitch }?.performClick(nil)
         } else if action == "missing" {
-            ReadingPreferences.setExternalID("org.glancy.bench.absent", pdf: false)
+            app.setExternalApplication("org.glancy.bench.absent", pdf: false)
             refreshApplications()
         } else if action.hasPrefix("pick") {
             let parts = action.split(separator: " ")
@@ -593,7 +590,7 @@ extension SettingsController {
             "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,
             "ready": app.clearMemory.isEnabled, "sheet": window.attachedSheet != nil,
             "update": updateStatus?.stringValue ?? "", "apps": pickers.map { $0.titleOfSelectedItem ?? "" },
-            "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy(ReaderWindow.externalApplication)]
+            "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy { ExternalApplication($0) != nil }]
         if let reading { result["controls"] = reading.inspect(action) }
         if let sheet = window.attachedSheet {
             func labels(_ node: NSView) -> [String] {

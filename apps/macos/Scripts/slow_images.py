@@ -70,7 +70,7 @@ def slow_images(d):
             and ready["topBlock"] == 0 and ready["contrast"] >= 22 and ready["scrollable"]
             and held["reads"] == 1 and first["version"] == 1 and first["pendingImages"] == 3
             and not any(first["picture"]) and not first["warning"] and not first["sheet"]
-            and all(w in r for w, r in zip(["缺失", "远程", "未授权"], first["imageReasons"][3:])),
+            and all(w in r for w, r in zip(["缺失", "远程", "缺失"], first["imageReasons"][3:])),
             ready=ready, ms=(ready["observed"] - sent) / 1e6, state=first, gate=held)
     (d.tmp / "target").unlink()
     d.send("snapshot")

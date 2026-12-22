@@ -1,31 +1,45 @@
 import Foundation
 
-/// Syntax only. The platform reader checks the resolved target before opening it.
-public enum ImageSource: Equatable {
-    case local(String), remote, invalid, unsupported
+/// Syntax only. Never decode a signed URL as a file name.
+public enum ImageSource: Hashable {
+    case local(String), remote(String), invalid
 
     public init(_ source: String) {
-        guard let path = source.removingPercentEncoding, !path.isEmpty else { self = .invalid; return }
+        guard !source.isEmpty, source.utf8.count <= 8192,
+              source.rangeOfCharacter(from: .controlCharacters) == nil,
+              !source.unicodeScalars.contains("\\") else { self = .invalid; return }
+        let prefix = source.prefix(10).lowercased()
+        if prefix.hasPrefix("//") || prefix.hasPrefix("https://") || prefix.hasPrefix("http://") {
+            let suffix = source.dropFirst(prefix.hasPrefix("//") ? 0 : (prefix.hasPrefix("https:") ? 6 : 5))
+            self = .remote("https:" + suffix)
+            return
+        }
+        var local = source
+        if prefix.hasPrefix("file://") {
+            guard let url = URLComponents(string: source), url.user == nil, url.password == nil,
+                  url.port == nil, url.query == nil, url.fragment == nil,
+                  ["", "localhost"].contains(url.host?.lowercased() ?? ""),
+                  url.percentEncodedPath.hasPrefix("/") else { self = .invalid; return }
+            local = url.percentEncodedPath
+        }
+        guard let path = local.removingPercentEncoding, !path.isEmpty else { self = .invalid; return }
         let scalars = path.unicodeScalars
-        guard !scalars.contains("\0"), !scalars.contains("\\") else { self = .invalid; return }
-        if scalars.starts(with: "//".unicodeScalars) {
-            self = .remote
-            return
-        }
-        if let colon = scalars.firstIndex(of: ":") {
-            let scheme = String(scalars[..<colon]).lowercased()
-            self = ["http", "https", "ftp"].contains(scheme) ? .remote : .invalid
-            return
-        }
-        guard scalars.first != "/", scalars.last != "/" else {
-            self = .invalid
-            return
-        }
-        guard ["png", "jpg", "jpeg", "webp"].contains((path as NSString).pathExtension.lowercased()) else {
-            self = .unsupported
-            return
-        }
+        guard !scalars.contains("\0"), !scalars.contains("\\"), !scalars.contains(":"),
+              !scalars.starts(with: "//".unicodeScalars), scalars.last != "/",
+              scalars.first != "/" || local.unicodeScalars.first == "/" else { self = .invalid; return }
         self = .local(path)
+    }
+}
+
+public struct ImageOptions {
+    public let width: Int?
+    public let height: Int?
+    public let title: String?
+
+    public init(width: Int? = nil, height: Int? = nil, title: String? = nil) {
+        self.width = width
+        self.height = height
+        self.title = title
     }
 }
 
@@ -33,6 +47,33 @@ public enum ImageSource: Equatable {
 struct HTMLImage {
     let source: ImageSource
     let alt: String
+    let options: ImageOptions
+
+    private static func unescape(_ value: String) -> String {
+        guard value.contains("&") else { return value }
+        let named = ["amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": "\u{a0}"]
+        var remaining = value[...], output = ""
+        while let amp = remaining.firstIndex(of: "&") {
+            output += remaining[..<amp]
+            remaining = remaining[remaining.index(after: amp)...]
+            if let end = remaining.prefix(12).firstIndex(of: ";") {
+                let key = String(remaining[..<end])
+                var replacement = named[key]
+                if key.hasPrefix("#") {
+                    let hex = key.lowercased().hasPrefix("#x")
+                    if let code = UInt32(key.dropFirst(hex ? 2 : 1), radix: hex ? 16 : 10),
+                       let scalar = UnicodeScalar(code) { replacement = String(scalar) }
+                }
+                if let replacement {
+                    output += replacement
+                    remaining = remaining[remaining.index(after: end)...]
+                    continue
+                }
+            }
+            output += "&"
+        }
+        return output + remaining
+    }
 
     init?(_ html: String) {
         let scanner = Scanner(string: html.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -42,7 +83,7 @@ struct HTMLImage {
         var values: [String: String] = [:]
         while scanner.scanCharacters(from: space) != nil {
             guard let key = scanner.scanCharacters(from: .letters)?.lowercased() else { break }
-            guard (key == "src" || key == "alt"), values[key] == nil else { return nil }
+            guard ["src", "alt", "title", "width", "height"].contains(key), values[key] == nil else { return nil }
             _ = scanner.scanCharacters(from: space)
             guard scanner.scanString("=") != nil else { return nil }
             _ = scanner.scanCharacters(from: space)
@@ -55,10 +96,20 @@ struct HTMLImage {
                 values[key] = value
             }
         }
-        guard (scanner.scanString("/>") ?? scanner.scanString(">")) != nil, scanner.isAtEnd,
-              let path = values["src"], path.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        guard (scanner.scanString("/>") ?? scanner.scanString(">")) != nil, scanner.isAtEnd else { return nil }
+        values = values.mapValues(Self.unescape)
+        guard let path = values["src"] else { return nil }
         source = ImageSource(path)
         guard source != .invalid else { return nil }
         alt = values["alt"] ?? ""
+        var dimensions: [String: Int] = [:]
+        for key in ["width", "height"] {
+            guard let raw = values[key] else { continue }
+            let number = raw.trimmingCharacters(in: .whitespaces)
+            guard number.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let size = Int(number), (1...16384).contains(size) else { return nil }
+            dimensions[key] = size
+        }
+        options = ImageOptions(width: dimensions["width"], height: dimensions["height"], title: values["title"])
     }
 }

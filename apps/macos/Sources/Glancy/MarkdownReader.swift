@@ -526,7 +526,7 @@ final class MarkdownReader {
             for (offset, group) in Dictionary(grouping: targets, by: \.offset) {
                 let range = NSRange(location: offset, length: 1)
                 if let old = inlineImages[offset] {
-                    let item = Illustration(result, alt: old.alt, access: access)
+                    let item = Illustration(result, alt: old.alt, options: old.options, access: access)
                     inlineImages[offset] = item
                     storage.addAttributes([.attachment: item.attachment, .toolTip: item.label], range: range)
                 } else if let table = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {

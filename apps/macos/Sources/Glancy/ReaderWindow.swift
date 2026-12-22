@@ -519,7 +519,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         session.chooseImage { complete in
             let panel = NSOpenPanel()
             panel.message = "选择文中引用的原图，仅在当前阅读窗口中授权。"
-            panel.allowedContentTypes = [.png, .jpeg, .webP]
+            panel.allowedContentTypes = [.png, .jpeg, .webP, .gif]
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             panel.resolvesAliases = false

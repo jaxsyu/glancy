@@ -13,6 +13,7 @@ enum ImageFailure: String, Error {
     case loop = "图片链接循环或层级过深"
     case unsupported = "不支持的图片格式"
     case unreadable = "无法读取图片"
+    case limit = "图片超出安全加载限制"
     case decode = "图片解码失败"
     case mismatch = "所选文件与文中图片路径不符"
 
@@ -59,6 +60,7 @@ struct ImageGrant {
         #if GLANCY_BENCH
         Probe.shared?.imageRead.beforeRead(path)
         #endif
+        guard info.st_size <= ImageDecoder.maxBytes else { throw ImageFailure.limit }
         // The provider owns the handle until ImageIO releases its last reference.
         // ImageIO can fetch only the ranges it needs. Do not allocate the
         // full size of an arbitrary file just because its name ends in .png.
@@ -75,27 +77,41 @@ struct ImageGrant {
             context.release()
             throw ImageFailure.unreadable
         }
+        return (info, try ImageDecoder.decode(provider))
+    }
+}
+
+enum ImageDecoder {
+    static let maxBytes = 20 * 1024 * 1024
+
+    static func decode(_ provider: CGDataProvider, width: Int = ReadingPreferences.Layout.widths.upperBound) throws -> NSImage {
         guard let input = CGImageSourceCreateWithDataProvider(provider, nil),
               let type = CGImageSourceGetType(input) else { throw ImageFailure.decode }
-        guard [UTType.png, .jpeg, .webP].contains(where: { $0.identifier == type as String }) else {
+        guard [UTType.png, .jpeg, .webP, .gif].contains(where: { $0.identifier == type as String }) else {
             throw ImageFailure.unsupported
+        }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil) as? [CFString: Any],
+              let w = properties[kCGImagePropertyPixelWidth] as? Int,
+              let h = properties[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { throw ImageFailure.decode }
+        guard max(w, h) <= 32768, w * h <= 48_000_000, max(w, h) <= 100 * min(w, h) else {
+            throw ImageFailure.limit
         }
         guard let cg = CGImageSourceCreateThumbnailAtIndex(input, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(2 * CGFloat(ReadingPreferences.Layout.widths.upperBound))
+            kCGImageSourceThumbnailMaxPixelSize: 2 * width
         ] as [CFString: Any] as CFDictionary), CGImageSourceGetStatusAtIndex(input, 0) == .statusComplete else {
             throw ImageFailure.decode
         }
         let scale = min(1, CGFloat(ReadingPreferences.Layout.widths.upperBound) / CGFloat(cg.width))
         let size = NSSize(width: CGFloat(cg.width) * scale, height: CGFloat(cg.height) * scale)
-        return (info, NSImage(cgImage: cg, size: size))
+        return NSImage(cgImage: cg, size: size)
     }
 }
 
-/// Resolve links inside the document tree. Stop at the boundary instead of
-/// following an untrusted link into another directory or a network mount.
+/// Document links stay inside the tree. Only image references can traverse
+/// outside it, with local-volume checks before reading the target.
 struct DocumentDirectory {
     static func openFile(_ path: String, validate: (stat) throws -> Void = { _ in }) throws -> (stat, FileHandle) {
         var before = stat()
@@ -115,6 +131,8 @@ struct DocumentDirectory {
               fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else {
             throw ImageFailure.unsafe
         }
+        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
+        try validate(info)
         return (info, handle)
     }
 
@@ -138,13 +156,22 @@ struct DocumentDirectory {
     }
 
     func resolve(_ relative: String) throws -> String {
+        try resolve(relative, image: false)
+    }
+
+    func resolveImage(_ reference: String) throws -> String {
+        try resolve(reference, image: true)
+    }
+
+    private func resolve(_ relative: String, image: Bool) throws -> String {
         guard relative.utf8.count < PATH_MAX else { throw ImageFailure.invalid }
         // A combining mark can join "/" into a single Character, hiding a ".." component.
         func reversedComponents(_ path: String) -> [String] {
             path.unicodeScalars.split(separator: "/").reversed().map(String.init)
         }
         var pending = reversedComponents(relative)
-        var directory = root
+        var directory = image && relative.unicodeScalars.first == "/" ? "/" : root
+        let excluded = image ? try Self.excludedMounts() : []
         var links = 0
         while let part = pending.popLast() {
             if part == "." { continue }
@@ -154,11 +181,13 @@ struct DocumentDirectory {
             }
             let path = (directory == "/" ? "/" : directory + "/") + part
             guard path.utf8.count < PATH_MAX else { throw ImageFailure.invalid }
-            guard contains(path) else {
+            guard image || contains(path) else {
                 // No access to outside paths before the user selects a file.
                 directory = path
                 continue
             }
+            if image && excluded.contains(where: { path.caseInsensitiveCompare($0) == .orderedSame ||
+                path.lowercased().hasPrefix($0.lowercased() + "/") }) { throw ImageFailure.unsafe }
             var info = stat()
             guard lstat(path, &info) == 0 else {
                 if errno == EACCES || errno == EPERM {
@@ -175,11 +204,33 @@ struct DocumentDirectory {
                 if target.unicodeScalars.first == "/" { directory = "/" }
                 pending.append(contentsOf: reversedComponents(target))
             } else {
+                if image {
+                    var volume = statfs()
+                    guard statfs(path, &volume) == 0 else { throw ImageFailure.accessError }
+                    guard volume.f_flags & UInt32(MNT_LOCAL) != 0 else { throw ImageFailure.unsafe }
+                }
                 guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
                 guard pending.isEmpty || info.st_mode & S_IFMT == S_IFDIR else { throw ImageFailure.missing }
                 directory = path
             }
         }
         return directory
+    }
+
+    // Consult the cached mount table before touching a mount point. Recheck
+    // each resolved component and the actual descriptor after opening.
+    private static func excludedMounts() throws -> [String] {
+        var list: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
+        guard count > 0, let list else { throw ImageFailure.unsafe }
+        defer { free(list) }
+        var paths = ["/net", "/Network/Servers"]
+        for var mount in UnsafeBufferPointer(start: list, count: Int(count))
+            where mount.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) != UInt32(MNT_LOCAL) {
+            paths.append(withUnsafeBytes(of: &mount.f_mntonname) {
+                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+            })
+        }
+        return paths
     }
 }

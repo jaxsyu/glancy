@@ -35,7 +35,7 @@ public struct Block {
     }
 
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
-    public enum Style { case bold, emphasis, mono, link(String), strikethrough, listMarker, image(source: ImageSource, alt: String) }
+    public enum Style { case bold, emphasis, mono, link(String), strikethrough, listMarker, image(source: ImageSource, alt: String, options: ImageOptions = ImageOptions()) }
     public let kind: Kind
     public let text: String
     public let spans: [(NSRange, Style)]
@@ -55,7 +55,7 @@ public struct Block {
         var cursor = range.location
         var result = ""
         for (span, style) in spans {
-            guard case let .image(_, alt) = style, span.location >= cursor, span.location < end else { continue }
+            guard case let .image(_, alt, _) = style, span.location >= cursor, span.location < end else { continue }
             result += string.substring(with: NSRange(location: cursor, length: span.location - cursor)) + alt
             cursor = NSMaxRange(span)
         }
@@ -69,7 +69,7 @@ private struct InlineText {
 
     mutating func appendHTML(_ raw: String) {
         guard let image = HTMLImage(raw) else { text += raw; return }
-        spans.append((NSRange(location: text.utf16.count, length: 1), .image(source: image.source, alt: image.alt)))
+        spans.append((NSRange(location: text.utf16.count, length: 1), .image(source: image.source, alt: image.alt, options: image.options)))
         text += "\u{fffc}"
     }
 

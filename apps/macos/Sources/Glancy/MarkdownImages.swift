@@ -91,32 +91,30 @@ final class MarkdownImages {
         while jobs.count < Self.queue.maxConcurrentOperationCount, let relative = next() {
             resolving.insert(relative)
             submit({ [file] in
-                Result { () -> (String, Bool) in
-                    let directory = DocumentDirectory(file)
-                    let path = try directory.resolve(relative)
-                    return (path, directory.contains(path))
-                }
+                Result { try DocumentDirectory(file).resolveImage(relative) }
             }) { batch, result in
                 switch result {
                 case .failure(let error):
                     batch.display(.failure(error as? ImageFailure ?? .unreadable), for: [relative])
-                case let .success((path, inside)):
-                    batch.read(path, inside: inside, relative: relative)
+                case let .success(path):
+                    batch.read(path, relative: relative)
                 }
             }
         }
     }
 
-    private func read(_ path: String, inside: Bool, relative: String) {
+    private func read(_ path: String, relative: String) {
         if let result = cache[path] {
-            display(result, for: [relative], path: path, inside: inside)
+            display(result, for: [relative], path: path)
             return
         }
         let grant = grants[path]
-        guard inside || grant != nil else {
-            display(.failure(.unauthorized), for: [relative], path: path, inside: false)
+        #if GLANCY_BENCH
+        if grant == nil, Probe.shared?.deniedImage == path {
+            display(.failure(.unauthorized), for: [relative], path: path)
             return
         }
+        #endif
         aliases[path, default: []].append(relative)
         guard aliases[path]?.count == 1 else { return }
         submit({
@@ -125,11 +123,11 @@ final class MarkdownImages {
         }) { batch, result in
             batch.cache[path] = result
             let names = batch.aliases.removeValue(forKey: path) ?? []
-            batch.display(result, for: names, path: path, inside: inside)
+            batch.display(result, for: names, path: path)
         }
     }
 
-    private func display(_ result: Bitmap, for names: [String], path: String? = nil, inside: Bool = true) {
+    private func display(_ result: Bitmap, for names: [String], path: String? = nil) {
         var targets: [MarkdownStyle.Target] = []
         for name in names {
             resolving.remove(name)
@@ -144,7 +142,7 @@ final class MarkdownImages {
         var access: Illustration.Access?
         if let path, case .failure(.unauthorized) = result {
             choices[path, default: []] += targets
-            access = inside ? .denied : .outside
+            access = .denied
         }
         reader?.displayImage(result, at: targets, access: access)
     }

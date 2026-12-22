@@ -194,19 +194,20 @@ let prefix = "设备年度巡检与日常保养的"
 check(rematch("甲" + prefix + "COST，乙" + prefix + "cost", "甲" + prefix + "COST", 1, word: "cost") == nil,
       "case-insensitive hits share the same context")
 
-for path in ["https://remote/image.png", "//remote/a.jpg", "file:///tmp/img.png", "%2Ftmp/img.png", "../a.svg"] {
-    check([.invalid, .remote, .unsupported].contains(ImageSource(path)), "reject \(path)")
-}
 check(ImageSource("图/雨%20天.PNG") == .local("图/雨 天.PNG"), "encoded image path")
 check(ImageSource("../x.webp") == .local("../x.webp") && ImageSource("x.JPEG") == .local("x.JPEG"), "supported formats")
-check(ImageSource("https%3A//remote/a.jpg") == .remote && ImageSource("//host/a.png") == .remote, "remote images")
-check(ImageSource("https:%CC%81a.png") == .remote && ImageSource("//%CC%81host/a.png") == .remote,
-      "combining marks preserve remote delimiters")
-for path in ["", "a%00.png", "a%5Cb.png", "data:image/png,x", "a%XX.jpg", "/tmp/a.png",
-             "%2F%CC%81a.png", "a%5C%CC%81b.png", "file:%CC%81a.png"] {
+check(ImageSource("a.gif") == .local("a.gif") && ImageSource("/tmp/a.png") == .local("/tmp/a.png")
+      && ImageSource("file:///tmp/a%20b.jpg") == .local("/tmp/a b.jpg"), "absolute and file images")
+for path in ["", "a%00.png", "a%5Cb.png", "data:image/png,x", "a%XX.jpg", "file://server/a.png",
+             "%2Ftmp/img.png", "%2F%CC%81a.png", "a%5C%CC%81b.png", "file:%CC%81a.png",
+             "https%3A//remote/a.jpg", "https:%CC%81a.png", "javascript:alert(1)", "ftp://x/y"] {
     check(ImageSource(path) == .invalid, "invalid image path")
 }
-check(ImageSource("a.gif") == .unsupported, "unsupported format")
+for prefix in ["http:", "https:", ""] {
+    let rest = "//host/a%2Fb?q=4%26x&sig=abc%2B%3D"
+    check(ImageSource(prefix + rest) == .remote("https:" + rest), "preserve URL escapes")
+}
+check(ImageSource("//%CC%81host/a.png") == .remote("https://%CC%81host/a.png"), "combining mark cannot hide authority")
 let pictures = ReadingDocument(markdown: """
 前🙂![第一张](a.png)**中![第二张](b.jpg)后**
 
@@ -345,12 +346,17 @@ func checkHTML() {
     let b = document.blocks
     func picture(_ index: Int, _ offset: Int, _ source: ImageSource, _ alt: String) -> Bool {
         guard b.indices.contains(index), b[index].spans.count == 1,
-              case let .image(actual, label) = b[index].spans[0].1 else { return false }
+              case let .image(actual, label, _) = b[index].spans[0].1 else { return false }
         return actual == source && label == alt && b[index].spans[0].0 == NSRange(location: offset, length: 1)
     }
     check(picture(0, 0, .local("图 片/卡.PNG"), "色卡🙂") && picture(1, 3, .local("a.jpg"), "内联")
-          && picture(2, 0, .remote, "远程"), "single img shares Markdown image classification")
+          && picture(2, 0, .remote("https://example.invalid/r.png"), "远程"), "single img shares Markdown image classification")
     check(document.plainText(in: NSUnionRange(b[0].range, b[2].range)) == "色卡🙂\n前🙂内联后\n远程", "HTML image copy")
+    let styled = ReadingDocument(markdown: "<IMG src='file:///tmp/a.gif' width=420 HEIGHT='310' title='A &amp; B' alt='&#x56fe;&#49;'>")
+    if case let .image(src, alt, options)? = styled.blocks.first?.spans.first?.1 {
+        check(src == .local("/tmp/a.gif") && alt == "图1" && options.width == 420 && options.height == 310
+              && options.title == "A & B", "safe HTML attributes and entities")
+    } else { check(false, "styled HTML image missing") }
     for raw in [
         "<div>\n<img src='a.png'>\n**仍可读**\n</div>", "<!-- 注释 -->", "<script>if (a < b) x++</script>",
         "前 <span>**保留**<img src='a.png'></span> 后", "前 <b>内容</b> 后",
@@ -358,7 +364,7 @@ func checkHTML() {
         "<img src='a.png'><img src='b.png'>", "<img src='a.png'>\n<img src='b.png'>",
         "<img src='a.png' onerror='run()'>", "<img src='a.png' style='display:none'>",
         "<img src='a.png' SRC='b.png'>", "<img alt='无路径'>", "<img src='javascript:run()'>",
-        "<img src='data:image/png,x'>", "<img src='file:///tmp/a.png'>", "<img src='a.png' srcset='r.png'>"
+        "<img src='data:image/png,x'>", "<img src='file://server/a.png'>", "<img width='0' src='a.png'>", "<img src='a.png' srcset='r.png'>"
     ] {
         let doc = ReadingDocument(markdown: raw)
         check(doc.blocks.count == 1 && doc.blocks[0].spans.isEmpty && doc.plainText(in: doc.blocks[0].range) == raw

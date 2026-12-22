@@ -62,11 +62,10 @@ struct MarkdownStyle {
     func render(_ document: ReadingDocument, task: Operation) throws -> Content {
         var references: [(offset: Int, relative: String)] = []
         var targets: [String: [Target]] = [:]
-        func image(_ source: ImageSource, alt: String, at target: Target) -> Illustration {
+        func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target) -> Illustration {
             let result: Result<NSImage, ImageFailure>?
             switch source {
             case .remote: result = .failure(.remote)
-            case .unsupported: result = .failure(.unsupported)
             case .invalid: result = .failure(.invalid)
             case .local(let relative):
                 // Even canonicalization and link resolution can block on disk.
@@ -74,7 +73,7 @@ struct MarkdownStyle {
                 targets[relative, default: []].append(target)
                 result = nil
             }
-            return Illustration(result, alt: alt, inTable: target.cell != nil)
+            return Illustration(result, alt: alt, options: options, inTable: target.cell != nil)
         }
 
         var inlineImages: [Int: Illustration] = [:]
@@ -89,10 +88,10 @@ struct MarkdownStyle {
             if block.embedded {
                 var images: [Int: Illustration] = [:]
                 for (range, style) in block.spans {
-                    guard case let .image(source, alt) = style else { continue }
+                    guard case let .image(source, alt, options) = style else { continue }
                     if task.isCancelled { throw CancellationError() }
                     let target = Target(offset: block.range.location, cell: range.location)
-                    images[range.location] = image(source, alt: alt, at: target)
+                    images[range.location] = image(source, alt: alt, options: options, at: target)
                 }
                 let line = NSMutableAttributedString(string: "\u{fffc}\n", attributes: attrs)
                 line.addAttribute(.attachment, value: BlockAttachment(block, images: images, size: settings.bodySize),
@@ -103,10 +102,10 @@ struct MarkdownStyle {
             let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
             styleSpans(block, line: line, attrs: attrs)
             for (range, span) in block.spans {
-                guard case let .image(source, alt) = span else { continue }
+                guard case let .image(source, alt, options) = span else { continue }
                 if task.isCancelled { throw CancellationError() }
                 let offset = block.range.location + range.location
-                let item = image(source, alt: alt, at: Target(offset: offset, cell: nil))
+                let item = image(source, alt: alt, options: options, at: Target(offset: offset, cell: nil))
                 inlineImages[offset] = item
                 line.addAttribute(.attachment, value: item.attachment, range: range)
                 line.addAttribute(.toolTip, value: item.label, range: range)

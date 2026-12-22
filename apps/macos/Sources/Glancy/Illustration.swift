@@ -1,28 +1,31 @@
 import AppKit
+import ReaderCore
 
 // Each state occupies one UTF-16 unit. The complete alternative text stays
 // available to copy and in the tooltip, even when the card truncates its title.
 final class Illustration {
-    enum Access: Equatable { case outside, denied, retry(String) }
+    enum Access: Equatable { case denied, retry(String) }
 
     let attachment: NSTextAttachment
+    let options: ImageOptions
     let alt: String
     let failure: ImageFailure?
     let loading: Bool
     var label: String {
         let title = alt.isEmpty ? "图片" : alt
         if loading { return "〔正在加载图片〕 " + title }
-        return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? title
+        return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? options.title ?? title
     }
 
-    init(_ result: Result<NSImage, ImageFailure>?, alt: String, inTable: Bool = false, access: Access? = nil) {
+    init(_ result: Result<NSImage, ImageFailure>?, alt: String, options: ImageOptions, inTable: Bool = false, access: Access? = nil) {
         self.alt = alt
+        self.options = options
         loading = result == nil
         let title = alt.isEmpty ? "图片" : alt
         switch result {
         case let .success(bitmap):
             failure = nil
-            attachment = PictureAttachment(bitmap: bitmap, title: title, inTable: inTable)
+            attachment = PictureAttachment(bitmap: bitmap, title: title, options: options, inTable: inTable)
         case .failure, .none:
             if case let .failure(reason) = result { failure = reason } else { failure = nil }
             let card = ImageNotice(title: title, reason: failure, access: access)
@@ -39,12 +42,15 @@ private final class PictureAttachment: NSTextAttachment {
     private let inTable: Bool
     private static let cellLimit: CGFloat = 288
 
-    init(bitmap: NSImage, title: String, inTable: Bool) {
+    init(bitmap: NSImage, title: String, options: ImageOptions, inTable: Bool) {
         self.inTable = inTable
         card = nil
         super.init(data: nil, ofType: nil)
         allowsTextAttachmentView = false
-        let scale = inTable ? min(1, Self.cellLimit / bitmap.size.width) : 1
+        let maxWidth = inTable ? Self.cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
+        let width = options.width.map { CGFloat($0) / bitmap.size.width }
+        let height = options.height.map { CGFloat($0) / bitmap.size.height }
+        let scale = min(maxWidth / bitmap.size.width, width ?? height ?? 1, height ?? width ?? 1)
         let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
         let picture = NSImage(size: size, flipped: false) { rect in
             NSGraphicsContext.saveGraphicsState()
@@ -103,9 +109,9 @@ private struct ImageNotice {
         let message: String
         switch reason {
         case nil: message = "正在加载图片…"
-        case .unauthorized: message = access == .outside ? "图片在文档目录外。" : "没有这张图片的读取权限。"
+        case .unauthorized: message = "没有这张图片的读取权限。"
         case .missing: message = "找不到图片。"
-        case .decode, .unreadable: message = "无法显示此图片。"
+        case .decode: message = "图片损坏或解码失败。"
         case .remote: message = "未加载远程图片。"
         case let .some(reason): message = reason.rawValue + "。"
         }

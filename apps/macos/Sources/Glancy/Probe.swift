@@ -186,10 +186,14 @@ final class Probe {
     private weak var pendingWindow: NSWindow?
     private var heldResult: (() -> Void)?
     let imageRead = ImageReadGate()
+    private(set) var deniedImage: String?
 
     private init?(_ path: String) {
         dir = URL(fileURLWithPath: path, isDirectory: true)
         guard dir.lastPathComponent.hasPrefix("glancy-bench-") else { return nil }
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("deny-image").path) {
+            deniedImage = DocumentDirectory.canonical(dir.appendingPathComponent("more/outside.png"))
+        }
         trace = ProcessInfo.processInfo.environment["GLANCY_TRACE"] != nil
     }
 

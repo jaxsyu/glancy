@@ -421,6 +421,7 @@ def anchors(d):
     prefix = tail + "![色卡](../more/outside.png)\n\n"
     suffix = "# 附录\n\n" + tail
     (d.tmp / "more").mkdir()
+    (d.tmp / "deny-image").touch()
     shutil.copy(d.data / "sample.png", d.tmp / "more/outside.png")
     path.write_text(prefix + chapter + suffix)
     d.launch(MD, True)
@@ -680,7 +681,7 @@ def unicode_images(d):
     state = d.images_ready()
     d.check("combining marks preserve local filenames", state["picture"][:2] == [True, True], state=state)
     d.check("combining marks cannot hide a parent component",
-            state["picture"][2:] == [False, False] and all("未授权" in s for s in state["imageReasons"][2:])
+            state["picture"][2:] == [True, True] and not any(state["imageReasons"][2:])
             and not state["sheet"], state=state)
     d.stop()
 
@@ -734,6 +735,26 @@ def html_images(d):
     d.stop()
 
 
+def local_images(d):
+    card = d.data / "sample.png"
+    gif = d.data / "still.gif"
+    info(["/usr/bin/sips", "-s", "format", "gif", str(card), "--out", str(gif)])
+    (d.data / "elsewhere.png").symlink_to(d.tmp / "more/outside.png")
+    os.mkfifo(d.data / "pipe.png")
+    with (d.data / "huge.png").open("wb") as large:
+        large.truncate(21 * 1024 * 1024)
+    refs = [str(card), gif.as_uri(), "./../more/outside.png", "elsewhere.png", "escape/outside.png",
+            "../data/../more/outside.png", "pipe.png", "/dev/null", "huge.png"]
+    (d.data / MD).write_text("".join(f"![测试](<{ref}>)\n\n" for ref in refs) + "正文。\n\n" * 60)
+    d.launch(MD, True)
+    state = d.images_ready()
+    d.check("Absolute, GIF, file URL, parent, links, pipe, device and size limit",
+            state["picture"] == [True] * 6 + [False] * 3 and not state["sheet"]
+            and all("普通文件" in reason for reason in state["imageReasons"][6:8])
+            and "限制" in state["imageReasons"][-1], state=state)
+    d.stop()
+
+
 def images(d):
     card = d.data / "sample.png"
     folder = d.data / "图 片"
@@ -754,6 +775,9 @@ def images(d):
     (d.data / "tiny.webp").write_bytes(base64.b64decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA"))
     info(["/usr/bin/sips", "-s", "format", "jpeg", str(card), "--out", str(d.data / "card.jpg")])
     path = d.data / MD
+    (d.tmp / "deny-image").touch()
+    info(["/usr/bin/sips", "-s", "format", "tiff", str(card), "--out", str(d.data / "file.tiff")])
+    (d.data / "file.tiff").rename(d.data / "file.svg")
     # Keep the JPEG above the 84 pt failure cards so all 4 / 7 swatches fit in one frame.
     source = """# Field notes · 图片与正文
 
@@ -774,7 +798,7 @@ def images(d):
 
 ![缺图](gone.png) ![坏图](broken.png) ![远程](https://example.invalid/r.png)
 
-![格式](file.svg) ![循环](cycle.png) ![路径](/tmp/sample.png)
+![格式](file.svg) ![循环](cycle.png) ![路径](file://server/sample.png)
 
 ![拒读](denied.png) ![目录](folder.png)
 
@@ -835,6 +859,8 @@ def images(d):
     d.stop()
     unicode_images(d)
     html_images(d)
+    (d.tmp / "deny-image").unlink()
+    local_images(d)
 
 
 def files(d):
@@ -1993,7 +2019,7 @@ if __name__ == "__main__":
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    isolated = args.group in ("attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
+    isolated = args.group in ("images", "slow-images", "anchors", "attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
     with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
         if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
             (tmp / "memory-key").write_bytes(os.urandom(32))
@@ -2003,6 +2029,8 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
+            if args.group in ("images", "slow-images", "anchors"):
+                driver.isolate_launch()
             groups[args.group](driver)
         except Exception as exc:
             driver.record("failure", error=str(exc))

@@ -5,6 +5,7 @@ extension ReaderWindow {
     @objc func showPreferences(_ sender: Any?) {
         guard let surface, window != nil, session.revision > 0 else { return }
         if preferencesPanel != nil { dismissPreferences(restore: true); return }
+        dismissLocation(restore: true)
         surface.dismissOverlay()
         let source = sender as? NSButton ?? ((sender as? NSMenuItem)?.menu?.supermenu == nil ? bar.more : nil)
         let panel = ReadingPanel(reader: self, source: source)
@@ -29,6 +30,10 @@ extension ReaderWindow {
         preferencesPanel = nil
         bar.preferences.contentTintColor = .labelColor
         bar.preferences.setAccessibilityExpanded(false)
+        removePanel(panel, from: window, restore: restore)
+    }
+
+    func removePanel(_ panel: ReaderPanel, from window: NSWindow, restore: Bool) {
         // The find editor is detached while another field is being edited.
         // Restore its insertion point instead of selecting the query again.
         if restore, bar.searching, field.isEnabled {
@@ -99,22 +104,14 @@ final class PanelContent: NSView {
     }
 }
 
-// Only the field editor owns an uncommitted value. All other values are read
-// from ReadingPreferences or the live reader of this window.
-final class ReadingPanel: ReaderMaterial {
-    override var radius: CGFloat { 21 }
+class ReaderPanel: ReaderMaterial {
     private static let paper = MarkdownStyle.color(0xF8F8FA, 0x303135)
     override var background: NSColor { Self.paper }
-    private weak var reader: ReaderWindow?
     private(set) weak var source: NSButton?
     let findSelection: NSRange?
-    private let scroll = NSScrollView()
-    let controls: ReadingControls
-    private var content: PanelContent { controls.content }
+    let scroll = NSScrollView()
 
-    init(reader: ReaderWindow, source: NSButton?) {
-        controls = ReadingControls(app: reader.opener, reader: reader)
-        self.reader = reader
+    init(reader: ReaderWindow, source: NSButton?, title: String, content: NSView) {
         self.source = source
         findSelection = reader.field.currentEditor()?.selectedRange
         super.init(frame: .zero)
@@ -126,7 +123,7 @@ final class ReadingPanel: ReaderMaterial {
         shadow = shade
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("阅读偏好")
+        setAccessibilityLabel(title)
         let workspace = NSWorkspace.shared
         updateMaterial(reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
                        increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast)
@@ -142,6 +139,22 @@ final class ReadingPanel: ReaderMaterial {
     required init?(coder: NSCoder) { nil }
 
     func scrollContent(_ event: NSEvent) { scroll.scrollWheel(with: event) }
+}
+
+// Only the field editor owns an uncommitted value.
+final class ReadingPanel: ReaderPanel {
+    override var radius: CGFloat { 21 }
+    private weak var reader: ReaderWindow?
+    let controls: ReadingControls
+    private var content: PanelContent { controls.content }
+
+    init(reader: ReaderWindow, source: NSButton?) {
+        controls = ReadingControls(app: reader.opener, reader: reader)
+        self.reader = reader
+        super.init(reader: reader, source: source, title: "阅读偏好", content: controls.content)
+    }
+
+    required init?(coder: NSCoder) { nil }
 
     func focusFirst() {
         controls.focusFirst(keyboard: source == nil || source === reader?.bar.more ||

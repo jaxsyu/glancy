@@ -5,7 +5,7 @@ import ReaderCore
 extension ReaderWindow {
     @objc func showOutline(_ sender: Any?) {
         guard outlineButton.isEnabled else { return }
-        dismissPreferences(restore: true)
+        dismissPanel(restore: true)
         surface?.toggleSidebar()
     }
 
@@ -75,10 +75,6 @@ extension ReaderWindow {
         case .unsupported:
             showMessage("链接无效或不受支持")
         }
-    }
-
-    @objc func showPath() {
-        showMessage(url.lastPathComponent, detail: url.path)
     }
 
     private func showMessage(_ message: String, detail: String = "") {

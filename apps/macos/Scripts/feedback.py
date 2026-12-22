@@ -141,8 +141,12 @@ def feedback(d):
     moved = d.data / "moved.pdf"
     report.rename(moved)
     d.wait("error")
+    assert d.send("location", PDF, "toggle")["name"] == PDF
     d.send("relocate", PDF, moved.name)
     d.wait("updated")
+    location = d.send("location", moved.name)
+    d.check("Live path after relocation", location["name"] == moved.name and location["path"] and location["fits"])
+    d.send("location", moved.name, "close")
     restored = d.state(moved.name, lambda s: s["count"] == "1 / 1")
     d.check("PDF relocation", restored["page"] == 42 and restored["focused"] and not restored["warning"]
             and restored["count"] == "1 / 1" and not report.exists(), state=restored)

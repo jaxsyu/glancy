@@ -28,7 +28,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - ⇧⌘O 显示或隐藏目录／书签。用 ↑ ↓ 浏览，← → 折叠或展开，回车跳转。Esc 返回正文。「显示当前章节」只滚动侧栏。
 - 宽窗默认记住主动选择的展开状态。关闭「设置 → 通用 → 记住目录展开状态」后，新窗口从收起状态开始。拖动分隔条或用 Tab 聚焦后按 ← → 调宽，按住 Shift 每次调 10 pt。Home／End 到最小／最大，双击或回车复位。窄窗临时展开，点外侧只收起浮层。
 - ⌘L 聚焦 PDF 页码框，接受全角数字。Tab 或 ⇧Tab 切换控件，Esc 逐层退出。回到正文后，↑、↓ 按行滚动，Page Up 和 Page Down 按屏滚动。⌘W 关闭当前窗口。
-- 文档窗口最窄 360 pt。文件名保留扩展名，长名称从中间省略，点按可查看路径。窄窗依次把外部打开、Aa 收进「更多」，还可从这里缩放和回到文档开头。查找时仍可从「显示 → 阅读偏好…」打开 Aa。浮层内按 Tab 或 ⇧Tab 切换控件。关闭浮层后可在原查找框继续输入。
+- 文档窗口最窄 360 pt。文件名保留扩展名，长名称从中间省略，点按可展开文档位置，分行选择和复制文件名、所在目录。悬停浮层文字可查看完整实际路径，按 Esc 返回。文件名隐藏时用「更多 → 显示完整路径」。窄窗依次把外部打开、Aa 收进「更多」，还可从这里缩放和回到文档开头。查找时仍可从「显示 → 阅读偏好…」打开 Aa。浮层内按 Tab 或 ⇧Tab 切换控件。关闭浮层后可在原查找框继续输入。
 - 点放大镜或按 ⌘F 展开查找，重复按 ⌘F 选中上次查询。PDF 窄窗保留首行翻页，查找移至第二行。⌘G、⇧⌘G 前后跳转，查找框内也可按回车、⇧回车。⌘C 优先复制焦点内的选区。查找框没有选区时复制当前有效命中的原文，保留大小写。组词时由输入法处理回车与 Esc。
 - 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
 - 表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 只加载本地相对路径位图，不执行脚本。保存后自动刷新，读取失败保留上一版。
@@ -43,7 +43,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`preferences`、`panel`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`preferences`、`panel`、`workflow`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -72,6 +72,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py attachments
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py panel
+/usr/bin/python3 -B Scripts/followup.py workflow
 /usr/bin/python3 -B Scripts/followup.py settings
 /usr/bin/python3 -B Scripts/followup.py keyboard
 /usr/bin/python3 -B Scripts/followup.py sidebar
@@ -119,6 +120,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `preferences` 组用隔离的本地偏好键和设计样本副本验证字体、字号、行距与宽度的代表性组合。测量同一窗口切换外观前后的坐标、连续调整的锚点和长文重排耗时，检查双窗同步、临时字号、重开、重置、清除记录及主动滚离。正文、表格和代码的命中与选区对照保存在 `out/tests/preferences/`。
 
 `settings` 组在临时偏好键和独立数据库里验证四个分区、Aa 同步、外部应用失效、重启与 PDF 缩放优先级。用数据库写锁复现清除失败，核对取消、重试和被动重排不写回，再验证慢图片回填时的焦点、查找与阅读位置。外部应用及浏览器交接在探针内拦截。
+
+`workflow` 使用临时样本根目录模拟主目录，核对文档位置的显示、键盘复制、查找焦点、窄窗、全屏和释放。自制样本窗口截图保存在 `out/tests/workflow/`。
 
 `panel` 组从工具栏和显示菜单打开 Aa，检查宽度输入、分层退出、短窗滚动、双窗同步、表格选区和第 42 页的缩放。用方案副本复测 MD-07，分别在焦点回到查找框和宽度输入报错时保存，比较命中、输入内容及「核对清单」的纵坐标。关窗后检查浮层释放。
 

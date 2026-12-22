@@ -2,6 +2,7 @@ import AppKit
 
 final class ToolbarButton: NSButton {
     private var tracking: NSTrackingArea?
+    var expanded = false { didSet { setAccessibilityExpanded(expanded); needsDisplay = true } }
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func updateTrackingAreas() {
@@ -17,7 +18,7 @@ final class ToolbarButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
-        if isEnabled, isHighlighted || (hovering && window?.isKeyWindow == true) {
+        if isEnabled, expanded || isHighlighted || (hovering && window?.isKeyWindow == true) {
             let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             NSColor.labelColor.withAlphaComponent(isHighlighted ? (dark ? 0.14 : 0.10) : (dark ? 0.08 : 0.05)).setFill()
             drawFocusRingMask()
@@ -100,7 +101,7 @@ final class ReaderToolbar: NSView {
     let nextPage: NSButton
     let previousHit: NSButton
     let nextHit: NSButton
-    let filename: NSButton
+    let filename: ToolbarButton
     let preferences: NSButton
     let external: NSButton
     let choose: NSButton
@@ -123,7 +124,7 @@ final class ReaderToolbar: NSView {
     }
 
     init(_ reader: ReaderWindow) {
-        func button(_ symbol: String?, _ label: String, _ action: Selector, size: CGFloat = 16) -> NSButton {
+        func button(_ symbol: String?, _ label: String, _ action: Selector, size: CGFloat = 16) -> ToolbarButton {
             let b = ToolbarButton()
             b.target = reader
             b.action = action
@@ -155,7 +156,8 @@ final class ReaderToolbar: NSView {
         done = button(nil, "完成", #selector(reader.exitSearch))
         clear = button("xmark.circle.fill", "清除查找", #selector(reader.clearSearch), size: 13)
         super.init(frame: .zero)
-        filename.alignment = .left
+        filename.alignment = .center
+        filename.expanded = false
         updateName(reader.url)
         filename.cell?.lineBreakMode = .byTruncatingMiddle
         filename.cell?.usesSingleLineMode = true
@@ -222,7 +224,7 @@ final class ReaderToolbar: NSView {
     }
 
     func applyMaterial(reduceTransparency: Bool, increaseContrast: Bool) {
-        (window?.windowController as? ReaderWindow)?.preferencesPanel?.updateMaterial(
+        (window?.windowController as? ReaderWindow)?.activePanel?.updateMaterial(
             reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
         for case let group as ReaderMaterial in subviews {
             group.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
@@ -235,9 +237,9 @@ final class ReaderToolbar: NSView {
 
     func updateName(_ url: URL) {
         filename.title = url.lastPathComponent
-        filename.setAccessibilityLabel(url.lastPathComponent)
+        filename.setAccessibilityLabel("查看\(url.lastPathComponent) 的位置")
         filename.setAccessibilityHelp(url.path)
-        filename.toolTip = url.lastPathComponent + "\n" + url.path
+        filename.toolTip = url.lastPathComponent
         needsLayout = true
     }
 

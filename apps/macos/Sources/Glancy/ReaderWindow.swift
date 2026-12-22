@@ -25,21 +25,21 @@ private final class DocumentWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
-            if let preferences = reader.preferencesPanel {
+            if let popup = reader.activePanel {
                 let point = event.locationInWindow
-                let inside = preferences.bounds.contains(preferences.convert(point, from: nil))
+                let inside = popup.bounds.contains(popup.convert(point, from: nil))
                 if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
                     if inside {
-                        if !preferences.controls.handleMouseDown(event) { super.sendEvent(event) }
+                        if reader.preferencesPanel?.controls.handleMouseDown(event) != true { super.sendEvent(event) }
                         return
                     }
                     let bar = reader.bar
-                    let onButton = !bar.preferences.isHiddenOrHasHiddenAncestor &&
-                        bar.preferences.bounds.contains(bar.preferences.convert(point, from: nil))
-                    reader.dismissPreferences(restore: true)
+                    let button = reader.locationPanel == nil ? bar.preferences : bar.filename
+                    let onButton = !button.isHiddenOrHasHiddenAncestor && button.bounds.contains(button.convert(point, from: nil))
+                    reader.dismissPanel(restore: true)
                     if onButton || !bar.bounds.contains(bar.convert(point, from: nil)) { return }
                 } else if inside && (event.type == .scrollWheel || event.type == .magnify) {
-                    if event.type == .scrollWheel { preferences.scrollContent(event) }
+                    if event.type == .scrollWheel { popup.scrollContent(event) }
                     return
                 }
             }
@@ -48,7 +48,10 @@ private final class DocumentWindow: NSWindow {
             if panel?.floating == true, !insidePanel,
                [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
                 reader.surface?.dismissOverlay()
-                return
+                let bar = reader.bar
+                let point = event.locationInWindow
+                if !bar.bounds.contains(bar.convert(point, from: nil))
+                    || bar.outline.bounds.contains(bar.outline.convert(point, from: nil)) { return }
             }
             switch event.type {
             case .scrollWheel, .magnify:
@@ -108,6 +111,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var pdf: PDFReader? { session.pdf }
     private(set) lazy var bar = ReaderToolbar(self)
     var preferencesPanel: ReadingPanel?
+    var locationPanel: LocationPanel?
+    var activePanel: ReaderPanel? { preferencesPanel ?? locationPanel }
+    func dismissPanel(restore: Bool) {
+        dismissLocation(restore: restore)
+        dismissPreferences(restore: restore)
+    }
     var field: NSTextField { bar.field }
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
@@ -263,6 +272,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        dismissLocation(restore: true)
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()
     }
@@ -459,7 +469,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func windowWillClose(_ notification: Notification) {
         preferencesPanel?.controls.cancelEditing()
-        dismissPreferences(restore: false)
+        dismissPanel(restore: false)
         if let pdf {
             NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: pdf.view)
             NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: pdf.view)
@@ -592,7 +602,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusPage() {
         guard pdf != nil, page.isEnabled else { return }
-        dismissPreferences(restore: false)
+        dismissPanel(restore: false)
         surface?.dismissOverlay()
         page.selectText(nil)
     }
@@ -652,7 +662,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusSearch() {
         guard field.isEnabled, !searchEditor.hasMarkedText() else { return }
-        dismissPreferences(restore: false)
+        dismissPanel(restore: false)
         surface?.dismissOverlay()
         setSearching(true)
         if field.stringValue.isEmpty && !lastQuery.isEmpty {
@@ -680,7 +690,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     @objc func exitSearch() {
-        dismissPreferences(restore: false)
+        dismissPanel(restore: false)
         lastQuery = field.stringValue
         field.stringValue = ""
         find("")
@@ -751,6 +761,7 @@ extension ReaderWindow {
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         if let preferencesPanel { return preferencesPanel.controls.handleKey(event) }
+        if let locationPanel { return locationPanel.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
         if let panel = surface?.visibleSidebar {

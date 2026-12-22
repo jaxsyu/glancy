@@ -70,7 +70,7 @@ extension ReaderWindow {
     }
 
     @objc func backToTop() {
-        dismissPreferences(restore: false)
+        dismissPanel(restore: false)
         session.history.userAction()
         markdown?.backToTop()
         pdf?.jump(1)
@@ -78,6 +78,12 @@ extension ReaderWindow {
     }
 
     @objc func showMore() {
+        dismissPanel(restore: true)
+        surface?.dismissOverlay()
+        popUp(moreMenu(), from: bar.more)
+    }
+
+    func moreMenu() -> NSMenu {
         let menu = NSMenu()
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
@@ -94,6 +100,6 @@ extension ReaderWindow {
         add(pdf == nil ? "还原字号" : "适合宽度", #selector(resetZoom), "0")
         menu.addItem(.separator())
         add("回到文档开头", #selector(backToTop))
-        popUp(menu, from: bar.more)
+        return menu
     }
 }

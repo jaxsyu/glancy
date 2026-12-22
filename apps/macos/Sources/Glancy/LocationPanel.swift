@@ -1,0 +1,160 @@
+import AppKit
+
+extension ReaderWindow {
+    @objc func showPath() {
+        guard let surface, let window, window.attachedSheet == nil else { return }
+        if locationPanel != nil { dismissLocation(restore: true); return }
+        dismissPreferences(restore: true)
+        surface.dismissOverlay()
+        let source = bar.filename.isHidden ? bar.more : bar.filename
+        let panel = LocationPanel(reader: self, source: source)
+        locationPanel = panel
+        bar.filename.expanded = true
+        surface.addSubview(panel)
+        surface.needsLayout = true
+        surface.layoutSubtreeIfNeeded()
+        if window.firstResponder !== source && NSApp.currentEvent?.type != .keyDown && source !== bar.more {
+            panel.closeButton.focusRingType = .none
+        }
+        window.makeFirstResponder(panel.closeButton)
+    }
+
+    @objc func closeLocation() { dismissLocation(restore: true) }
+
+    func dismissLocation(restore: Bool) {
+        guard let panel = locationPanel, let window else { return }
+        locationPanel = nil
+        bar.filename.expanded = false
+        removePanel(panel, from: window, restore: restore)
+    }
+}
+
+final class LocationPanel: ReaderPanel {
+    private final class Content: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    private let content = Content()
+    let name = NSTextView()
+    let folder = NSTextView()
+    let closeButton = ToolbarButton()
+    private let documentIcon = NSImageView()
+    private let folderIcon = NSImageView()
+    override var radius: CGFloat { 17 }
+
+    init(reader: ReaderWindow, source: NSButton) {
+        super.init(reader: reader, source: source, title: "文档位置", content: content)
+        for (icon, symbol) in [(documentIcon, "doc.text"), (folderIcon, "folder")] {
+            icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.contentTintColor = .secondaryLabelColor
+            content.addSubview(icon)
+        }
+        for text in [name, folder] {
+            text.isEditable = false
+            text.isSelectable = true
+            text.isRichText = false
+            text.drawsBackground = false
+            text.textContainer?.lineFragmentPadding = 0
+            text.textContainer?.widthTracksTextView = true
+            text.font = .systemFont(ofSize: text === name ? 13 : 12, weight: text === name ? .semibold : .regular)
+            text.textColor = text === name ? .labelColor : .secondaryLabelColor
+            text.setAccessibilityLabel(text === name ? "文件名" : "所在目录")
+            content.addSubview(text)
+        }
+        closeButton.isBordered = false
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭文档位置")?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        closeButton.imagePosition = .imageOnly
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.toolTip = "关闭文档位置"
+        closeButton.setAccessibilityLabel(closeButton.toolTip)
+        closeButton.target = reader
+        closeButton.action = #selector(reader.closeLocation)
+        content.addSubview(closeButton)
+        update(reader.url)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // Work only with the current URL. No directory enumeration, alias resolution or access requests.
+    static func directory(_ url: URL) -> String {
+        let parts = url.deletingLastPathComponent().pathComponents
+        #if GLANCY_BENCH
+        let home = Probe.shared?.sampleHome.pathComponents ?? URL.homeDirectory.pathComponents
+        #else
+        let home = URL.homeDirectory.pathComponents
+        #endif
+        if parts.starts(with: home) {
+            var relative = Array(parts.dropFirst(home.count))
+            let common = ["Desktop": "桌面", "Documents": "文稿", "Downloads": "下载"]
+            if let first = relative.first, let title = common[first] { relative[0] = title }
+            else { relative.insert("~", at: 0) }
+            return relative.joined(separator: " / ")
+        }
+        return "/" + parts.dropFirst().joined(separator: " / ")
+    }
+
+    func update(_ url: URL) {
+        name.string = url.lastPathComponent
+        folder.string = Self.directory(url)
+        for text in [name, folder] {
+            let style = NSMutableParagraphStyle()
+            style.minimumLineHeight = text === name ? 20 : 18
+            if let storage = text.textStorage {
+                storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: storage.length))
+            }
+            text.toolTip = url.path
+            text.setAccessibilityHelp(url.path)
+        }
+        content.frame = .zero
+        superview?.needsLayout = true
+    }
+
+    func position(in surface: ReaderSurface, bar: ReaderToolbar) {
+        let w = min(320, surface.bounds.width - 24)
+        if content.frame.width != w {
+            func place(_ text: NSTextView, icon: NSImageView, y: CGFloat, width: CGFloat) -> CGFloat {
+                text.frame = NSRect(x: 40, y: y, width: width, height: 20)
+                if let container = text.textContainer, let layout = text.layoutManager {
+                    layout.ensureLayout(for: container)
+                    text.frame.size.height = max(19, ceil(layout.usedRect(for: container).height))
+                }
+                icon.frame = NSRect(x: 14, y: y + 1, width: 18, height: 18)
+                return text.frame.maxY
+            }
+            let next = place(name, icon: documentIcon, y: 13, width: w - 86) + 10
+            let bottom = place(folder, icon: folderIcon, y: next, width: w - 54)
+            closeButton.frame = NSRect(x: w - 37, y: 12, width: 23, height: 23)
+            content.frame.size = NSSize(width: w, height: bottom + 14)
+            content.scroll(.zero)
+        }
+        let anchor = bar.filename.isHidden ? bar.more : bar.filename
+        let center = anchor.convert(anchor.bounds, to: surface).midX
+        let x = max(12, min(surface.bounds.width - w - 12, (center - w / 2).rounded()))
+        let top = bar.frame.minY + 4
+        let h = min(content.frame.height, max(0, top - 12))
+        frame = NSRect(x: x, y: top - h, width: w, height: h)
+        scroll.frame = h < content.frame.height ? bounds.insetBy(dx: 0, dy: 8) : bounds
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard let window else { return false }
+        switch event.keyCode {
+        case 53: (window.windowController as? ReaderWindow)?.closeLocation()
+        case 36, 76:
+            guard window.firstResponder === closeButton else { return false }
+            closeButton.performClick(nil)
+        case 48:
+            closeButton.focusRingType = .default
+            let views: [NSView] = [closeButton, name, folder]
+            let index = views.firstIndex { $0 === window.firstResponder } ?? 0
+            let next = views[(index + (event.modifierFlags.contains(.shift) ? 2 : 1)) % views.count]
+            window.makeFirstResponder(next)
+            (next as? NSTextView)?.selectAll(nil)
+            content.scrollToVisible(next.frame)
+        default: return false
+        }
+        return true
+    }
+}

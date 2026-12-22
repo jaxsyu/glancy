@@ -54,6 +54,7 @@ final class Probe {
     private weak var app: AppDelegate?
     private let dir: URL
     // Scope automated relaunches to one test run without creating extra plist files.
+    var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
@@ -144,7 +145,7 @@ final class Probe {
         let parent = reader.url.deletingLastPathComponent().deletingLastPathComponent()
         let root = dir.resolvingSymlinksInPath()
         let actual = parent.resolvingSymlinksInPath()
-        guard actual.path == root.path || actual.path == root.appendingPathComponent("data").path else {
+        guard actual.path == root.path || actual.pathComponents.starts(with: root.appendingPathComponent("data").pathComponents) else {
             emit("unrecognized", nil)
             return
         }
@@ -375,6 +376,7 @@ final class Probe {
             closedObjects.add(r.window)
             closedObjects.add(r.bar)
             closedObjects.add(r.preferencesPanel)
+            closedObjects.add(r.locationPanel)
             closedObjects.add(r.surface?.sidebar)
             closedObjects.add(r.surface?.sidebar?.outline)
             closedObjects.add(r.surface?.sidebar?.tree)
@@ -510,7 +512,8 @@ final class Probe {
                                 clickCount: 1, pressure: 1)!
                         }
                         NSApp.postEvent(event(.leftMouseUp), atStart: true)
-                        text.mouseDown(with: event(.leftMouseDown))
+                        if r.locationPanel != nil { window.sendEvent(event(.leftMouseDown)) }
+                        else { text.mouseDown(with: event(.leftMouseDown)) }
                     } else {
                         text.clicked(onLink: value, at: offset)
                     }
@@ -678,6 +681,42 @@ final class Probe {
                 closedObjects.add(settings)
                 result = settings.inspect(arg)
             } else { result["open"] = false }
+        case "location":
+            guard let root = r.surface else { break }
+            if arg == "toggle" { r.bar.filename.performClick(nil) }
+            if arg == "close" { r.locationPanel?.closeButton.performClick(nil) }
+            if arg == "more" {
+                let menu = r.moreMenu()
+                if let item = menu.item(withTitle: "显示完整路径") { menu.performActionForItem(at: menu.index(of: item)) }
+            }
+            root.layoutSubtreeIfNeeded()
+            result["open"] = r.locationPanel != nil
+            result["expanded"] = r.bar.filename.isAccessibilityExpanded()
+            result["tooltip"] = r.bar.filename.toolTip == r.url.lastPathComponent
+            if let panel = r.locationPanel {
+                closedObjects.add(panel)
+                result["name"] = panel.name.string
+                result["directory"] = panel.folder.string.hasSuffix(r.url.deletingLastPathComponent().lastPathComponent)
+                result["root"] = panel.folder.string.hasPrefix("文稿 / ")
+                result["volume"] = LocationPanel.directory(URL(fileURLWithPath: "/Volumes/测试 #1/书 库/方案.md")) == "/Volumes / 测试 #1 / 书 库"
+                result["path"] = panel.folder.toolTip == r.url.path && panel.name.toolTip == r.url.path
+                result["solid"] = panel.solid
+                result["contrast"] = panel.contrast
+                result["focused"] = r.window?.firstResponder === panel.closeButton
+                result["width"] = panel.frame.width
+                result["height"] = panel.frame.height
+                result["rows"] = [panel.name.frame.height, panel.folder.frame.height]
+                result["fits"] = root.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
+                    && panel.frame.maxY == r.bar.frame.minY + 4 && panel.name.frame.maxY < panel.folder.frame.minY
+                    && panel.name.frame.maxX < panel.closeButton.frame.minX
+                if let text = r.window?.firstResponder as? NSTextView, text === panel.name || text === panel.folder {
+                    pasteboard.clearContents()
+                    result["selected"] = text.selectedRange().length
+                    result["wrote"] = text.writeSelection(to: pasteboard, types: text.writablePasteboardTypes)
+                    result["copied"] = pasteboard.string(forType: .string) == text.string
+                    result["types"] = pasteboard.types?.map(\.rawValue)
+                }
+            }
         case "panel":
             if arg == "toolbar" { r.bar.preferences.performClick(nil) }
             if arg == "menu", let menu = NSApp.mainMenu?.item(withTitle: "显示")?.submenu,
@@ -974,7 +1013,10 @@ final class Probe {
             } mismatch: { [weak self] in self?.emit("chooseFixture", nil, ["mismatch": true]) }
             if arg == "wrong" { return }
         case "snapshot":
-            if let window = r.window, let image = capture(window) { save(image, name: "check-\(seq)") }
+            if let window = r.window, let image = CGWindowListCreateImage(.null, .optionIncludingWindow,
+                CGWindowID(window.windowNumber), [.boundsIgnoreFraming, arg == "retina" ? .bestResolution : .nominalResolution]) {
+                save(image, name: "check-\(seq)")
+            }
         case "state":
             result["memory"] = app.remember.state == .on
             result["menuReady"] = app.remember.isEnabled && app.clearMemory.isEnabled

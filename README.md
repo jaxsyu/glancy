@@ -43,7 +43,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`preferences`、`panel`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`preferences`、`panel`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -69,6 +69,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py elements
+/usr/bin/python3 -B Scripts/followup.py attachments
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py panel
 /usr/bin/python3 -B Scripts/followup.py settings
@@ -108,6 +109,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `typography` 组复制[设计样本](docs/design/README.md)，在真实窗口中测量 920、580、360 pt 可用阅读区的正文列与前两段基线。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
 
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
+
+`attachments` 组用完整排版样本副本、临时位置库和进程内随机密钥，检查慢滚、快速往返、静置、关窗重开和全屏切换。先采集测试窗口实际画面，再核对两张表及三种源码块的正文笔画、挂载范围与视图层级。滚动阶段不查找、不主动同步附件或强制重绘。截图和计数保存在 `out/tests/attachments/`。
 
 `find` 组使用《方案.md》副本，在 580 pt 窗口查找「维护成本」，检查第二处在插入、改写、删除后的位置、计数、焦点和复制。复开后将引用首行滚出视口，复核换版前后的清单位置。另测临时目录逐层退出、表格末列、行内代码、查询取消，以及浅底、深底和彩色纸面的三页自制 PDF。⌘C 通过菜单和查找框编辑器写入独立测试剪贴板，Esc 后检查方向键阅读和 ⌘W 关窗。配合 `continuity`、`slow-images`、`pdf` 和 `session` 检查重排、图片回填、权限和失效回调。
 

@@ -170,6 +170,17 @@ final class ReadingText: LinkedText {
         }
     }
 
+    // Cached scrolling can move the clip without drawing any text. Coalesce
+    // bounds changes and use the fragments after TextKit lays out the viewport.
+    @objc fileprivate func viewportChanged() {
+        if !embedded.isEmpty { needsLayout = true }
+    }
+
+    override func layout() {
+        super.layout()
+        syncAttachments()
+    }
+
     // AppKit reserves attachment space on macOS 15 but can leave a generic
     // file icon there. Host provider views for the current viewport explicitly.
     func syncAttachments() {
@@ -178,6 +189,10 @@ final class ReadingText: LinkedText {
         var visible = Set<Int>()
         let start = manager.documentRange.location
         let region = visibleRect.insetBy(dx: 0, dy: -100)
+        #if GLANCY_BENCH
+        syncCount += 1
+        syncY = visibleRect.minY
+        #endif
         for block in embedded {
             let offset = block.range.location
             guard let location = manager.location(start, offsetBy: offset),
@@ -212,12 +227,24 @@ final class ReadingText: LinkedText {
     }
     #if GLANCY_BENCH
     var didPaint = false
+    private var syncCount = 0
+    private var syncY: CGFloat = -1
+    private var draws = 0
+    var mountedProviders: [BlockProvider] { Array(mounted.values) }
+    var embedInfo: [String: Any] {
+        let views = subviews.compactMap { $0 as? NSScrollView }
+        return ["y": visibleRect.minY, "height": visibleRect.height, "sync": syncCount, "last": syncY,
+                "draw": draws, "mounted": mounted.keys.sorted(), "views": views.map { $0.frame.minY },
+                "contents": views.map { $0.documentView?.superview === $0.contentView },
+                "heights": views.map { $0.frame.height }]
+    }
     #endif
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         syncAttachments()
         #if GLANCY_BENCH
+        draws += 1
         if model != nil && dirtyRect.intersects(visibleRect) { didPaint = true }
         #endif
     }
@@ -283,6 +310,9 @@ final class MarkdownReader {
         view.backgroundColor = MarkdownStyle.paper
         text.reader = self
         view.documentView = text
+        view.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.viewportChanged),
+            name: NSView.boundsDidChangeNotification, object: view.contentView)
         search.maxConcurrentOperationCount = 1
         search.qualityOfService = .userInitiated
     }

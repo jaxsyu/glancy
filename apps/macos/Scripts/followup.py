@@ -2,6 +2,7 @@
 import argparse
 import base64
 from clean import result_dir
+from attachments import attachments
 from elements import elements
 from preferences import preferences
 from panel import panel
@@ -1981,12 +1982,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
+              "attachments": lambda d: typography(d, scenario=attachments),
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    with result_dir(args.group) as output, workspace(output) as tmp:
+    with result_dir(args.group) as output, workspace(output, memory_key=args.group == "attachments") as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),

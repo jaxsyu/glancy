@@ -1,5 +1,6 @@
 #if GLANCY_BENCH
 import AppKit
+import CryptoKit
 import PDFKit
 import ReaderCore
 import os.log
@@ -56,6 +57,9 @@ final class Probe {
     var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("memory-key").path) {
+            return SymmetricKey(size: .bits256)
+        }
         return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
     }
     private let trace: Bool
@@ -64,6 +68,7 @@ final class Probe {
     private var signalSource: DispatchSourceSignal?
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
+    private let closedBlocks = NSHashTable<BlockAttachment>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
     private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
@@ -325,6 +330,30 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "embedInfo":
+            // Sample the compositor first. Hit testing and range queries can repair a stale viewport.
+            guard let md, let window = r.window, let image = capture(window) else { break }
+            if arg == "save" { save(image, name: "check-\(seq)") }
+            result = md.text.embedInfo
+            var ink: [String: Int] = [:]
+            for provider in md.text.mountedProviders {
+                guard let item = provider.textAttachment as? BlockAttachment,
+                      let view = provider.view as? NSScrollView, view.superview === md.text,
+                      let content = item.content, content === view.documentView,
+                      content.superview === view.contentView else { continue }
+                let block = item.block
+                let band = view.convert(view.bounds, to: nil)
+                // Exclude the code toolbar or table header, and partially visible bodies.
+                let body = CGRect(x: band.minX, y: band.minY + 3, width: band.width, height: band.height - 48)
+                guard body.minY >= 0, body.maxY <= md.view.convert(md.view.bounds, to: nil).maxY else { continue }
+                ink[block.language ?? "table-\(block.alignments.count)"] = contrast(image, band: body)
+            }
+            result["ink"] = ink
+        case "fullscreen":
+            if let window = r.window {
+                if arg == "toggle" { window.toggleFullScreen(nil) }
+                result["full"] = window.styleMask.contains(.fullScreen)
+            }
         case "imageRead": result = imageRead.command(arg)
         case "retryImage": r.session.images?.retryMissing("gone.png")
         case "toggleMemory", "clearMemory":
@@ -334,6 +363,14 @@ final class Probe {
                 result["title"] = item.title
             }
         case "close":
+            if arg == "attachments", let md, let model = md.text.model {
+                for block in model.blocks where block.embedded { closedBlocks.add(md.attachment(block)) }
+                for provider in md.text.mountedProviders {
+                    closedObjects.add(provider)
+                    closedObjects.add(provider.view)
+                    closedObjects.add((provider.view as? NSScrollView)?.documentView)
+                }
+            }
             closedObjects.add(r)
             closedObjects.add(r.window)
             closedObjects.add(r.bar)
@@ -945,6 +982,11 @@ final class Probe {
             result["handedTarget"] = handedTarget
             result["held"] = heldResult != nil
             result["retained"] = closedObjects.allObjects.map { String(describing: type(of: $0)) }
+            if arg == "attachments" {
+                let blocks = closedBlocks.allObjects
+                result["oldBlocks"] = blocks.count
+                result["detachedBlocks"] = blocks.allSatisfy { $0.content == nil && $0.images.isEmpty }
+            }
             result["focused"] = r.field.currentEditor() != nil
             result["count"] = r.countLabel
             result["spoken"] = r.bar.count.accessibilityLabel()

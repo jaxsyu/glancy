@@ -58,13 +58,15 @@ def action_pdf():
 
 
 @contextmanager
-def workspace(output):
+def workspace(output, *, memory_key=False):
     with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent) as temp:
         folder = Path(temp)
+        if memory_key:
+            (folder / "memory-key").touch()
         try:
             yield folder
         finally:
-            if (folder / "history").is_dir():
+            if not memory_key and (folder / "history").is_dir():
                 service = "org.glancy.reader.bench.positions." + folder.name
                 proc = sp.run(["/usr/bin/security", "delete-generic-password", "-s", service,
                                "-a", "reading-positions"], capture_output=True)

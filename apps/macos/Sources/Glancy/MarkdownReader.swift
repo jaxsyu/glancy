@@ -174,11 +174,13 @@ final class ReadingText: LinkedText {
     // bounds changes and use the fragments after TextKit lays out the viewport.
     @objc fileprivate func viewportChanged() {
         if !embedded.isEmpty { needsLayout = true }
+        reader?.imageBatch?.viewportChanged()
     }
 
     override func layout() {
         super.layout()
         syncAttachments()
+        reader?.imageBatch?.viewportChanged()
     }
 
     // AppKit reserves attachment space on macOS 15 but can leave a generic
@@ -446,6 +448,7 @@ final class MarkdownReader {
         view.reflectScrolledClipView(view.contentView)
     }
 
+    weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
 
     func captureAnchor() -> ReadingDocument.Anchor? {
@@ -516,7 +519,7 @@ final class MarkdownReader {
         if !query.isEmpty { request(target) }
     }
 
-    func displayImage(_ result: MarkdownImages.Bitmap, at targets: [MarkdownStyle.Target],
+    func displayImage(_ result: MarkdownImages.Bitmap?, at targets: [MarkdownStyle.Target],
                       access: Illustration.Access? = nil) {
         guard let storage = text.textStorage, !targets.isEmpty else { return }
         let follow = matchIsVisible
@@ -540,6 +543,7 @@ final class MarkdownReader {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
         text.syncAttachments()
+        imageBatch?.viewportChanged()
         if follow && !matchIsVisible { revealMatch() }
     }
 

@@ -135,6 +135,11 @@ enum ReadingPreferences {
         return "reading." + suffix
     }
 
+    static var loadsRemoteImages: Bool {
+        get { UserDefaults.standard.object(forKey: key("remoteImages")) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: key("remoteImages")) }
+    }
+
     static var recordsRecentDocuments: Bool {
         get { UserDefaults.standard.object(forKey: key("recentDocuments")) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: key("recentDocuments")) }

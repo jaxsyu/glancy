@@ -18,7 +18,7 @@ codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc s
 # Require positive matches in Bench so a broken detector cannot silently pass.
 symbols=$(nm "$bench")
 markers=$(strings "$bench")
-for symbol in Glancy5Probe CGWindowListCreateImage ImageReadGate BenchRecentDocuments; do
+for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage ImageReadGate BenchRecentDocuments; do
     [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
 done
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
@@ -28,5 +28,6 @@ markers=$(strings "$release")
 [[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
 [[ $markers != *GLANCY_BENCH* && $markers != *GLANCY_TRACE* ]] || fail "test environment switch"
 [[ $symbols != *ImageReadGate* && $markers != *slow.png* ]] || fail "image read gate"
+[[ $symbols != *BenchImageProtocol* && $markers != *dummyimage.com* && $markers != *deny-image* ]] || fail "image test transport"
 [[ $symbols != *BenchRecentDocuments* ]] || fail "test recent documents"
 [[ $markers == *noteNewRecentDocumentURL:* && $markers == *clearRecentDocuments:* ]] || fail "missing AppKit recents"

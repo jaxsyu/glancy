@@ -57,15 +57,23 @@ struct MarkdownStyle {
         let inlineImages: [Int: Illustration]
         let references: [(offset: Int, relative: String)]
         let targets: [String: [Target]]
+        let remote: [String: [Target]]
     }
 
     func render(_ document: ReadingDocument, task: Operation) throws -> Content {
         var references: [(offset: Int, relative: String)] = []
         var targets: [String: [Target]] = [:]
+        var remote: [String: [Target]] = [:]
         func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target) -> Illustration {
             let result: Result<NSImage, ImageFailure>?
             switch source {
-            case .remote: result = .failure(.remote)
+            case .remote(let address):
+                if ImageEndpoint.validURL(address) {
+                    remote[address, default: []].append(target)
+                    result = nil
+                } else {
+                    result = .failure(.remote)
+                }
             case .invalid: result = .failure(.invalid)
             case .local(let relative):
                 // Even canonicalization and link resolution can block on disk.
@@ -113,7 +121,7 @@ struct MarkdownStyle {
             output.append(line)
         }
         return Content(settings: settings, text: output, inlineImages: inlineImages,
-                       references: references, targets: targets)
+                       references: references, targets: targets, remote: remote)
     }
 
     private func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {

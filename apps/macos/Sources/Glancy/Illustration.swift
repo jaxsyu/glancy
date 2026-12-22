@@ -112,7 +112,6 @@ private struct ImageNotice {
         case .unauthorized: message = "没有这张图片的读取权限。"
         case .missing: message = "找不到图片。"
         case .decode: message = "图片损坏或解码失败。"
-        case .remote: message = "未加载远程图片。"
         case let .some(reason): message = reason.rawValue + "。"
         }
         let size = CGFloat(14)
@@ -202,7 +201,7 @@ extension LinkedText {
             let frame = fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
             if card.buttonFrame(in: frame).contains(point) {
-                if case .retry(let name) = card.access { reader.session.images?.retryMissing(name) }
+                if case .retry(let name) = card.access { reader.session.images?.retry(name) }
                 else { reader.chooseImage() }
                 return true
             }

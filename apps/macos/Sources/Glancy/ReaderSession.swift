@@ -381,7 +381,7 @@ final class ReaderSession {
             try markdown.display(model, content: content)
             if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
             let grants = candidate == nil ? images?.grants ?? [:] : [:]
-            images = content.references.isEmpty && grants.isEmpty ? nil
+            images = content.references.isEmpty && content.remote.isEmpty && grants.isEmpty ? nil
                 : MarkdownImages(content, file: file, reader: markdown, grants: grants)
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }

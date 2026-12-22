@@ -1,0 +1,190 @@
+"""Six section 5 references, with a distinct, generated color strip for each asset."""
+import struct
+import zlib
+
+REMOTE = "https://dummyimage.com/640x240/e8eef7/294766.png&text=Yworld+Remote+Image"
+
+
+def strip(path, index):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    def rgb(color):
+        return bytes.fromhex(color)
+
+    color = rgb(["267786", "d28448", "5269ae", "936187", "294766"][index])
+    pale = bytes((value + 4 * 255) // 5 for value in color)
+    width, height = 560, 72
+    row = color * (80 + 68 * index) + pale * (width - 80 - 68 * index)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress((b"\0" + row) * height)) + chunk(b"IEND", b""))
+
+
+def compatibility(d):
+    assets = d.tmp / "assets"
+    (assets / "nested").mkdir(parents=True)
+    for index, filename in enumerate(["sample-image.png", "image with spaces.png", "中文图片.png",
+                                      "nested/nested-image.png"]):
+        strip(assets / filename, index)
+    source = f"""# 图片兼容性 · 5
+
+5.1 ![普通相对路径图片](../assets/sample-image.png)
+
+5.2 ![空格文件名图片](../assets/image%20with%20spaces.png)
+
+5.3 ![中文文件名图片](../assets/%E4%B8%AD%E6%96%87%E5%9B%BE%E7%89%87.png)
+
+5.4 ![嵌套目录图片](../assets/nested/nested-image.png)
+
+5.5 <img src="../assets/中文图片.png" alt="HTML img 本地图片" width="420">
+
+5.6 ![网络图片]({REMOTE})
+
+"""
+    return source + "继续阅读。\n\n" * 60
+
+
+def remote_images(d):
+    import subprocess
+
+    d.isolate_launch()
+    try:
+        exercise(d)
+    finally:
+        d.stop()
+        key = ["org.glancy.reader.bench", d.tmp.name + ".theme.remoteImages"]
+        if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
+            subprocess.run(["defaults", "delete", *key], check=True)
+
+
+def exercise(d):
+    import time
+    from bench import MD, HOT, now
+
+    path = d.data / MD
+    base = "https://images.glancy.dev"
+    tail = "继续阅读。\n\n" * 80
+
+    def stats():
+        return d.send("networkImages")
+
+    def ui(arg=""):
+        return d.send("settings", MD, arg)
+
+    def replace(source):
+        d.send("top")
+        path.write_text(source + "\n\n" + tail)
+        d.wait("updated")
+
+    def group(names, reasons):
+        source = "\n\n".join(f"![案例{i}]({base}/{name})" for i, name in enumerate(names))
+        replace(source)
+        state = d.images_ready()
+        d.check(" + ".join(names), len(state["picture"]) == len(names) and
+                all(word in reason for word, reason in zip(reasons, state["imageReasons"]))
+                and not any(state["picture"]), state=state)
+
+    path.write_text(compatibility(d))
+    ready = d.launch(MD, True, foreground=True)
+    state = d.images_ready()
+    elapsed = (now() - ready["sent"]) / 1e6
+    d.check("5.1–5.6 with isolated transport", state["picture"] == [True] * 6 and stats()["dynamic"] == 1
+            and not state["sheet"], state=state, ready=ready["ms"], settled=elapsed)
+    d.send("top")
+    time.sleep(.35)
+    d.send("snapshot")
+    copy = d.send("copy", MD, "5.1~5.6")["copy"]
+    d.check("HTML and Markdown alt text", "5.3 中文文件名图片" in copy and "5.5 HTML img 本地图片" in copy, copy=copy)
+
+    signed = "images.glancy.dev/a%2Fb?sig=x%2By%3D&q=1%26b"
+    before = stats()
+    replace(f"""![甲](http://{signed})
+
+| 图片 | 同一来源 |
+| --- | --- |
+| ![乙](//{signed}) | 列 |
+
+<img src="https://{signed.replace('&', '&amp;')}" width="220" alt="丙">
+
+![跳转]({base}/redirect)""")
+    state = d.images_ready()
+    count = stats()
+    d.check("HTTPS upgrade, signed URL, redirect and single request across table/body",
+            state["picture"] == [True] * 4 and count["requests"] - before["requests"] == 3
+            and count["signed"] == 2 and not count["unsafe"], state=state, stats=count)
+
+    for names, reasons in [
+        (["offline", "timeout", "tls", "missing"], ["网络", "超时", "安全连接", "缺失"]),
+        (["bad", "corrupt", "html"], ["响应", "解码", "格式"]),
+        (["large", "stream", "loop"], ["限制"] * 3),
+        (["private", "plain"], ["远程"] * 2),
+    ]:
+        group(names, reasons)
+
+    for hosts in [["127.0.0.1", "10.2.3.4", "172.16.3.4", "192.168.1.2", "169.254.1.2"],
+                  ["[::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[fd00::1]", "[2001:db8::1]"],
+                  ["localhost", "nas.local", "2130706433", "0x7f000001", "198.18.0.1"],
+                  ["user:pass@images.glancy.dev", "mixed.glancy.dev", "100.64.0.1", "192.0.2.1"]]:
+        before = stats()
+        replace("\n\n".join(f"![目标](https://{host}/x)" for host in hosts))
+        state = d.images_ready()
+        d.check("Reject " + hosts[-1], state["picture"] == [False] * len(hosts)
+                and stats()["requests"] == before["requests"], state=state, stats=stats())
+    replace("![测试](https://changed.glancy.dev/x)\n\n![不支持](ftp://images.glancy.dev/asset)")
+    state = d.images_ready()
+    d.check("Reject changed peer and FTP", state["picture"] == [False, False]
+            and "远程" in state["imageReasons"][0] and "路径" in state["imageReasons"][1], state=state)
+    replace(f"![重试]({base}/retry)")
+    state = d.images_ready()
+    d.send("retryImage", MD, base + "/retry")
+    retried = d.state(condition=lambda s: s["picture"] == [True])
+    d.check("Retry without reload", "缺失" in state["imageReasons"][0] and retried["picture"] == [True]
+            and state["attempts"] == retried["attempts"], state=retried)
+
+    before = stats()
+    replace(f"![近]({base}/near)\n\n" + tail + f"## 目标\n\n![远]({base}/far)")
+    state = d.state(condition=lambda s: s["picture"][0])
+    time.sleep(.3)
+    d.check("Defer distant image", state["picture"] == [True, False] and
+            stats()["requests"] == before["requests"] + 1, state=state)
+    d.send("heading", MD, "目标")
+    d.check("Load on scroll", d.images_ready()["picture"] == [True, True])
+    slow = f"![慢图]({base}/slow)\n\n![本地](sample.png)\n\n"
+    replace(slow)
+    (d.data / HOT).write_text(slow + tail)
+    d.launch(HOT)
+    time.sleep(.25)
+    active = stats()
+    d.check("Local queue unaffected", all(d.state(n)["picture"] == [False, True] for n in (MD, HOT)))
+    ui("menu")
+    ui("隐私")
+    time.sleep(.25)
+    assert ui()["remote"]
+    disabled = ui("remote")
+    time.sleep(.25)
+    state = d.images_ready()
+    d.check("Disable cancels both windows, independent of history", not disabled["remote"]
+            and disabled["memory"] and disabled["recent"] and stats()["cancelled"] >= 2
+            and all("已关闭" in d.images_ready(n)["imageReasons"][0] for n in (MD, HOT)),
+            stats=stats(), state=state)
+    replace(f"![补图]({base}/resume)")
+    time.sleep(.25)
+    d.check("Disabled has no DNS or requests", active["queries"] == stats()["queries"] and
+            active["requests"] == stats()["requests"] and "已关闭" in d.images_ready()["imageReasons"][0])
+    d.stop()
+    d.launch(MD, True, foreground=True)
+    ui("menu")
+    ui("隐私")
+    time.sleep(.25)
+    d.check("Disabled survives relaunch", not ui()["remote"] and not stats()["queries"] and
+            not stats()["requests"] and "已关闭" in d.images_ready()["imageReasons"][0])
+    assert ui("remote")["remote"]
+    state = d.state(condition=lambda s: s["picture"] == [True])
+    d.check("Enable fills existing revision", state["picture"] == [True] and state["version"] == 1
+            and stats()["requests"] == 1, state=state)
+    replace(slow)
+    time.sleep(.18)
+    replace("![现版](sample.png)")
+    state = d.images_ready()
+    d.check("Refresh cancels remote and retains new revision", state["picture"] == [True]
+            and stats()["cancelled"] == 1 and not stats()["unsafe"], state=state)

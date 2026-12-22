@@ -14,6 +14,7 @@ from find import find
 from feedback import feedback
 from sidebar import sidebar
 from slow_images import slow_images
+from image_compatibility import remote_images
 import hashlib
 import os
 from pathlib import Path
@@ -2011,7 +2012,7 @@ def pdf_range(d):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    groups = {"recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "attachments": lambda d: typography(d, scenario=attachments),
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
@@ -2019,7 +2020,7 @@ if __name__ == "__main__":
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    isolated = args.group in ("images", "slow-images", "anchors", "attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
+    isolated = args.group in ("remote-images", "images", "slow-images", "anchors", "attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
     with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
         if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
             (tmp / "memory-key").write_bytes(os.urandom(32))

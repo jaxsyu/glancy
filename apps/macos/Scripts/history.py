@@ -239,13 +239,15 @@ def history(d):
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         endpoint = "http://127.0.0.1:%d/" % listener.getsockname()[1]
-        path.write_text(f"![Remote]({endpoint}image)\n\n<script>fetch('{endpoint}script')</script>\n\n" + source)
+        path.write_text(f"![Remote]({endpoint}image)\n\n<script>fetch('{endpoint}script')</script>\n\n"
+                        f"<video src='{endpoint}video'></video>\n\n[网页]({endpoint}page)\n\n" + source)
         d.launch(MD, True)
-        state = d.state()
+        state = d.images_ready()
         d.send("pageDown")
         time.sleep(.5)
         d.check("T06 passive content and offline scroll", not select.select([listener], [], [], 0)[0]
-                and state["picture"] == [False] and not state["handoffs"] and d.state()["topBlock"] > 0)
+                and state["picture"] == [False] and not state["handoffs"] and d.state()["topBlock"] > 0
+                and not d.send("networkImages")["requests"] and not d.send("networkImages")["queries"])
         d.stop()
 
 

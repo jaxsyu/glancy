@@ -509,8 +509,9 @@ final class Probe {
                 if arg == "toggle" { window.toggleFullScreen(nil) }
                 result["full"] = window.styleMask.contains(.fullScreen)
             }
+        case "networkImages": result = BenchImageProtocol.stats
         case "imageRead": result = imageRead.command(arg)
-        case "retryImage": r.session.images?.retryMissing("gone.png")
+        case "retryImage": r.session.images?.retry(arg.isEmpty ? "gone.png" : arg)
         case "toggleMemory", "clearMemory":
             let item = args[0] == "toggleMemory" ? app.remember : app.clearMemory
             if let menu = item.menu, item.isEnabled {

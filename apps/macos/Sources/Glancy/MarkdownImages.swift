@@ -15,6 +15,11 @@ final class MarkdownImages {
     private let file: URL
     private var references: [(offset: Int, relative: String)]
     private var pending: [String: [MarkdownStyle.Target]]
+    private var remote: [String: [MarkdownStyle.Target]]
+    private var downloads: [String: RemoteImage] = [:]
+    private var paused = true
+    private var disabled = false
+    private var scheduled = false
     private var cursor = 0
     private var jobs = Set<BlockOperation>()
     private var resolving = Set<String>()
@@ -30,10 +35,14 @@ final class MarkdownImages {
         self.grants = grants
         references = content.references
         pending = content.targets
+        remote = content.remote
+        if !remote.isEmpty { reader.imageBatch = self }
     }
 
     // A failed or cancelled refresh can restart just the unresolved references.
     func pause() {
+        paused = true
+        cancelDownloads()
         for job in jobs { job.cancel() }
         jobs.removeAll()
         resolving.removeAll()
@@ -81,7 +90,81 @@ final class MarkdownImages {
         return first.relative
     }
 
+    private func cancelDownloads() {
+        for download in downloads.values { download.cancel() }
+        downloads.removeAll()
+    }
+
+    func remotePreferenceChanged() {
+        guard !remote.isEmpty else { return }
+        let enabled = ReadingPreferences.loadsRemoteImages
+        if !enabled { cancelDownloads() }
+        guard disabled == enabled else { return }
+        disabled = !enabled
+        let targets = remote.values.flatMap { $0 }
+        reader?.displayImage(enabled ? nil : .failure(.disabled), at: targets)
+        if enabled { viewportChanged() }
+    }
+
+    // Coalesce TextKit layout notifications. Never start requests for the
+    // whole document, even after the visible ones have completed.
+    func viewportChanged() {
+        guard !paused, !disabled, !scheduled, !remote.isEmpty, downloads.count < 2 else { return }
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.scheduled = false
+            self?.loadNearby()
+        }
+    }
+
+    private func loadNearby() {
+        guard !paused, !disabled, ReadingPreferences.loadsRemoteImages, let text = reader?.text,
+              !text.visibleRect.isEmpty else { return }
+        // A hit test beyond laid-out fragments can report the end of
+        // the document. Only use actual TextKit frames near this viewport.
+        guard let layout = text.textLayoutManager, let manager = layout.textContentManager,
+              let viewport = layout.textViewportLayoutController.viewportRange else { return }
+        let start = manager.documentRange.location
+        let lower = manager.offset(from: start, to: viewport.location)
+        let upper = manager.offset(from: start, to: viewport.endLocation)
+        func intersects(_ target: MarkdownStyle.Target, _ region: CGRect) -> Bool {
+            guard target.offset >= lower, target.offset < upper,
+                  let location = manager.location(start, offsetBy: target.offset),
+                  let fragment = layout.textLayoutFragment(for: location),
+                  fragment.state == .layoutAvailable else { return false }
+            let origin = fragment.layoutFragmentFrame.origin
+            let frame = fragment.frameForTextAttachment(at: location)
+                .offsetBy(dx: origin.x + text.textContainerOrigin.x, dy: origin.y + text.textContainerOrigin.y)
+            return region.intersects(frame)
+        }
+        let clip = text.visibleRect
+        for region in [clip, clip.insetBy(dx: 0, dy: -clip.height)] {
+            for (name, group) in remote where downloads[name] == nil && group.contains(where: { intersects($0, region) }) {
+                guard downloads.count < 2 else { return }
+                let job = RemoteImage()
+                downloads[name] = job
+                job.start(name, width: reader?.settings.width ?? 630) { [weak self, weak job] result in
+                    guard let self, let job, self.downloads[name] === job,
+                          let targets = self.remote.removeValue(forKey: name) else { return }
+                    self.downloads[name] = nil
+                    var access: Illustration.Access?
+                    if case .failure(let failure) = result, failure.canRetry {
+                        self.missing[name] = targets
+                        access = .retry(name)
+                    }
+                    self.reader?.displayImage(result, at: targets, access: access)
+                    self.viewportChanged()
+                }
+            }
+        }
+    }
+
     func resume() {
+        if paused {
+            paused = false
+            remotePreferenceChanged()
+            viewportChanged()
+        }
         if pending.isEmpty {
             cursor = 0
             references.removeAll()
@@ -132,7 +215,7 @@ final class MarkdownImages {
         for name in names {
             resolving.remove(name)
             let group = pending.removeValue(forKey: name) ?? []
-            if case .failure(.missing) = result {
+            if case .failure(let failure) = result, failure.canRetry {
                 missing[name] = group
                 reader?.displayImage(result, at: group, access: .retry(name))
             } else {
@@ -149,9 +232,17 @@ final class MarkdownImages {
 
     // Retry the original relative reference through the normal directory and
     // identity checks. Never reuse a failed resolution or reload the document.
-    func retryMissing(_ name: String) {
+    func retry(_ name: String) {
         guard let targets = missing.removeValue(forKey: name), let first = targets.first else { return }
-        cache = cache.filter { if case .failure(.missing) = $0.value { return false }; return true }
+        reader?.displayImage(nil, at: targets)
+        if name.hasPrefix("https://") {
+            remote[name] = targets
+            disabled = false
+            remotePreferenceChanged()
+            viewportChanged()
+            return
+        }
+        cache = cache.filter { if case .failure = $0.value { return false }; return true }
         // A settled batch released its ordered reference list.
         if references.isEmpty || !references.contains(where: { $0.relative == name }) {
             references.append((first.offset, name))

@@ -56,7 +56,7 @@ final class BlockAttachment: NSTextAttachment {
 
     func releaseImages() { images.removeAll() }
 
-    func replaceImages(at offsets: [Int], with result: MarkdownImages.Bitmap, access: Illustration.Access?) {
+    func replaceImages(at offsets: [Int], with result: MarkdownImages.Bitmap?, access: Illustration.Access?) {
         for offset in offsets {
             guard let old = images[offset] else { continue }
             images[offset] = Illustration(result, alt: old.alt, options: old.options, inTable: true, access: access)

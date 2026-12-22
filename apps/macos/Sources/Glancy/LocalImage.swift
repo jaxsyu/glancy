@@ -6,7 +6,12 @@ import UniformTypeIdentifiers
 enum ImageFailure: String, Error {
     case unauthorized = "未授权 · 文件 → 选择文中图片…"
     case missing = "图片已缺失"
-    case remote = "远程图片已拦截"
+    case remote = "远程图片地址不符合安全要求"
+    case disabled = "已关闭远程图片加载"
+    case network = "当前网络不可用"
+    case timeout = "图片加载超时"
+    case tls = "无法建立安全连接"
+    case response = "图片服务器响应异常"
     case invalid = "图片路径无效"
     case unsafe = "仅支持本地普通文件"
     case offline = "图片未下载到本机"
@@ -16,6 +21,13 @@ enum ImageFailure: String, Error {
     case limit = "图片超出安全加载限制"
     case decode = "图片解码失败"
     case mismatch = "所选文件与文中图片路径不符"
+
+    var canRetry: Bool {
+        switch self {
+        case .missing, .network, .timeout, .tls, .response, .unreadable, .offline, .decode: return true
+        default: return false
+        }
+    }
 
     static var accessError: Self {
         switch errno {

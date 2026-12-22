@@ -52,13 +52,14 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private var reading: ReadingControls?
     private var appearances: [NSButton] = []
     private var pickers: [NSPopUpButton] = []
+    private weak var remoteSwitch: NSSwitch?
     private weak var recentSwitch: NSSwitch?
     private weak var memorySwitch: NSSwitch?
     private weak var memoryStatus: NSTextField?
     private weak var clearButton: NSButton?
     private weak var retryButton: NSButton?
     private weak var memoryError: NSTextField?
-    private var footnotes: [NSView] = []
+    private var footnotes: [(NSView, CGFloat)] = []
     private weak var updateStatus: NSTextField?
     private var lookup = 0
     private(set) var keyboardNavigation = false {
@@ -147,8 +148,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
             item.state = item === tab ? .on : .off
             item.setAccessibilityValue(item === tab)
         }
-        footnotes = []
         guard section != page || form.superview == nil else { return }
+        footnotes = []
         lookup += 1
         form.removeFromSuperview()
         order = []
@@ -388,19 +389,29 @@ extension SettingsController {
         retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 358, width: 68, height: 29), link: true)
         let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 343,
                          x: 27, width: 506, size: 12, note: true)
-        let lock = NSImageView(frame: NSRect(x: 27, y: 396, width: 25, height: 25))
+        let start = form.subviews.count
+        remoteSwitch = toggle("自动加载远程图片", "显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。", 378,
+                              action: #selector(toggleRemote))
+        let remoteViews = form.subviews.dropFirst(start)
+        let lock = NSImageView(frame: NSRect(x: 27, y: 480, width: 25, height: 25))
         lock.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
         lock.imageScaling = .scaleProportionallyUpOrDown
         lock.contentTintColor = .secondaryLabelColor
         form.addSubview(lock)
-        let title = label("只保存在这台 Mac 上", 385, x: 65, weight: .semibold)
+        let title = label("只保存在这台 Mac 上", 469, x: 65, weight: .semibold)
         let note = label("Glancy 不保存正文副本或查找词，不上传文档、文件路径或阅读记录。清除最近文档不会影响阅读位置。",
-                         408, x: 65, width: 462, size: 12, note: true)
+                         492, x: 65, width: 462, size: 12, note: true)
         note.cell?.wraps = true
         note.maximumNumberOfLines = 2
         note.frame.size.height = 40
-        footnotes = [hint, lock, title, note]
+        let movable: [NSView] = [hint, lock, title, note] + remoteViews
+        footnotes = movable.map { ($0, $0.frame.minY) }
         refreshPrivacy()
+    }
+
+    @objc private func toggleRemote() {
+        ReadingPreferences.loadsRemoteImages = remoteSwitch?.state == .on
+        for reader in app.readers.values { reader.session.images?.remotePreferenceChanged() }
     }
 
     @objc private func toggleRecent() {
@@ -424,6 +435,7 @@ extension SettingsController {
         guard page == .privacy else { return }
         let failure = app.failedMemoryAction
         let ready = app.clearMemory.isEnabled
+        remoteSwitch?.state = ReadingPreferences.loadsRemoteImages ? .on : .off
         recentSwitch?.state = app.recent.enabled ? .on : .off
         memorySwitch?.state = app.remember.state
         memorySwitch?.isEnabled = ready && failure == nil
@@ -433,10 +445,11 @@ extension SettingsController {
         memoryError?.isHidden = failure == nil
         let failed = failure != nil
         let offset: CGFloat = failed ? 68 : 0
-        form.frame.size.height = 472 + offset
+        form.frame.size.height = 550 + offset
         form.cards = [42, 212].map { NSRect(x: 23, y: $0, width: 514, height: 122) }
         if failed { form.cards.append(NSRect(x: 23, y: 346, width: 514, height: 56)) }
-        for (view, top) in zip(footnotes, [343, 396, 385, 408]) { view.frame.origin.y = CGFloat(top) + offset }
+        form.cards.append(NSRect(x: 23, y: 378 + offset, width: 514, height: 68))
+        for (view, top) in footnotes { view.frame.origin.y = CGFloat(top) + offset }
         form.needsDisplay = true
         fitPage()
         lookup += 1
@@ -573,6 +586,8 @@ extension SettingsController {
             window.endSheet(sheet, returnCode: action == "confirm" ? .alertSecondButtonReturn : .cancel)
         } else if !action.isEmpty, let button = (tabs + order.compactMap { $0 as? NSButton }).first(where: { $0.title == action && !$0.isHidden }) {
             button.performClick(nil)
+        } else if action == "remote" {
+            remoteSwitch?.performClick(nil)
         } else if action == "recent" {
             recentSwitch?.performClick(nil)
         } else if action == "memory" {
@@ -600,6 +615,7 @@ extension SettingsController {
             "tab": tabs.first { $0 === focus }?.title ?? "", "input": editor?.string ?? "",
             "length": editor?.selectedRange().length ?? 0, "sidebar": ReadingPreferences.remembersSidebar,
             "theme": ReadingPreferences.theme.title, "pdfPage": ReadingPreferences.pdfFitPage,
+            "remote": remoteSwitch?.state == .on,
             "recent": recentSwitch?.state == .on,
             "memory": memorySwitch?.state == .on, "history": memoryStatus?.stringValue ?? "",
             "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,

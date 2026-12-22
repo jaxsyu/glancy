@@ -135,6 +135,11 @@ enum ReadingPreferences {
         return "reading." + suffix
     }
 
+    static var recordsRecentDocuments: Bool {
+        get { UserDefaults.standard.object(forKey: key("recentDocuments")) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: key("recentDocuments")) }
+    }
+
     static var pdfFitPage: Bool {
         get { UserDefaults.standard.bool(forKey: key("pdfFitPage")) }
         set { UserDefaults.standard.set(newValue, forKey: key("pdfFitPage")) }

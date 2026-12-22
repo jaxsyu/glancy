@@ -55,11 +55,14 @@ extension ReaderWindow {
                 showMessage("仅支持链接到 Markdown 和 PDF 文档")
                 return
             }
+            let generation = opener?.recent.currentGeneration
             session.resolveLink(relative) { [weak self] result in
                 guard let self, self.window?.attachedSheet == nil else { return }
                 switch result {
                 case .success(let target):
-                    self.opener?.openDocuments([target], fromLink: true, heading: heading)
+                    guard let opener = self.opener else { return }
+                    opener.openDocuments([target], fromLink: true, heading: heading,
+                                         recordRecent: generation != nil && generation == opener.recent.currentGeneration)
                 case .failure(ImageFailure.missing):
                     self.showMessage("找不到链接指向的文件")
                 case .failure(ImageFailure.unauthorized):
@@ -217,7 +220,9 @@ extension ReaderWindow {
             return
         }
         #endif
-        NSWorkspace.shared.open([target], withApplicationAt: application, configuration: .init()) { app, error in
+        let options = NSWorkspace.OpenConfiguration()
+        if target.isFileURL { options.addsToRecentItems = false }
+        NSWorkspace.shared.open([target], withApplicationAt: application, configuration: options) { app, error in
             DispatchQueue.main.async { completion(error == nil && app != nil) }
         }
     }

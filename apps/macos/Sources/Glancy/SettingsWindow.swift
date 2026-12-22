@@ -52,6 +52,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private var reading: ReadingControls?
     private var appearances: [NSButton] = []
     private var pickers: [NSPopUpButton] = []
+    private weak var recentSwitch: NSSwitch?
     private weak var memorySwitch: NSSwitch?
     private weak var memoryStatus: NSTextField?
     private weak var clearButton: NSButton?
@@ -368,35 +369,45 @@ extension SettingsController {
     var showingPrivacy: Bool { page == .privacy && window?.isKeyWindow == true }
 
     private func privacy() {
-        form.cards = [NSRect(x: 23, y: 42, width: 514, height: 122)]
-        form.separators = [110]
-        label("阅读记录", 14, x: 27, weight: .semibold)
-        memorySwitch = toggle("记住阅读位置", "重新打开文档时，回到上次读到的地方。", 42,
+        form.separators = [110, 280]
+        label("最近文档", 14, x: 27, weight: .semibold)
+        recentSwitch = toggle("记录最近打开的文档", "最近文档可能显示在 Dock 等系统菜单中。", 42,
+                              action: #selector(toggleRecent))
+        label("关闭后停止新增，已有项目可单独清除。", 128, note: true)
+        button("清除最近文档", #selector(clearRecent), NSRect(x: 401, y: 122, width: 121, height: 30))
+        label("阅读位置", 184, x: 27, weight: .semibold)
+        memorySwitch = toggle("记住阅读位置", "重新打开文档时，回到上次读到的地方。", 212,
                               action: #selector(toggleMemory))
-        memoryStatus = label("", 128, note: true)
-        clearButton = button("清除阅读记录…", #selector(clear), NSRect(x: 401, y: 122, width: 121, height: 30))
-        memoryError = label("", 187, width: 400, size: 12)
+        memoryStatus = label("", 298, note: true)
+        clearButton = button("清除阅读位置…", #selector(clear), NSRect(x: 401, y: 292, width: 121, height: 30))
+        memoryError = label("", 357, width: 400, size: 12)
         memoryError?.textColor = MarkdownStyle.color(0xAD301E, 0xFF998B)
         memoryError?.maximumNumberOfLines = 2
         memoryError?.cell?.wraps = true
         memoryError?.frame.size.height = 40
-        retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 188, width: 68, height: 29), link: true)
-        let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 173,
+        retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 358, width: 68, height: 29), link: true)
+        let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 343,
                          x: 27, width: 506, size: 12, note: true)
-        let lock = NSImageView(frame: NSRect(x: 27, y: 226, width: 25, height: 25))
+        let lock = NSImageView(frame: NSRect(x: 27, y: 396, width: 25, height: 25))
         lock.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
         lock.imageScaling = .scaleProportionallyUpOrDown
         lock.contentTintColor = .secondaryLabelColor
         form.addSubview(lock)
-        let title = label("只保存在这台 Mac 上", 215, x: 65, weight: .semibold)
-        let note = label("Glancy 只保存恢复位置所需的信息，不保存正文副本或查找词。文档、文件路径和阅读记录都不会上传。",
-                         238, x: 65, width: 462, size: 12, note: true)
+        let title = label("只保存在这台 Mac 上", 385, x: 65, weight: .semibold)
+        let note = label("Glancy 不保存正文副本或查找词，不上传文档、文件路径或阅读记录。清除最近文档不会影响阅读位置。",
+                         408, x: 65, width: 462, size: 12, note: true)
         note.cell?.wraps = true
         note.maximumNumberOfLines = 2
         note.frame.size.height = 40
         footnotes = [hint, lock, title, note]
         refreshPrivacy()
     }
+
+    @objc private func toggleRecent() {
+        app.recent.enabled = recentSwitch?.state == .on
+    }
+
+    @objc private func clearRecent() { app.recent.clear() }
 
     @objc private func toggleMemory() {
         memorySwitch?.state = app.remember.state
@@ -413,6 +424,7 @@ extension SettingsController {
         guard page == .privacy else { return }
         let failure = app.failedMemoryAction
         let ready = app.clearMemory.isEnabled
+        recentSwitch?.state = app.recent.enabled ? .on : .off
         memorySwitch?.state = app.remember.state
         memorySwitch?.isEnabled = ready && failure == nil
         clearButton?.isEnabled = ready && failure == nil
@@ -421,10 +433,10 @@ extension SettingsController {
         memoryError?.isHidden = failure == nil
         let failed = failure != nil
         let offset: CGFloat = failed ? 68 : 0
-        form.frame.size.height = 302 + offset
-        form.cards = [NSRect(x: 23, y: 42, width: 514, height: 122)]
-        if failed { form.cards.append(NSRect(x: 23, y: 176, width: 514, height: 56)) }
-        for (view, top) in zip(footnotes, [173, 226, 215, 238]) { view.frame.origin.y = CGFloat(top) + offset }
+        form.frame.size.height = 472 + offset
+        form.cards = [42, 212].map { NSRect(x: 23, y: $0, width: 514, height: 122) }
+        if failed { form.cards.append(NSRect(x: 23, y: 346, width: 514, height: 56)) }
+        for (view, top) in zip(footnotes, [343, 396, 385, 408]) { view.frame.origin.y = CGFloat(top) + offset }
         form.needsDisplay = true
         fitPage()
         lookup += 1
@@ -438,7 +450,7 @@ extension SettingsController {
             Task { @MainActor [weak self] in
                 let saved = await HistoryWrites.store.hasRecords
                 guard let self, self.lookup == request else { return }
-                self.memoryStatus?.stringValue = saved.map { $0 ? "本机保存的阅读位置" : "暂无阅读记录" }
+                self.memoryStatus?.stringValue = saved.map { $0 ? "本机保存的阅读位置" : "暂无保存的阅读位置" }
                     ?? "暂时无法读取本地记录"
                 self.clearButton?.isEnabled = saved != false
             }
@@ -449,7 +461,7 @@ extension SettingsController {
         guard page == .privacy else { return }
         if action != .enable {
             lookup += 1
-            memoryStatus?.stringValue = "已清除阅读记录"
+            memoryStatus?.stringValue = "已清除阅读位置"
             clearButton?.isEnabled = false
         }
         if let memorySwitch { move(to: memorySwitch) }
@@ -561,6 +573,8 @@ extension SettingsController {
             window.endSheet(sheet, returnCode: action == "confirm" ? .alertSecondButtonReturn : .cancel)
         } else if !action.isEmpty, let button = (tabs + order.compactMap { $0 as? NSButton }).first(where: { $0.title == action && !$0.isHidden }) {
             button.performClick(nil)
+        } else if action == "recent" {
+            recentSwitch?.performClick(nil)
         } else if action == "memory" {
             memorySwitch?.performClick(nil)
         } else if action == "sidebar" {
@@ -586,6 +600,7 @@ extension SettingsController {
             "tab": tabs.first { $0 === focus }?.title ?? "", "input": editor?.string ?? "",
             "length": editor?.selectedRange().length ?? 0, "sidebar": ReadingPreferences.remembersSidebar,
             "theme": ReadingPreferences.theme.title, "pdfPage": ReadingPreferences.pdfFitPage,
+            "recent": recentSwitch?.state == .on,
             "memory": memorySwitch?.state == .on, "history": memoryStatus?.stringValue ?? "",
             "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,
             "ready": app.clearMemory.isEnabled, "sheet": window.attachedSheet != nil,

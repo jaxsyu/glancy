@@ -43,10 +43,10 @@ extension AppDelegate {
         let off = action == .disable
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
-        alert.messageText = off ? "关闭位置记忆并清除记录？" : "清除所有阅读记录？"
+        alert.messageText = off ? "关闭位置记忆并清除记录？" : "清除所有阅读位置？"
         alert.informativeText = off
-            ? "将删除这台 Mac 上保存的所有阅读位置，并停止保存新位置。当前文档保持不变。"
-            : "将删除这台 Mac 上保存的所有阅读位置。当前阅读位置和记忆开关将保持不变。此操作无法撤销。"
+            ? "将删除这台 Mac 上保存的所有阅读位置，并停止保存新位置。当前文档和最近文档菜单保持不变。"
+            : "将删除这台 Mac 上保存的所有阅读位置。当前视口、记忆开关和最近文档菜单保持不变。此操作无法撤销。"
         alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: off ? "关闭并清除" : "清除记录").hasDestructiveAction = true
         let decide: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -94,7 +94,7 @@ extension AppDelegate {
     private func showMemoryError(_ action: MemoryAction) {
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
-        alert.messageText = action == .enable ? "无法开启阅读位置记忆" : "未能清除阅读记录"
+        alert.messageText = action == .enable ? "无法开启阅读位置记忆" : "未能清除阅读位置"
         alert.informativeText = "保存和恢复阅读位置已暂停。旧记录可能仍在本机。请检查磁盘空间和访问权限后重试。"
         alert.addButton(withTitle: "稍后").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "重试")

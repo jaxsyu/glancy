@@ -43,7 +43,7 @@ def history(d):
         assert before["menuReady"]
         item = d.send(action)
         if action == "clearMemory":
-            assert item["title"] == "清除阅读记录…"
+            assert item["title"] == "清除阅读位置…"
             # A background Launch Services open may leave the other window key.
             owner = PDF if before["windows"] == 2 and d.state(PDF)["sheet"] else MD
             assert d.state(owner, lambda s: s["sheet"])["sheet"]
@@ -231,7 +231,7 @@ def history(d):
         invoke("clearMemory")
         failure = d.state(condition=lambda s: s["menuReady"] and s["sheet"])
         labels = d.send("dismiss").get("labels", [])
-        d.check("clear failure alerts", failure["sheet"] and "未能清除阅读记录" in labels, labels=labels)
+        d.check("clear failure alerts", failure["sheet"] and "未能清除阅读位置" in labels, labels=labels)
     menu("clearMemory")
     d.stop()
     (d.tmp / "no-key").unlink()

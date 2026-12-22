@@ -5,6 +5,22 @@ import PDFKit
 import ReaderCore
 import os.log
 
+// No Bench build (even without a driver) reads or registers system recents.
+final class BenchRecentDocuments {
+    var maximumRecentDocumentCount = 20
+    private(set) var recentDocumentURLs: [URL] = []
+    private(set) var notes = 0
+
+    func noteNewRecentDocumentURL(_ url: URL) {
+        notes += 1
+        recentDocumentURLs.removeAll { $0 == url }
+        recentDocumentURLs.insert(url, at: 0)
+        if recentDocumentURLs.count > maximumRecentDocumentCount { recentDocumentURLs.removeLast() }
+    }
+
+    func clearRecentDocuments(_ sender: Any?) { recentDocumentURLs.removeAll() }
+}
+
 // Hold the first read of a fixture after open, so a replacement can race a
 // real descriptor. A missing driver must not leave a worker parked forever.
 final class ImageReadGate {

@@ -176,6 +176,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func start(opener: AppDelegate, received: UInt64?) {
         self.opener = opener
+        session.beginOpen = { [weak opener] in opener?.recent.begin($0) }
         session.didChange = { [weak self] state in self?.present(state) }
         #if GLANCY_BENCH
         session.measured = { [weak self] received, start, prepared in

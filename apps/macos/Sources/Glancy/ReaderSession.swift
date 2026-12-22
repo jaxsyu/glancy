@@ -60,6 +60,9 @@ final class ReaderSession {
     private var candidate: URL?
     private var originalChanged = false
     private var candidateMonitor: FileMonitor?
+    typealias OpenCompletion = (Bool) -> Void
+    var beginOpen: ((URL) -> OpenCompletion?)?
+    private var completeOpen: OpenCompletion?
     var canMove: ((URL) -> Bool)?
     var didMove: ((URL) -> Void)?
     lazy var history = SessionHistory(self)
@@ -126,6 +129,21 @@ final class ReaderSession {
         }
     }
 
+    // Only explicit requests arm a completion. File events, image loads and
+    // late history restores never create one. A repeat supersedes a pending open.
+    func requestedOpen() {
+        guard !closed, candidate == nil else { return }
+        switch state {
+        case .ready, .empty:
+            beginOpen?(url)?(true)
+        case .loading:
+            completeOpen?(false)
+            completeOpen = beginOpen?(url)
+        default:
+            if revision == 0 { retryRead() }
+        }
+    }
+
     private func cancelLoad() {
         history.cancelLookup()
         cancelLink()
@@ -178,7 +196,10 @@ final class ReaderSession {
         candidateMonitor = nil
         candidate = nil
         state = result
+        let completion = completeOpen
+        completeOpen = nil
         didChange?(result)
+        completion?(!closed && (result == .ready || result == .empty))
         images?.resume()
     }
 
@@ -190,6 +211,10 @@ final class ReaderSession {
 
     func retryRead() {
         guard !closed else { return }
+        if revision == 0, state != .loading {
+            completeOpen?(false)
+            completeOpen = beginOpen?(url)
+        }
         if state == .emptyUpdate {
             // This explicit action confirms an empty version, but still read
             // the path again in case the writer has finished since the prompt.
@@ -215,6 +240,7 @@ final class ReaderSession {
             finish(.failed(.relocation("该文件已在其他窗口打开。")))
             return
         }
+        completeOpen = beginOpen?(selected)
         candidate = selected
         candidateMonitor = watch(selected, noFollow: false)
         beginLoading()
@@ -454,6 +480,9 @@ final class ReaderSession {
         guard !closed else { return }
         history.close()
         closed = true
+        completeOpen?(false)
+        completeOpen = nil
+        beginOpen = nil
         cancelLoad()
         images = nil
         monitor = nil

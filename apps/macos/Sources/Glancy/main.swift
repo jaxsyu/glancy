@@ -14,9 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var readers: [URL: ReaderWindow] = [:]
     private(set) var emptyWindow: NSWindow?
     private(set) var rejectedWindow: NSWindow?
+    let recent = RecentDocuments()
     private weak var preferredReader: ReaderWindow?
     private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
-    private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读记录…", action: #selector(confirmClear), keyEquivalent: "")
+    private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读位置…", action: #selector(confirmClear), keyEquivalent: "")
     var settings: SettingsController?
     var failedMemoryAction: MemoryAction?
     private var cascadePoint = NSPoint.zero
@@ -85,12 +86,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { emptyWindow = nil }
     }
 
+    // CFBundleDocumentTypes has no NSDocumentClass. AppKit delivers file
+    // events here in preference to openFile/openFiles, including on cold launch.
     func application(_ sender: NSApplication, open urls: [URL]) {
         openDocuments(urls)
     }
 
     @discardableResult
-    func openDocuments(_ urls: [URL], fromLink: Bool = false, heading: String? = nil) -> Bool {
+    func openDocuments(_ urls: [URL], fromLink: Bool = false, heading: String? = nil,
+                       recordRecent: Bool = true) -> Bool {
         #if GLANCY_BENCH
         let received = DispatchTime.now().uptimeNanoseconds
         #else
@@ -104,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 continue
             }
             target = openDocument(url, fromLink: fromLink, received: received)
+            if recordRecent { target?.session.requestedOpen() }
             target?.navigateToHeading(heading)
         }
         if target != nil { emptyWindow?.close() }
@@ -205,12 +210,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.message = "可选择一个或多个 Markdown（.md、.markdown）或 PDF（.pdf）文件。"
         panel.allowsMultipleSelection = true
         panel.begin { [weak self] response in
-            if response == .OK, self?.openDocuments(panel.urls) == true,
-               panel.urls.allSatisfy(\.isSupportedDocument) { self?.rejectedWindow?.close() }
+            self?.finishChoosing(response == .OK ? panel.urls : [])
         }
     }
 
+    func finishChoosing(_ urls: [URL]) {
+        guard !urls.isEmpty, openDocuments(urls), urls.allSatisfy(\.isSupportedDocument) else { return }
+        rejectedWindow?.close()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        recent.flush(terminating: true)
         ReadingPreferences.flush()
         for reader in readers.values { reader.session.history.save(final: true) }
         guard let writes = HistoryWrites.last else { return .terminateNow }
@@ -278,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         application.addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("文件")
         file.addItem(withTitle: "打开…", action: #selector(choose), keyEquivalent: "o").target = self
+        recent.install(in: file, opener: self)
         file.addItem(withTitle: "选择文中图片…", action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")
         file.addItem(withTitle: "用其他应用打开…", action: #selector(ReaderWindow.chooseApplication), keyEquivalent: "")
         file.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

@@ -15,6 +15,7 @@ cd apps/macos
 ./Scripts/build.sh
 .build/release/Checks
 ./Scripts/fixtures.sh
+# 以下会启动普通版，成功打开的文件默认会记入系统最近文档。
 open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pdf"
 ```
 
@@ -23,8 +24,10 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 通过「Glancy → 设置…」或 ⌘, 打开设置，空窗口也可使用。Tab、⇧Tab 按顺序移动焦点，页签上用左右键切换分区。Esc 逐层退出，关闭后回到原窗口。「关于」显示构建版本和随附的开源声明，项目与反馈链接经确认后交给浏览器。手动检查更新暂不可用。
 - 在「设置 → 通用」、Aa 或「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
 - 在「设置 → 阅读」、Aa 或「排版」菜单调整所有 Markdown 窗口的正文字体、默认字号（12–32 pt）、行距和正文宽度上限（420–900 pt）。Aa 中拖动滑杆或输入整数后按回车，输入错误时按 Esc 撤销。窗口较窄时另列当前可用宽度。临时字号标为「本窗口暂用」。「恢复默认排版」恢复苹方 + SF Pro、16 pt、标准行距和 630 pt 上限，保留主题、阅读记录和 PDF 缩放。
+- 在「文件 → 打开最近使用」重开 Markdown 或 PDF。最近主动打开的排在最前，同名文件附带目录。菜单最多显示 10 项，AppKit 返回的限制更低时取更低值。点击已打开的文件会回到原窗口。Glancy 使用 macOS 的最近文档服务，Dock 右键菜单能否显示、显示多少项及退出后的呈现由系统决定。应用不另建书架或完整最近阅读列表。
+- 「设置 → 隐私 → 记录最近打开的文档」默认开启。关闭后停止新增，已有条目可用「清除最近文档」或子菜单底部的「清除菜单」移除。清除只针对 Glancy 的最近文档，保留开关、阅读位置和原件。系统或其他应用独立维护的记录不受此开关控制。
 - 默认记住主动阅读后的位置。再次打开同一路径时，Markdown 尽量回到原段落和行，PDF 恢复页码、页内位置和缩放模式。启动时不会自动重开文档。查找词和选区不会保存。
-- 在「设置 → 隐私」或「Glancy」菜单关闭「记住阅读位置」会清空本地记录并停止保存。已有记录时先确认「关闭并清除」。清除失败时旧记录可能仍在本机，本次运行暂停恢复与保存，可在隐私页重试。「清除阅读记录…」经确认后清空记录，保留开关状态。清除后直接关窗或退出不会写回原位置。
+- 在「设置 → 隐私」或「Glancy」菜单关闭「记住阅读位置」会清空本地记录并停止保存。已有记录时先确认「关闭并清除」。清除失败时旧记录可能仍在本机，本次运行暂停恢复与保存，可在隐私页重试。「清除阅读位置…」经确认后清空位置记录，保留开关和最近文档。清除后直接关窗或退出不会写回原位置。
 - ⇧⌘O 显示或隐藏目录／书签。用 ↑ ↓ 浏览，← → 折叠或展开，回车跳转。Esc 返回正文。「显示当前章节」只滚动侧栏。
 - 宽窗默认记住主动选择的展开状态。关闭「设置 → 通用 → 记住目录展开状态」后，新窗口从收起状态开始。拖动分隔条或用 Tab 聚焦后按 ← → 调宽，按住 Shift 每次调 10 pt。Home／End 到最小／最大，双击或回车复位。窄窗临时展开，点外侧只收起浮层。
 - ⌘L 聚焦 PDF 页码框，接受全角数字。Tab 或 ⇧Tab 切换控件，Esc 逐层退出。回到正文后，↑、↓ 按行滚动，Page Up 和 Page Down 按屏滚动。⌘W 关闭当前窗口。
@@ -43,7 +46,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`preferences`、`panel`、`workflow`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档。先准备上述样本。`links`、`navigation`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -73,6 +76,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py panel
 /usr/bin/python3 -B Scripts/followup.py workflow
+/usr/bin/python3 -B Scripts/followup.py recent
 /usr/bin/python3 -B Scripts/followup.py settings
 /usr/bin/python3 -B Scripts/followup.py keyboard
 /usr/bin/python3 -B Scripts/followup.py sidebar
@@ -120,6 +124,10 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `preferences` 组用隔离的本地偏好键和设计样本副本验证字体、字号、行距与宽度的代表性组合。测量同一窗口切换外观前后的坐标、连续调整的锚点和长文重排耗时，检查双窗同步、临时字号、重开、重置、清除记录及主动滚离。正文、表格和代码的命中与选区对照保存在 `out/tests/preferences/`。
 
 `settings` 组在临时偏好键和独立数据库里验证四个分区、Aa 同步、外部应用失效、重启与 PDF 缩放优先级。用数据库写锁复现清除失败，核对取消、重试和被动重排不写回，再验证慢图片回填时的焦点、查找与阅读位置。外部应用及浏览器交接在探针内拦截。
+
+`recent` 只用自制样本、临时偏好键、临时位置库及测试密钥。测试发送器 `BenchOpen.swift` 通过 NSWorkspace 指定 GlancyBench，关闭加入系统最近项目和应用替换。覆盖 11 个混合文件、同名目录、菜单点击、延迟读取与重定位、开关和清除。文件选择器测试直接传入选择或取消结果。重启核对开关，内存列表随进程结束。菜单与浅深色隐私页截图见 `out/tests/recent/`。
+
+真实系统列表和 Dock 仅在隔离 macOS 测试账户或虚拟机验收。将普通版图标保留在测试 Dock，用自制文件分别在有阅读窗口、关完窗口仍运行、⌘Q 退出后右键观察。记录可见性、条数、顺序和点击结果。核对复用窗口、无多余空窗、冷开原件、重启保留及清除效果。自动化窗口测试不能代替这三项验收。
 
 `workflow` 使用临时样本根目录模拟主目录，核对文档位置的显示、键盘复制、查找焦点、窄窗、全屏和释放。还在原生菜单跟踪期间发送方向键、回车与 Esc，检查分格式偏好、重新启动、设置同步和迟到回调。应用列表与图标来自本机，测试选择两个不同的 Markdown 应用和一个 PDF 应用，探针拦截交接。自制样本窗口截图保存在 `out/tests/workflow/`。
 

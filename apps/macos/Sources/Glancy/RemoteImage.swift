@@ -49,11 +49,11 @@ final class RemoteImage {
             config.httpShouldSetCookies = false
             config.httpCookieStorage = nil
             config.urlCredentialStorage = nil
-            config.connectionProxyDictionary = [:]
             config.timeoutIntervalForRequest = 10
             config.timeoutIntervalForResource = 20
             config.httpMaximumConnectionsPerHost = 1
             #if GLANCY_BENCH
+            config.connectionProxyDictionary = [:]
             config.protocolClasses = [BenchImageProtocol.self]
             #endif
             let session = URLSession(configuration: config, delegate: transfer, delegateQueue: nil)
@@ -161,7 +161,7 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         let transactions = metrics.transactionMetrics
         verified = !transactions.isEmpty && transactions.allSatisfy {
-            !$0.isProxyConnection && endpoint.acceptsPeer($0.remoteAddress)
+            endpoint.acceptsPeer($0.remoteAddress, isProxy: $0.isProxyConnection)
         }
     }
 
@@ -180,7 +180,8 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
             failure = .response
         }
         #if GLANCY_BENCH
-        verified = endpoint.acceptsPeer(BenchImageProtocol.peer(endpoint.host))
+        let peer = BenchImageProtocol.peer(endpoint.host)
+        verified = endpoint.acceptsPeer(peer.address, isProxy: peer.isProxy)
         #endif
     }
 }

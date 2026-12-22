@@ -15,11 +15,24 @@ final class BenchImageProtocol: URLProtocol {
 
     static func resolve(_ host: String) -> [String] {
         lock.withLock { queries += 1 }
-        return host == "mixed.glancy.dev" ? ["8.8.8.8", "fd00::1"] : ["8.8.8.8"]
+        switch host {
+        case "dummyimage.com": return ["198.18.0.42"]
+        case "mapping.glancy.dev", "changed-mapping.glancy.dev": return ["198.19.1.10"]
+        case "mixed-mapping.glancy.dev": return ["198.18.0.42", "10.0.0.1"]
+        case "mixed.glancy.dev": return ["8.8.8.8", "fd00::1"]
+        default: return ["8.8.8.8"]
+        }
     }
 
-    static func peer(_ host: String) -> String {
-        host == "changed.glancy.dev" ? "127.0.0.1" : "8.8.8.8"
+    static func peer(_ host: String) -> (address: String?, isProxy: Bool) {
+        switch host {
+        case "dummyimage.com": return ("198.18.0.42", false)
+        case "mapping.glancy.dev": return ("198.19.1.10", false)
+        case "changed-mapping.glancy.dev": return ("198.19.1.11", false)
+        case "proxy.glancy.dev": return ("127.0.0.1", true)
+        case "changed.glancy.dev": return ("127.0.0.1", false)
+        default: return ("8.8.8.8", false)
+        }
     }
 
     static var stats: [String: Int] {

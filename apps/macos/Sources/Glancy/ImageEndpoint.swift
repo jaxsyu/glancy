@@ -35,7 +35,7 @@ struct ImageEndpoint {
             var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(address, socklen_t(address.pointee.sa_len), &name, socklen_t(name.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { throw ImageFailure.remote }
-            if acceptsPeer(String(cString: name)) { throw ImageFailure.remote }
+            if matchesAddress(String(cString: name)) { throw ImageFailure.remote }
         }
     }
 
@@ -72,10 +72,24 @@ struct ImageEndpoint {
         }
         #endif
         guard !answers.isEmpty else { throw ImageFailure.network }
+        // A transparent proxy may return synthetic addresses for a DNS name.
+        // Keep the original HTTPS hostname for routing and certificate checks.
+        // Never accept these as URL literals or mixed with other answers.
+        let mappings = answers.compactMap(proxyMapping)
+        if !mappings.isEmpty {
+            guard mappings.count == answers.count else { throw ImageFailure.remote }
+            return Set(mappings)
+        }
         return try Set(answers.map {
             guard let value = address($0) else { throw ImageFailure.remote }
             return value
         })
+    }
+
+    private static func proxyMapping(_ literal: String) -> Data? {
+        guard let b = IPv4Address(literal)?.rawValue,
+              b[0] == 198, (18...19).contains(b[1]) else { return nil }
+        return b
     }
 
     // Conservative subset of global unicast. Exclude special-use, transition,
@@ -99,8 +113,14 @@ struct ImageEndpoint {
         }
     }
 
-    func acceptsPeer(_ peer: String?) -> Bool {
-        guard let value = peer.flatMap(Self.address) else { return false }
+    private func matchesAddress(_ peer: String) -> Bool {
+        guard let value = Self.address(peer) ?? Self.proxyMapping(peer) else { return false }
         return addresses.contains(value)
+    }
+
+    func acceptsPeer(_ peer: String?, isProxy: Bool) -> Bool {
+        // For a system proxy this address identifies the intermediary, not
+        // the origin. URL and TLS validation still apply to every hop.
+        isProxy || peer.map(matchesAddress) == true
     }
 }

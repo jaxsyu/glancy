@@ -304,7 +304,9 @@ v1 记录为 32 字节校验码和带版本、格式的 JSON。Markdown 保存�
 
 **网络图片。** RemoteImage 使用独立队列，每窗口最多 2 项、应用最多 3 项，逐跳新建临时 URLSession，只发 HTTPS GET。保留 [ATS 与系统信任验证](https://developer.apple.com/documentation/security/preventing-insecure-network-connections)，拒绝其他认证、Cookie、共享凭据和持久缓存。拒绝自动跟随重定向，最多 4 次，每次重新构造请求，检查目标、响应状态、类型、声明大小和分块累计大小。请求空闲超时 10 秒，整条传输共用 20 秒期限。系统解析调用可能晚于期限才返回。图片 URL、查询和原件信息不写应用日志。
 
-ImageEndpoint 拒绝带凭据的地址、局域网名称、非公网地址、本机接口地址和混合解析结果。在服务器信任挑战时复查解析，接收结果或跳转前要求 URLSession 事务报告的对端在原公网地址集合内，代理、未知对端和不匹配均拒绝。此检查发生在连接后，不能排除 DNS 突变造成的连接尝试，见 [NET-01](TECH_DEBT.md#net-01--urlsession-的实际对端只能事后核对)。关闭开关同步撤销各窗口未完成任务，已显示的图片保留。重新开启后按视口补载。GlancyBench 编译时替换解析和传输，不访问公网。
+ImageEndpoint 逐跳拒绝带凭据的地址、局域网名称、本机接口和非公网目标。为兼容透明代理，仅当合规域名的解析结果全部落在 `198.18.0.0/15` 时，允许保留域名发起 HTTPS 请求。直接引用该地址段或与其他地址混合解析仍被拒绝。收到服务器信任挑战时复查解析结果，证书由系统按原域名验证。
+
+普通版使用 [macOS 默认代理设置](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/connectionproxydictionary)。接收内容或跳转前，直连事务的对端必须在原解析集合中。[系统报告经过代理的事务](https://developer.apple.com/documentation/foundation/urlsessiontasktransactionmetrics/isproxyconnection)不以代理地址校验源站，限制见 [NET-01](TECH_DEBT.md#net-01--urlsession-的实际对端只能事后核对)。关闭开关同步撤销各窗口未完成任务，已显示的图片保留。重新开启后按视口补载。GlancyBench 编译时替换解析和传输，不访问公网。
 
 文件变化时撤销图片任务。回调弱引用原批次，只有仍在批次内的任务能提交。换版和关窗丢弃旧批次。刷新失败或取消时，继续处理保留版本中未完成的图片。已进入系统调用的读取可能稍后才返回。
 

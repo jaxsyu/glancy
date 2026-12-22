@@ -114,6 +114,26 @@ def exercise(d):
             state["picture"] == [True] * 4 and count["requests"] - before["requests"] == 3
             and count["signed"] == 2 and not count["unsafe"], state=state, stats=count)
 
+    before = stats()
+    replace("""![系统代理](https://proxy.glancy.dev/x)
+
+![域名映射](https://mapping.glancy.dev/x)
+
+![映射变化](https://changed-mapping.glancy.dev/x)""")
+    state = d.images_ready()
+    d.check("Load via system proxy or mapped DNS, reject changed direct peer",
+            state["picture"] == [True, True, False] and "远程" in state["imageReasons"][2]
+            and stats()["requests"] - before["requests"] == 3, state=state)
+    before = stats()
+    replace("""![内网跳转](https://proxy.glancy.dev/private)
+
+![证书失败](https://mapping.glancy.dev/tls)""")
+    state = d.images_ready()
+    d.check("Reject private redirect via proxy and TLS failure with mapped DNS",
+            state["picture"] == [False, False] and "远程" in state["imageReasons"][0]
+            and "安全连接" in state["imageReasons"][1] and stats()["requests"] - before["requests"] == 2
+            and not stats()["unsafe"], state=state)
+
     for names, reasons in [
         (["offline", "timeout", "tls", "missing"], ["网络", "超时", "安全连接", "缺失"]),
         (["bad", "corrupt", "html"], ["响应", "解码", "格式"]),
@@ -125,6 +145,7 @@ def exercise(d):
     for hosts in [["127.0.0.1", "10.2.3.4", "172.16.3.4", "192.168.1.2", "169.254.1.2"],
                   ["[::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[fd00::1]", "[2001:db8::1]"],
                   ["localhost", "nas.local", "2130706433", "0x7f000001", "198.18.0.1"],
+                  ["198.19.1.10", "mixed-mapping.glancy.dev"],
                   ["user:pass@images.glancy.dev", "mixed.glancy.dev", "100.64.0.1", "192.0.2.1"]]:
         before = stats()
         replace("\n\n".join(f"![目标](https://{host}/x)" for host in hosts))

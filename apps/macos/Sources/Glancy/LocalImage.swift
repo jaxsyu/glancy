@@ -62,7 +62,7 @@ struct ImageGrant {
 
     /// The path is resolved on the loader before opening. A panel grant is
     /// tied to the identity of the selected file, not just its name.
-    static func read(_ path: String, previous: ImageGrant? = nil) throws -> (stat, NSImage) {
+    static func read(_ path: String, width: Int, previous: ImageGrant? = nil) throws -> (stat, NSImage) {
         let (info, handle) = try DocumentDirectory.openFile(path) { info in
             guard let old = previous else { return }
             guard old.device == info.st_dev, old.inode == info.st_ino,
@@ -89,14 +89,14 @@ struct ImageGrant {
             context.release()
             throw ImageFailure.unreadable
         }
-        return (info, try ImageDecoder.decode(provider))
+        return (info, try ImageDecoder.decode(provider, width: width))
     }
 }
 
 enum ImageDecoder {
     static let maxBytes = 20 * 1024 * 1024
 
-    static func decode(_ provider: CGDataProvider, width: Int = ReadingPreferences.Layout.widths.upperBound) throws -> NSImage {
+    static func decode(_ provider: CGDataProvider, width: Int) throws -> NSImage {
         guard let input = CGImageSourceCreateWithDataProvider(provider, nil),
               let type = CGImageSourceGetType(input) else { throw ImageFailure.decode }
         guard [UTType.png, .jpeg, .webP, .gif].contains(where: { $0.identifier == type as String }) else {
@@ -108,16 +108,21 @@ enum ImageDecoder {
         guard max(w, h) <= 32768, w * h <= 48_000_000, max(w, h) <= 100 * min(w, h) else {
             throw ImageFailure.limit
         }
+        // Decode once at twice the largest requested display width. Account
+        // for EXIF rotation and bound the long edge of tall images as well.
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let intrinsic = (5...8).contains(orientation) ? h : w
+        let edge = min(1800, max(w, h) * 2 * width / intrinsic)
         guard let cg = CGImageSourceCreateThumbnailAtIndex(input, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2 * width
+            kCGImageSourceThumbnailMaxPixelSize: edge
         ] as [CFString: Any] as CFDictionary), CGImageSourceGetStatusAtIndex(input, 0) == .statusComplete else {
             throw ImageFailure.decode
         }
-        let scale = min(1, CGFloat(ReadingPreferences.Layout.widths.upperBound) / CGFloat(cg.width))
-        let size = NSSize(width: CGFloat(cg.width) * scale, height: CGFloat(cg.height) * scale)
+        let natural = CGFloat(min(intrinsic, ReadingPreferences.Layout.widths.upperBound))
+        let size = NSSize(width: natural, height: natural * CGFloat(w * h) / CGFloat(intrinsic * intrinsic))
         return NSImage(cgImage: cg, size: size)
     }
 }

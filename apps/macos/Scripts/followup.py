@@ -746,7 +746,8 @@ def local_images(d):
         large.truncate(21 * 1024 * 1024)
     refs = [str(card), gif.as_uri(), "./../more/outside.png", "elsewhere.png", "escape/outside.png",
             "../data/../more/outside.png", "pipe.png", "/dev/null", "huge.png"]
-    (d.data / MD).write_text("".join(f"![测试](<{ref}>)\n\n" for ref in refs) + "正文。\n\n" * 60)
+    source = "# 本地图片路径与文件类型\n\n" + "".join(f"![测试](<{ref}>)\n\n" for ref in refs)
+    (d.data / MD).write_text(source + "正文。\n\n" * 60)
     d.launch(MD, True)
     state = d.images_ready()
     d.check("Absolute, GIF, file URL, parent, links, pipe, device and size limit",

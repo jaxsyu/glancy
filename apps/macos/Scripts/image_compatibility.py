@@ -89,6 +89,7 @@ def exercise(d):
     state = d.images_ready()
     elapsed = (now() - ready["sent"]) / 1e6
     d.check("5.1–5.6 with isolated transport", state["picture"] == [True] * 6 and stats()["dynamic"] == 1
+            and state["imageSizes"][:5] == [[560, 72]] * 4 + [[420, 54]]
             and not state["sheet"], state=state, ready=ready["ms"], settled=elapsed)
     d.send("top")
     time.sleep(.35)
@@ -141,6 +142,14 @@ def exercise(d):
     d.check("Retry without reload", "缺失" in state["imageReasons"][0] and retried["picture"] == [True]
             and state["attempts"] == retried["attempts"], state=retried)
 
+    replace("""<img alt="等比" width=560 height=36 src="../assets/sample-image.png">
+
+| 图 |
+| --- |
+| <img width=720 alt='表格' src='../assets/sample-image.png'> |""")
+    state = d.images_ready()
+    d.check("Fit both dimensions and cap table width", state["picture"] == [True, True]
+            and state["imageSizes"][0] == [280, 36] and state["imageSizes"][1][0] == 288, state=state)
     before = stats()
     replace(f"![近]({base}/near)\n\n" + tail + f"## 目标\n\n![远]({base}/far)")
     state = d.state(condition=lambda s: s["picture"][0])
@@ -149,6 +158,11 @@ def exercise(d):
             stats()["requests"] == before["requests"] + 1, state=state)
     d.send("heading", MD, "目标")
     d.check("Load on scroll", d.images_ready()["picture"] == [True, True])
+    many = "| 图片 | 序号 |\n| --- | --- |\n" + "".join(f"| ![图]({base}/row{i}) | {i} |\n" for i in range(55))
+    replace(many)
+    state = d.state(condition=lambda s: s["picture"][0] and s["picture"][5])
+    time.sleep(.25)
+    d.check("Defer distant rows in a tall table", state["picture"][0] and not d.state()["picture"][-1], state=state)
     slow = f"![慢图]({base}/slow)\n\n![本地](sample.png)\n\n"
     replace(slow)
     (d.data / HOT).write_text(slow + tail)
@@ -179,6 +193,7 @@ def exercise(d):
     d.check("Disabled survives relaunch", not ui()["remote"] and not stats()["queries"] and
             not stats()["requests"] and "已关闭" in d.images_ready()["imageReasons"][0])
     assert ui("remote")["remote"]
+    assert d.send("key", MD, "esc")["delivered"] and not ui()["open"]
     state = d.state(condition=lambda s: s["picture"] == [True])
     d.check("Enable fills existing revision", state["picture"] == [True] and state["version"] == 1
             and stats()["requests"] == 1, state=state)
@@ -188,3 +203,35 @@ def exercise(d):
     state = d.images_ready()
     d.check("Refresh cancels remote and retains new revision", state["picture"] == [True]
             and stats()["cancelled"] == 1 and not stats()["unsafe"], state=state)
+
+    d.send("activate")
+    d.send("width", MD, 580)
+    wide = "Long column " * 15
+    replace(f"""# 图片回填
+
+| 图 | 横向滚动 | 标记 |
+| --- | --- | --- |
+| ![表格]({base}/slow) | {wide} | 滚动命中 |""")
+    d.send("focus")
+    d.send("find", MD, "滚动命中")
+    assert d.state(condition=lambda s: s.get("fullyVisible")).get("fullyVisible")
+    d.send("panX", MD, 120)
+    time.sleep(.2)
+    pan = d.state()
+    filled = d.state(condition=lambda s: s["picture"] == [True], timeout=7)
+    d.check("Table pan, selection and hit survive delayed HTTPS fill",
+            pan["pendingImages"] == 1 and filled["picture"] == [True]
+            and all(abs(s["offset"] - 120) <= 1 and s["count"] == "1 / 1"
+                    and s["selection"] == "滚动命中" and not s["visible"] for s in [pan, filled])
+            and pan["attempts"] == filled["attempts"], before=pan, after=filled)
+    (d.data / HOT).write_text(slow + tail)
+    d.send("openSample", MD, HOT)
+    d.wait("ready")
+    time.sleep(.2)
+    count = stats()["cancelled"]
+    assert d.send("trackImages", HOT)["tracked"] > 0
+    assert d.send("close", HOT)["detached"]
+    time.sleep(3)
+    released = d.state()
+    d.check("Close cancels HTTPS and releases batch", stats()["cancelled"] == count + 1
+            and not released["retained"], state=released, stats=stats())

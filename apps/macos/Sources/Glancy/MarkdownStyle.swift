@@ -49,6 +49,7 @@ struct MarkdownStyle {
     struct Target {
         let offset: Int
         let cell: Int?
+        let width: Int
     }
 
     struct Content {
@@ -58,17 +59,20 @@ struct MarkdownStyle {
         let references: [(offset: Int, relative: String)]
         let targets: [String: [Target]]
         let remote: [String: [Target]]
+        let remoteOrder: [(String, Target)]
     }
 
     func render(_ document: ReadingDocument, task: Operation) throws -> Content {
         var references: [(offset: Int, relative: String)] = []
         var targets: [String: [Target]] = [:]
         var remote: [String: [Target]] = [:]
+        var remoteOrder: [(String, Target)] = []
         func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target) -> Illustration {
             let result: Result<NSImage, ImageFailure>?
             switch source {
             case .remote(let address):
                 if ImageEndpoint.validURL(address) {
+                    remoteOrder.append((address, target))
                     remote[address, default: []].append(target)
                     result = nil
                 } else {
@@ -98,7 +102,8 @@ struct MarkdownStyle {
                 for (range, style) in block.spans {
                     guard case let .image(source, alt, options) = style else { continue }
                     if task.isCancelled { throw CancellationError() }
-                    let target = Target(offset: block.range.location, cell: range.location)
+                    let target = Target(offset: block.range.location, cell: range.location,
+                                        width: min(options.width ?? 288, 288))
                     images[range.location] = image(source, alt: alt, options: options, at: target)
                 }
                 let line = NSMutableAttributedString(string: "\u{fffc}\n", attributes: attrs)
@@ -113,7 +118,8 @@ struct MarkdownStyle {
                 guard case let .image(source, alt, options) = span else { continue }
                 if task.isCancelled { throw CancellationError() }
                 let offset = block.range.location + range.location
-                let item = image(source, alt: alt, options: options, at: Target(offset: offset, cell: nil))
+                let target = Target(offset: offset, cell: nil, width: min(options.width ?? settings.width, settings.width))
+                let item = image(source, alt: alt, options: options, at: target)
                 inlineImages[offset] = item
                 line.addAttribute(.attachment, value: item.attachment, range: range)
                 line.addAttribute(.toolTip, value: item.label, range: range)
@@ -121,7 +127,7 @@ struct MarkdownStyle {
             output.append(line)
         }
         return Content(settings: settings, text: output, inlineImages: inlineImages,
-                       references: references, targets: targets, remote: remote)
+                       references: references, targets: targets, remote: remote, remoteOrder: remoteOrder)
     }
 
     private func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {

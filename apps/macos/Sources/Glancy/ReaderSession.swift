@@ -414,7 +414,8 @@ final class ReaderSession {
                     }
                     return
                 }
-                let result = autoreleasepool { Result { try ImageGrant.read(path) } }
+                let width = targets[path]?.map(\.width).max() ?? 630
+                let result = autoreleasepool { Result { try ImageGrant.read(path, width: width) } }
                 guard !task.isCancelled else { return }
                 let commit = { [weak self] in
                     guard let self, self.imageTask === task else { return }

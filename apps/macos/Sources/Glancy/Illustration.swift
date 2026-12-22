@@ -101,11 +101,13 @@ private final class PictureAttachment: NSTextAttachment {
 private struct ImageNotice {
     let access: Illustration.Access?
     var choose: Bool { access != nil }
+    private let loading: Bool
     private let title: NSAttributedString
     private let reason: NSAttributedString
 
     init(title: String, reason: ImageFailure?, access: Illustration.Access?) {
         self.access = access
+        loading = reason == nil
         let message: String
         switch reason {
         case nil: message = "正在加载图片…"
@@ -139,12 +141,22 @@ private struct ImageNotice {
     }
 
     func size(width: CGFloat) -> NSSize {
+        if loading { return NSSize(width: min(width, 220), height: 42) }
         let height = textSize(width: width).height + 30 + (stacked(width) ? 36 : 0)
         return NSSize(width: width, height: max(84, height))
     }
 
     func image(size: NSSize) -> NSImage {
         let image = NSImage(size: size, flipped: true) { rect in
+            if loading {
+                let symbol = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(hierarchicalColor: MarkdownStyle.secondary))
+                symbol?.draw(in: NSRect(x: 4, y: rect.midY - 8, width: 19, height: 16),
+                             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                title.draw(with: NSRect(x: 31, y: rect.midY - 10, width: max(1, rect.width - 34), height: 20),
+                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                return true
+            }
             let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.3, dy: 0.3), xRadius: 12, yRadius: 12)
             MarkdownStyle.surface.setFill()
             path.fill()

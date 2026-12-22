@@ -15,6 +15,7 @@ final class MarkdownImages {
     private let file: URL
     private var references: [(offset: Int, relative: String)]
     private var pending: [String: [MarkdownStyle.Target]]
+    private let remoteOrder: [(String, MarkdownStyle.Target)]
     private var remote: [String: [MarkdownStyle.Target]]
     private var downloads: [String: RemoteImage] = [:]
     private var paused = true
@@ -25,7 +26,10 @@ final class MarkdownImages {
     private var resolving = Set<String>()
     private var aliases: [String: [String]] = [:]
     private var cache: [String: Bitmap] = [:]
-    private var missing: [String: [MarkdownStyle.Target]] = [:]
+    // Count each decoded bitmap once, regardless of the number of references.
+    private var availableBytes = 96 * 1024 * 1024
+    private var availableImages = 512
+    private var retryable: [String: [MarkdownStyle.Target]] = [:]
     private(set) var choices: [String: [MarkdownStyle.Target]] = [:]
     private(set) var grants: [String: ImageGrant]
 
@@ -36,6 +40,7 @@ final class MarkdownImages {
         references = content.references
         pending = content.targets
         remote = content.remote
+        remoteOrder = content.remoteOrder
         if !remote.isEmpty { reader.imageBatch = self }
     }
 
@@ -90,17 +95,34 @@ final class MarkdownImages {
         return first.relative
     }
 
+    private func admitted(_ result: Bitmap) -> Bitmap {
+        guard case let .success(image) = result else { return result }
+        let cost = image.representations.reduce(0) { bytes, rep in
+            bytes + rep.pixelsWide * rep.pixelsHigh * (rep.bitsPerSample > 8 ? 8 : 4)
+        }
+        guard cost > 0, cost <= availableBytes, availableImages > 0 else { return .failure(.limit) }
+        availableImages -= 1
+        availableBytes -= cost
+        return result
+    }
+
     private func cancelDownloads() {
         for download in downloads.values { download.cancel() }
         downloads.removeAll()
     }
 
     func remotePreferenceChanged() {
-        guard !remote.isEmpty else { return }
         let enabled = ReadingPreferences.loadsRemoteImages
-        if !enabled { cancelDownloads() }
-        guard disabled == enabled else { return }
-        disabled = !enabled
+        if !enabled {
+            cancelDownloads()
+            for (name, targets) in retryable where name.hasPrefix("https://") {
+                remote[name] = targets
+                retryable[name] = nil
+            }
+        }
+        let shouldDisable = !enabled
+        guard !remote.isEmpty, disabled != shouldDisable else { return }
+        disabled = shouldDisable
         let targets = remote.values.flatMap { $0 }
         reader?.displayImage(enabled ? nil : .failure(.disabled), at: targets)
         if enabled { viewportChanged() }
@@ -135,21 +157,35 @@ final class MarkdownImages {
             let origin = fragment.layoutFragmentFrame.origin
             let frame = fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + text.textContainerOrigin.x, dy: origin.y + text.textContainerOrigin.y)
-            return region.intersects(frame)
+            guard region.intersects(frame) else { return false }
+            guard let cell = target.cell, let table = text.textStorage?.attribute(.attachment, at: target.offset,
+                effectiveRange: nil) as? BlockAttachment, let row = table.metrics.imageRows[cell] else { return true }
+            let bottoms = table.metrics.rowBottoms
+            let y = frame.minY + (row == 0 ? 0 : bottoms[row - 1])
+            return y < region.maxY && frame.minY + bottoms[row] > region.minY
+        }
+        var low = 0, high = remoteOrder.count
+        while low < high {
+            let middle = (low + high) / 2
+            if remoteOrder[middle].1.offset < lower { low = middle + 1 } else { high = middle }
         }
         let clip = text.visibleRect
         for region in [clip, clip.insetBy(dx: 0, dy: -clip.height)] {
-            for (name, group) in remote where downloads[name] == nil && group.contains(where: { intersects($0, region) }) {
+            for (name, target) in remoteOrder[low...] {
+                if target.offset >= upper { break }
                 guard downloads.count < 2 else { return }
+                guard let group = remote[name], downloads[name] == nil, intersects(target, region) else { continue }
                 let job = RemoteImage()
                 downloads[name] = job
-                job.start(name, width: reader?.settings.width ?? 630) { [weak self, weak job] result in
+                let width = group.map(\.width).max() ?? 630
+                job.start(name, width: width) { [weak self, weak job] downloaded in
                     guard let self, let job, self.downloads[name] === job,
                           let targets = self.remote.removeValue(forKey: name) else { return }
                     self.downloads[name] = nil
+                    let result = self.admitted(downloaded)
                     var access: Illustration.Access?
                     if case .failure(let failure) = result, failure.canRetry {
-                        self.missing[name] = targets
+                        self.retryable[name] = targets
                         access = .retry(name)
                     }
                     self.reader?.displayImage(result, at: targets, access: access)
@@ -162,7 +198,7 @@ final class MarkdownImages {
     func resume() {
         if paused {
             paused = false
-            remotePreferenceChanged()
+            if !remote.isEmpty { remotePreferenceChanged() }
             viewportChanged()
         }
         if pending.isEmpty {
@@ -200,10 +236,12 @@ final class MarkdownImages {
         #endif
         aliases[path, default: []].append(relative)
         guard aliases[path]?.count == 1 else { return }
+        let width = pending[relative]?.map(\.width).max() ?? 630
         submit({
-            Result { try ImageGrant.read(path, previous: grant).1 }
+            Result { try ImageGrant.read(path, width: width, previous: grant).1 }
                 .mapError { $0 as? ImageFailure ?? .unreadable }
-        }) { batch, result in
+        }) { batch, decoded in
+            let result = batch.admitted(decoded)
             batch.cache[path] = result
             let names = batch.aliases.removeValue(forKey: path) ?? []
             batch.display(result, for: names, path: path)
@@ -216,7 +254,7 @@ final class MarkdownImages {
             resolving.remove(name)
             let group = pending.removeValue(forKey: name) ?? []
             if case .failure(let failure) = result, failure.canRetry {
-                missing[name] = group
+                retryable[name] = group
                 reader?.displayImage(result, at: group, access: .retry(name))
             } else {
                 targets += group
@@ -230,10 +268,9 @@ final class MarkdownImages {
         reader?.displayImage(result, at: targets, access: access)
     }
 
-    // Retry the original relative reference through the normal directory and
-    // identity checks. Never reuse a failed resolution or reload the document.
+    // Repeat all origin or file checks without reloading the document.
     func retry(_ name: String) {
-        guard let targets = missing.removeValue(forKey: name), let first = targets.first else { return }
+        guard let targets = retryable.removeValue(forKey: name), let first = targets.first else { return }
         reader?.displayImage(nil, at: targets)
         if name.hasPrefix("https://") {
             remote[name] = targets
@@ -255,12 +292,12 @@ final class MarkdownImages {
 
     func selected(_ path: String, selection: ImageSelection, result: Result<(stat, NSImage), Error>) {
         guard let targets = choices[path] else { return }
-        let image = result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable }
+        let image = admitted(result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable })
         if case let .success((info, _)) = result {
             grants[path] = ImageGrant(selection, info)
             choices[path] = nil
             if !pending.isEmpty { cache[path] = image }
         }
-        reader?.displayImage(image, at: targets)
+        reader?.displayImage(image, at: targets, access: choices[path] == nil ? nil : .denied)
     }
 }

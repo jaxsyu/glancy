@@ -15,6 +15,7 @@ struct BlockLayout {
 
     private(set) var height: CGFloat = 0
     private(set) var rowBottoms: [CGFloat] = []
+    private(set) var imageRows: [Int: Int] = [:]
 
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         bodySize = size
@@ -34,6 +35,7 @@ struct BlockLayout {
             let end = offset + row.utf16.count
             var line = tableLine
             while picture < offsets.count, offsets[picture] < end {
+                imageRows[offsets[picture]] = bottoms.count
                 line = max(line, images[offsets[picture]]?.attachment.bounds.height ?? 0)
                 picture += 1
             }

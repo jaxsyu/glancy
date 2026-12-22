@@ -1263,6 +1263,7 @@ final class Probe {
                 result["height"] = md.text.frame.height
                 result["hasTable"] = doc.blocks.contains { $0.kind == .table }
                 var loading = 0
+                var imageSizes: [[CGFloat]] = []
                 var pictures: [Bool] = []
                 var reasons: [String] = []
                 for block in doc.blocks {
@@ -1277,12 +1278,15 @@ final class Probe {
                             let item = md.inlineImages[offset]
                             attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
+                        let size = attachment?.attachment.bounds.size ?? .zero
+                        imageSizes.append([size.width, size.height])
                         if attachment?.loading == true { loading += 1 }
                         pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil
                                         && attachment?.loading == false)
                         reasons.append(attachment.map { $0.failure?.rawValue ?? "" } ?? "附件缺失")
                     }
                 }
+                result["imageSizes"] = imageSizes
                 result["pendingImages"] = loading
                 result["picture"] = pictures
                 result["imageReasons"] = reasons

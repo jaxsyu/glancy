@@ -16,6 +16,7 @@ actor ReadingHistory {
     private let directory: URL
     private let loadKey: () -> SymmetricKey?
     private var key: SymmetricKey?
+    private var keyUnavailable = false
     private var database: ReadingHistoryDatabase?
     private var failedClear = false
     private var pending: [Data: (update: ReadingTicket.Update, timer: Task<Void, Never>)] = [:]
@@ -44,9 +45,13 @@ actor ReadingHistory {
     /// Request on authorized open or deliberate reading only. Never renew on
     /// passive layout, delayed save, refresh or window close.
     func ticket(for url: URL) -> ReadingTicket? {
-        guard url.isFileURL, let generation else { return nil }
+        guard !keyUnavailable, url.isFileURL, let generation else { return nil }
         if key == nil { key = loadKey() }
-        guard let key else { return nil }
+        guard let key else {
+            // Other windows share this store. Retry only on the next launch.
+            keyUnavailable = true
+            return nil
+        }
         return ReadingTicket(path: url.standardizedFileURL.path, owner: identity, generation: generation, master: key)
     }
 

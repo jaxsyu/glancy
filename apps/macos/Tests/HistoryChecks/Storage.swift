@@ -59,8 +59,19 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     }
     try check(page(await history.load(book))?.page == 42, "unrelated record survives corruption")
     try check(await history.save(saved, immediately: true), "replace damaged row on a new save")
-    let locked = ReadingHistory(directory: dir) { nil }
+    var attempts = 0
+    let locked = ReadingHistory(directory: dir) {
+        attempts += 1
+        return nil
+    }
     try check(await locked.ticket(for: url) == nil, "unavailable Keychain never falls back")
+    try check(await locked.ticket(for: url.appendingPathExtension("pdf")) == nil, "another window gets no ticket")
+    try check(await locked.ticket(for: url) == nil, "reopen without a key")
+    try check(attempts == 1, "only one failed key request across windows and reopens (got \(attempts))")
+    try check(await locked.isEnabled, "unavailable key preserves the preference")
+    let retry = ReadingHistory(directory: dir) { key }
+    let recovered = try require(await retry.ticket(for: url))
+    try check(await retry.load(recovered) != nil, "next launch can restore the original record")
     let wrong = ReadingHistory(directory: dir) { SymmetricKey(size: .bits256) }
     let unknown = try require(await wrong.ticket(for: url))
     try check(await wrong.load(unknown) == nil, "replacement key cannot restore old record")

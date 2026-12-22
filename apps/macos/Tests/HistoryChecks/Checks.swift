@@ -28,6 +28,7 @@ func require<T>(_ value: T?, line: Int = #line) throws -> T {
                 return
             }
             try check(ReadingHistory.namespace == args[2] + ".positions", "storage and Keychain namespace matches bundle")
+            try checkSilentAccess()
             try await run(directory)
         } catch {
             print("FAIL", error)

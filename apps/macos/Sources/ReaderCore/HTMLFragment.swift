@@ -203,6 +203,23 @@ struct HTMLFragment {
         stack[stack.count - 1].children.append(child)
     }
 
+    // Only this element is literal. Parsing the whole run again would turn
+    // neighbouring backtick examples and escaped tags into active images.
+    mutating func readInlineCode(_ first: InlineHTML, through last: Markup, source: LiteralSource) throws -> Bool {
+        let opening = first.rawHTML
+        guard opening.prefix(5).lowercased() == "<code" else { return false }
+        var node = try HTMLScanner(opening).tag().node
+        guard node.name == "code" else { return false }
+        guard let closing = (last as? InlineHTML)?.rawHTML, closing.lowercased() == "</code>",
+              let raw = source.original(first, through: last), raw.hasPrefix(opening), raw.hasSuffix(closing)
+        else { throw HTMLFailure.invalid }
+        try node.validate()
+        let body = raw.dropFirst(opening.count).dropLast(closing.count)
+        node.text = HTMLScanner.decode(String(body)).replacingOccurrences(of: "\r\n", with: "\n")
+        try append(node)
+        return true
+    }
+
     mutating func read(_ raw: String) throws {
         guard raw.utf8.count <= Self.limit, !raw.utf8.contains(0) else { throw HTMLFailure.invalid }
         let input = HTMLScanner(raw)

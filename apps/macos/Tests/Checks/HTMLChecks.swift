@@ -55,6 +55,17 @@ func checkHTMLFragments() {
     let pre = ReadingDocument(markdown: "<pre><code>  a\n    <img src='x'> &amp; b\n</code></pre>")
     check(pre.blocks[0].kind == .code && pre.blocks[0].text == "  a\n    <img src='x'> & b\n"
           && pre.blocks[0].spans.isEmpty, "pre never activates code examples")
+    for literal in ["`<img src='sample.png'>`", "\\<img src='sample.png'>"] {
+        let mixed = ReadingDocument(markdown: "前 <b>\(literal)</b> <CODE>![示例](x.png)</CODE> 后")
+        let visible = literal.first == "`" ? "<img src='sample.png'>" : "<img src=‘sample.png’>"
+        check(mixed.blocks[0].text == "前 \(visible) ![示例](x.png) 后"
+              && mixed.blocks[0].html?.original(at: 2) == "<b>\(literal)</b> <CODE>![示例](x.png)</CODE>"
+              && !mixed.blocks[0].spans.contains { if case .image = $0.1 { return true }; return false },
+              "adjacent HTML code keeps Markdown examples inert")
+    }
+    let mixed = ReadingDocument(markdown: "前 <span>**粗体** $x$ <code>**源码**</code></span> 后")
+    check(mixed.blocks[0].text == "前 粗体 $x$ **源码** 后" && mixed.blocks[0].inlineMath.count == 1
+          && mixed.blocks[0].spans.count == 2, "only the code element is literal")
     let table = ReadingDocument(markdown: """
     <table><thead><tr><th>A</th><th align=right>B</th></tr></thead>
     <tbody><tr><td><a href="#首页"><img alt="🙂" src="a.png"></a></td><td><b>末列</b></td></tr></tbody>

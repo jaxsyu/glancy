@@ -89,23 +89,22 @@ extension InlineText {
             do {
                 guard raw.utf8.count <= HTMLFragment.limit else { throw HTMLFailure.invalid }
                 var parser = HTMLFragment()
-                // Inline Markdown stays in the original AST. Treat HTML code as a
-                // literal region even when cmark found emphasis or images inside.
-                if raw.range(of: "<code", options: .caseInsensitive) != nil {
-                    try parser.read(raw)
-                } else {
-                    var cursor = start
-                    while cursor <= end {
-                        if let html = nodes[cursor] as? InlineHTML {
+                var cursor = start
+                while cursor <= end {
+                    if let html = nodes[cursor] as? InlineHTML {
+                        if let last = pairs[cursor], last > cursor,
+                           try parser.readInlineCode(html, through: nodes[last], source: source) {
+                            cursor = last + 1
+                        } else {
                             try parser.read(html.rawHTML)
                             cursor += 1
-                        } else {
-                            let first = cursor
-                            while cursor <= end && !(nodes[cursor] is InlineHTML) { cursor += 1 }
-                            var value = InlineText()
-                            value.appendChildren(nodes[first..<cursor], source: source, runs: runs, baseIndex: first)
-                            try parser.append(HTMLNode(inline: value))
                         }
+                    } else {
+                        let first = cursor
+                        while cursor <= end && !(nodes[cursor] is InlineHTML) { cursor += 1 }
+                        var value = InlineText()
+                        value.appendChildren(nodes[first..<cursor], source: source, runs: runs, baseIndex: first)
+                        try parser.append(HTMLNode(inline: value))
                     }
                 }
                 let elements = try parser.finish()

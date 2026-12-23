@@ -283,7 +283,7 @@ final class Probe {
             if let target {
                 if let md = reader.markdown, md.topBlock() == target, let doc = md.text.model,
                    doc.blocks.indices.contains(target),
-                   let rect = md.rect(for: NSRange(location: doc.blocks[target].range.location, length: 1)) {
+                   let rect = md.rect(for: NSRange(location: md.text.mathMap.display(doc.blocks[target].range.location), length: 1)) {
                     band = md.text.convert(rect, to: nil)
                 } else if let pdf = reader.pdf, pdf.pageNumber == target, let page = pdf.view.currentPage {
                     let rect = pdf.view.convert(CGRect(x: 46, y: 605, width: 450, height: 130), from: page)
@@ -490,6 +490,14 @@ final class Probe {
                 DiagramRenderer.shared.intercept = nil
                 self?.heldResult = deliver
             }
+        case "math":
+            guard let md else { break }
+            result = md.mathInspection(arg, pasteboard: pasteboard)
+        case "holdMath":
+            md?.math?.intercept = { [weak self, weak md] deliver in
+                md?.math?.intercept = nil
+                self?.heldResult = deliver
+            }
         case "diagram":
             guard let md else { break }
             result = md.diagramInspection(arg, pasteboard: pasteboard)
@@ -549,6 +557,7 @@ final class Probe {
             }
         case "close":
             if arg == "attachments", let md, let model = md.text.model {
+                closedObjects.add(md.math)
                 for block in model.blocks where block.embedded { closedBlocks.add(md.attachment(block)) }
                 for provider in md.text.mountedProviders {
                     closedObjects.add(provider)
@@ -685,7 +694,7 @@ final class Probe {
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.contains(arg) }) {
                 md.text.syncAttachments()
                 let location = (block.text as NSString).range(of: arg).location
-                let offset = block.embedded ? location : block.range.location + location
+                let offset = block.embedded ? location : md.text.mathMap.display(block.range.location + location)
                 let text = block.embedded ? md.attachment(block)?.content : md.text
                 if let text, let value = text.textStorage?.attribute(.link, at: offset, effectiveRange: nil) {
                     result["activated"] = true
@@ -1098,7 +1107,7 @@ final class Probe {
                 let target = md.attachment(block)?.content ?? md.text
                 let offset = block.embedded ? 0 : block.range.location
                 let range = NSRange(location: offset + hit.local.location, length: arg == "clear" ? 0 : hit.local.length)
-                target.setSelectedRange(range, affinity: .downstream, stillSelecting: false)
+                target.setSelectedRange(block.embedded ? range : md.text.mathMap.display(range), affinity: .downstream, stillSelecting: false)
                 result["explicit"] = !target.automaticSelection
                 result["length"] = target.selectedRange().length
             }
@@ -1163,8 +1172,7 @@ final class Probe {
                 let parts = arg.components(separatedBy: "~")
                 if let first = doc.blocks.first(where: { $0.text.contains(parts[0]) }),
                    let last = doc.blocks.first(where: { $0.text.contains(parts.last!) }) {
-                    md.text.setSelectedRange(NSRange(location: first.range.location,
-                                                      length: NSMaxRange(last.range) - first.range.location))
+                    md.text.setSelectedRange(md.text.mathMap.display(NSUnionRange(first.range, last.range)))
                     md.text.writePlainText(to: pasteboard)
                 }
             }
@@ -1311,7 +1319,7 @@ final class Probe {
                             attachment = md.attachment(block)?.images[range.location]
                         } else {
                             let offset = block.range.location + range.location
-                            let value = md.text.textStorage?.attribute(.attachment, at: offset, effectiveRange: nil)
+                            let value = md.text.textStorage?.attribute(.attachment, at: md.text.mathMap.display(offset), effectiveRange: nil)
                             let item = md.inlineImages[offset]
                             attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
@@ -1340,7 +1348,7 @@ final class Probe {
                     // An explicit selection can be several screens away from
                     // the current match. Measure the match independently.
                     let range = block.embedded ? hit.local :
-                        NSRange(location: block.range.location + hit.local.location, length: hit.local.length)
+                        md.text.mathMap.display(NSRange(location: block.range.location + hit.local.location, length: hit.local.length))
                     result["currentMarkdown"] = block.plainText(in: hit.local)
                     result["offset"] = target.visibleRect.minX
                     let rect = block.embedded && target === md.text ? NSRect.zero :

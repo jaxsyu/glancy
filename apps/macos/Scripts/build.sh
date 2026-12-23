@@ -20,6 +20,7 @@ fetch() {
 fetch swift-markdown e4f95e2dc23097a1a9a1dfdfe3fe3ee44de77378
 fetch swift-cmark f218e5d7691f78b55bfa39b367763f4612486c35
 export MACOSX_DEPLOYMENT_TARGET=13.0
+./Scripts/build_syntax.sh
 cd .build/release
 md=../swift-markdown/Sources
 cm=../swift-cmark
@@ -40,7 +41,9 @@ if [[ $name == GlancyBench ]]; then
     flags+=(-D GLANCY_BENCH)
 fi
 swiftc "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
-mkdir -p "$app/Contents/"{MacOS,Resources}
+mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
+cp GlancySyntax "$app/Contents/Helpers/"
+cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
 cp "$name" "$app/Contents/MacOS/Glancy"
 cp "$root/Info.plist" "$app/Contents/"
 if [[ $name == GlancyBench ]]; then

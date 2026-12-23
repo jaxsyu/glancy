@@ -9,9 +9,14 @@ fail() { echo "Release verification failed: $*" >&2; exit 1; }
 plutil -lint "$app/Contents/Info.plist"
 cmp Info.plist "$app/Contents/Info.plist"
 [[ -x $release ]] || fail "missing executable: $release"
-for resource in LICENSE.txt NOTICE.txt COPYING; do
+for resource in LICENSE.txt NOTICE.txt COPYING Prism-LICENSE.txt; do
     [[ -s $app/Contents/Resources/$resource ]] || fail "missing or empty $resource"
 done
+cmp ThirdParty/Prism/Prism-LICENSE.txt "$app/Contents/Resources/Prism-LICENSE.txt"
+diff -r "$app/Contents/Resources" out/GlancyBench.app/Contents/Resources
+cmp "$app/Contents/Helpers/GlancySyntax" out/GlancyBench.app/Contents/Helpers/GlancySyntax
+codesign --verify --strict --deep out/GlancyBench.app
+codesign --verify --strict --deep "$app"
 codesign --verify --strict --verbose=2 "$app"
 codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc signature"
 

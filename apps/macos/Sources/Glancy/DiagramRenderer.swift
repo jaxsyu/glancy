@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum DiagramFailure: String, Error {
     case syntax, unsupported, limit, unsafe, failed
@@ -30,6 +30,7 @@ final class DiagramRenderer {
     private var pending: [Job] = []
     private var active: Job?
     #if GLANCY_BENCH
+    var intercept: ((@escaping () -> Void) -> Void)?
     private(set) var started = 0
     var jobs: Int { pending.count + (active == nil ? 0 : 1) }
     #endif
@@ -61,11 +62,19 @@ final class DiagramRenderer {
             #if GLANCY_BENCH
             started += 1
             #endif
+            let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             worker.queue.async { [self] in
-                let result = render(job.source)
+                let result = autoreleasepool { render(job.source, dark: dark, contrast: contrast) }
                 DispatchQueue.main.async { [self] in
-                    for ticket in job.tickets { ticket.receive?(result); ticket.receive = nil }
                     active = nil
+                    let deliver = {
+                        for ticket in job.tickets { ticket.receive?(result); ticket.receive = nil }
+                    }
+                    #if GLANCY_BENCH
+                    if let intercept { intercept(deliver); advance(); return }
+                    #endif
+                    deliver()
                     advance()
                 }
             }
@@ -73,12 +82,25 @@ final class DiagramRenderer {
         }
     }
 
-    private func render(_ source: String) -> Output {
+    private func render(_ source: String, dark: Bool, contrast: Bool) -> Output {
         do {
+            #if GLANCY_BENCH
+            let requested = DispatchTime.now().uptimeNanoseconds
+            #endif
             let data = try worker.request(source, limit: 600_000)
+            #if GLANCY_BENCH
+            let returned = DispatchTime.now().uptimeNanoseconds
+            #endif
             let response = try JSONDecoder().decode(String.self, from: data)
             if let reason = DiagramFailure(rawValue: response) { return .failure(reason) }
             guard let drawing = DiagramSVG(response) else { return .failure(.unsafe) }
+            // Decode once before handing sole ownership to the main thread.
+            guard drawing.image(dark: dark, contrast: contrast) != nil else { return .failure(.failed) }
+            #if GLANCY_BENCH
+            drawing.requested = requested
+            drawing.returned = returned
+            drawing.decoded = DispatchTime.now().uptimeNanoseconds
+            #endif
             return .success(drawing)
         } catch { return .failure(.failed) }
     }

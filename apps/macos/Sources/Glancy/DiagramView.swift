@@ -16,8 +16,9 @@ final class DiagramCanvas: NSView {
     private var drag: NSPoint?
     override var isFlipped: Bool { true }
     #if GLANCY_BENCH
-    var strong = false { didSet { needsDisplay = true } }
+    var strong = false { didSet { needsDisplay = true; changed?() } }
     private(set) var painted: UInt64 = 0
+    private(set) var firstDraw: UInt64 = 0
     #endif
 
     init(_ zoom: DiagramZoom, standalone: Bool) {
@@ -121,21 +122,30 @@ final class DiagramCanvas: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         var contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         #if GLANCY_BENCH
+        if firstDraw == 0 { firstDraw = DispatchTime.now().uptimeNanoseconds }
         contrast = contrast || strong
         #endif
-        guard let image = drawing.image(dark: dark, contrast: contrast) else {
+        let paintedImage: Bool = autoreleasepool {
+            guard let image = drawing.image(dark: dark, contrast: contrast),
+                  let vector = image.representations.first, vector.size.width > 0, vector.size.height > 0,
+                  let context = NSGraphicsContext.current?.cgContext else { return false }
+            let width = drawing.size.width * percent / 100, height = drawing.size.height * percent / 100
+            // Drawing NSImage into a scaled rect can allocate an intermediate
+            // bitmap for the whole diagram even when clipped. Transform the
+            // context instead and draw the representation at its native size.
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.clip(to: bounds.intersection(dirtyRect))
+            context.translateBy(x: bounds.midX + zoom.pan.x - width / 2, y: bounds.midY + zoom.pan.y + height / 2)
+            context.scaleBy(x: width / vector.size.width, y: -height / vector.size.height)
+            return vector.draw()
+        }
+        guard paintedImage else {
             DispatchQueue.main.async { [weak self, weak drawing] in
                 if let self, self.drawing === drawing { self.failed?() }
             }
             return
         }
-        let width = drawing.size.width * percent / 100, height = drawing.size.height * percent / 100
-        let frame = NSRect(x: bounds.midX + zoom.pan.x - width / 2, y: bounds.midY + zoom.pan.y - height / 2,
-                           width: width, height: height)
-        NSGraphicsContext.saveGraphicsState()
-        bounds.intersection(dirtyRect).clip()
-        image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        NSGraphicsContext.restoreGraphicsState()
         #if GLANCY_BENCH
         if painted == 0 { painted = DispatchTime.now().uptimeNanoseconds }
         #endif
@@ -172,7 +182,7 @@ final class DiagramView: NSView {
         addSubview(hint)
         mode.isHidden = standalone
         mode.segmentStyle = .rounded
-        mode.controlSize = .small
+        mode.controlSize = .regular
         mode.target = self
         mode.action = #selector(toggle)
         mode.setAccessibilityLabel("图表或源码")
@@ -238,15 +248,27 @@ final class DiagramView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: reset)
     }
 
+    override func draw(_ dirtyRect: NSRect) {
+        guard !canvas.standalone, mode.selectedSegment == 0 else { return }
+        let stroke = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13)
+        (zoomBar.contrast ? NSColor.secondaryLabelColor : MarkdownStyle.divider).setStroke()
+        stroke.lineWidth = 1
+        stroke.stroke()
+    }
+
     private func updateScale() {
         let value = canvas.percent
         let title = "\(Int(value.rounded()))%"
         if percent.title != title { percent.title = title; percent.setAccessibilityValue(title) }
         minus.isEnabled = value > 25
         plus.isEnabled = value < 400
-        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        var strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        #if GLANCY_BENCH
+        strong = strong || canvas.strong
+        #endif
         for pill in [zoomBar, actions] where pill.contrast != strong {
             pill.updateMaterial(reduceTransparency: true, increaseContrast: strong)
+            needsDisplay = true
         }
     }
 

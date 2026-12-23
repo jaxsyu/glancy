@@ -1,6 +1,13 @@
 import AppKit
 import ReaderCore
 
+extension Block {
+    var isMermaid: Bool {
+        guard let label = language, label.utf8.count == 7 else { return false }
+        return label.lowercased() == "mermaid"
+    }
+}
+
 // Lightweight state belongs to the attachment, not the temporary provider.
 // Only a mounted canvas (or a separate window) holds a decoded drawing.
 final class DiagramBlock {
@@ -16,6 +23,14 @@ final class DiagramBlock {
     private(set) var error: DiagramFailure?
     var showingSource: Bool { source || temporary || error != nil }
     var chartHeight: CGFloat { height }
+    var followingHit: Bool { temporary }
+
+    func restoreView(from other: DiagramBlock) {
+        source = other.source
+        height = other.height
+        zoom.percent = other.zoom.percent
+        zoom.pan = other.zoom.pan
+    }
 
     func mount(_ owner: BlockAttachment, reader: MarkdownReader, panel: DiagramView) {
         self.owner = owner

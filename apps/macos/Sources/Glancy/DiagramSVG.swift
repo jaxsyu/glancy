@@ -15,6 +15,11 @@ final class DiagramSVG: NSObject, XMLParserDelegate {
     private var shapes = 0
     private var elements = 0
     private(set) var size = NSSize.zero
+    #if GLANCY_BENCH
+    var requested: UInt64 = 0
+    var returned: UInt64 = 0
+    var decoded: UInt64 = 0
+    #endif
     var cost: Int { output.utf8.count * 3 + elements * 1024 }
 
     init?(_ svg: String) {

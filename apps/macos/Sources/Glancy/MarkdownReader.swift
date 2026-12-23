@@ -114,7 +114,7 @@ final class ReadingText: LinkedText {
         }
     }
 
-    private var embedded: [Block] = []
+    fileprivate private(set) var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
 
     // Between consecutive resizes TextKit hit testing can report a distant
@@ -286,7 +286,7 @@ final class MarkdownReader {
     // generation as changing the query or closing the window.
     private enum Target {
         case first(origin: NSPoint, selection: NSRange)
-        case restore(ReadingDocument, ReadingDocument.Hit, manualOffset: CGFloat?)
+        case restore(ReadingDocument, ReadingDocument.Hit, manualOffset: CGFloat?, revealSource: Bool)
         case countOnly
     }
     private var pending: Target?
@@ -523,21 +523,40 @@ final class MarkdownReader {
         }
     }
 
-    func display(_ model: ReadingDocument, content: MarkdownStyle.Content) throws {
+    func display(_ model: ReadingDocument, content: MarkdownStyle.Content, relocating: Bool) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
         let anchor = captureAnchor()
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
-            target = .restore(old, hits[current], manualOffset: highlighted?.manualOffset)
+            target = .restore(old, hits[current], manualOffset: highlighted?.manualOffset,
+                              revealSource: highlighted?.diagram?.followingHit == true)
         }
         let selection = userSelection(in: model)
+        temporaryDiagram = nil
         cancelSearch()
         #if GLANCY_BENCH
         text.didPaint = false
         #endif
         cachedOutline = nil
         adjustment = nil
-        refreshDiagrams(text.model, model)
+        if relocating {
+            closeDiagrams()
+            diagramCache = DiagramCache()
+        } else if text.embedded.contains(where: { $0.isMermaid }) {
+            let old = text.embedded.filter { $0.isMermaid }
+            let new = model.blocks.filter { $0.isMermaid }
+            for window in diagramWindows { window.refresh(from: old, to: new) }
+            // Carry viewing state only for unambiguous, unchanged diagrams.
+            let previous = Dictionary(grouping: old, by: \.section)
+            for (section, blocks) in Dictionary(grouping: new, by: \.section) {
+                guard blocks.count == 1, let past = previous[section], past.count == 1,
+                      blocks[0].text.utf8.elementsEqual(past[0].text.utf8),
+                      let before = attachment(past[0])?.diagram,
+                      let item = content.text.attribute(.attachment, at: blocks[0].range.location,
+                                                        effectiveRange: nil) as? BlockAttachment else { continue }
+                item.diagram?.restoreView(from: before)
+            }
+        }
         text.model = model
         inlineImages = content.inlineImages
         storage.setAttributedString(content.text)
@@ -613,6 +632,7 @@ final class MarkdownReader {
     }
 
     func unload() {
+        temporaryDiagram = nil
         closeDiagrams()
         changed = nil
         #if GLANCY_BENCH
@@ -788,7 +808,7 @@ final class MarkdownReader {
             let index: Int?
             switch target {
             case .first: index = hits.indices.first
-            case let .restore(old, hit, _): index = model.restoredIndex(of: hit, from: old, in: hits)
+            case let .restore(old, hit, _, _): index = model.restoredIndex(of: hit, from: old, in: hits)
             case .countOnly: index = nil
             }
             let accept = { [weak self] in
@@ -804,9 +824,9 @@ final class MarkdownReader {
                    self.text.visibleRect.origin == origin, selection == originalSelection {
                     self.highlight(scroll: true)
                 } else {
-                    var offset: CGFloat?
-                    if case let .restore(_, _, saved) = target { offset = saved }
-                    self.highlight(scroll: false, restoring: offset)
+                    if case let .restore(_, _, saved, reveal) = target {
+                        self.highlight(scroll: false, restoring: saved, revealSource: reveal)
+                    } else { self.highlight(scroll: false) }
                 }
             }
             DispatchQueue.main.async { [weak self] in
@@ -838,7 +858,7 @@ final class MarkdownReader {
         updateHighlights(previous: previous)
     }
 
-    private func highlight(scroll: Bool, restoring offset: CGFloat? = nil) {
+    private func highlight(scroll: Bool, restoring offset: CGFloat? = nil, revealSource: Bool = false) {
         guard let model = text.model else { return }
         let hit = hits[current]
         let block = model.blocks[hit.block]
@@ -847,7 +867,7 @@ final class MarkdownReader {
             hideTemporarySource()
         }
         if let attachment = item {
-            if scroll, let diagram = attachment.diagram {
+            if scroll || revealSource, let diagram = attachment.diagram {
                 temporaryDiagram = attachment
                 diagram.revealSource(true, in: self, item: attachment)
             }

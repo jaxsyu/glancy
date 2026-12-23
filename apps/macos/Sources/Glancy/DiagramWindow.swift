@@ -71,17 +71,19 @@ final class DiagramWindow: NSWindow, NSWindowDelegate {
             return
         }
         // For changed source require one diagram in the same named section,
-        // the same header, and an unchanged substantive diagram statement.
+        // the same header, and a majority of unchanged statements.
         let candidates = current.filter { $0.section == block.section }
-        guard !block.section.isEmpty, candidates.count == 1,
+        guard !block.section.isEmpty, candidates.count == 1, candidates[0].text.utf8.count <= 16384,
               previous.filter({ $0.section == block.section }).count == 1 else { invalidate(); return }
         func statements(_ item: Block) -> [String] {
             item.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty && !$0.hasPrefix("%%") && $0 != "end" }
         }
         let before = statements(block), after = statements(candidates[0])
-        guard before.first == after.first,
-              !Set(before.dropFirst()).isDisjoint(with: after.dropFirst()) else { invalidate(); return }
+        let shared = Set(before.dropFirst()).intersection(after.dropFirst())
+        guard before.first == after.first, shared.count * 2 > max(before.count, after.count) - 1 else {
+            invalidate(); return
+        }
         update(candidates[0], drawing: reader?.diagramCache.drawing(candidates[0].text))
     }
 
@@ -142,13 +144,6 @@ extension MarkdownReader {
             diagramWindows.append(window)
         }
         window.makeKeyAndOrderFront(nil)
-    }
-
-    func refreshDiagrams(_ previous: ReadingDocument?, _ current: ReadingDocument) {
-        guard !diagramWindows.isEmpty, let previous else { return }
-        let old = previous.blocks.filter { $0.language?.lowercased() == "mermaid" }
-        let new = current.blocks.filter { $0.language?.lowercased() == "mermaid" }
-        for window in diagramWindows { window.refresh(from: old, to: new) }
     }
 
     func closeDiagrams() {

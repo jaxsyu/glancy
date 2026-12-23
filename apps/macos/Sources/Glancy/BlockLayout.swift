@@ -24,7 +24,7 @@ struct BlockLayout {
         if block.kind == .code {
             // A terminal newline belongs to the clipboard, not another visible row.
             let lines = block.text.utf8.reduce(block.text.hasSuffix("\n") ? 0 : 1) { $1 == 10 ? $0 + 1 : $0 }
-            if block.language?.lowercased() == "mermaid" { barHeight = Self.diagramBar }
+            if block.isMermaid { barHeight = Self.diagramBar }
             height = barHeight + 2 + CGFloat(max(1, lines)) * codeLine + 16
             rowBottoms = []
             return

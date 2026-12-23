@@ -51,7 +51,7 @@ final class BlockAttachment: NSTextAttachment {
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         self.images = images
         self.block = block
-        diagram = block.language?.lowercased() == "mermaid" ? DiagramBlock() : nil
+        diagram = block.isMermaid ? DiagramBlock() : nil
         metrics = BlockLayout(block, images: images, size: size)
         super.init(data: nil, ofType: Self.type)
         // ReadingText explicitly mounts a single provider per visible fragment.
@@ -259,7 +259,6 @@ private final class HorizontalScroll: NSScrollView {
             diagramView = panel
             addSubview(panel, positioned: .above, relativeTo: nil)
             layer?.cornerRadius = 13
-            layer?.borderWidth = 1
             updateDiagram()
             return
         }
@@ -293,8 +292,6 @@ private final class HorizontalScroll: NSScrollView {
         edges.isHidden = !source
         hasHorizontalScroller = source
         backgroundColor = source ? MarkdownStyle.surface : MarkdownStyle.paper
-        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        layer?.borderColor = (strong ? NSColor.secondaryLabelColor : MarkdownStyle.divider).cgColor
         needsLayout = true
     }
 

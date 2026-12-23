@@ -36,6 +36,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
 - 表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 不执行脚本。保存后自动刷新，读取失败保留上一版。
 - 给 Markdown 围栏标注语言即可离线高亮。[支持的 30 组语言](docs/prd/v1.0.md#42-markdown-阅读)及常用别名忽略大小写，例如 `ts`、`py`、`sh`、`objc`、`C++`、`C#`。只给阅读区域附近的代码着色。无标记、未知语言、`text`、超过 16 KiB 或单行超过 512 个 UTF-8 字节的代码保留等宽源码。分词过慢或过于复杂时也可完整阅读、查找和复制。行内代码保持原样。
+- [HTML 综合测试](docs/design/samples/HTML%20综合测试.md) 包含常用行内样式、边框容器、表格、居中多图和图片链接。点击详情摘要或用 Tab 聚焦后按空格、回车切换。查找可临时展开。右键「查看 HTML 源码」「复制 HTML 源码」保留原文，普通复制取可见文字。仅支持[有限样式](docs/design/02-markdown.md)，复杂表格、危险及损坏结构显示源码，不播放音视频。
 - [常用数学公式](docs/design/samples/数学公式综合测试.md)自动离线排版。行内用 `$…$` 或 `\(…\)`。独立段落用 `$$…$$`、`\[…\]` 或反引号、波浪线的 `math` 围栏。右键行内公式查看或复制源码，正文聚焦后可按 Tab 选择公式、回车查看。块级公式在悬停或聚焦时显示「源码」「复制」，长式可在块内横滚。查找原文会临时展开源码。普通复制保留数学定界符，专用复制只取内部 TeX，围栏沿用代码复制方式。表格、标题及无法排版的内容保留源码。具体语法和限制见 [M02](docs/prd/v1.0.md#42-markdown-阅读)。
 - 标为 `mermaid` 的围栏（忽略大小写）自动离线显示流程图（`flowchart`、`graph`）和时序图（`sequenceDiagram`）。左上角切换图表和源码，右上角可缩放、复制完整源码和在独立窗口中打开。点击百分比恢复 100% 并居中，拖动或用触控板平移。图窗支持 ⌘+、⌘−、⌘0、⌘W 和全屏。查找图中原文时临时切换到源码。其他类型、外部资源、无效或过于复杂的图表会显示原因并保留源码，点「图表」可重试。
 - 点 Markdown 窗口左上角的目录或文内标题链接可跳到对应章节。相同锚点按顺序追加 `-1`、`-2`。点击同目录或子目录内的 Markdown、PDF 相对链接会打开独立窗口，已打开的文档会回到原窗口。目录外文件请用 ⌘O 主动选择。
@@ -46,12 +47,12 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 需要密码、损坏或暂不支持的 PDF 会提示原因，可重试或使用「文件 → 用其他应用打开…」。含表单或打开动作的 PDF 仍会被拒绝，静态批注仅验证了无动作高亮。
 - 首次打开空 Markdown 可等待写入。首次读取较慢时可取消并关闭该窗口。文件缺失、没有权限、编码或 PDF 读取失败时可按提示重试、重新选择或交给其他应用。批量打开时，不支持的项目在独立窗口列出。
 - 更新未完成、失败或取消时仍可阅读和查找旧版。收起提示后点「旧版」可重新展开。原件移走时可用「重新定位…」选择同格式文件，读取成功才切换标题和监听。也可恢复原文件后点「重试」。Markdown 持续为空时，点「查看空版本」才会切换。缺图、解码失败和临时网络错误可在图片原位重试。
-- Markdown 正文、表格和独立的安全 `<img>` 标签支持 PNG、JPEG、WebP 和 GIF 首帧。系统允许时，自动显示本地普通图片，包括父目录、绝对路径、本地 `file://` 和符号链接指向的图片。没有权限时可点「选择原图…」，仅授权当前窗口中的同一文件。文档链接仍限制在同目录和子目录。
+- Markdown 正文、表格和安全 HTML 片段中的 `<img>` 支持 PNG、JPEG、WebP 和 GIF 首帧。系统允许时，自动显示本地普通图片，包括父目录、绝对路径、本地 `file://` 和符号链接指向的图片。没有权限时可点「选择原图…」，仅授权当前窗口中的同一文件。文档链接仍限制在同目录和子目录。
 - 「设置 → 隐私 → 自动加载远程图片」默认开启。显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。图片是文档自动访问远程资源的唯一例外。公网图片沿用 macOS 网络和代理设置，仅尝试 HTTPS，`//` 和 HTTP 图片也使用 HTTPS。不降级到明文，逐跳检查并拒绝可识别的内网目标。代理映射和 DNS 变化会限制对实际源站的判断，详见 [NET-01](docs/TECH_DEBT.md#net-01--urlsession-的实际对端只能事后核对)。关闭后取消未完成请求，已显示的图片留在当前页面，重开开关可补载。离线仍可阅读正文。
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。先准备上述样本。`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`syntax`、`mermaid`、`math`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。先准备上述样本。`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -82,6 +83,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py syntax
 /usr/bin/python3 -B Scripts/followup.py mermaid
 /usr/bin/python3 -B Scripts/followup.py math
+/usr/bin/python3 -B Scripts/followup.py html
 /usr/bin/python3 -B Scripts/bench.py md-startup --rounds 30
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py panel
@@ -134,6 +136,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `mermaid` 组生成 `out/tests/mermaid/Mermaid 综合测试.md`，可直接打开。包含流程图、时序图、超宽和超高图、回路、子图、混排及失败回退。截图和原始计时保存在同目录。另用排版和架构文档副本核对跨块复制、图表刷新、失效、进程重启及关窗。首屏可读和首图绘制分别计时。捏合、平移和增强对比度由探针模拟，仍需实机检查。
 
 `math` 组将[综合样本](docs/design/samples/数学公式综合测试.md)复制到 `out/tests/math/`，截图和逐次记录在同目录。普通版验收可直接打开 `数学公式综合测试.md`。用临时副本验证外部保存。窗口组检查正式四式、中文和矩阵、键盘和指针操作、源码、查找、复制、窄窗、调字号、重挂载和失效回调。隔离辅助程序另测异常输入、输出边界和分数线像素。首屏清晰、首次绘制与命令回执各自计时，滚动、调窗和调字号耗时不代表显示器帧率。
+
+`html` 组用 BenchOpen、临时偏好、位置库与内存密钥打开综合样本副本。验证原生排版、折叠、右键源码、图片开关、异步回填、链接确认、查找及滚动恢复。使用自制 PNG 和隔离网络，改稿只写临时副本。真实窗口截图及逐次数据保留在 `out/tests/html/`。增强对比度用窗口外观模拟。密集样本 300 组，滚动、调窗、折叠和缩放各记 24 次，命令耗时不代表屏幕帧率。普通版手动验收可直接打开上面的综合样本。
 
 `md-startup` 组仅测标准无图表、无公式 Markdown 冷开和热开。与 `mermaid`、`keyboard` 和 `session` 一样使用 BenchOpen、临时位置库及测试密钥。统计从发送打开请求开始，至首屏清晰可滚动。原始记录见 `out/tests/md-startup/raw.jsonl`。
 

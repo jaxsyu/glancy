@@ -485,6 +485,17 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "holdDiagram":
+            DiagramRenderer.shared.intercept = { [weak self] deliver in
+                DiagramRenderer.shared.intercept = nil
+                self?.heldResult = deliver
+            }
+        case "diagram":
+            guard let md else { break }
+            result = md.diagramInspection(arg, pasteboard: pasteboard)
+            if arg == "window:shot", let window = md.diagramWindows.last, let image = capture(window) {
+                save(image, name: "check-\(seq)")
+            }
         case "syntax":
             guard let md else { break }
             let blocks = md.text.mountedProviders.compactMap { ($0.textAttachment as? BlockAttachment)?.syntaxInspection }
@@ -558,6 +569,11 @@ final class Probe {
             closedObjects.add(r.session.monitor)
             closedObjects.add(r.session.images)
             closedObjects.add(r.session.history)
+            md?.diagramWindows.forEach {
+                closedObjects.add($0)
+                closedObjects.add($0.panel)
+                closedObjects.add($0.panel.canvas.drawing)
+            }
             closedObjects.add(md)
             closedObjects.add(pdf)
             closedObjects.add(r.markdown?.text)
@@ -794,7 +810,7 @@ final class Probe {
             ]
             let name = arg.replacingOccurrences(of: "shift-", with: "")
             result["delivered"] = false
-            let target = app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window
+            let target = md?.diagramWindows.first(where: { $0.isKeyWindow }) ?? (app.settings?.window?.isKeyWindow == true ? app.settings?.window : r.window)
             let sheet = app.settings?.window?.attachedSheet
             if let (code, chars) = keys[name], let window = sheet ?? target, window.isKeyWindow {
                 var flags: NSEvent.ModifierFlags = name.count == 1 ? [.command] : []

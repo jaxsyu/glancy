@@ -9,8 +9,8 @@ from pathlib import Path
 import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
-GROUPS = ("functional", "startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "find", "recent", "workflow", "panel", "settings", "sidebar",
-          "attachments", "syntax", "feedback", "history", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
+GROUPS = ("functional", "startup", "md-startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "find", "recent", "workflow", "panel", "settings", "sidebar",
+          "attachments", "syntax", "mermaid", "feedback", "history", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
 MARK = ".glancy-result"
 OUTPUT = re.compile(
     r"raw\.jsonl|checkpoints\.jsonl|app\.log|long\.(md|pdf)(-\d+\.vmmap|\.heap|\.sample)|"
@@ -44,6 +44,8 @@ def inventory(folder):
         if path.name != MARK:
             sample = path.name == "语法高亮.md" and folder.name in (
                 ".syntax.pending", "syntax", "syntax.failed", ".syntax.previous", ".syntax.failed.previous")
+            sample = sample or (path.name == "Mermaid 综合测试.md" and folder.name in (
+                ".mermaid.pending", "mermaid", "mermaid.failed", ".mermaid.previous", ".mermaid.failed.previous"))
             if not sample and not OUTPUT.fullmatch(path.name):
                 return None
             files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()

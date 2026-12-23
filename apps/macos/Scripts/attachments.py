@@ -57,7 +57,20 @@ def attachments(d, _resize, _capture):
     scroll(305)
     frame("text", ("text",), save=True)
     scroll(625)
+    # The flowchart is taller than the former source block. Capture the
+    # complete diagram after scrolling, then repeat the original source frame.
+    scroll(220)
+    frame("handover", ("mermaid",), save=True)
+    chart = d.send("diagram", name)
+    d.check("handover rendered", chart["chart"] and chart["intact"] and not chart["prism"])
+    scroll(-220)
+    source = d.send("diagram", name, "source")
+    time.sleep(.2)
     frame("sources", ("csv", "mermaid"), save=True)
+    expected = (d.data / name).read_text().split("```mermaid\n")[1].split("```")[0]
+    d.check("handover source intact", source["source"] and source["intact"]
+            and d.send("diagram", name, "copy")["copy"] == expected)
+    d.send("diagram", name, "chart")
     scroll(-3000)
     frame("offscreen", empty=True)
     scroll(1610)

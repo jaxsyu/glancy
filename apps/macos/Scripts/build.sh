@@ -22,6 +22,7 @@ fetch swift-cmark f218e5d7691f78b55bfa39b367763f4612486c35
 export MACOSX_DEPLOYMENT_TARGET=13.0
 ./Scripts/build_syntax.sh
 ./Scripts/build_diagram.sh
+./Scripts/build_math.sh
 cd .build/release
 md=../swift-markdown/Sources
 cm=../swift-cmark
@@ -43,9 +44,15 @@ if [[ $name == GlancyBench ]]; then
 fi
 swiftc "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
 mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
-cp GlancySyntax GlancyDiagram "$app/Contents/Helpers/"
+cp GlancySyntax GlancyDiagram GlancyMath "$app/Contents/Helpers/"
 cp "$root/ThirdParty/Mermaid/Mermaid-LICENSE.txt" "$app/Contents/Resources/"
 cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
+fonts=../SwiftMath/Sources/SwiftMath/mathFonts.bundle
+resources="$app/Contents/Resources"
+mkdir -p "$resources/mathFonts.bundle"
+cp "$fonts"/latinmodern-math.{otf,plist} "$resources/mathFonts.bundle/"
+cat "$root/ThirdParty/SwiftMath/README.md" ../SwiftMath/LICENSE "$fonts"/{LICENSE,GUST-FONT-LICENSE.txt} \
+    > "$resources/SwiftMath-LICENSE.txt"
 cp "$name" "$app/Contents/MacOS/Glancy"
 cp "$root/Info.plist" "$app/Contents/"
 if [[ $name == GlancyBench ]]; then

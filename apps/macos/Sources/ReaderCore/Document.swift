@@ -13,7 +13,7 @@ public struct Block {
     // Preserve structural information without inserting formatting characters
     // or changing the kind used by existing reading positions.
     public enum Alignment { case left, center, right }
-    fileprivate enum Detail {
+    enum Detail {
         case none, list(ListMarker), rule, table([Alignment]), code(String?)
     }
     fileprivate let detail: Detail
@@ -35,10 +35,14 @@ public struct Block {
     }
 
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
-    public enum Style { case bold, emphasis, mono, link(String), strikethrough, listMarker, image(source: ImageSource, alt: String, options: ImageOptions = ImageOptions()) }
+    public enum Style {
+        case bold, emphasis, mono, link(String), strikethrough, listMarker
+        case underline, mark, key, small, subscriptText, superscriptText, color(Int), background(Int)
+        case image(source: ImageSource, alt: String, options: ImageOptions = ImageOptions())
+    }
     public let kind: Kind
     public let text: String
-    public let spans: [(NSRange, Style)]
+    public internal(set) var spans: [(NSRange, Style)]
     fileprivate let headingPath: [String]
     public var section: String { headingPath.last ?? "" }
     public let range: NSRange
@@ -51,6 +55,9 @@ public struct Block {
                                           length: range.length - 2 * delimiter))
         }
     }
+
+    public internal(set) var html: HTMLLayout?
+    public var presentation: Kind { html?.heading.map(Kind.heading) ?? kind }
 
     public let inlineMath: [Formula]
     public let displayMath: Formula?
@@ -74,15 +81,34 @@ public struct Block {
     }
 }
 
-private struct InlineText {
+struct InlineText {
     var text = ""
     var formulas: [Block.Formula] = []
     var spans: [(NSRange, Block.Style)] = []
 
-    mutating func appendHTML(_ raw: String) {
-        guard let image = HTMLImage(raw) else { text += raw; return }
-        spans.append((NSRange(location: text.utf16.count, length: 1), .image(source: image.source, alt: image.alt, options: image.options)))
-        text += "\u{fffc}"
+    var fragments: [HTMLSource] = []
+
+    mutating func appendChildren<C: Sequence>(_ children: C, source: LiteralSource,
+                                              runs: [Int: LiteralSource.Run], dropping: Int = 0, baseIndex: Int = 0)
+        where C.Element == Markup {
+        var skip = 0
+        for (index, child) in children.enumerated() where index >= skip {
+            if let run = runs[index + baseIndex] {
+                let drop = index == 0 ? dropping : 0
+                let base = text.utf16.count - drop
+                for formula in run.formulas where formula.range.location >= drop {
+                    var range = formula.range
+                    range.location += base
+                    formulas.append(.init(range: range, delimiter: formula.delimiter))
+                }
+                text += run.text.dropFirst(drop)
+                skip = run.end - baseIndex
+            } else if index == 0, dropping > 0, let first = child as? Text {
+                text += first.string.dropFirst(dropping)
+            } else {
+                append(child, source: source)
+            }
+        }
     }
 
     mutating func append(_ node: Markup, source: LiteralSource, dropping: Int = 0) {
@@ -96,26 +122,13 @@ private struct InlineText {
         case let image as Image:
             text += "\u{fffc}"
             style = .image(source: ImageSource(image.source ?? ""), alt: image.plainText)
-        case let html as InlineHTML: appendHTML(html.rawHTML)
+        case let html as InlineHTML: text += html.rawHTML
         default:
             let runs = source.runs(in: node)
-            var skip = 0
-            for (index, child) in node.children.enumerated() where index >= skip {
-                if let run = runs[index] {
-                    let drop = index == 0 ? dropping : 0
-                    let base = text.utf16.count - drop
-                    for formula in run.formulas where formula.range.location >= drop {
-                        var range = formula.range
-                        range.location += base
-                        formulas.append(.init(range: range, delimiter: formula.delimiter))
-                    }
-                    text += run.text.dropFirst(drop)
-                    skip = run.end
-                } else if index == 0, dropping > 0, let first = child as? Text {
-                    text += first.string.dropFirst(dropping)
-                } else {
-                    append(child, source: source)
-                }
+            if source.hasHTML, node.children.contains(where: { $0 is InlineHTML }) {
+                appendHTMLChildren(Array(node.children), source: source, runs: runs, dropping: dropping)
+            } else {
+                appendChildren(node.children, source: source, runs: runs, dropping: dropping)
             }
             if node is Strikethrough { style = .strikethrough }
             if node is Strong { style = .bold }
@@ -126,13 +139,19 @@ private struct InlineText {
     }
 }
 
-private struct Builder {
+struct Builder {
     let source: LiteralSource
     var blocks: [Block] = []
     var headingPath: [String] = []
     var position = 0
+    var disclosures: [HTMLDisclosure] = []
+    var htmlSource: String?
+    var localHeadings = false
 
     mutating func add(_ kind: Block.Kind, _ content: InlineText, detail: Block.Detail = .none, display: Bool = false) {
+        let local: Int?
+        if case .heading(let level) = kind, localHeadings { local = level } else { local = nil }
+        let kind = local == nil ? kind : .paragraph
         if case .heading(let level) = kind {
             // Keep skipped levels distinct, sharing the path until the next heading.
             headingPath = Array(headingPath.prefix(level - 1))
@@ -152,11 +171,18 @@ private struct Builder {
                             range: NSRange(location: position, length: count),
                             inlineMath: kind == .paragraph || kind == .quote ? content.formulas : [],
                             displayMath: math))
+        if htmlSource != nil || !content.fragments.isEmpty || local != nil {
+            blocks[blocks.count - 1].html = HTMLLayout(source: htmlSource, fragments: content.fragments, heading: local)
+        }
         position += count + 1
     }
 
     mutating func build(_ document: Document) {
         let displays = source.displays(in: document)
+        if source.hasHTML && document.children.contains(where: { $0 is HTMLBlock }) {
+            visitHTMLBlocks(Array(document.children), displays: displays)
+            return
+        }
         var skip = 0
         for (index, child) in document.children.enumerated() where index >= skip {
             if let display = displays[index] {
@@ -182,14 +208,7 @@ private struct Builder {
                     if column > 0 { content.text += "\t"; offset += 1 }
                     var value = InlineText()
                     value.append(cell, source: source)
-                    for (range, style) in value.spans {
-                        switch style {
-                        case .image, .strikethrough, .link:
-                            content.spans.append((NSRange(location: offset + range.location, length: range.length), style))
-                        default: break
-                        }
-                    }
-                    content.text += value.text
+                    content.merge(value, offset: offset)
                     offset += value.text.utf16.count
                 }
             }
@@ -207,10 +226,10 @@ private struct Builder {
             var content = InlineText(text: prefix)
             if !prefix.isEmpty { content.spans.append((NSRange(location: 0, length: prefix.utf16.count), .listMarker)) }
             if let html = node as? HTMLBlock {
-                // cmark adds a trailing LF. The block separator already supplies one.
-                var raw = html.rawHTML
-                if raw.last == "\n" { raw.removeLast() }
-                content.appendHTML(raw)
+                let raw = source.original(html)
+                if let nodes = try? HTMLFragment.parse(raw), !nodes.contains(where: { $0.isBlock }) {
+                    content.appendHTML(nodes, raw: raw)
+                } else { content.text += raw }
             } else {
                 content.append(node, source: source, dropping: dropping)
             }
@@ -254,10 +273,13 @@ private struct Builder {
 
 public struct ReadingDocument {
     public let blocks: [Block]
+    public let disclosures: [HTMLDisclosure]
     public init(markdown: String) {
+        let markdown = markdown.utf8.starts(with: [0xef, 0xbb, 0xbf]) ? String(markdown.dropFirst()) : markdown
         var builder = Builder(source: LiteralSource(markdown))
         builder.build(Document(parsing: markdown))
         blocks = builder.blocks
+        disclosures = builder.disclosures
     }
 
     public struct Hit {

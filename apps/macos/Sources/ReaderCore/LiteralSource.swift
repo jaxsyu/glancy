@@ -9,11 +9,13 @@ final class LiteralSource {
     private lazy var lines = bytes.split(separator: 10, omittingEmptySubsequences: false)
     private let hasMath: Bool
     private let hasLiterals: Bool
+    let hasHTML: Bool
 
     init(_ markdown: String) {
         bytes = markdown.utf8
         hasMath = bytes.contains(UInt8(ascii: "$")) || bytes.contains(UInt8(ascii: "\\"))
-        hasLiterals = hasMath || bytes.contains(UInt8(ascii: "<"))
+        hasHTML = bytes.contains(UInt8(ascii: "<"))
+        hasLiterals = hasMath || hasHTML
     }
 
     // cmark reports inline columns after stripping continuation indentation
@@ -67,6 +69,22 @@ final class LiteralSource {
         guard let a = index(start), let b = index(end), a <= b,
               let text = String(bytes: bytes[a..<b], encoding: .utf8) else { return nil }
         return start.line == end.line ? text : text.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
+    // Preserve CRLF, spelling and entities for the source popover. The AST
+    // normalizes line endings and adds a synthetic final newline to HTMLBlock.
+    func original(_ first: Markup, through last: Markup) -> String? {
+        guard let from = first.range?.lowerBound, let to = last.range?.upperBound,
+              let start = index(from), let end = index(to), start <= end else { return nil }
+        return String(bytes: bytes[start..<end], encoding: .utf8)
+    }
+
+    func original(_ node: HTMLBlock) -> String {
+        var raw = node.rawHTML
+        if raw.last == "\n" { raw.removeLast() }
+        if let exact = original(node, through: node),
+           exact.replacingOccurrences(of: "\r\n", with: "\n") == raw { return exact }
+        return raw
     }
 
     // swift-cmark 0.3 misses quoted tasks and can treat a later "[x]"
@@ -146,9 +164,6 @@ final class LiteralSource {
         var intervals: [(start: Start, last: Int, end: SourceLocation)] = []
         var math: (start: Start, close: String, offset: String.Index)?
         var formulas: [(start: String.Index, end: String.Index, delimiter: Int)] = []
-        var tag: (start: Start, name: String, depth: Int)?
-        var previousHTML: (start: Start, end: SourceLocation)?
-
         for (i, child) in node.children.enumerated() {
             guard let range = child.range else { continue }
             let start: Start = (i, range.lowerBound)
@@ -159,29 +174,8 @@ final class LiteralSource {
                     intervals.append((first, i, range.upperBound))
                 }
             }
-            if let html = child as? InlineHTML, math == nil {
-                let token = html.rawHTML.lowercased()
-                let closing = token.hasPrefix("</")
-                let name = String(token.dropFirst(closing ? 2 : 1).prefix { $0.isLetter || $0.isNumber || $0 == "-" })
-                if let opened = tag {
-                    if name == opened.name {
-                        if closing && opened.depth == 1 {
-                            preserve(opened.start)
-                            tag = nil
-                        } else if !token.hasSuffix("/>") {
-                            tag = (opened.start, name, opened.depth + (closing ? -1 : 1))
-                        }
-                    }
-                } else if !closing && !name.isEmpty && !["img", "br", "hr", "input"].contains(name)
-                            && !token.hasSuffix("/>") {
-                    tag = (start, name, 1)
-                } else if let previous = previousHTML,
-                          raw(previous.end, range.lowerBound)?.allSatisfy({ $0.isWhitespace }) == true {
-                    preserve(previous.start)
-                }
-                previousHTML = (start, range.upperBound)
-            }
-            guard hasMath, tag == nil, child is Text, let text = raw(range.lowerBound, range.upperBound),
+            if child is InlineHTML { math = nil }
+            guard hasMath, child is Text, let text = raw(range.lowerBound, range.upperBound),
                   text.utf8.contains(UInt8(ascii: "$")) || text.utf8.contains(UInt8(ascii: "\\")) else { continue }
             guard let base = index(range.lowerBound) else { continue }
             let string = text as NSString

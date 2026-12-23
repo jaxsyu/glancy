@@ -309,10 +309,10 @@ func checkSyntax() {
         }
     }
     let continuation = ReadingDocument(markdown: "开头\n  <b>hello</b> 完\n\n- [ ] 任务\n  $x *y* z$ end")
-    check(continuation.blocks.map(\.text) == ["开头 <b>hello</b> 完", "☐  任务 $x *y* z$ end"],
+    check(continuation.blocks.map(\.text) == ["开头 hello 完", "☐  任务 $x *y* z$ end"],
           "adjust inline source columns for extra indentation and list continuation")
     let escaped = ReadingDocument(markdown: "| 列 |\n| -- |\n  | xxx \\| <i>abc</i> $x *y* z$ 末尾 |")
-    check(escaped.blocks.first?.text == "列\nxxx | <i>abc</i> $x *y* z$ 末尾",
+    check(escaped.blocks.first?.text == "列\nxxx | abc $x *y* z$ 末尾",
           "escaped table pipes do not shift later HTML and formula boundaries")
     let tasks = ReadingDocument(markdown: "- [ ] 保留 [x] 示例\n- [x] \n- [ ]\n> - [X] **引用**\n> - \\[x] 字面")
     check(tasks.blocks.map(\.text) == ["☐  保留 [x] 示例", "☑  ", "☐  ", "☑  引用", "•  [x] 字面"],
@@ -357,11 +357,34 @@ func checkHTML() {
         check(src == .local("/tmp/a.gif") && alt == "图1" && options.width == 420 && options.height == 310
               && options.title == "A & B", "safe HTML attributes and entities")
     } else { check(false, "styled HTML image missing") }
+    let rendered = [
+        ("<div>\n<img src='a.png'>\n**仍可读**\n</div>", " **仍可读**", 1),
+        ("前 <span>**保留**<img src='a.png'></span> 后", "前 保留 后", 1),
+        ("前 <b>内容</b> 后", "前 内容 后", 0),
+        ("前 <img src='a.png'> <img src='b.png'> 后", "前   后", 2),
+        ("前 <i><i>嵌套</i><img src='a.png'></i> 后", "前 嵌套 后", 1),
+        ("<img src='a.png'><img src='b.png'>", "", 2),
+        ("<img src='a.png'>\n<img src='b.png'>", " ", 2)
+    ]
+    for (raw, expected, count) in rendered {
+        let doc = ReadingDocument(markdown: raw)
+        let block = doc.blocks[0]
+        let images = block.spans.compactMap { _, style -> ImageSource? in
+            if case let .image(source, _, _) = style { return source }
+            return nil
+        }
+        check(doc.blocks.count == 1 && images == Array([ImageSource.local("a.png"), .local("b.png")].prefix(count))
+              && doc.plainText(in: block.range) == expected && block.html != nil && doc.matches("<").isEmpty,
+              "HTML copy and safe images " + raw)
+        if raw.contains("<i>") {
+            check(block.spans.filter { if case .emphasis = $0.1 { return true }; return false }.count == 2,
+                  "nested italics kept")
+        } else if raw.contains("保留") || raw.contains("<b>") {
+            check(block.spans.contains { if case .bold = $0.1 { return true }; return false }, "inner bold kept")
+        }
+    }
     for raw in [
-        "<div>\n<img src='a.png'>\n**仍可读**\n</div>", "<!-- 注释 -->", "<script>if (a < b) x++</script>",
-        "前 <span>**保留**<img src='a.png'></span> 后", "前 <b>内容</b> 后",
-        "前 <img src='a.png'> <img src='b.png'> 后", "前 <i><i>嵌套</i><img src='a.png'></i> 后",
-        "<img src='a.png'><img src='b.png'>", "<img src='a.png'>\n<img src='b.png'>",
+        "<!-- 注释 -->", "<script>if (a < b) x++</script>",
         "<img src='a.png' onerror='run()'>", "<img src='a.png' style='display:none'>",
         "<img src='a.png' SRC='b.png'>", "<img alt='无路径'>", "<img src='javascript:run()'>",
         "<img src='data:image/png,x'>", "<img src='file://server/a.png'>", "<img width='0' src='a.png'>", "<img src='a.png' srcset='r.png'>"
@@ -372,6 +395,7 @@ func checkHTML() {
     }
 }
 checkHTML()
+checkHTMLFragments()
 func checkLinks() {
     let doc = ReadingDocument(markdown: """
     [**成本**](#成本%20估算) [查阅][报告]

@@ -1,0 +1,93 @@
+import Foundation
+import ReaderCore
+
+func checkHTMLFragments() {
+    for newline in ["\n", "\r\n"] {
+        let div = """
+        <DiV style="border: 1px solid #9ca3af; border-radius: 8px; padding: 16px; margin: 12px 0;">
+          <h3>局部</h3>
+          <p>标题 &amp; 说明</p>
+        </DiV>
+        """.replacingOccurrences(of: "\n", with: newline)
+        let inline = "<SpAn style='color: #2563eb;'>蓝色🙂<mark>文字</mark></SpAn>"
+        let source = ["<h1 align='center'>首页</h1>", div, "🙂" + inline + " $x$ **粗**",
+                      "# 首页"].joined(separator: newline + newline)
+        let doc = ReadingDocument(markdown: "\u{feff}" + source)
+        let b = doc.blocks
+        let outline = MarkdownOutline(doc)
+        check(outline.entries.map(\.title) == ["首页", "首页"] && outline.heading(for: "首页-1")?.block == 4
+              && b[0].html?.alignment == .center && b[1].presentation == .heading(3), "top-level HTML headings only")
+        check(b[1].html?.source == div && b[2].html?.source == div && b[1].html?.first == true
+              && b[2].html?.last == true && b[1].html?.box?.padding == 16 && b[1].html?.box?.radius == 8
+              && b[1].html?.box?.borderColor == 0x9ca3af && b[2].text == "标题 & 说明", "box and exact source")
+        check(b[3].html?.original(at: 3) == inline && b[3].html?.original(at: 0) == nil
+              && b[3].text == "🙂蓝色🙂文字 $x$ 粗" && b[3].inlineMath.first?.range.location == 9
+              && doc.matches("2563eb").isEmpty && doc.matches("文字").count == 1, "inline source and logical UTF-16")
+    }
+    let details = """
+    <details open>
+    <summary>说明</summary>
+
+    **第一步** $x+y$
+
+    - 第二步
+
+    ```html
+    </details>
+    <img src='forbidden'>
+    ```
+
+    </details>
+    """
+    let doc = ReadingDocument(markdown: details + "\n\n## 下一节")
+    check(doc.disclosures.count == 1 && doc.disclosures[0].open && doc.disclosures[0].summary == 0
+          && doc.disclosures[0].end == 4 && doc.blocks[0].html?.source == details
+          && doc.blocks[1].inlineMath.count == 1 && doc.blocks[2].list != nil
+          && doc.blocks[3].language == "html" && doc.blocks[3].spans.isEmpty
+          && doc.matches("第二步").count == 1 && doc.blocks.last?.kind == .heading(2), "AST split and quoted closing tags")
+    let bad = "<div>未闭合\n\n## 后续"
+    let kept = ReadingDocument(markdown: bad)
+    check(kept.blocks.map(\.text) == ["<div>未闭合", "后续"] && kept.blocks.last?.kind == .heading(2),
+          "unmatched opening never consumes later blocks")
+    let pre = ReadingDocument(markdown: "<pre><code>  a\n    <img src='x'> &amp; b\n</code></pre>")
+    check(pre.blocks[0].kind == .code && pre.blocks[0].text == "  a\n    <img src='x'> & b\n"
+          && pre.blocks[0].spans.isEmpty, "pre never activates code examples")
+    let table = ReadingDocument(markdown: """
+    <table><thead><tr><th>A</th><th align=right>B</th></tr></thead>
+    <tbody><tr><td><a href="#首页"><img alt="🙂" src="a.png"></a></td><td><b>末列</b></td></tr></tbody>
+    <tfoot><tr><td>结束</td><td>42</td></tr></tfoot></table>
+    """)
+    let block = table.blocks[0]
+    check(block.kind == .table && block.alignments == [.left, .right] && block.html?.cells[1][1] == .right
+          && block.spans.count == 5 && table.matches("末列").first?.local.location == 6
+          && table.plainText(in: block.range) == "A\tB\n🙂\t末列\n结束\t42", "HTML table hit, cells, image link and copy")
+    let unknown = ReadingDocument(markdown: "前 <x-note>可读 &amp; &lt;img&gt;</x-note> 后")
+    check(unknown.blocks[0].text == "前 可读 & <img> 后" && unknown.blocks[0].spans.isEmpty
+          && unknown.blocks[0].html?.original(at: 2) == "<x-note>可读 &amp; &lt;img&gt;</x-note>", "unknown inert text")
+    let image = "<img src='https://example.invalid/private'>"
+    let rejected = [
+        "<div>" + image + "<script>1</script></div>",
+        "<object>\n\n![不加载](test.png)\n\n</object>",
+        "<details onclick='bad()'><summary>标题</summary>\n\n[不跳转](a.md)\n\n</details>",
+        "<iframe>" + image + "</iframe>", "<form><button>go</button></form>",
+        "<div><b>" + image + "</div></b>", "<svg>" + image + "</svg>",
+        "<a href='java&#x73;cript:bad()'>" + image + "</a>",
+        "<span style='background-color:url(https://example.invalid)'>" + image + "</span>",
+        "<div style='@import url(https://example.invalid)'>" + image + "</div>",
+        "<div style='padding:-1px'>" + image + "</div>", "<div style='margin:9000px'>" + image + "</div>",
+        "<div style='color:#fff;color:red'>" + image + "</div>",
+        "<div><img src='ok'><img src='bad' oNeRrOr='x'></div>",
+        "<table><tr><td rowspan=2>" + image + "</td></tr></table>",
+        "<table><tr><td colspan=2>数据</td></tr></table>",
+        "<table><tr><td><table><tr><td>" + image + "</td></tr></table></td></tr></table>",
+        "<table><tr>" + String(repeating: "<td>1</td>", count: 65) + "</tr></table>",
+        String(repeating: "<div>", count: 33) + image + String(repeating: "</div>", count: 33),
+        "<div>" + String(repeating: "<br>", count: 4097) + image + "</div>",
+        "<div>" + image + String(repeating: "a", count: 262144) + "</div>"
+    ]
+    for (i, raw) in rejected.enumerated() {
+        let doc = ReadingDocument(markdown: raw)
+        check(doc.blocks.count == 1 && doc.blocks[0].text == raw && doc.blocks[0].spans.isEmpty
+              && doc.blocks[0].html == nil && doc.disclosures.isEmpty, "all-or-nothing HTML fallback \(i)")
+    }
+}

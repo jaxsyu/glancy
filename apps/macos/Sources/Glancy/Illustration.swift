@@ -208,10 +208,18 @@ extension LinkedText {
             guard let item = storage.attribute(.attachment, at: index, effectiveRange: nil) as? PictureAttachment,
                   item.card?.choose == true || storage.attribute(.link, at: index, effectiveRange: nil) != nil,
                   let location = manager.location(manager.documentRange.location, offsetBy: index),
-                  let fragment = layout.textLayoutFragment(for: location) else { continue }
-            let origin = fragment.layoutFragmentFrame.origin
-            let frame = fragment.frameForTextAttachment(at: location)
-                .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
+                  let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable,
+                  let end = manager.location(location, offsetBy: 1),
+                  let span = NSTextRange(location: location, end: end) else { continue }
+            // TextKit can count the alignment offset twice in the attachment's x
+            // coordinate. Use the glyph segment for x and the actual bitmap for y.
+            let origin = textContainerOrigin
+            var frame = fragment.frameForTextAttachment(at: location)
+                .offsetBy(dx: origin.x, dy: fragment.layoutFragmentFrame.minY + origin.y)
+            layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, rect, _, _ in
+                frame.origin.x = origin.x + rect.minX
+                return false
+            }
             if let card = item.card, card.choose, card.buttonFrame(in: frame).contains(point) {
                 if case .retry(let name) = card.access { reader.session.images?.retry(name) }
                 else { reader.chooseImage() }

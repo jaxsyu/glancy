@@ -44,12 +44,17 @@ extension MarkdownReader {
                 guard range.length > 0, NSMaxRange(range) <= content.length else { continue }
                 let attrs = content.attributes(at: range.location, effectiveRange: nil)
                 if action == "imageLink" {
-                    guard attrs[.link] != nil, let layout = target.textLayoutManager, let manager = layout.textContentManager,
-                          let loc = manager.location(manager.documentRange.location, offsetBy: range.location),
-                          let fragment = layout.textLayoutFragment(for: loc) else { continue }
-                    let origin = fragment.layoutFragmentFrame.origin, inset = target.textContainerOrigin
-                    let rect = fragment.frameForTextAttachment(at: loc).offsetBy(dx: origin.x + inset.x, dy: origin.y + inset.y)
-                    result["activated"] = target.handleImageChoice(at: CGPoint(x: rect.midX, y: rect.midY))
+                    guard attrs[.link] != nil else { continue }
+                    let rect = window.convertFromScreen(target.firstRect(forCharacterRange: range, actualRange: nil))
+                    let point = target.convert(CGPoint(x: rect.midX, y: rect.midY), from: nil)
+                    result["imageFrame"] = [rect.minX, window.frame.height - rect.maxY, rect.width, rect.height]
+                    let next = (block.text as NSString).range(of: "\u{fffc}", options: .backwards)
+                    if next.location > local.location {
+                        let sibling = NSRange(location: range.location + next.location - local.location, length: 1)
+                        let box = window.convertFromScreen(target.firstRect(forCharacterRange: sibling, actualRange: nil))
+                        result["sibling"] = target.handleImageChoice(at: target.convert(CGPoint(x: box.midX, y: box.midY), from: nil))
+                    }
+                    result["activated"] = target.handleImageChoice(at: point)
                 } else if action == "style" {
                     let font = attrs[.font] as? NSFont
                     let style = attrs[.paragraphStyle] as? NSParagraphStyle

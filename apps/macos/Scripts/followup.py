@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 from attachments import attachments
+from syntax import syntax
 from elements import elements
 from preferences import preferences
 from panel import panel
@@ -2016,12 +2017,14 @@ if __name__ == "__main__":
     groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "attachments": lambda d: typography(d, scenario=attachments),
+              "syntax": lambda d: typography(d, scenario=syntax),
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    isolated = args.group in ("remote-images", "images", "slow-images", "anchors", "attachments", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
+    markdown = ("syntax", "elements", "attachments", "typography", "preferences", "find")
+    isolated = args.group in markdown or args.group in ("remote-images", "images", "slow-images", "anchors", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
     with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
         if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
             (tmp / "memory-key").write_bytes(os.urandom(32))
@@ -2031,7 +2034,7 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            if args.group in ("images", "slow-images", "anchors"):
+            if args.group in markdown or args.group in ("images", "slow-images", "anchors"):
                 driver.isolate_launch()
             groups[args.group](driver)
         except Exception as exc:

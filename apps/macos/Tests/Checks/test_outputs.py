@@ -79,6 +79,23 @@ class OutputTests(unittest.TestCase):
         self.assertTrue(clean.clear(folder, True, True))
         self.assertFalse(folder.exists())
 
+    def test_syntax_sample_is_scoped_and_protected(self):
+        name = "语法高亮.md"
+        with clean.result_dir("syntax") as temp:
+            (temp / name).write_text("first")
+        with clean.result_dir("syntax") as temp:
+            (temp / name).write_text("second")
+        sample = self.results / "syntax" / name
+        self.assertEqual(sample.read_text(), "second")
+        sample.write_text("edited")
+        self.assertFalse(clean.clear(sample.parent, True))
+        with self.assertRaises(SystemExit), clean.result_dir("syntax"):
+            self.fail("overwrote edited sample")
+        other = self.results / "hot"
+        other.mkdir()
+        (other / name).write_text("other")
+        self.assertIsNone(clean.inventory(other))
+
     def test_legacy_empty_failure(self):
         with clean.locked() as root:
             legacy = root / "hot"

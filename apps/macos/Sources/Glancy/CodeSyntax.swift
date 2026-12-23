@@ -136,6 +136,11 @@ final class CodeSyntax {
     private var pending: [Job] = []
     private var running = false
     private var recent: [SyntaxResult] = []
+    #if GLANCY_BENCH
+    private(set) var started = 0
+    var queueSize: Int { pending.count + (running ? 1 : 0) }
+    var cached: Int { recent.count }
+    #endif
 
     func submit(_ input: SyntaxInput, completion: @escaping (SyntaxResult) -> Void) -> Job? {
         pending.removeAll { $0.deliver == nil }
@@ -152,6 +157,9 @@ final class CodeSyntax {
         guard !pending.isEmpty else { return }
         let job = pending.removeFirst()
         running = true
+        #if GLANCY_BENCH
+        started += 1
+        #endif
         worker.queue.async { [self] in
             let result = SyntaxResult(worker.tokenize(job.input))
             DispatchQueue.main.async { [self] in

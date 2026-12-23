@@ -485,6 +485,24 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "syntax":
+            guard let md else { break }
+            let blocks = md.text.mountedProviders.compactMap { ($0.textAttachment as? BlockAttachment)?.syntaxInspection }
+            let visible = blocks.filter { $0["visible"] as? Bool == true && $0["eligible"] as? Bool == true }
+            let times = visible.compactMap { $0["painted"] as? UInt64 }
+            result["blocks"] = blocks
+            result["complete"] = !visible.isEmpty && times.count == visible.count && !times.contains(0)
+            result["painted"] = times.max() ?? 0
+            result["started"] = CodeSyntax.shared.started
+            result["queued"] = CodeSyntax.shared.queueSize
+            result["cached"] = CodeSyntax.shared.cached
+        case "syntaxSelect":
+            if let md, let block = md.text.model?.blocks.first(where: { $0.kind == .code && $0.text.contains(arg) }),
+               let item = md.attachment(block) {
+                pasteboard.clearContents()
+                item.inspectSelection(arg, to: pasteboard)
+                result["copy"] = pasteboard.string(forType: .string)
+            }
         case "embedInfo":
             // Sample the compositor first. Hit testing and range queries can repair a stale viewport.
             guard let md, let window = r.window, let image = capture(window) else { break }
@@ -841,6 +859,9 @@ final class Probe {
             let contrast = arg == "contrast"
             r.window?.appearance = contrast ? NSAppearance(named: .accessibilityHighContrastDarkAqua) : nil
             let workspace = NSWorkspace.shared
+            for provider in md?.text.mountedProviders ?? [] {
+                (provider.textAttachment as? BlockAttachment)?.inspectContrast(contrast || workspace.accessibilityDisplayShouldIncreaseContrast)
+            }
             r.bar.applyMaterial(reduceTransparency: arg != "reset" || workspace.accessibilityDisplayShouldReduceTransparency,
                                 increaseContrast: contrast || workspace.accessibilityDisplayShouldIncreaseContrast)
             result["solid"] = r.bar.solidGroups

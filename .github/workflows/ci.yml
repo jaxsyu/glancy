@@ -89,7 +89,7 @@ jobs:
     name: Glancy CI
     needs: checks
     if: always()
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: |

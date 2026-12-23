@@ -1,7 +1,7 @@
 import Foundation
 import Markdown
 
-/// Swift Markdown interprets escapes and emphasis inside unsupported math and
+/// Swift Markdown interprets escapes and emphasis inside math and
 /// inline HTML. Recover those runs from the original UTF-8 columns, before
 /// calculating any TextKit offsets. Never reparse the document.
 final class LiteralSource {
@@ -86,7 +86,11 @@ final class LiteralSource {
         return (token == "[ ]" ? .unchecked : .checked, original.utf8.count == 3 ? 3 : 4)
     }
 
-    typealias Run = (end: Int, text: String)
+    struct Run {
+        let end: Int
+        let text: String
+        var formulas: [Block.Formula] = []
+    }
 
     // A blank line, list or heading inside display math can split it into
     // separate Markdown blocks. Only accept standalone paragraph delimiters.
@@ -101,6 +105,13 @@ final class LiteralSource {
                 let rest = bytes[a..<lines[start.line - 1].endIndex]
                 guard rest.first == UInt8(ascii: "$") || rest.first == UInt8(ascii: "\\") else { continue }
                 let marker = String(decoding: rest, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                if let close = marker.hasPrefix("$$") ? "$$" : (marker.hasPrefix(#"\["#) ? #"\]"# : nil),
+                   let text = raw(start, end), text.hasSuffix(close), text.utf8.count > 4,
+                   !text.hasPrefix("$$$"), !text.hasSuffix("$$$"),
+                   !text.dropFirst(2).dropLast(2).contains(close) {
+                    result[i] = Run(end: i + 1, text: text)
+                    continue
+                }
                 guard marker == "$$" || marker == #"\["# else { continue }
                 open = (i, start, marker == "$$" ? "$$" : #"\]"#)
             }
@@ -109,7 +120,7 @@ final class LiteralSource {
                 guard String(decoding: bytes[line.startIndex..<b], as: UTF8.self)
                     .trimmingCharacters(in: .whitespaces) == first.close,
                       let text = raw(first.position, end) else { continue }
-                result[first.index] = (i + 1, text)
+                result[first.index] = Run(end: i + 1, text: text)
                 open = nil
             }
         }
@@ -118,7 +129,7 @@ final class LiteralSource {
 
     // Match delimiters in text nodes only. Code, link destinations and HTML
     // attributes cannot start a formula. A pair can enclose other inline nodes.
-    private static let delimiter = try! NSRegularExpression(pattern: #"\\[\\$()\[\]]|\${1,2}"#)
+    private static let delimiter = try! NSRegularExpression(pattern: #"\\[\\$()\[\]]|\$+"#)
 
     func runs(in node: Markup) -> [Int: Run] {
         guard hasLiterals, let bounds = node.range, let a = index(bounds.lowerBound), let b = index(bounds.upperBound),
@@ -129,7 +140,8 @@ final class LiteralSource {
         align(node, bounds, part)
         typealias Start = (index: Int, position: SourceLocation)
         var intervals: [(start: Start, last: Int, end: SourceLocation)] = []
-        var math: (start: Start, close: String)?
+        var math: (start: Start, close: String, offset: String.Index)?
+        var formulas: [(start: String.Index, end: String.Index, delimiter: Int)] = []
         var tag: (start: Start, name: String, depth: Int)?
         var previousHTML: (start: Start, end: SourceLocation)?
 
@@ -167,34 +179,68 @@ final class LiteralSource {
             }
             guard hasMath, tag == nil, child is Text, let text = raw(range.lowerBound, range.upperBound),
                   text.utf8.contains(UInt8(ascii: "$")) || text.utf8.contains(UInt8(ascii: "\\")) else { continue }
+            guard let base = index(range.lowerBound) else { continue }
             let string = text as NSString
-            Self.delimiter.enumerateMatches(in: text, range: NSRange(location: 0, length: string.length)) { match, _, _ in
-                guard let match else { return }
+            for match in Self.delimiter.matches(in: text, range: NSRange(location: 0, length: string.length)) {
                 let token = string.substring(with: match.range)
-                // Two prices such as "$5 **and** $10" are not a formula.
-                if token == "$", NSMaxRange(match.range) < string.length,
-                   (48...57).contains(string.character(at: NSMaxRange(match.range))),
-                   match.range.location > 0, string.character(at: match.range.location - 1) == 32 {
-                    math = nil
-                }
-                if let opened = math {
-                    if token == opened.close {
-                        preserve(opened.start)
+                guard let r = Range(match.range, in: text) else { continue }
+                let left = bytes.index(base, offsetBy: text.utf8.distance(from: text.startIndex, to: r.lowerBound))
+                let right = bytes.index(left, offsetBy: token.utf8.count)
+                let before = text[..<r.lowerBound].last
+                let after = text[r.upperBound...].first
+                // A double dollar between two inline expressions closes the
+                // first and immediately starts the second. Longer runs are literal.
+                let adjacent = token == "$$" && math?.close == "$" && before?.isWhitespace != true
+                    && after?.isWhitespace == false
+                if token.first == "$", token.count > 2 { math = nil; continue }
+                if let opened = math, opened.close == token || adjacent {
+                    if token == "$", before?.isWhitespace == true || after?.isNumber == true {
                         math = nil
+                    } else {
+                        preserve(opened.start)
+                        let end = adjacent ? bytes.index(after: left) : right
+                        if opened.start.position.line == range.lowerBound.line,
+                           opened.close == "$" || opened.close == #"\)"# {
+                            formulas.append((opened.offset, end, opened.close.utf8.count))
+                        }
+                        math = nil
+                        if adjacent { math = (start, "$", end) }
+                        continue
                     }
-                } else {
+                }
+                if math == nil {
                     switch token {
-                    case "$", "$$": math = (start, token)
-                    case #"\("#: math = (start, #"\)"#)
-                    case #"\["#: math = (start, #"\]"#)
+                    case "$" where after?.isWhitespace != true: math = (start, token, left)
+                    case "$$": math = (start, token, left)
+                    case #"\("#: math = (start, #"\)"#, left)
+                    case #"\["#: math = (start, #"\]"#, left)
                     default: break
                     }
                 }
             }
         }
         var result: [Int: Run] = [:]
+        var cursor = 0
         for span in intervals {
-            if let text = raw(span.start.position, span.end) { result[span.start.index] = (span.last + 1, text) }
+            guard let text = raw(span.start.position, span.end), var from = index(span.start.position),
+                  let end = index(span.end) else { continue }
+            var run = Run(end: span.last + 1, text: text)
+            var offset = 0
+            while cursor < formulas.count, formulas[cursor].end <= end {
+                let formula = formulas[cursor]
+                cursor += 1
+                guard from <= formula.start else { continue }
+                let prefix = String(decoding: bytes[from..<formula.start], as: UTF8.self)
+                offset += prefix.replacingOccurrences(of: "\r\n", with: "\n").utf16.count
+                let length = String(decoding: bytes[formula.start..<formula.end], as: UTF8.self).utf16.count
+                if length > 2 * formula.delimiter {
+                    run.formulas.append(.init(range: NSRange(location: offset, length: length),
+                                              delimiter: formula.delimiter))
+                }
+                offset += length
+                from = formula.end
+            }
+            result[span.start.index] = run
         }
         return result
     }

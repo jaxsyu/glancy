@@ -413,4 +413,65 @@ func checkLinks() {
     }
 }
 checkLinks()
+
+func checkMath() {
+    let body = #"""
+    前🙂 $a_1 *b* \{x\}$，\(x_1 + x_2\) $x$$x$ [后](#go) **末**
+
+    > 引用 $q$
+
+    - [x] 任务 $r$
+
+    $$  x^2  $$
+
+    \[
+      a &= b \\
+      c &= d
+    \]
+
+    ```math
+      x^2
+    ```
+
+    ~~~MATH
+    y_2
+    ~~~
+
+    # 标题 $z$
+
+    | 原文 |
+    |---|
+    | $z$ |
+
+    价格 $5 和 $10，转义 \$x\$，`$z$`、[地址](https://example.invalid/$x$) 与 ![图]($y$)。
+
+    未闭合 $x，空白 $ $ 和 $$$错$$$。
+
+    <span title="$x$">文字</span>
+
+    ~~~mermaid
+    $x$
+    ~~~
+    """#
+    for newline in ["\n", "\r\n"] {
+        let doc = ReadingDocument(markdown: "\u{feff}" + body.replacingOccurrences(of: "\n", with: newline))
+        let b = doc.blocks
+        let inline = b.flatMap { block in block.inlineMath.map { $0.source(in: block.text) } }
+        check(inline == [#"a_1 *b* \{x\}"#, "x_1 + x_2", "x", "x", "q", "r"], "only inline text starts math")
+        let displays = b.compactMap { $0.displayMath?.source(in: $0.text) }
+        check(displays == ["  x^2  ", "\n  a &= b \\\\\n  c &= d\n", "  x^2\n", "y_2\n"], "display delimiters and fences")
+        check(b[0].inlineMath.first?.range.location == 4 && b[0].text.hasSuffix("后 末")
+              && b[0].spans.contains(where: { range, style in
+                  if case .link = style { return (b[0].text as NSString).substring(with: range) == "后" }
+                  return false
+              }), "UTF-16 inline and trailing link")
+        check(doc.matches("$x$").prefix(2).map(\.local) == b[0].inlineMath.suffix(2).map(\.range),
+              "adjacent repeated formulas stay distinct")
+        check(b[3].embedded && b[3].kind == .paragraph && b[7].text == "标题 $z$" && b[8].text == "原文\n$z$",
+              "stable kind and special contexts")
+        check(doc.plainText(in: NSUnionRange(b[3].range, b[6].range)) ==
+              "$$  x^2  $$\n\\[\n  a &= b \\\\\n  c &= d\n\\]\n  x^2\ny_2\n", "cross formula plain text")
+    }
+}
+checkMath()
 print("\(passed) checks passed")

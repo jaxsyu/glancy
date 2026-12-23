@@ -43,7 +43,18 @@ public struct Block {
     public var section: String { headingPath.last ?? "" }
     public let range: NSRange
 
-    public var embedded: Bool { kind == .table || kind == .code }
+    public struct Formula {
+        public let range: NSRange
+        let delimiter: Int
+        public func source(in text: String) -> String {
+            (text as NSString).substring(with: NSRange(location: range.location + delimiter,
+                                                       length: range.length - 2 * delimiter))
+        }
+    }
+
+    public let inlineMath: [Formula]
+    public let displayMath: Formula?
+    public var embedded: Bool { kind == .table || kind == .code || displayMath != nil }
 
     /// A table has one outer offset but its cells use the same local UTF-16
     /// coordinates as an ordinary paragraph.
@@ -65,6 +76,7 @@ public struct Block {
 
 private struct InlineText {
     var text = ""
+    var formulas: [Block.Formula] = []
     var spans: [(NSRange, Block.Style)] = []
 
     mutating func appendHTML(_ raw: String) {
@@ -90,7 +102,14 @@ private struct InlineText {
             var skip = 0
             for (index, child) in node.children.enumerated() where index >= skip {
                 if let run = runs[index] {
-                    text += run.text.dropFirst(index == 0 ? dropping : 0)
+                    let drop = index == 0 ? dropping : 0
+                    let base = text.utf16.count - drop
+                    for formula in run.formulas where formula.range.location >= drop {
+                        var range = formula.range
+                        range.location += base
+                        formulas.append(.init(range: range, delimiter: formula.delimiter))
+                    }
+                    text += run.text.dropFirst(drop)
                     skip = run.end
                 } else if index == 0, dropping > 0, let first = child as? Text {
                     text += first.string.dropFirst(dropping)
@@ -113,17 +132,25 @@ private struct Builder {
     var headingPath: [String] = []
     var position = 0
 
-    mutating func add(_ kind: Block.Kind, _ content: InlineText, detail: Block.Detail = .none) {
+    mutating func add(_ kind: Block.Kind, _ content: InlineText, detail: Block.Detail = .none, display: Bool = false) {
         if case .heading(let level) = kind {
             // Keep skipped levels distinct, sharing the path until the next heading.
             headingPath = Array(headingPath.prefix(level - 1))
             while headingPath.count < level - 1 { headingPath.append("") }
             headingPath.append(content.text)
         }
-        let count = kind == .table || kind == .code ? 1 : content.text.utf16.count
+        let fence: Bool
+        if case let .code(language) = detail { fence = language?.lowercased() == "math" }
+        else { fence = false }
+        let length = content.text.utf16.count
+        let math = fence || (display && length > 4)
+            ? Block.Formula(range: NSRange(location: 0, length: length), delimiter: fence ? 0 : 2) : nil
+        let count = kind == .table || kind == .code || math != nil ? 1 : length
         guard count > 0 else { return }
         blocks.append(Block(detail: detail, kind: kind, text: content.text, spans: content.spans, headingPath: headingPath,
-                            range: NSRange(location: position, length: count)))
+                            range: NSRange(location: position, length: count),
+                            inlineMath: kind == .paragraph || kind == .quote ? content.formulas : [],
+                            displayMath: math))
         position += count + 1
     }
 
@@ -132,7 +159,7 @@ private struct Builder {
         var skip = 0
         for (index, child) in document.children.enumerated() where index >= skip {
             if let display = displays[index] {
-                add(.paragraph, InlineText(text: display.text))
+                add(.paragraph, InlineText(text: display.text), display: true)
                 skip = display.end
             } else {
                 visit(child)

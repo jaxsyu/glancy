@@ -40,7 +40,7 @@ final class MarkView: NSView {
 
 extension LinkedText {
     func syncHighlights() {
-        guard !marks.isEmpty else {
+        guard !marks.isEmpty || (overlaysSelection && hasExplicitSelection) else {
             markView?.removeFromSuperview()
             markView = nil
             return

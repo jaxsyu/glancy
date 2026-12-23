@@ -13,4 +13,20 @@ extension MarkdownStyle {
     static let divider = color(0xDFE1E6, 0x45474E)
     static let surface = color(0xF5F6F8, 0x2B2D31)
     static let inlineCode = color(0xEFF0F3, 0x34363B)
+
+    static let syntaxInk: [SyntaxRun.Kind: NSColor] = [
+        .keyword: color(0x953389, 0xF197DA),
+        .function: color(0x2359A5, 0x93C8FF),
+        .string: color(0x236B42, 0x98D9A7),
+        .number: color(0x995115, 0xF1BA7C),
+        .comment: color(0x636B76, 0xAAB2BC)
+    ]
+
+    static let contrastSyntaxInk: [SyntaxRun.Kind: NSColor] = [
+        .keyword: color(0x74236A, 0xFFBBEB),
+        .function: color(0x153F81, 0xB8DCFF),
+        .string: color(0x155130, 0xB6EFC3),
+        .number: color(0x733806, 0xFFD3A1),
+        .comment: color(0x474F59, 0xCAD1DA)
+    ]
 }

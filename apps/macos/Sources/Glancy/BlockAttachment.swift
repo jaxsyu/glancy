@@ -13,6 +13,8 @@ final class BlockAttachment: NSTextAttachment {
     private var savedSelection: NSRange?
     private var highlights: [NSRange] = []
     private var current: NSRange?
+    private weak var cachedSyntax: SyntaxResult?
+    private var job: CodeSyntax.Job?
 
     private var scroll: HorizontalScroll? { content?.enclosingScrollView as? HorizontalScroll }
     var pinnedWidth: CGFloat { scroll?.pinnedWidth ?? 0 }
@@ -91,14 +93,30 @@ final class BlockAttachment: NSTextAttachment {
     func mount(in scroll: NSScrollView) {
         guard let inner = scroll.documentView as? BlockText else { return }
         content = inner
+        inner.syntax = cachedSyntax
         inner.populate(self, width: scroll.frame.width)
         inner.setHighlights(highlights, current: current)
         if let savedSelection { inner.setSelectedRange(savedSelection) }
         if match != nil { selectMatch() }
         else if let savedOffset { position(in: scroll, restoring: savedOffset) }
+        if block.kind == .code, cachedSyntax == nil, let input = SyntaxInput(block.language, block.text) {
+            job = CodeSyntax.shared.submit(input) { [weak self, weak inner] result in
+                guard let self, let inner, self.content === inner else { return }
+                self.job = nil
+                self.cachedSyntax = result
+                inner.syntax = result
+                inner.colorCode()
+            }
+        }
     }
 
     func unmount() {
+        job?.deliver = nil
+        job = nil
+        if let content, content.overlaysSelection {
+            NSWorkspace.shared.notificationCenter.removeObserver(content,
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        }
         let selection = content?.selectedRange()
         savedSelection = content?.automaticSelection == true && selection == match ? nil : selection
         savedOffset = match == nil ? scroll?.contentView.bounds.minX : manualOffset
@@ -344,6 +362,50 @@ private final class BlockText: LinkedText {
     weak var owner: BlockAttachment?
     var table: TableLayout?
     private var naturalWidth: CGFloat = 0
+    var syntax: SyntaxResult? {
+        didSet {
+            guard overlaysSelection else { return }
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(contrastChanged),
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        }
+    }
+    override var overlaysSelection: Bool { syntax?.runs.isEmpty == false }
+
+    @objc private func contrastChanged() { colorCode() }
+
+    #if GLANCY_BENCH
+    private(set) var coloredAt: UInt64 = 0
+    private(set) var geometryPreserved = true
+    override func draw(_ rect: NSRect) {
+        super.draw(rect)
+        if coloredAt == 0, overlaysSelection {
+            coloredAt = DispatchTime.now().uptimeNanoseconds
+        }
+    }
+    #endif
+
+    // Measure and populate the plain source first. Never replace text,
+    // recompute geometry or move the clip when tokens arrive.
+    func colorCode(increaseContrast: Bool? = nil) {
+        guard let runs = syntax?.runs, !runs.isEmpty, let storage = textStorage else { return }
+        let strong = increaseContrast ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let palette = strong ? MarkdownStyle.contrastSyntaxInk : MarkdownStyle.syntaxInk
+        #if GLANCY_BENCH
+        let original = frame.size
+        #endif
+        storage.beginEditing()
+        for run in runs {
+            if let ink = palette[run.kind] {
+                storage.addAttribute(.foregroundColor, value: ink, range: run.range)
+            }
+        }
+        storage.endEditing()
+        #if GLANCY_BENCH
+        geometryPreserved = geometryPreserved && original == frame.size
+        #endif
+        setNeedsDisplay(visibleRect)
+        syncHighlights()
+    }
 
     func populate(_ attachment: BlockAttachment, width: CGFloat) {
         owner = attachment
@@ -367,6 +429,7 @@ private final class BlockText: LinkedText {
                                               height: max(10_000_000, attachment.metrics.height))
         frame.size = NSSize(width: max(width, naturalWidth), height: attachment.metrics.height)
         textStorage?.setAttributedString(text)
+        colorCode()
     }
 
     func fit(_ attachment: BlockAttachment, width: CGFloat) {
@@ -461,10 +524,12 @@ private final class BlockText: LinkedText {
         }
     }
 
-    override func copy(_ sender: Any?) {
+    override func copy(_ sender: Any?) { writeSelection(to: .general) }
+
+    func writeSelection(to pasteboard: NSPasteboard) {
         guard let block = owner?.block, selectedRange().length > 0 else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(block.plainText(in: selectedRange()), forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString(block.plainText(in: selectedRange()), forType: .string)
     }
 }
 
@@ -488,3 +553,42 @@ final class BlockProvider: NSTextAttachmentViewProvider {
         view = scroll
     }
 }
+
+#if GLANCY_BENCH
+extension BlockAttachment {
+    func inspectContrast(_ strong: Bool) {
+        (content as? BlockText)?.colorCode(increaseContrast: strong)
+    }
+
+    func inspectSelection(_ word: String, to pasteboard: NSPasteboard) {
+        guard let inner = content as? BlockText else { return }
+        inner.window?.makeFirstResponder(inner)
+        inner.setSelectedRange((inner.string as NSString).range(of: word))
+        inner.writeSelection(to: pasteboard)
+    }
+
+    var syntaxInspection: [String: Any]? {
+        guard block.kind == .code, let inner = content as? BlockText, let storage = inner.textStorage else { return nil }
+        var runs: [[Int]] = []
+        var strong = 0
+        let all = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.foregroundColor, in: all) { ink, range, _ in
+            guard let color = ink as? NSColor else { return }
+            let contrast = MarkdownStyle.contrastSyntaxInk.first { $0.value == color }?.key
+            guard let kind = contrast ?? MarkdownStyle.syntaxInk.first(where: { $0.value == color })?.key else { return }
+            if contrast != nil { strong += 1 }
+            runs.append([range.location, range.length, kind.rawValue])
+        }
+        let plain = metrics.code(block.text)
+        let stripped = NSMutableAttributedString(attributedString: storage)
+        stripped.addAttribute(.foregroundColor, value: MarkdownStyle.ink, range: all)
+        return ["label": block.language ?? "", "offset": block.range.location, "runs": runs,
+                "painted": inner.coloredAt, "visible": !inner.visibleRect.isEmpty && inner.visibleRect.maxY > BlockLayout.codeBar,
+                "pending": job != nil, "eligible": SyntaxInput(block.language, block.text) != nil,
+                "intact": storage.string.utf8.elementsEqual(block.text.utf8) && stripped.isEqual(to: plain)
+                    && inner.geometryPreserved && inner.textLayoutManager != nil,
+                "strong": strong,
+                "width": inner.frame.width, "height": inner.frame.height]
+    }
+}
+#endif

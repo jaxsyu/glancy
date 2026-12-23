@@ -18,6 +18,7 @@ class LinkedText: NSTextView {
     var markView: MarkView?
     private(set) var automaticSelection = false
     var hasExplicitSelection: Bool { !automaticSelection && selectedRange().length > 0 }
+    var overlaysSelection: Bool { false }
 
     func markBackground(at y: CGFloat) -> NSColor { MarkdownStyle.paper }
 
@@ -45,7 +46,7 @@ class LinkedText: NSTextView {
     @objc private func selectionChanged() {
         automaticSelection = false
         linkLines.updateFocus()
-        markView?.needsDisplay = true
+        if overlaysSelection { syncHighlights() } else { markView?.needsDisplay = true }
     }
 
     override func drawBackground(in rect: NSRect) {
@@ -97,7 +98,10 @@ final class ReadingText: LinkedText {
                 let value = textStorage?.attribute(.attachment, at: block.range.location, effectiveRange: nil)
                 (value as? BlockAttachment)?.releaseImages()
             }
-            for item in mounted.values { item.view?.removeFromSuperview() }
+            for item in mounted.values {
+                (item.textAttachment as? BlockAttachment)?.unmount()
+                item.view?.removeFromSuperview()
+            }
             mounted.removeAll()
             embedded = model?.blocks.filter { $0.embedded } ?? []
         }

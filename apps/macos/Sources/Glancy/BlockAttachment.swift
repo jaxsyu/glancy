@@ -544,13 +544,15 @@ private final class BlockText: LinkedText {
 
     override func markBackground(at y: CGFloat) -> NSColor {
         guard let first = owner?.metrics.rowBottoms.first else { return MarkdownStyle.surface }
-        return y < first ? MarkdownStyle.surface : MarkdownStyle.paper
+        return y < first && owner?.block.hasTableHeader == true ? MarkdownStyle.surface : MarkdownStyle.paper
     }
 
     private func paintRows(in rect: NSRect) {
         guard let rows = owner?.metrics.rowBottoms, let first = rows.first else { return }
-        MarkdownStyle.surface.setFill()
-        NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
+        if owner?.block.hasTableHeader == true {
+            MarkdownStyle.surface.setFill()
+            NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
+        }
         MarkdownStyle.divider.setFill()
         for y in rows where y >= rect.minY {
             if y - 1 > rect.maxY { break }

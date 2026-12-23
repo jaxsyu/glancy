@@ -97,8 +97,8 @@ struct MarkdownStyle {
         for (index, block) in document.blocks.enumerated() {
             if task.isCancelled { throw CancellationError() }
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
-            let attrs = block.kind == .paragraph && gap == settings.paragraphGap
-                ? body : attributes(for: block.kind, gap: gap, rule: block.isRule)
+            let attrs = block.kind == .paragraph && block.html == nil && gap == settings.paragraphGap
+                ? body : attributes(for: block, gap: gap)
             lazy var original = block.text as NSString
             func addMath(_ formula: Block.Formula, display: Bool) {
                 guard formula.range.length <= MathRequest.maxBytes + 4 else { return }
@@ -144,14 +144,52 @@ struct MarkdownStyle {
                        references: references, targets: targets, remote: remote, remoteOrder: remoteOrder)
     }
 
-    private func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {
+    func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {
         for (range, style) in block.spans {
             switch style {
             case .strikethrough:
                 line.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
                                     .foregroundColor: Self.secondary], range: range)
             case .listMarker: break
+            case .underline:
+                line.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+            case .color(let rgb):
+                line.addAttribute(.foregroundColor, value: Self.htmlInk(rgb), range: range)
+            case .mark, .background:
+                // Body fills are drawn below native selections, outside the
+                // glyph fragment reused by the highlighter.
+                if block.kind == .table {
+                    let fill: NSColor
+                    if case .background(let rgb) = style { fill = Self.htmlFill(rgb) }
+                    else { fill = Self.mark }
+                    line.addAttribute(.backgroundColor, value: fill, range: range)
+                }
+            case .small, .subscriptText, .superscriptText:
+                let shift: CGFloat
+                switch style {
+                case .subscriptText: shift = -0.16
+                case .superscriptText: shift = 0.36
+                default: shift = 0
+                }
+                line.enumerateAttribute(.font, in: range) { value, run, _ in
+                    guard let font = value as? NSFont else { return }
+                    let size = max(9, font.pointSize * (shift == 0 ? 0.84 : 0.74))
+                    if let small = NSFont(descriptor: font.fontDescriptor, size: size) {
+                        line.addAttribute(.font, value: small, range: run)
+                    }
+                    if shift != 0 { line.addAttribute(.baselineOffset, value: shift * font.pointSize, range: run) }
+                }
             case .bold:
+                if block.html != nil {
+                    line.enumerateAttribute(.font, in: range) { value, run, _ in
+                        guard let font = value as? NSFont else { return }
+                        let traits = font.fontDescriptor.symbolicTraits.union(.bold)
+                        let bold = NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits), size: font.pointSize)
+                            ?? NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)
+                        line.addAttribute(.font, value: bold, range: run)
+                    }
+                    continue
+                }
                 let font = attrs[.font] as? NSFont ?? bodyFont
                 let bold = font == bodyFont && settings.font != .system
                     ? NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.bold), size: font.pointSize) ?? font
@@ -163,14 +201,16 @@ struct MarkdownStyle {
                     guard let font = value as? NSFont else { return }
                     let descriptor = font.fontDescriptor
                     let traits = descriptor.symbolicTraits.union(.italic)
-                    if let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
+                    let cjk = block.html != nil && (line.string as NSString).substring(with: run)
+                        .unicodeScalars.contains { (0x3400...0x9fff).contains($0.value) }
+                    if !cjk, let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
                        italic.fontDescriptor.symbolicTraits.contains(.italic) {
                         line.addAttribute(.font, value: italic, range: run)
                     } else {
                         line.addAttribute(.obliqueness, value: 0.18, range: run)
                     }
                 }
-            case .mono:
+            case .mono, .key:
                 line.addAttribute(.font, value: inlineFont, range: range)
                 // Pad the run without adding characters to the reading order.
                 if range.location > 0 {
@@ -200,11 +240,11 @@ struct MarkdownStyle {
         var start = 0
         for (index, block) in document.blocks.enumerated() {
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
-            if !block.embedded && block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
+            if block.html == nil && !block.embedded && block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
             let offset = map.display(block.range.location)
             if offset > start { storage.addAttributes(body, range: NSRange(location: start, length: offset - start)) }
             start = min(storage.length, map.display(NSMaxRange(block.range)) + 1)
-            let attrs = attributes(for: block.kind, gap: gap, rule: block.isRule)
+            let attrs = attributes(for: block, gap: gap)
             let range = NSRange(location: offset, length: start - offset)
             if block.embedded || block.spans.isEmpty {
                 if let item = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
@@ -228,25 +268,33 @@ struct MarkdownStyle {
 
     // Charge the whole shared margin to the preceding paragraph, including attachments.
     private func spacing(_ current: Block, _ next: Block) -> CGFloat {
+        let base = normalSpacing(current, next)
+        let end = current.html?.last == true ? current.html?.box : nil
+        let start = next.html?.first == true ? next.html?.box : nil
+        return max(base, CGFloat(end?.margin ?? 0), CGFloat(start?.margin ?? 0))
+            + CGFloat((end?.padding ?? 0) + (start?.padding ?? 0))
+    }
+
+    private func normalSpacing(_ current: Block, _ next: Block) -> CGFloat {
         if current.isRule || next.isRule {
-            if case .heading(let level) = next.kind { return max(24, Self.levels[level - 1].before) }
+            if case .heading(let level) = next.presentation { return max(24, Self.levels[level - 1].before) }
             return 24
         }
         if let old = current.list, let new = next.list {
             if new.depth > old.depth { return 4 }
             return new.depth == 0 ? 5 : 2
         }
-        if current.kind == .quote && next.kind == .quote { return settings.paragraphGap }
+        if current.presentation == .quote && next.presentation == .quote { return settings.paragraphGap }
         let after: CGFloat
-        switch current.kind {
+        switch current.presentation {
         case .heading(let level): after = Self.levels[level - 1].after
         case .table: after = 22
         case .quote: after = 18
-        case .paragraph where next.kind == .heading(1): after = settings.paragraphGap
+        case .paragraph where next.presentation == .heading(1): after = settings.paragraphGap
         default: after = 0
         }
         let before: CGFloat
-        switch next.kind {
+        switch next.presentation {
         case .heading(let level): before = Self.levels[level - 1].before
         case .quote: before = 18
         case .table: before = 15
@@ -257,6 +305,31 @@ struct MarkdownStyle {
             else { before = after == 0 ? settings.paragraphGap : 0 }
         }
         return max(before, after)
+    }
+
+    private func attributes(for block: Block, gap: CGFloat) -> Attributes {
+        var attrs = attributes(for: block.presentation, gap: gap, rule: block.isRule)
+        guard let html = block.html, let p = attrs[.paragraphStyle] as? NSMutableParagraphStyle else { return attrs }
+        if let align = html.alignment {
+            switch align {
+            case .left: p.alignment = .left
+            case .center: p.alignment = .center
+            case .right: p.alignment = .right
+            }
+        }
+        if let box = html.box {
+            let indent = CGFloat(box.padding + box.sideMargin)
+            p.headIndent += indent
+            p.firstLineHeadIndent += indent
+            p.tailIndent = -indent
+            if html.first && block.range.location == 0 { p.paragraphSpacingBefore = CGFloat(box.margin + box.padding) }
+        }
+        if html.summary {
+            p.headIndent += 23
+            p.firstLineHeadIndent += 23
+            attrs[.font] = NSFont.systemFont(ofSize: settings.bodySize, weight: .medium)
+        }
+        return attrs
     }
 
     private func attributes(for kind: Block.Kind, gap: CGFloat, rule: Bool = false) -> Attributes {

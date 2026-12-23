@@ -77,33 +77,33 @@ struct TableLayout {
     }
 
     private var rows: [Row] = []
+    private let cellAlignments: [[Block.Alignment]]
     private var columns: [CGFloat] = []
     private let lineHeight: CGFloat
     let naturalWidth: CGFloat
     var firstWidth: CGFloat { columns.first ?? 0 }
 
     init(_ block: Block, images: [Int: Illustration], metrics: BlockLayout, text: NSMutableAttributedString) {
+        cellAlignments = block.html?.cells ?? []
         lineHeight = metrics.tableLine
         let font = NSFont.monospacedDigitSystemFont(ofSize: metrics.tableSize, weight: .regular)
         let title = NSFont.monospacedDigitSystemFont(ofSize: metrics.tableSize, weight: .semibold)
         text.addAttributes([.font: font, .foregroundColor: MarkdownStyle.ink],
                            range: NSRange(location: 0, length: text.length))
-        text.addAttributes([.font: title, .foregroundColor: MarkdownStyle.heading],
-                           range: (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0)))
+        if block.hasTableHeader {
+            text.addAttributes([.font: title, .foregroundColor: MarkdownStyle.heading],
+                               range: (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0)))
+        }
         for (offset, image) in images {
             let attachment = image.attachment
             attachment.bounds.origin.y = (font.capHeight - attachment.bounds.height) / 2
             text.addAttributes([.attachment: attachment, .toolTip: image.label],
                                range: NSRange(location: offset, length: 1))
         }
-        for (range, style) in block.spans {
-            switch style {
-            case let .link(target): text.addMarkdownLink(target, in: range)
-            case .strikethrough:
-                text.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                                    .foregroundColor: MarkdownStyle.secondary], range: range)
-            default: break
-            }
+        if !block.spans.isEmpty {
+            var preferences = ReadingPreferences.Layout()
+            preferences.size = Int(metrics.tableSize.rounded())
+            MarkdownStyle(preferences).styleSpans(block, line: text, attrs: [.font: font])
         }
 
         var offset = 0
@@ -129,7 +129,8 @@ struct TableLayout {
     func place(in text: NSMutableAttributedString, width: CGFloat, alignments: [Block.Alignment]) {
         let extra = max(0, width - naturalWidth) / CGFloat(max(1, columns.count))
         text.beginEditing()
-        for row in rows {
+        for (index, row) in rows.enumerated() {
+            let alignments = cellAlignments.indices.contains(index) ? cellAlignments[index] : alignments
             let style = NSMutableParagraphStyle()
             // Images supply their own ascent and descent. Applying their height
             // as a text minimum first adds leading twice and shifts later rows.
@@ -159,4 +160,8 @@ struct TableLayout {
         }
         text.endEditing()
     }
+}
+
+extension Block {
+    var hasTableHeader: Bool { html?.cells.isEmpty != false || html?.header == true }
 }

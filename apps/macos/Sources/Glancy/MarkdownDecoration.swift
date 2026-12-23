@@ -27,7 +27,7 @@ extension ReadingText {
         for index in first..<blocks.count {
             let block = blocks[index]
             if block.range.location >= end { break }
-            guard !block.embedded, block.kind == .quote || !block.spans.isEmpty,
+            guard block.html?.box != nil || (!block.embedded && (block.kind == .quote || !block.spans.isEmpty)),
                   let location = manager.location(start, offsetBy: mathMap.display(block.range.location)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { continue }
@@ -62,6 +62,16 @@ extension ReadingText {
         var remaining = Set(lines.keys)
         visibleBlocks { block, fragment, continues in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            if let html = block.html, let box = html.box, let line = fragment.textLineFragments.last {
+                let end = frame.minY + line.typographicBounds.maxY
+                let p = textStorage?.attribute(.paragraphStyle, at: mathMap.display(block.range.location),
+                                               effectiveRange: nil) as? NSParagraphStyle
+                let top = frame.minY - (html.first ? CGFloat(box.padding) : 0)
+                let bottom = end + (html.last ? CGFloat(box.padding) : p?.paragraphSpacing ?? 0)
+                let rect = NSRect(x: origin.x + CGFloat(box.sideMargin), y: top,
+                                  width: width - 2 * CGFloat(box.sideMargin), height: bottom - top)
+                if rect.intersects(dirty) { drawBox(box, in: rect, first: html.first, last: html.last) }
+            }
             if block.kind == .quote, let last = fragment.textLineFragments.last {
                 let height = continues ? frame.height : last.typographicBounds.maxY
                 let bar = block.isRule ? NSRect(x: origin.x, y: frame.minY, width: width, height: 1)
@@ -87,26 +97,65 @@ extension ReadingText {
                 }
             }
             for (span, style) in block.spans {
-                guard case .mono = style,
-                      let from = manager.location(manager.documentRange.location,
-                                                  offsetBy: mathMap.display(block.range.location + span.location)),
-                      let to = manager.location(from, offsetBy: span.length),
+                let fill: NSColor
+                var key = false
+                var padded = false
+                switch style {
+                case .key: key = true; padded = true; fill = MarkdownStyle.surface
+                case .mono: padded = true; fill = MarkdownStyle.inlineCode
+                case .mark: fill = MarkdownStyle.mark
+                case .background(let rgb): fill = MarkdownStyle.htmlFill(rgb)
+                default: continue
+                }
+                let display = mathMap.display(NSRange(location: block.range.location + span.location, length: span.length))
+                guard display.length > 0,
+                      let from = manager.location(manager.documentRange.location, offsetBy: display.location),
+                      let to = manager.location(from, offsetBy: display.length),
                       let range = NSTextRange(location: from, end: to) else { continue }
+                let font = textStorage?.attribute(.font, at: display.location, effectiveRange: nil) as? NSFont ?? self.style.bodyFont
                 layout.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) {
                     _, rect, baseline, _ in
-                    let font = self.style.inlineFont
-                    // A preceding character's kern already contributes the leading inset.
-                    let left = span.location == 0 || rect.minX == 0 ? rect.minX - 5 : rect.minX
-                    let tag = NSRect(x: origin.x + left,
-                                     y: origin.y + rect.minY + baseline - font.ascender - 2,
-                                     width: rect.width + 5, height: font.ascender - font.descender + 4)
-                    MarkdownStyle.inlineCode.setFill()
-                    NSBezierPath(roundedRect: tag, xRadius: 4, yRadius: 4).fill()
+                    let pad: CGFloat = padded ? 5 : 1
+                    let left = padded && (span.location == 0 || rect.minX == 0) ? rect.minX - pad : rect.minX
+                    let tag = NSRect(x: origin.x + left, y: origin.y + rect.minY + baseline - font.ascender - 2,
+                                     width: rect.width + pad, height: font.ascender - font.descender + 4)
+                    let path = NSBezierPath(roundedRect: tag, xRadius: 4, yRadius: 4)
+                    fill.setFill()
+                    path.fill()
+                    if key {
+                        rail.setStroke()
+                        path.lineWidth = 1
+                        path.stroke()
+                    }
                     return true
                 }
             }
         }
         for key in remaining { lines.removeValue(forKey: key)?.removeFromSuperview() }
+    }
+
+    // Join adjacent fragments with straight sides. A container need not have
+    // both ends laid out, even when it spans many screens.
+    private func drawBox(_ box: HTMLStyle, in rect: NSRect, first: Bool, last: Bool) {
+        guard !rect.isEmpty else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: rect).addClip()
+        let stroke = CGFloat(box.border)
+        let r = CGFloat(box.radius)
+        var area = rect.insetBy(dx: stroke / 2, dy: stroke / 2)
+        if !first { area.origin.y -= r + stroke; area.size.height += r + stroke }
+        if !last { area.size.height += r + stroke }
+        let path = NSBezierPath(roundedRect: area, xRadius: r, yRadius: r)
+        if let color = box.background {
+            MarkdownStyle.htmlFill(color).setFill()
+            path.fill()
+        }
+        if stroke > 0, let color = box.borderColor {
+            MarkdownStyle.color(color, 0x8B909B).setStroke()
+            path.lineWidth = stroke
+            path.stroke()
+        }
     }
 
     private func drawTask(in frame: NSRect, checked: Bool) {

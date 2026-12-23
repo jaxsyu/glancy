@@ -378,6 +378,7 @@ final class ReaderSession {
         switch snapshot {
         case let .markdown(model, content):
             guard let markdown else { throw ReadError.invalid }
+            if candidate != nil { markdown.closeDiagrams() }
             try markdown.display(model, content: content)
             if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
             let grants = candidate == nil ? images?.grants ?? [:] : [:]

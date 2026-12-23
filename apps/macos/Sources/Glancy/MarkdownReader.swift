@@ -460,6 +460,7 @@ final class MarkdownReader {
         view.reflectScrolledClipView(view.contentView)
     }
 
+    var diagramWindows: [DiagramWindow] = []
     lazy var diagramCache = DiagramCache()
     private weak var temporaryDiagram: BlockAttachment?
 
@@ -536,6 +537,7 @@ final class MarkdownReader {
         #endif
         cachedOutline = nil
         adjustment = nil
+        refreshDiagrams(text.model, model)
         text.model = model
         inlineImages = content.inlineImages
         storage.setAttributedString(content.text)
@@ -611,6 +613,7 @@ final class MarkdownReader {
     }
 
     func unload() {
+        closeDiagrams()
         changed = nil
         #if GLANCY_BENCH
         interceptResult = nil

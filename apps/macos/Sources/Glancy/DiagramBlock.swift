@@ -23,6 +23,10 @@ final class DiagramBlock {
         self.panel = panel
         panel.onCopy = { [weak owner] board in owner?.copyCode(to: board) == true }
         panel.onMode = { [weak self] source in self?.choose(source) }
+        panel.onOpen = { [weak self, weak owner, weak reader] in
+            guard let drawing = self?.drawing, let owner else { return }
+            reader?.openDiagram(owner.block, drawing: drawing)
+        }
         panel.canvas.failed = { [weak self] in self?.finish(.failure(.failed)) }
         let previous = height
         if !showingSource { request() }
@@ -94,7 +98,7 @@ final class DiagramBlock {
         temporary = reveal
         if !reveal { request() }
         update()
-        if let owner { reader?.reflowDiagram(owner) }
+        reader.reflowDiagram(item)
     }
 
     private func update() {

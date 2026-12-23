@@ -566,7 +566,7 @@ extension SettingsController {
             text.font = .systemFont(ofSize: 12)
             text.textContainerInset = NSSize(width: 10, height: 10)
             text.string = [("Swift Markdown", "NOTICE.txt"), ("Swift Markdown", "LICENSE.txt"), ("swift-cmark", "COPYING"),
-                           ("Prism 1.30.0", "Prism-LICENSE.txt")]
+                           ("Prism 1.30.0", "Prism-LICENSE.txt"), ("Mermaid 13.0.0", "Mermaid-LICENSE.txt")]
                 .map { name, file in
                     let path = Bundle.main.url(forResource: file, withExtension: nil)
                     let body = path.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "无法读取随附声明。"

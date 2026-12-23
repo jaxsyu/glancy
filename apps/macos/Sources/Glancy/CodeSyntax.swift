@@ -45,60 +45,10 @@ struct SyntaxInput {
     }
 }
 
-// Used only on the serial worker queue. One request at a time, one response
-// line, no document data in command lines, environment, stderr or files.
-private final class SyntaxWorker {
-    private var child: Process?
-    private var idle: DispatchWorkItem?
-    let queue = DispatchQueue(label: "org.glancy.syntax", qos: .userInitiated)
-
-    private func stop() {
-        if let input = child?.standardInput as? Pipe { try? input.fileHandleForWriting.close() }
-        if let output = child?.standardOutput as? Pipe { try? output.fileHandleForReading.close() }
-        child = nil
-    }
-
-    private func start() throws {
-        let process = Process()
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/GlancySyntax")
-        let input = Pipe()
-        // A timeout or failed launch must never send SIGPIPE to the reader.
-        guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { return }
-        process.standardInput = input
-        process.standardOutput = Pipe()
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        child = process
-    }
-
+private extension ScriptWorker {
     func tokenize(_ request: SyntaxInput) -> [SyntaxRun] {
-        idle?.cancel()
-        let cleanup = DispatchWorkItem { [weak self] in self?.stop() }
-        idle = cleanup
-        queue.asyncAfter(deadline: .now() + 2, execute: cleanup)
         do {
-            if child == nil { try start() }
-            guard let writer = (child?.standardInput as? Pipe)?.fileHandleForWriting,
-                  let reader = (child?.standardOutput as? Pipe)?.fileHandleForReading else { return [] }
-            var message = try JSONEncoder().encode([request.language, request.source])
-            message.append(10)
-            try writer.write(contentsOf: message)
-            // FileHandle.read(upToCount:) can wait for a full buffer on a
-            // persistent pipe. Consume short reads up to the first newline.
-            var data = Data(count: 32768)
-            let used = data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) -> Int in
-                var offset = 0
-                while offset < buffer.count {
-                    let size = read(reader.fileDescriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                    if size < 0 && errno == EINTR { continue }
-                    guard size > 0 else { break }
-                    offset += size
-                    if buffer[offset - 1] == 10 { return offset }
-                }
-                return 0
-            }
-            guard used > 0 else { stop(); return [] }
-            data.count = used
+            let data = try self.request([request.language, request.source], limit: 32768)
             let values = try JSONDecoder().decode([Int].self, from: data)
             guard values.count <= 1536 * 3, values.count % 3 == 0 else { return [] }
             let length = request.source.utf16.count
@@ -113,7 +63,6 @@ private final class SyntaxWorker {
             }
             return runs
         } catch {
-            stop()
             return []
         }
     }
@@ -132,7 +81,7 @@ final class CodeSyntax {
         }
     }
 
-    private let worker = SyntaxWorker()
+    private let worker = ScriptWorker("GlancySyntax")
     private var pending: [Job] = []
     private var running = false
     private var recent: [SyntaxResult] = []

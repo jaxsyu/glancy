@@ -6,6 +6,7 @@ from attachments import attachments
 from syntax import syntax
 from mermaid import mermaid
 from math_checks import math_checks
+from html_checks import html_checks
 from elements import elements
 from preferences import preferences
 from panel import panel
@@ -2020,6 +2021,7 @@ if __name__ == "__main__":
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "attachments": lambda d: typography(d, scenario=attachments),
               "math": lambda d: typography(d, scenario=math_checks),
+              "html": lambda d: typography(d, scenario=html_checks),
               "mermaid": lambda d: typography(d, scenario=mermaid),
               "syntax": lambda d: typography(d, scenario=syntax),
               "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
@@ -2027,7 +2029,7 @@ if __name__ == "__main__":
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    markdown = ("math", "mermaid", "syntax", "elements", "attachments", "typography", "preferences", "find")
+    markdown = ("html", "math", "mermaid", "syntax", "elements", "attachments", "typography", "preferences", "find")
     isolated = args.group in markdown or args.group in ("session", "remote-images", "images", "slow-images", "anchors", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
     with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
         if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
@@ -2038,7 +2040,7 @@ if __name__ == "__main__":
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            if args.group in markdown or args.group in ("keyboard", "session", "images", "slow-images", "anchors"):
+            if args.group in markdown or args.group in ("keyboard", "session", "images", "remote-images", "slow-images", "links", "anchors"):
                 driver.isolate_launch()
             groups[args.group](driver)
         except Exception as exc:

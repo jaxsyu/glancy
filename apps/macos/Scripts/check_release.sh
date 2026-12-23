@@ -31,7 +31,7 @@ codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc s
 # Require positive matches in Bench so a broken detector cannot silently pass.
 symbols=$(nm "$bench")
 markers=$(strings "$bench")
-for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection; do
+for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection htmlInspection; do
     [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
 done
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
@@ -40,6 +40,7 @@ symbols=$(nm "$release")
 markers=$(strings "$release")
 [[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
 [[ $symbols != *diagramInspection* ]] || fail "diagram test probe"
+[[ $symbols != *htmlInspection* ]] || fail "HTML test probe"
 [[ $symbols != *mathInspection* ]] || fail "math test probe"
 [[ $symbols != *syntaxInspection* && $symbols != *geometryPreserved* ]] || fail "syntax test probe"
 [[ $markers != *GLANCY_BENCH* && $markers != *GLANCY_TRACE* ]] || fail "test environment switch"

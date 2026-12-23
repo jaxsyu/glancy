@@ -21,10 +21,11 @@ struct BlockLayout {
 
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         bodySize = size
-        if block.kind == .code {
+        if block.kind == .code || block.displayMath != nil {
             // A terminal newline belongs to the clipboard, not another visible row.
             let lines = block.text.utf8.reduce(block.text.hasSuffix("\n") ? 0 : 1) { $1 == 10 ? $0 + 1 : $0 }
             if block.isMermaid { barHeight = Self.diagramBar }
+            if block.displayMath != nil { barHeight = MathBlock.bar }
             height = barHeight + 2 + CGFloat(max(1, lines)) * codeLine + 16
             rowBottoms = []
             return

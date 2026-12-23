@@ -5,6 +5,22 @@ import ReaderCore
 final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
     let block: Block
+    let math: MathBlock?
+    var mathControls: MathControls? { scroll?.mathControls }
+    var reader: MarkdownReader? { (scroll?.superview as? ReadingText)?.reader }
+
+    func updateMath() {
+        guard let math, let scroll, let inner = content as? BlockText else { return }
+        scroll.mathControls?.update()
+        inner.isHidden = !math.showingSource
+        scroll.mathCanvas?.isHidden = math.showingSource
+        inner.fit(self, width: scroll.frame.width)
+        inner.needsDisplay = true
+        inner.setHighlights(math.showingSource ? highlights : [], current: current)
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
     let diagram: DiagramBlock?
     var diagramView: DiagramView? { scroll?.diagramView }
 
@@ -32,7 +48,7 @@ final class BlockAttachment: NSTextAttachment {
     func setHighlights(_ ranges: [NSRange], current: NSRange?) {
         highlights = ranges
         self.current = current
-        content?.setHighlights(ranges, current: current)
+        content?.setHighlights(math?.showingSource == false ? [] : ranges, current: current)
         scroll?.edges.needsDisplay = true
     }
 
@@ -51,6 +67,7 @@ final class BlockAttachment: NSTextAttachment {
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         self.images = images
         self.block = block
+        math = block.displayMath == nil ? nil : MathBlock()
         diagram = block.isMermaid ? DiagramBlock() : nil
         metrics = BlockLayout(block, images: images, size: size)
         super.init(data: nil, ofType: Self.type)
@@ -83,7 +100,7 @@ final class BlockAttachment: NSTextAttachment {
             let automatic = inner.automaticSelection
             inner.populate(self, width: scroll.frame.width)
             if automatic { inner.selectHit(selection) } else { inner.setSelectedRange(selection) }
-            inner.setHighlights(highlights, current: current)
+            inner.setHighlights(math?.showingSource == false ? [] : highlights, current: current)
             position(in: scroll, restoring: pan)
             scroll.edges.needsDisplay = true
         }
@@ -92,7 +109,7 @@ final class BlockAttachment: NSTextAttachment {
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
                                    location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
-        let height = diagram.flatMap { $0.showingSource ? nil : $0.chartHeight } ?? metrics.height
+        let height = math?.height(metrics) ?? diagram.flatMap { $0.showingSource ? nil : $0.chartHeight } ?? metrics.height
         return CGRect(x: 0, y: 0, width: max(40, line.width), height: height)
     }
 
@@ -105,6 +122,7 @@ final class BlockAttachment: NSTextAttachment {
         inner.syntax = cachedSyntax
         inner.populate(self, width: scroll.frame.width)
         inner.setHighlights(highlights, current: current)
+        if math != nil { updateMath() }
         if let savedSelection { inner.setSelectedRange(savedSelection) }
         if match != nil { selectMatch() }
         else if let savedOffset { position(in: scroll, restoring: savedOffset) }
@@ -121,6 +139,7 @@ final class BlockAttachment: NSTextAttachment {
 
     func unmount() {
         diagram?.unmount()
+        math?.drawing = nil
         job?.deliver = nil
         job = nil
         if let content, content.overlaysSelection {
@@ -135,14 +154,20 @@ final class BlockAttachment: NSTextAttachment {
 
     @discardableResult
     func copyCode(to pasteboard: NSPasteboard) -> Bool {
-        guard block.kind == .code else { return false }
+        guard block.kind == .code || math != nil else { return false }
         pasteboard.clearContents()
-        let copied = pasteboard.setString(block.text, forType: .string)
+        let copied = pasteboard.setString(block.displayMath?.source(in: block.text as NSString) ?? block.text, forType: .string)
         if !copied, let content {
+            if let math {
+                math.source = true
+                updateMath()
+                reader?.reflowBlock(self, manualSwitch: true)
+            }
             content.window?.makeFirstResponder(content)
             content.selectAll(nil)
         }
-        scroll?.showFeedback(copied)
+        if let mathControls { mathControls.showFeedback(copied) }
+        else { scroll?.showFeedback(copied) }
         return copied
     }
 
@@ -155,7 +180,7 @@ final class BlockAttachment: NSTextAttachment {
     // TextKit accounts for actual row heights, column alignment, attachments
     // and tab stops. Neither the code bar nor the pinned column enters the text.
     private var logicalRect: NSRect? {
-        guard diagram?.showingSource != false, let content, let match, let layout = content.textLayoutManager,
+        guard math?.showingSource != false, diagram?.showingSource != false, let content, let match, let layout = content.textLayoutManager,
               let manager = layout.textContentManager,
               let start = manager.location(manager.documentRange.location, offsetBy: match.location),
               let end = manager.location(start, offsetBy: match.length),
@@ -224,6 +249,8 @@ private final class HorizontalScroll: NSScrollView {
     weak var owner: BlockAttachment?
     let edges = BlockEdges()
     var diagramView: DiagramView?
+    var mathControls: MathControls?
+    var mathCanvas: MathCanvas?
     var button: NSButton?
     private var label: NSTextField?
     private var feedback: DispatchWorkItem?
@@ -249,6 +276,21 @@ private final class HorizontalScroll: NSScrollView {
         edges.scroll = self
         edges.wantsLayer = true
         addSubview(edges, positioned: .above, relativeTo: contentView)
+        if attachment.math != nil {
+            layer?.cornerRadius = 0
+            backgroundColor = MarkdownStyle.paper
+            let canvas = MathCanvas()
+            canvas.item = attachment
+            canvas.setAccessibilityElement(true)
+            canvas.setAccessibilityRole(.image)
+            canvas.setAccessibilityLabel("数学公式 " + attachment.block.text)
+            contentView.addSubview(canvas)
+            mathCanvas = canvas
+            let controls = MathControls(attachment, scroll: self)
+            mathControls = controls
+            addSubview(controls, positioned: .above, relativeTo: nil)
+            return
+        }
         if !code {
             layer?.maskedCorners = isFlipped ? [.layerMinXMinYCorner, .layerMaxXMinYCorner]
                                              : [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -283,6 +325,7 @@ private final class HorizontalScroll: NSScrollView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         if diagramView != nil { updateDiagram() }
+        if mathControls != nil { documentView?.needsDisplay = true }
     }
 
     func updateDiagram() {
@@ -312,6 +355,11 @@ private final class HorizontalScroll: NSScrollView {
     override func layout() {
         super.layout()
         edges.frame = contentView.frame
+        if let mathControls {
+            let h = MathBlock.bar
+            mathControls.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
+            return
+        }
         if let diagramView {
             let h = contentView.isHidden ? bounds.height : BlockLayout.diagramBar
             diagramView.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
@@ -450,7 +498,7 @@ private final class BlockText: LinkedText {
         owner = attachment
         let block = attachment.block
         let text: NSAttributedString
-        if block.kind == .code {
+        if block.kind == .code || attachment.math != nil {
             text = attachment.metrics.code(block.text)
             naturalWidth = ceil(text.size().width) + 16 + 20
             textContainerInset = NSSize(width: 16, height: attachment.metrics.barHeight + 2)
@@ -468,10 +516,20 @@ private final class BlockText: LinkedText {
                                               height: max(10_000_000, attachment.metrics.height))
         frame.size = NSSize(width: max(width, naturalWidth), height: attachment.metrics.height)
         textStorage?.setAttributedString(text)
+        if attachment.math != nil { fit(attachment, width: width) }
         colorCode()
     }
 
     func fit(_ attachment: BlockAttachment, width: CGFloat) {
+        if let math = attachment.math {
+            let drawing = math.showingSource ? nil : math.drawing
+            let w = drawing.map { ceil($0.bounds(attachment.metrics.bodySize * 1.12).width) + 8 } ?? naturalWidth
+            frame.size = NSSize(width: max(width, w), height: math.height(attachment.metrics))
+            let canvas = (enclosingScrollView as? HorizontalScroll)?.mathCanvas
+            canvas?.frame = frame
+            canvas?.needsDisplay = true
+            return
+        }
         let fitted = max(width, naturalWidth)
         guard fitted != frame.width else { return }
         frame.size.width = fitted
@@ -532,6 +590,7 @@ private final class BlockText: LinkedText {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if owner?.math?.showingSource == false { return }
         guard let scroll = enclosingScrollView as? HorizontalScroll, let window,
               scroll.pinnedWidth > 0, scroll.contentView.bounds.minX > 0,
               scroll.edges.convert(event.locationInWindow, from: nil).x < scroll.pinnedWidth else {

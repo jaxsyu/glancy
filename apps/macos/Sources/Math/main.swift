@@ -76,6 +76,11 @@ private func render(_ input: MathRequest) -> MathRaster? {
         guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
             bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         else { return false }
+        // SwiftMath uses Core Text for glyphs but NSBezierPath for fraction
+        // bars, radical rules and decorations. They must share this context.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         context.scaleBy(x: scale, y: scale)
         line.position = CGPoint(x: 6 / scale, y: CGFloat(descent) / scale)
         line.textColor = .black
@@ -97,7 +102,9 @@ while let line = readLine() {
     alarm(1)
     autoreleasepool {
         let input = try? JSONDecoder().decode(MathRequest.self, from: Data(line.utf8))
-        guard var reply = try? JSONEncoder().encode(input.flatMap(render)) else { exit(1) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard var reply = try? encoder.encode(input.flatMap(render)) else { exit(1) }
         reply.append(10)
         do { try output.write(contentsOf: reply) } catch { exit(1) }
     }

@@ -49,7 +49,7 @@ final class DiagramBlock {
         if previous != height {
             // Never edit storage inside TextKit's provider layout callback.
             DispatchQueue.main.async { [weak owner, weak reader] in
-                if let owner { reader?.reflowDiagram(owner) }
+                if let owner { reader?.reflowBlock(owner) }
             }
         }
     }
@@ -89,7 +89,7 @@ final class DiagramBlock {
             error = reason
         }
         update()
-        reader.reflowDiagram(owner)
+        reader.reflowBlock(owner)
     }
 
     func choose(_ showSource: Bool) {
@@ -103,7 +103,7 @@ final class DiagramBlock {
             }
         }
         update()
-        if let owner { reader?.reflowDiagram(owner, manualSwitch: true) }
+        if let owner { reader?.reflowBlock(owner, manualSwitch: true) }
     }
 
     func revealSource(_ reveal: Bool, in reader: MarkdownReader, item: BlockAttachment) {
@@ -113,7 +113,7 @@ final class DiagramBlock {
         temporary = reveal
         if !reveal { request() }
         update()
-        reader.reflowDiagram(item)
+        reader.reflowBlock(item)
     }
 
     private func update() {

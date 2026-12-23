@@ -55,6 +55,7 @@ struct MarkdownStyle {
     struct Content {
         let settings: ReadingPreferences.Layout
         let text: NSAttributedString
+        let math: [MathRun]
         let inlineImages: [Int: Illustration]
         let references: [(offset: Int, relative: String)]
         let targets: [String: [Target]]
@@ -88,6 +89,7 @@ struct MarkdownStyle {
             return Illustration(result, alt: alt, options: options, inTable: target.cell != nil)
         }
 
+        var math: [MathRun] = []
         var inlineImages: [Int: Illustration] = [:]
         let output = NSMutableAttributedString()
         // Most long documents reuse the same unstyled paragraph attributes.
@@ -97,6 +99,18 @@ struct MarkdownStyle {
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
             let attrs = block.kind == .paragraph && gap == settings.paragraphGap
                 ? body : attributes(for: block.kind, gap: gap, rule: block.isRule)
+            lazy var original = block.text as NSString
+            func addMath(_ formula: Block.Formula, display: Bool) {
+                guard formula.range.length <= MathRequest.maxBytes + 4 else { return }
+                let tex = formula.source(in: original)
+                guard tex.utf8.count <= MathRequest.maxBytes,
+                      !tex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                let range = display ? block.range : NSRange(location: block.range.location + formula.range.location,
+                                                             length: formula.range.length)
+                math.append(MathRun(block: index, range: range, request: MathRequest(tex: tex, display: display)))
+            }
+            if let formula = block.displayMath { addMath(formula, display: true) }
+            for formula in block.inlineMath { addMath(formula, display: false) }
             if block.embedded {
                 var images: [Int: Illustration] = [:]
                 for (range, style) in block.spans {
@@ -126,7 +140,7 @@ struct MarkdownStyle {
             }
             output.append(line)
         }
-        return Content(settings: settings, text: output, inlineImages: inlineImages,
+        return Content(settings: settings, text: output, math: math, inlineImages: inlineImages,
                        references: references, targets: targets, remote: remote, remoteOrder: remoteOrder)
     }
 
@@ -178,17 +192,18 @@ struct MarkdownStyle {
 
     // Keep characters, attachment identity, links and image grants. Apply one edit
     // per run of ordinary paragraphs and only rebuild the exceptional spans.
-    func restyle(_ document: ReadingDocument, in storage: NSTextStorage) {
+    func restyle(_ document: ReadingDocument, in storage: NSTextStorage, map: MathProjection = MathProjection()) {
         let body = attributes(for: .paragraph, gap: settings.paragraphGap)
         storage.beginEditing()
         defer { storage.endEditing() }
+        for item in map.items { item.rescale(settings.bodySize) }
         var start = 0
         for (index, block) in document.blocks.enumerated() {
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
-            if block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
-            let offset = block.range.location
+            if !block.embedded && block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
+            let offset = map.display(block.range.location)
             if offset > start { storage.addAttributes(body, range: NSRange(location: start, length: offset - start)) }
-            start = min(storage.length, NSMaxRange(block.range) + 1)
+            start = min(storage.length, map.display(NSMaxRange(block.range)) + 1)
             let attrs = attributes(for: block.kind, gap: gap, rule: block.isRule)
             let range = NSRange(location: offset, length: start - offset)
             if block.embedded || block.spans.isEmpty {
@@ -199,8 +214,9 @@ struct MarkdownStyle {
             } else {
                 let line = NSMutableAttributedString(string: block.text + "\n", attributes: attrs)
                 styleSpans(block, line: line, attrs: attrs)
-                line.enumerateAttributes(in: NSRange(location: 0, length: range.length)) { attributes, run, _ in
-                    storage.addAttributes(attributes, range: NSRange(location: offset + run.location, length: run.length))
+                line.enumerateAttributes(in: NSRange(location: 0, length: line.length)) { attributes, run, _ in
+                    let target = map.display(NSRange(location: block.range.location + run.location, length: run.length))
+                    if target.length > 0 { storage.addAttributes(attributes, range: target) }
                 }
             }
         }

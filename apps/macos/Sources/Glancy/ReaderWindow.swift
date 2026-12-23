@@ -775,6 +775,7 @@ extension ReaderWindow {
         if let locationPanel { return locationPanel.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
+        if focus === body, markdown?.text.handleFormulaKey(event.keyCode, shift: shift) == true { return true }
         if let panel = surface?.visibleSidebar {
             if event.keyCode == 53, panel.floating || focus === panel.outline || focus === panel.locate || focus === surface?.divider {
                 surface?.dismissOverlay()
@@ -804,7 +805,7 @@ extension ReaderWindow {
                 return true
             }
             let navigation = surface?.navigationOrder ?? []
-            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body] + (markdown?.text.diagramControls ?? [])
+            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body] + (markdown?.text.blockControls ?? [])
             order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
             guard !order.isEmpty else { return false }
             let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }

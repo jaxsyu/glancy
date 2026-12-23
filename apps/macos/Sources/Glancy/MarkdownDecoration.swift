@@ -22,13 +22,13 @@ extension ReadingText {
               let viewport = layout.textViewportLayoutController.viewportRange,
               let manager = layout.textContentManager else { return }
         let start = manager.documentRange.location
-        let end = manager.offset(from: start, to: viewport.endLocation)
-        guard let first = model?.index(at: manager.offset(from: start, to: viewport.location)) else { return }
+        let end = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
+        guard let first = model?.index(at: mathMap.source(manager.offset(from: start, to: viewport.location))) else { return }
         for index in first..<blocks.count {
             let block = blocks[index]
             if block.range.location >= end { break }
             guard !block.embedded, block.kind == .quote || !block.spans.isEmpty,
-                  let location = manager.location(start, offsetBy: block.range.location),
+                  let location = manager.location(start, offsetBy: mathMap.display(block.range.location)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { continue }
             let continues = index + 1 < blocks.count && blocks[index + 1].kind == .quote && !blocks[index + 1].isRule
@@ -38,7 +38,7 @@ extension ReadingText {
 
     private func markerFrame(_ block: Block, _ fragment: NSTextLayoutFragment) -> NSRect? {
         guard let item = block.list, !item.continuation, let line = fragment.textLineFragments.first,
-              let style = textStorage?.attribute(.paragraphStyle, at: block.range.location,
+              let style = textStorage?.attribute(.paragraphStyle, at: mathMap.display(block.range.location),
                                                  effectiveRange: nil) as? NSParagraphStyle else { return nil }
         let size = self.style.settings.bodySize
         let x = textContainerOrigin.x + style.headIndent
@@ -89,7 +89,7 @@ extension ReadingText {
             for (span, style) in block.spans {
                 guard case .mono = style,
                       let from = manager.location(manager.documentRange.location,
-                                                  offsetBy: block.range.location + span.location),
+                                                  offsetBy: mathMap.display(block.range.location + span.location)),
                       let to = manager.location(from, offsetBy: span.length),
                       let range = NSTextRange(location: from, end: to) else { continue }
                 layout.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) {

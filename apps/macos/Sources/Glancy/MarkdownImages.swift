@@ -80,9 +80,9 @@ final class MarkdownImages {
         let first = references[cursor]
         guard pending.count > 1, let text = reader?.text, !text.visibleRect.isEmpty else { return first.relative }
         let clip = text.visibleRect
-        let start = text.characterIndexForInsertion(at: NSPoint(x: clip.minX, y: clip.minY))
+        let start = text.mathMap.source(text.characterIndexForInsertion(at: NSPoint(x: clip.minX, y: clip.minY)))
         guard first.offset < start else { return first.relative }
-        let end = text.characterIndexForInsertion(at: NSPoint(x: clip.maxX, y: clip.maxY))
+        let end = text.mathMap.source(text.characterIndexForInsertion(at: NSPoint(x: clip.maxX, y: clip.maxY)))
         var low = cursor, high = references.count
         while low < high {
             let mid = (low + high) / 2
@@ -147,18 +147,18 @@ final class MarkdownImages {
         guard let layout = text.textLayoutManager, let manager = layout.textContentManager,
               let viewport = layout.textViewportLayoutController.viewportRange else { return }
         let start = manager.documentRange.location
-        let lower = manager.offset(from: start, to: viewport.location)
-        let upper = manager.offset(from: start, to: viewport.endLocation)
+        let lower = text.mathMap.source(manager.offset(from: start, to: viewport.location))
+        let upper = text.mathMap.source(manager.offset(from: start, to: viewport.endLocation))
         func intersects(_ target: MarkdownStyle.Target, _ region: CGRect) -> Bool {
             guard target.offset >= lower, target.offset < upper,
-                  let location = manager.location(start, offsetBy: target.offset),
+                  let location = manager.location(start, offsetBy: text.mathMap.display(target.offset)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { return false }
             let origin = fragment.layoutFragmentFrame.origin
             let frame = fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + text.textContainerOrigin.x, dy: origin.y + text.textContainerOrigin.y)
             guard region.intersects(frame) else { return false }
-            guard let cell = target.cell, let table = text.textStorage?.attribute(.attachment, at: target.offset,
+            guard let cell = target.cell, let table = text.textStorage?.attribute(.attachment, at: text.mathMap.display(target.offset),
                 effectiveRange: nil) as? BlockAttachment, let row = table.metrics.imageRows[cell] else { return true }
             let bottoms = table.metrics.rowBottoms
             let y = frame.minY + (row == 0 ? 0 : bottoms[row - 1])

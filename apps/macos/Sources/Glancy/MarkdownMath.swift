@@ -96,7 +96,7 @@ final class MarkdownMath {
             let run = runs[index]
             if run.range.location >= upper || add.count >= 64 { break }
             let key = run.request
-            if failed.contains(index) || revealed.contains(run.range.location) { continue }
+            if text.mathMap.isHidden(run.range.location) || failed.contains(index) || revealed.contains(run.range.location) { continue }
             let block = model.blocks[run.block]
             let item = key.display ? reader.attachment(block) : nil
             if key.display {

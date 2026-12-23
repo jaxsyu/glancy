@@ -203,7 +203,15 @@ struct MarkdownStyle {
                     let traits = descriptor.symbolicTraits.union(.italic)
                     let cjk = block.html != nil && (line.string as NSString).substring(with: run)
                         .unicodeScalars.contains { (0x3400...0x9fff).contains($0.value) }
-                    if !cjk, let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
+                    if cjk {
+                        // PingFang has no italic face. Shear the fallback font
+                        // itself so TextKit also slants Chinese glyphs.
+                        var skew = CGAffineTransform(a: 1, b: 0, c: 0.20, d: 1, tx: 0, ty: 0)
+                        let sample = (line.string as NSString).substring(with: run) as NSString
+                        let face = CTFontCreateForString(font, sample, CFRange(location: 0, length: sample.length))
+                        let italic = CTFontCreateCopyWithAttributes(face, font.pointSize, &skew, nil)
+                        line.addAttribute(.font, value: italic, range: run)
+                    } else if let italic = NSFont(descriptor: descriptor.withSymbolicTraits(traits), size: font.pointSize),
                        italic.fontDescriptor.symbolicTraits.contains(.italic) {
                         line.addAttribute(.font, value: italic, range: run)
                     } else {
@@ -232,13 +240,18 @@ struct MarkdownStyle {
 
     // Keep characters, attachment identity, links and image grants. Apply one edit
     // per run of ordinary paragraphs and only rebuild the exceptional spans.
-    func restyle(_ document: ReadingDocument, in storage: NSTextStorage, map: MathProjection = MathProjection()) {
+    func restyle(_ document: ReadingDocument, in storage: NSTextStorage, map: MathProjection = MathProjection(),
+                 indices: Range<Int>? = nil) {
         let body = attributes(for: .paragraph, gap: settings.paragraphGap)
         storage.beginEditing()
         defer { storage.endEditing() }
-        for item in map.items { item.rescale(settings.bodySize) }
-        var start = 0
-        for (index, block) in document.blocks.enumerated() {
+        if indices == nil { for item in map.items { item.rescale(settings.bodySize) } }
+        let affected = indices ?? document.blocks.indices
+        guard let first = affected.first else { return }
+        var start = map.display(document.blocks[first].range.location)
+        for index in affected {
+            let block = document.blocks[index]
+            if map.isHidden(block.range.location) { continue }
             let gap = index + 1 < document.blocks.count ? spacing(block, document.blocks[index + 1]) : 0
             if block.html == nil && !block.embedded && block.kind == .paragraph && block.spans.isEmpty && gap == settings.paragraphGap { continue }
             let offset = map.display(block.range.location)

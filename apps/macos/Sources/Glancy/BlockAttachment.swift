@@ -138,6 +138,7 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     func unmount() {
+        content?.htmlPopover?.close()
         diagram?.unmount()
         math?.drawing = nil
         job?.deliver = nil
@@ -447,6 +448,20 @@ private final class BlockEdges: NSView {
 
 private final class BlockText: LinkedText {
     weak var owner: BlockAttachment?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        guard let html = owner?.block.html else { return menu }
+        var point = convert(event.locationInWindow, from: nil)
+        if let scroll = enclosingScrollView as? HorizontalScroll, scroll.pinnedWidth > 0 {
+            let pin = scroll.edges.convert(event.locationInWindow, from: nil)
+            if pin.x < scroll.pinnedWidth { point = pin }
+        }
+        let offset = characterIndexForInsertion(at: point)
+        guard let raw = html.original(at: offset) ?? html.original(at: offset - 1) else { return menu }
+        return htmlMenu(menu, raw: raw, point: convert(event.locationInWindow, from: nil))
+    }
+
     var table: TableLayout?
     private var naturalWidth: CGFloat = 0
     var syntax: SyntaxResult? {

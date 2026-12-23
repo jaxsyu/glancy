@@ -89,6 +89,7 @@ final class Probe {
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
     private let closedBlocks = NSHashTable<BlockAttachment>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
+    var htmlPasteboard: NSPasteboard { pasteboard }
     private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
     private var handedTarget = ""
@@ -490,6 +491,8 @@ final class Probe {
                 DiagramRenderer.shared.intercept = nil
                 self?.heldResult = deliver
             }
+        case "html":
+            result = md?.htmlInspection(arg, pasteboard: pasteboard) ?? [:]
         case "math":
             guard let md else { break }
             result = md.mathInspection(arg, pasteboard: pasteboard)
@@ -558,6 +561,8 @@ final class Probe {
         case "close":
             if arg == "attachments", let md, let model = md.text.model {
                 closedObjects.add(md.math)
+                closedObjects.add(md.disclosures)
+                md.disclosures?.buttons.values.forEach { closedObjects.add($0) }
                 for block in model.blocks where block.embedded { closedBlocks.add(md.attachment(block)) }
                 for provider in md.text.mountedProviders {
                     closedObjects.add(provider)
@@ -813,7 +818,7 @@ final class Probe {
                 ",": (43, ","), "c": (8, "c"), "w": (13, "w"),
                 "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
                 "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
-                "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
+                "space": (49, " "), "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
                 "left": (123, "\u{f702}"), "home": (115, "\u{f729}"), "end": (119, "\u{f72b}"),
                 "right": (124, "\u{f703}"), "pgup": (116, "\u{f72c}"), "pgdn": (121, "\u{f72d}")
             ]
@@ -1250,6 +1255,17 @@ final class Probe {
                 complete(arg == "cancel" ? nil : dir.appendingPathComponent("more").appendingPathComponent(selected))
             } mismatch: { [weak self] in self?.emit("chooseFixture", nil, ["mismatch": true]) }
             if arg == "wrong" { return }
+        case "htmlPanel":
+            if let window = r.window, let popup = md?.text.htmlPopover?.contentViewController?.view.window,
+               let ids = CFArrayCreateMutable(nil, 0, nil) {
+                for number in [popup.windowNumber, window.windowNumber] {
+                    CFArrayAppendValue(ids, UnsafeRawPointer(bitPattern: number))
+                }
+                if let image = CGImage(windowListFromArrayScreenBounds: .null, windowArray: ids,
+                                       imageOption: [.boundsIgnoreFraming, .nominalResolution]) {
+                    save(image, name: "check-\(seq)")
+                }
+            }
         case "snapshot":
             if let window = r.window, let image = CGWindowListCreateImage(.null, .optionIncludingWindow,
                 CGWindowID(window.windowNumber), [.boundsIgnoreFraming, arg == "retina" ? .bestResolution : .nominalResolution]) {
@@ -1319,8 +1335,9 @@ final class Probe {
                             attachment = md.attachment(block)?.images[range.location]
                         } else {
                             let offset = block.range.location + range.location
-                            let value = md.text.textStorage?.attribute(.attachment, at: md.text.mathMap.display(offset), effectiveRange: nil)
                             let item = md.inlineImages[offset]
+                            let value = md.text.mathMap.isHidden(offset) ? item?.attachment :
+                                md.text.textStorage?.attribute(.attachment, at: md.text.mathMap.display(offset), effectiveRange: nil)
                             attachment = (value as? NSTextAttachment) === item?.attachment ? item : nil
                         }
                         let size = attachment?.attachment.bounds.size ?? .zero

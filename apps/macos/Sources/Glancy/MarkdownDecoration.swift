@@ -27,7 +27,7 @@ extension ReadingText {
         for index in first..<blocks.count {
             let block = blocks[index]
             if block.range.location >= end { break }
-            guard block.html?.box != nil || (!block.embedded && (block.kind == .quote || !block.spans.isEmpty)),
+            guard !mathMap.isHidden(block.range.location), block.html?.box != nil || (!block.embedded && (block.kind == .quote || !block.spans.isEmpty)),
                   let location = manager.location(start, offsetBy: mathMap.display(block.range.location)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { continue }

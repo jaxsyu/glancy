@@ -81,31 +81,45 @@ final class InlineMath: NSTextAttachment {
     }
 }
 
-// Model ranges never move. Only successfully typeset inline expressions
-// occupy a single UTF-16 unit. Map *boundaries* so selecting that unit
-// includes both delimiters, even for adjacent and repeated expressions.
+// Both a typeset expression and a collapsed body replace a logical UTF-16
+// interval. All clients use the same ordered boundary map. At a zero-width
+// join the next character belongs to the first visible block after the fold.
 struct MathProjection {
+    private struct Edit {
+        let range: NSRange
+        let offset: Int
+        let width: Int
+    }
     private(set) var items: [InlineMath] = []
+    private var edits: [Edit] = []
+    private(set) var hidden: [NSRange] = []
+    var isEmpty: Bool { edits.isEmpty }
 
-    private func preceding(_ offset: Int, inSource: Bool) -> InlineMath? {
-        var lo = 0, hi = items.count
+    private func preceding(_ offset: Int, inSource: Bool) -> Edit? {
+        var lo = 0, hi = edits.count
         while lo < hi {
             let mid = (lo + hi) / 2
-            let item = items[mid]
-            if (inSource ? item.run.range.location : item.offset) < offset { lo = mid + 1 }
+            let edit = edits[mid]
+            if (inSource ? edit.range.location : edit.offset) <= offset { lo = mid + 1 }
             else { hi = mid }
         }
-        return lo == 0 ? nil : items[lo - 1]
+        return lo == 0 ? nil : edits[lo - 1]
+    }
+
+    func isHidden(_ offset: Int) -> Bool {
+        guard !hidden.isEmpty, let edit = preceding(offset, inSource: true) else { return false }
+        return edit.width == 0 && offset < NSMaxRange(edit.range)
     }
 
     func source(_ offset: Int) -> Int {
-        guard let item = preceding(offset, inSource: false) else { return offset }
-        return NSMaxRange(item.run.range) + offset - item.offset - 1
+        guard let edit = preceding(offset, inSource: false) else { return offset }
+        if offset == edit.offset && edit.width == 1 { return edit.range.location }
+        return NSMaxRange(edit.range) + offset - edit.offset - edit.width
     }
 
     func display(_ offset: Int) -> Int {
-        guard let item = preceding(offset, inSource: true) else { return offset }
-        return item.offset + max(0, 1 + offset - NSMaxRange(item.run.range))
+        guard let edit = preceding(offset, inSource: true) else { return offset }
+        return edit.offset + max(0, edit.width + offset - NSMaxRange(edit.range))
     }
 
     func source(_ range: NSRange) -> NSRange {
@@ -123,10 +137,36 @@ struct MathProjection {
         items.removeAll { removed.contains($0.run.range.location) }
         items.append(contentsOf: additions)
         items.sort { $0.run.range.location < $1.run.range.location }
-        var delta = 0
+        rebuild()
+    }
+
+    mutating func fold(_ ranges: [NSRange]) {
+        hidden = ranges
+        rebuild()
+    }
+
+    private mutating func rebuild() {
+        var delta = 0, index = 0
+        edits.removeAll(keepingCapacity: true)
+        var visible: [InlineMath] = []
         for item in items {
-            item.offset = item.run.range.location - delta
-            delta += item.run.range.length - 1
+            let range = item.run.range
+            while index < hidden.count && hidden[index].location <= range.location {
+                let fold = hidden[index]
+                edits.append(Edit(range: fold, offset: fold.location - delta, width: 0))
+                delta += fold.length
+                index += 1
+            }
+            if index > 0 && range.location < NSMaxRange(hidden[index - 1]) { continue }
+            item.offset = range.location - delta
+            edits.append(Edit(range: range, offset: item.offset, width: 1))
+            visible.append(item)
+            delta += range.length - 1
+        }
+        items = visible
+        for fold in hidden[index...] {
+            edits.append(Edit(range: fold, offset: fold.location - delta, width: 0))
+            delta += fold.length
         }
     }
 }

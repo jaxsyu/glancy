@@ -38,7 +38,7 @@ extension ReadingText {
         guard let frame = formulaFrame(item) else { return }
         mathPopover?.close()
         let panel = NSPopover()
-        let source = MathSource(item.run.request.tex, width: min(400, max(220, visibleRect.width - 48)))
+        let source = SourcePanel(item.run.request.tex, width: min(400, max(220, visibleRect.width - 48)))
         source.onClose = { [weak panel] in panel?.performClose(nil) }
         panel.contentViewController = source
         panel.behavior = .transient
@@ -70,13 +70,13 @@ extension ReadingText {
     }
 }
 
-private final class MathSource: NSViewController {
+final class SourcePanel: NSViewController {
     var onClose: (() -> Void)?
     private let source: String
     private let copyButton = NSButton()
     private let field = NSTextView.scrollableTextView()
 
-    init(_ source: String, width: CGFloat) {
+    init(_ source: String, width: CGFloat, label: String = "公式源码") {
         self.source = source
         super.init(nibName: nil, bundle: nil)
         let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
@@ -90,7 +90,7 @@ private final class MathSource: NSViewController {
             text.isRichText = false
             text.font = font
             text.string = source
-            text.setAccessibilityLabel("公式源码")
+            text.setAccessibilityLabel(label)
             text.drawsBackground = false
         }
         field.drawsBackground = false

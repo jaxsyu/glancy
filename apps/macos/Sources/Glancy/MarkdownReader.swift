@@ -16,6 +16,7 @@ class LinkedText: NSTextView {
     var marks: [NSRange] = []
     var currentMark: NSRange?
     var markView: MarkView?
+    var htmlPopover: NSPopover?
     private(set) var automaticSelection = false
     var hasExplicitSelection: Bool { !automaticSelection && selectedRange().length > 0 }
     var overlaysSelection: Bool { false }
@@ -87,7 +88,30 @@ final class ReadingText: LinkedText {
     weak var focusedFormula: InlineMath? { didSet { setNeedsDisplay(visibleRect) } }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        formulaMenu(at: convert(event.locationInWindow, from: nil)) ?? super.menu(for: event)
+        let point = convert(event.locationInWindow, from: nil)
+        let menu = formulaMenu(at: point) ?? super.menu(for: event)
+        guard let model else { return menu }
+        let caret = characterIndexForInsertion(at: point)
+        for i in [caret, caret - 1] where i >= 0 && i < (textStorage?.length ?? 0) {
+            let offset = mathMap.source(i)
+            guard let index = model.index(at: offset) else { continue }
+            let block = model.blocks[index]
+            if let raw = block.html?.original(at: offset - block.range.location) {
+                return htmlMenu(menu, raw: raw, point: point)
+            }
+        }
+        return menu
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let buttons = reader?.disclosures?.buttons, !buttons.isEmpty {
+            let point = convert(event.locationInWindow, from: nil)
+            if let button = buttons.values.first(where: { $0.summaryFrame.contains(point) }) {
+                button.toggle()
+                return
+            }
+        }
+        super.mouseDown(with: event)
     }
 
     override func resignFirstResponder() -> Bool {
@@ -106,7 +130,7 @@ final class ReadingText: LinkedText {
             lastReflow = nil
             taskElements.removeAll()
             resizeAnchor = nil
-            for block in embedded where !block.spans.isEmpty {
+            for block in embedded where !block.spans.isEmpty && !mathMap.isHidden(block.range.location) {
                 let value = textStorage?.attribute(.attachment, at: mathMap.display(block.range.location), effectiveRange: nil)
                 (value as? BlockAttachment)?.releaseImages()
             }
@@ -115,6 +139,8 @@ final class ReadingText: LinkedText {
                 item.view?.removeFromSuperview()
             }
             mounted.removeAll()
+            htmlPopover?.close()
+            htmlPopover = nil
             mathPopover?.close()
             mathPopover = nil
             focusedFormula = nil
@@ -123,7 +149,8 @@ final class ReadingText: LinkedText {
         }
     }
     var blockControls: [NSView] {
-        mounted.keys.sorted().flatMap { offset -> [NSView] in
+        let arrows = reader?.disclosures?.buttons.sorted { $0.key < $1.key }.map { $0.value as NSView } ?? []
+        return arrows + mounted.keys.sorted().flatMap { offset -> [NSView] in
             guard let item = mounted[offset]?.textAttachment as? BlockAttachment else { return [] }
             if let controls = item.mathControls, !controls.visibleRect.isEmpty { return controls.tabOrder }
             guard let panel = item.diagramView, !panel.visibleRect.isEmpty else { return [] }
@@ -202,7 +229,7 @@ final class ReadingText: LinkedText {
     // Cached scrolling can move the clip without drawing any text. Coalesce
     // bounds changes and use the fragments after TextKit lays out the viewport.
     @objc fileprivate func viewportChanged() {
-        if !embedded.isEmpty { needsLayout = true }
+        if !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
         reader?.imageBatch?.viewportChanged()
     }
@@ -217,6 +244,7 @@ final class ReadingText: LinkedText {
     // file icon there. Host provider views for the current viewport explicitly.
     func syncAttachments() {
         reader?.math?.schedule()
+        syncDisclosures()
         guard !embedded.isEmpty, let layout = textLayoutManager,
               let manager = layout.textContentManager, let storage = textStorage else { return }
         var visible = Set<Int>()
@@ -230,7 +258,7 @@ final class ReadingText: LinkedText {
         var first = 0, end = Int.max
         // During a full-screen transition TextKit may publish an empty range
         // while the visible fragments are still laid out. Use their frames then.
-        if reader?.math != nil, let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty {
+        if reader?.math != nil || reader?.disclosures != nil, let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty {
             let lower = mathMap.source(manager.offset(from: start, to: viewport.location))
             end = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
             var high = embedded.count
@@ -242,6 +270,7 @@ final class ReadingText: LinkedText {
         for block in embedded[first...] {
             if block.range.location >= end { break }
             let offset = block.range.location
+            if mathMap.isHidden(offset) { continue }
             let display = mathMap.display(offset)
             guard let location = manager.location(start, offsetBy: display),
                   let fragment = layout.textLayoutFragment(for: location),
@@ -310,7 +339,17 @@ final class ReadingText: LinkedText {
     func writePlainText(to pasteboard: NSPasteboard) {
         guard let model, selectedRange().length > 0 else { return }
         pasteboard.clearContents()
-        pasteboard.setString(model.plainText(in: mathMap.source(selectedRange())), forType: .string)
+        let range = mathMap.source(selectedRange())
+        var start = range.location
+        var copy = ""
+        for fold in mathMap.hidden where fold.location >= start && fold.location < NSMaxRange(range) {
+            copy += model.plainText(in: NSRange(location: start, length: fold.location - start))
+            start = NSMaxRange(fold)
+        }
+        if start < NSMaxRange(range) {
+            copy += model.plainText(in: NSRange(location: start, length: NSMaxRange(range) - start))
+        }
+        pasteboard.setString(copy, forType: .string)
     }
 }
 
@@ -447,6 +486,7 @@ final class MarkdownReader {
         adjustment = anchor.map { ($0, text.visibleRect.origin, ProcessInfo.processInfo.systemUptime) }
     }
 
+    private(set) var disclosures: DisclosureState?
     private var cachedOutline: MarkdownOutline?
     var outline: MarkdownOutline? {
         if cachedOutline == nil { cachedOutline = text.model.map(MarkdownOutline.init) }
@@ -505,7 +545,8 @@ final class MarkdownReader {
     private weak var temporarySource: BlockAttachment?
 
     func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false) {
-        guard let storage = text.textStorage, text.mathMap.display(item.block.range.location) < storage.length,
+        guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
+              text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
         let follow = !manualSwitch && matchIsVisible
         let y = text.visibleRect.minY
@@ -620,13 +661,22 @@ final class MarkdownReader {
                 item.math?.source = true
             }
         }
+        let state = DisclosureState(model, content: content.text, restoring: relocating ? nil : disclosures, from: text.model)
+        disclosures?.detach()
+        disclosures = nil
         text.model = model
+        disclosures = state
         math = MarkdownMath(reader: self, runs: content.math)
         inlineImages = content.inlineImages
-        storage.setAttributedString(content.text)
+        if let state {
+            text.mathMap.fold(state.hidden)
+            storage.setAttributedString(state.visiblePart(NSRange(location: 0, length: content.text.length), in: text.mathMap))
+        } else {
+            storage.setAttributedString(content.text)
+        }
         // A pending open or refresh may have been prepared before the latest change.
         if content.settings != settings { text.style.restyle(model, in: storage, map: text.mathMap) }
-        text.setSelectedRange(selection ?? NSRange(location: 0, length: 0))
+        text.setSelectedRange(selection.map(text.mathMap.display) ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         restoration = anchor.map(restoreAnchor)
         math?.schedule()
@@ -676,13 +726,16 @@ final class MarkdownReader {
             // the entire intervening range. Edit just the affected characters.
             for (offset, group) in Dictionary(grouping: targets, by: \.offset) {
                 let range = NSRange(location: text.mathMap.display(offset), length: 1)
+                let hidden = text.mathMap.isHidden(offset)
                 if let old = inlineImages[offset] {
                     let item = Illustration(result, alt: old.alt, options: old.options, access: access)
                     inlineImages[offset] = item
+                    if hidden { continue }
                     storage.addAttributes([.attachment: item.attachment, .toolTip: item.label], range: range)
-                } else if let table = storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? BlockAttachment {
+                } else if let table = hidden ? disclosures?.attachment(at: offset)
+                            : storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? BlockAttachment {
                     table.replaceImages(at: group.compactMap(\.cell), with: result, access: access)
-                    storage.edited(.editedAttributes, range: range, changeInLength: 0)
+                    if !hidden { storage.edited(.editedAttributes, range: range, changeInLength: 0) }
                 }
             }
             // A fast read can finish in the same turn as a refresh. Resolve
@@ -704,6 +757,13 @@ final class MarkdownReader {
 
     func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil,
                   verifyAfterReplacement: Bool = false) {
+        if text.mathMap.isHidden(block.range.location), let model = text.model,
+           let group = disclosures?.groups.first(where: {
+               NSLocationInRange(block.range.location, $0.range) && disclosures?.expanded($0.summary) == false
+           }) {
+            position(model.blocks[group.summary], viewportOffset: viewportOffset)
+            return
+        }
         let offset = min(localOffset, block.range.length - 1)
         let range = NSRange(location: text.mathMap.display(block.range.location + offset), length: 1)
         text.scrollRangeToVisible(range)
@@ -727,7 +787,9 @@ final class MarkdownReader {
     }
 
     func attachment(_ block: Block) -> BlockAttachment? {
-        text.textStorage?.attribute(.attachment, at: text.mathMap.display(block.range.location), effectiveRange: nil) as? BlockAttachment
+        guard block.embedded else { return nil }
+        if text.mathMap.isHidden(block.range.location) { return disclosures?.attachment(at: block.range.location) }
+        return text.textStorage?.attribute(.attachment, at: text.mathMap.display(block.range.location), effectiveRange: nil) as? BlockAttachment
     }
 
     func unload() {
@@ -745,6 +807,8 @@ final class MarkdownReader {
         cachedOutline = nil
         adjustment = nil
         math = nil
+        disclosures?.detach()
+        disclosures = nil
         text.model = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
@@ -763,7 +827,7 @@ final class MarkdownReader {
         guard hits.indices.contains(current), let model = text.model else { return nil }
         let hit = hits[current]
         let block = model.blocks[hit.block]
-        guard !block.embedded else { return nil }
+        guard !block.embedded, !text.mathMap.isHidden(block.range.location) else { return nil }
         return text.mathMap.display(NSRange(location: block.range.location + hit.local.location, length: hit.local.length))
     }
 
@@ -848,7 +912,9 @@ final class MarkdownReader {
     private func updateHighlights(previous: Int? = nil) {
         guard let blocks = text.model?.blocks else { return }
         let active = hits.indices.contains(current) ? hits[current] : nil
-        let body = text.mathMap.items.isEmpty ? highlights.body : highlights.body.map(text.mathMap.display)
+        let body = text.mathMap.isEmpty ? highlights.body : highlights.body.compactMap { mark -> NSRange? in
+            text.mathMap.isHidden(mark.location) ? nil : text.mathMap.display(mark)
+        }
         text.setHighlights(body, current: selectedHitRange)
         func update(_ index: Int) {
             guard let marks = highlights.embedded[index] else { return }
@@ -860,6 +926,67 @@ final class MarkdownReader {
         } else {
             highlights.embedded.keys.forEach(update)
         }
+    }
+
+    func toggleDisclosure(_ index: Int) {
+        guard let state = disclosures, let group = state.groups.first(where: { $0.summary == index }) else { return }
+        changeDisclosure(group, open: !state.expanded(index), searching: false)
+    }
+
+    private func changeDisclosure(_ group: HTMLDisclosure, open: Bool, searching: Bool) {
+        guard let state = disclosures, let model = text.model, let storage = text.textStorage else { return }
+        let old = text.mathMap
+        let summary = model.blocks[group.summary]
+        let selection = old.source(text.selectedRange())
+        let automatic = text.automaticSelection
+        let y = text.visibleRect.minY
+        let anchor = searching && !open ? captureAnchor() : nil
+        let buttonY = state.buttons[group.summary].map { $0.frame.minY - y }
+        state.set(group.summary, open: open, searching: searching)
+        state.buttons[group.summary]?.update(open)
+        if old.isHidden(summary.range.location) || group.range.length == 0 { return }
+        adjustment = nil
+        let range = old.display(group.range)
+        var map = old
+        map.fold(state.hidden)
+        storage.beginEditing()
+        text.mathMap = map
+        if open {
+            storage.replaceCharacters(in: range, with: state.visiblePart(group.range, in: map))
+            let indices = (group.summary + 1)..<group.end
+            text.style.restyle(model, in: storage, map: map, indices: indices)
+            for index in indices {
+                let block = model.blocks[index]
+                guard !block.embedded, !map.isHidden(block.range.location) else { continue }
+                for (span, style) in block.spans {
+                    let key = block.range.location + span.location
+                    guard case .image = style, let item = inlineImages[key] else { continue }
+                    storage.addAttributes([.attachment: item.attachment, .toolTip: item.label],
+                                          range: NSRange(location: map.display(key), length: 1))
+                }
+            }
+        } else {
+            if let item = highlighted, map.isHidden(item.block.range.location) {
+                item.setMatch(nil)
+                highlighted = nil
+            }
+            storage.deleteCharacters(in: range)
+        }
+        storage.endEditing()
+        let restored = map.display(selection)
+        if automatic && restored.length > 0 { text.selectHit(restored) } else { text.setSelectedRange(restored) }
+        updateHighlights()
+        view.layoutSubtreeIfNeeded()
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        text.syncAttachments()
+        if let anchor, anchor.index >= group.end {
+            position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
+        } else if let buttonY, let button = state.buttons[group.summary] {
+            scroll(y: button.frame.minY - buttonY)
+        } else if text.visibleRect.minY != y { scroll(y: y) }
+        text.syncAttachments()
+        text.setNeedsDisplay(text.visibleRect)
+        imageBatch?.viewportChanged()
     }
 
     private func hideTemporarySource() {
@@ -896,6 +1023,11 @@ final class MarkdownReader {
 
     func find(_ query: String) {
         cancelSearch()
+        if let state = disclosures, !state.temporary.isEmpty {
+            for group in state.groups.reversed() where state.temporary.contains(group.summary) {
+                changeDisclosure(group, open: false, searching: true)
+            }
+        }
         self.query = query
         // Keep the starting intent even if a save restarts this unfinished query.
         request(.first(origin: text.visibleRect.origin, selection: text.mathMap.source(text.selectedRange())))
@@ -972,6 +1104,12 @@ final class MarkdownReader {
         guard let model = text.model else { return }
         let hit = hits[current]
         let block = model.blocks[hit.block]
+        if text.mathMap.isHidden(block.range.location) {
+            guard scroll, let state = disclosures else { return }
+            for group in state.groups where NSLocationInRange(block.range.location, group.range) && !state.expanded(group.summary) {
+                changeDisclosure(group, open: true, searching: true)
+            }
+        }
         let item = attachment(block)
         if temporarySource !== item {
             hideTemporarySource()
@@ -991,7 +1129,7 @@ final class MarkdownReader {
             attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }
             if !text.hasExplicitSelection {
-                text.setSelectedRange(NSRange(location: block.range.location, length: 0))
+                text.setSelectedRange(NSRange(location: text.mathMap.display(block.range.location), length: 0))
             }
             revealMatch()
         } else if let range = selectedHitRange {

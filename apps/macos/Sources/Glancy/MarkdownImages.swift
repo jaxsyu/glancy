@@ -150,7 +150,7 @@ final class MarkdownImages {
         let lower = text.mathMap.source(manager.offset(from: start, to: viewport.location))
         let upper = text.mathMap.source(manager.offset(from: start, to: viewport.endLocation))
         func intersects(_ target: MarkdownStyle.Target, _ region: CGRect) -> Bool {
-            guard target.offset >= lower, target.offset < upper,
+            guard target.offset >= lower, target.offset < upper, !text.mathMap.isHidden(target.offset),
                   let location = manager.location(start, offsetBy: text.mathMap.display(target.offset)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { return false }

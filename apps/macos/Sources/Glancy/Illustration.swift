@@ -206,15 +206,19 @@ extension LinkedText {
         let caret = characterIndexForInsertion(at: point)
         for index in [caret, caret - 1] where index >= 0 && index < storage.length {
             guard let item = storage.attribute(.attachment, at: index, effectiveRange: nil) as? PictureAttachment,
-                  let card = item.card, card.choose,
+                  item.card?.choose == true || storage.attribute(.link, at: index, effectiveRange: nil) != nil,
                   let location = manager.location(manager.documentRange.location, offsetBy: index),
                   let fragment = layout.textLayoutFragment(for: location) else { continue }
             let origin = fragment.layoutFragmentFrame.origin
             let frame = fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
-            if card.buttonFrame(in: frame).contains(point) {
+            if let card = item.card, card.choose, card.buttonFrame(in: frame).contains(point) {
                 if case .retry(let name) = card.access { reader.session.images?.retry(name) }
                 else { reader.chooseImage() }
+                return true
+            }
+            if frame.contains(point), let link = storage.attribute(.link, at: index, effectiveRange: nil) {
+                clicked(onLink: link, at: index)
                 return true
             }
         }

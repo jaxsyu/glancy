@@ -775,6 +775,10 @@ extension ReaderWindow {
         if let locationPanel { return locationPanel.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
+        if let button = focus as? DisclosureButton, [36, 49, 76].contains(event.keyCode) {
+            button.toggle()
+            return true
+        }
         if focus === body, markdown?.text.handleFormulaKey(event.keyCode, shift: shift) == true { return true }
         if let panel = surface?.visibleSidebar {
             if event.keyCode == 53, panel.floating || focus === panel.outline || focus === panel.locate || focus === surface?.divider {

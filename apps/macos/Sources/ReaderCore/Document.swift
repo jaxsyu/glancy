@@ -46,9 +46,9 @@ public struct Block {
     public struct Formula {
         public let range: NSRange
         let delimiter: Int
-        public func source(in text: String) -> String {
-            (text as NSString).substring(with: NSRange(location: range.location + delimiter,
-                                                       length: range.length - 2 * delimiter))
+        public func source(in text: NSString) -> String {
+            text.substring(with: NSRange(location: range.location + delimiter,
+                                          length: range.length - 2 * delimiter))
         }
     }
 
@@ -143,7 +143,8 @@ private struct Builder {
         if case let .code(language) = detail { fence = language?.lowercased() == "math" }
         else { fence = false }
         let length = content.text.utf16.count
-        let math = fence || (display && length > 4)
+        let hasBody = display && length > 4 && content.text.dropFirst(2).dropLast(2).contains { !$0.isWhitespace }
+        let math = fence || hasBody
             ? Block.Formula(range: NSRange(location: 0, length: length), delimiter: fence ? 0 : 2) : nil
         let count = kind == .table || kind == .code || math != nil ? 1 : length
         guard count > 0 else { return }

@@ -101,19 +101,23 @@ final class LiteralSource {
         for (i, child) in document.children.enumerated() {
             guard child is Paragraph, let range = child.range else { continue }
             let start = range.lowerBound, end = range.upperBound
-            if open == nil, let a = index(start) {
+            if let a = index(start), a < lines[start.line - 1].endIndex,
+               bytes[a] == UInt8(ascii: "$") || bytes[a] == UInt8(ascii: "\\") {
                 let rest = bytes[a..<lines[start.line - 1].endIndex]
-                guard rest.first == UInt8(ascii: "$") || rest.first == UInt8(ascii: "\\") else { continue }
                 let marker = String(decoding: rest, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                 if let close = marker.hasPrefix("$$") ? "$$" : (marker.hasPrefix(#"\["#) ? #"\]"# : nil),
                    let text = raw(start, end), text.hasSuffix(close), text.utf8.count > 4,
                    !text.hasPrefix("$$$"), !text.hasSuffix("$$$"),
                    !text.dropFirst(2).dropLast(2).contains(close) {
+                    // A complete independent paragraph takes precedence over
+                    // an earlier unmatched delimiter. Never swallow its prefix.
+                    open = nil
                     result[i] = Run(end: i + 1, text: text)
                     continue
                 }
-                guard marker == "$$" || marker == #"\["# else { continue }
-                open = (i, start, marker == "$$" ? "$$" : #"\]"#)
+                if open == nil, marker == "$$" || marker == #"\["# {
+                    open = (i, start, marker == "$$" ? "$$" : #"\]"#)
+                }
             }
             if let first = open, end.line > first.position.line, let b = index(end) {
                 let line = lines[end.line - 1]
@@ -225,6 +229,7 @@ final class LiteralSource {
             guard let text = raw(span.start.position, span.end), var from = index(span.start.position),
                   let end = index(span.end) else { continue }
             var run = Run(end: span.last + 1, text: text)
+            let literal = text as NSString
             var offset = 0
             while cursor < formulas.count, formulas[cursor].end <= end {
                 let formula = formulas[cursor]
@@ -233,7 +238,10 @@ final class LiteralSource {
                 let prefix = String(decoding: bytes[from..<formula.start], as: UTF8.self)
                 offset += prefix.replacingOccurrences(of: "\r\n", with: "\n").utf16.count
                 let length = String(decoding: bytes[formula.start..<formula.end], as: UTF8.self).utf16.count
-                if length > 2 * formula.delimiter {
+                if length > 2 * formula.delimiter,
+                   literal.length >= offset + length,
+                   !literal.substring(with: NSRange(location: offset + formula.delimiter,
+                       length: length - 2 * formula.delimiter)).allSatisfy({ $0.isWhitespace }) {
                     run.formulas.append(.init(range: NSRange(location: offset, length: length),
                                               delimiter: formula.delimiter))
                 }

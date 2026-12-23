@@ -456,9 +456,9 @@ func checkMath() {
     for newline in ["\n", "\r\n"] {
         let doc = ReadingDocument(markdown: "\u{feff}" + body.replacingOccurrences(of: "\n", with: newline))
         let b = doc.blocks
-        let inline = b.flatMap { block in block.inlineMath.map { $0.source(in: block.text) } }
+        let inline = b.flatMap { block in block.inlineMath.map { $0.source(in: block.text as NSString) } }
         check(inline == [#"a_1 *b* \{x\}"#, "x_1 + x_2", "x", "x", "q", "r"], "only inline text starts math")
-        let displays = b.compactMap { $0.displayMath?.source(in: $0.text) }
+        let displays = b.compactMap { $0.displayMath?.source(in: $0.text as NSString) }
         check(displays == ["  x^2  ", "\n  a &= b \\\\\n  c &= d\n", "  x^2\n", "y_2\n"], "display delimiters and fences")
         check(b[0].inlineMath.first?.range.location == 4 && b[0].text.hasSuffix("后 末")
               && b[0].spans.contains(where: { range, style in
@@ -471,6 +471,30 @@ func checkMath() {
               "stable kind and special contexts")
         check(doc.plainText(in: NSUnionRange(b[3].range, b[6].range)) ==
               "$$  x^2  $$\n\\[\n  a &= b \\\\\n  c &= d\n\\]\n  x^2\ny_2\n", "cross formula plain text")
+    }
+    for literal in ["$$ $$", "$$$z$$$", #"\(  \)"#, "$ $", #"\[  \]"#, #"\$x\$"#] {
+        let block = ReadingDocument(markdown: literal).blocks[0]
+        check(block.inlineMath.isEmpty && block.displayMath == nil, "no empty or escaped formula " + literal)
+    }
+    let unmatched = ReadingDocument(markdown: "$$\n未闭合\n\n普通段落\n\n$$\nx^2\n$$")
+    check(unmatched.blocks.count == 3 && unmatched.blocks[0].displayMath == nil &&
+          unmatched.blocks[1].text == "普通段落" && unmatched.blocks[2].displayMath != nil,
+          "unclosed display cannot consume a later standalone formula")
+    let malformed = ReadingDocument(markdown: "$$x$$y$$\n\n$$a$$\n\n$$b$$")
+    check(malformed.blocks.count == 3 && malformed.blocks[0].displayMath == nil &&
+          malformed.blocks.dropFirst().allSatisfy { $0.displayMath != nil }, "do not merge standalone displays")
+    // Generated with a05c473's Anchor.position and a synthetic, reversible
+    // digest to check the old paragraph identity and in-source local offsets.
+    let digest: ReadingDocument.Digest = { kind, text in Data(((kind == .paragraph ? "p" : "") + text).utf8) }
+    let old = [
+        #"{"viewportOffset":-4,"next":"JCQKXGZyYWN7MX17Mn0KJCQ=","path":[],"localOffset":7,"index":0,"block":"cOWJjfCfmYIgJHheMiQg57uT5bC+","fraction":0.3}"#,
+        #"{"path":[],"viewportOffset":-4,"localOffset":7,"index":1,"next":"5ZCO5paH","fraction":0.3,"block":"cCQkClxmcmFjezF9ezJ9CiQk","previous":"5YmN8J+ZgiAkeF4yJCDnu5PlsL4="}"#,
+        #"{"viewportOffset":-4,"path":[],"localOffset":1,"index":2,"fraction":0.3,"block":"cOWQjuaWhw==","previous":"JCQKXGZyYWN7MX17Mn0KJCQ="}"#
+    ]
+    let doc = ReadingDocument(markdown: "新增\n\n前🙂 $x^2$ 结尾\n\n$$\n\\frac{1}{2}\n$$\n\n后文")
+    for (i, encoded) in old.enumerated() {
+        let marker = try! JSONDecoder().decode(ReadingDocument.Position.self, from: Data(encoded.utf8))
+        check(doc.restore(marker, digest: digest) == .block(i + 1), "D11.7 math position \(i)")
     }
 }
 checkMath()

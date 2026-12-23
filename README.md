@@ -1,6 +1,6 @@
 # Glancy
 
-[![CI](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml)
+[GitHub Actions](https://github.com/jaxsyu/glancy/actions/workflows/ci.yml)
 
 免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证、查找连续性和独立阅读会话改造，v1.0 开发中，尚未发布。
 
@@ -152,7 +152,9 @@ D11.3、D11.4 的[普通版实机验收](docs/design/05-acceptance.md)由 Yu 完
 
 ## 持续集成
 
-[GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR、main 推送和手动运行时，在 macOS 15 Apple Silicon 上执行构建和测试。同一 PR 的新提交会取消旧运行。汇总检查 **Glancy CI** 在 Ubuntu 上读取 macOS 任务结果，仅当该任务成功时通过。
+单人开发期间由本地 Codex 按改动范围定向验证。暂停 main 推送自动 CI，推送后核对远端提交一致即可。重大架构、依赖及构建变更按需手动运行。公开测试版及正式稳定版发布前必须确认待发布提交的必要 CI 检查通过。阶段 E 重新评估自动触发策略。
+
+[GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR 自动触发或手动运行时，在 macOS 15 Apple Silicon 上执行构建和测试。同一 PR 的新提交会取消旧运行。汇总检查 **Glancy CI** 在 Ubuntu 上读取 macOS 任务结果，仅当该任务成功时通过。
 
 - 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
 - 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。

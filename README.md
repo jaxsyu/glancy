@@ -8,7 +8,7 @@
 
 ## 构建和阅读
 
-安装 Apple Command Line Tools。已验证 Apple Silicon、Swift 5.8.1 和 macOS 13.3 SDK。首次构建用 Git 从 GitHub 获取固定版本的 Swift Markdown 和 swift-cmark，之后可复用缓存。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
+安装 Apple Command Line Tools。已验证 Apple Silicon、Swift 5.8.1 和 macOS 13.3 SDK。首次构建用 Git 从 GitHub 获取固定版本的 Swift Markdown、swift-cmark 和 [SwiftMath 1.8.1](apps/macos/ThirdParty/SwiftMath/README.md)，之后可复用缓存。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
 
 ```sh
 cd apps/macos
@@ -19,7 +19,7 @@ cd apps/macos
 open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pdf"
 ```
 
-脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。构建时校验仓库内的 [Prism 1.30.0 与 MIT 许可](apps/macos/ThirdParty/Prism/README.md)和 [Mermaid 13.0.0 与第三方声明](apps/macos/ThirdParty/Mermaid/README.md)。固定脚本分别编入 GlancySyntax 和 GlancyDiagram，使用系统 JavaScriptCore，日常构建及运行均无需 Node.js。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
+脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。构建时校验仓库内的 [Prism 1.30.0 与 MIT 许可](apps/macos/ThirdParty/Prism/README.md)和 [Mermaid 13.0.0 与第三方声明](apps/macos/ThirdParty/Mermaid/README.md)。固定脚本分别编入 GlancySyntax 和 GlancyDiagram，使用系统 JavaScriptCore，日常构建及运行均无需 Node.js。公式排版由 GlancyMath 提供，脚本核对提交及 SHA-256，仅随包提供 Latin Modern Math、对应排版数据和声明。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
 - 通过「Glancy → 设置…」或 ⌘, 打开设置，空窗口也可使用。Tab、⇧Tab 按顺序移动焦点，页签上用左右键切换分区。Esc 逐层退出，关闭后回到原窗口。「关于」显示构建版本和随附的开源声明，项目与反馈链接经确认后交给浏览器。手动检查更新暂不可用。
 - 在「设置 → 通用」、Aa 或「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
@@ -36,6 +36,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
 - 表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 不执行脚本。保存后自动刷新，读取失败保留上一版。
 - 给 Markdown 围栏标注语言即可离线高亮。[支持的 30 组语言](docs/prd/v1.0.md#42-markdown-阅读)及常用别名忽略大小写，例如 `ts`、`py`、`sh`、`objc`、`C++`、`C#`。只给阅读区域附近的代码着色。无标记、未知语言、`text`、超过 16 KiB 或单行超过 512 个 UTF-8 字节的代码保留等宽源码。分词过慢或过于复杂时也可完整阅读、查找和复制。行内代码保持原样。
+- [常用数学公式](docs/design/samples/数学公式综合测试.md)自动离线排版。行内用 `$…$` 或 `\(…\)`。独立段落用 `$$…$$`、`\[…\]` 或反引号、波浪线的 `math` 围栏。右键行内公式查看或复制源码，正文聚焦后可按 Tab 选择公式、回车查看。块级公式在悬停或聚焦时显示「源码」「复制」，长式可在块内横滚。查找原文会临时展开源码。普通复制保留数学定界符，专用复制只取内部 TeX，围栏沿用代码复制方式。表格、标题及无法排版的内容保留源码。具体语法和限制见 [M02](docs/prd/v1.0.md#42-markdown-阅读)。
 - 标为 `mermaid` 的围栏（忽略大小写）自动离线显示流程图（`flowchart`、`graph`）和时序图（`sequenceDiagram`）。左上角切换图表和源码，右上角可缩放、复制完整源码和在独立窗口中打开。点击百分比恢复 100% 并居中，拖动或用触控板平移。图窗支持 ⌘+、⌘−、⌘0、⌘W 和全屏。查找图中原文时临时切换到源码。其他类型、外部资源、无效或过于复杂的图表会显示原因并保留源码，点「图表」可重试。
 - 点 Markdown 窗口左上角的目录或文内标题链接可跳到对应章节。相同锚点按顺序追加 `-1`、`-2`。点击同目录或子目录内的 Markdown、PDF 相对链接会打开独立窗口，已打开的文档会回到原窗口。目录外文件请用 ⌘O 主动选择。
 - 点击网页链接会显示实际网址，确认后交给默认浏览器。首次点外部打开图标或箭头可从菜单选择应用，成功交接原件后，同格式窗口的主按钮会显示该应用图标，点按即可直接打开。箭头和「文件 → 用其他应用打开…」可随时另选，应用失效也会重新列出选项。Markdown 与 PDF 分别记忆，在「设置 → 通用」可更改或选回「未指定」。设置操作不打开文件，不会修改系统关联。
@@ -50,7 +51,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。先准备上述样本。`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`syntax`、`mermaid`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。先准备上述样本。`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`syntax`、`mermaid`、`math`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -80,6 +81,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py attachments
 /usr/bin/python3 -B Scripts/followup.py syntax
 /usr/bin/python3 -B Scripts/followup.py mermaid
+/usr/bin/python3 -B Scripts/followup.py math
 /usr/bin/python3 -B Scripts/bench.py md-startup --rounds 30
 /usr/bin/python3 -B Scripts/followup.py preferences
 /usr/bin/python3 -B Scripts/followup.py panel
@@ -131,7 +133,9 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 
 `mermaid` 组生成 `out/tests/mermaid/Mermaid 综合测试.md`，可直接打开。包含流程图、时序图、超宽和超高图、回路、子图、混排及失败回退。截图和原始计时保存在同目录。另用排版和架构文档副本核对跨块复制、图表刷新、失效、进程重启及关窗。首屏可读和首图绘制分别计时。捏合、平移和增强对比度由探针模拟，仍需实机检查。
 
-`md-startup` 组仅测标准无图表 Markdown 冷开和热开。与 `mermaid`、`keyboard` 和 `session` 一样使用 BenchOpen、临时位置库及测试密钥。统计从发送打开请求开始，至首屏清晰可滚动。原始记录见 `out/tests/md-startup/raw.jsonl`。
+`math` 组将[综合样本](docs/design/samples/数学公式综合测试.md)复制到 `out/tests/math/`，截图和逐次记录在同目录。普通版验收可直接打开 `数学公式综合测试.md`。用临时副本验证外部保存。窗口组检查正式四式、中文和矩阵、键盘和指针操作、源码、查找、复制、窄窗、调字号、重挂载和失效回调。隔离辅助程序另测异常输入、输出边界和分数线像素。首屏清晰、首次绘制与命令回执各自计时，滚动、调窗和调字号耗时不代表显示器帧率。
+
+`md-startup` 组仅测标准无图表、无公式 Markdown 冷开和热开。与 `mermaid`、`keyboard` 和 `session` 一样使用 BenchOpen、临时位置库及测试密钥。统计从发送打开请求开始，至首屏清晰可滚动。原始记录见 `out/tests/md-startup/raw.jsonl`。
 
 `find` 组使用《方案.md》副本，在 580 pt 窗口查找「维护成本」，检查第二处在插入、改写、删除后的位置、计数、焦点和复制。复开后将引用首行滚出视口，复核换版前后的清单位置。另测临时目录逐层退出、表格末列、行内代码、查询取消，以及浅底、深底和彩色纸面的三页自制 PDF。⌘C 通过菜单和查找框编辑器写入独立测试剪贴板，Esc 后检查方向键阅读和 ⌘W 关窗。配合 `continuity`、`slow-images`、`pdf` 和 `session` 检查重排、图片回填、权限和失效回调。
 
@@ -188,7 +192,8 @@ D11.3、D11.4 的[普通版实机验收](docs/design/05-acceptance.md)由 Yu 完
 
 | 位置 | 内容 |
 | --- | --- |
-| `apps/macos/Sources/` | ReaderCore 模型、查找、复制、位置恢复和监听，Glancy 原生窗口及阅读视图，Syntax 离线分词与 Diagram 离线图表辅助程序 |
+| `apps/macos/Sources/` | ReaderCore 模型、查找、复制、位置恢复和监听，Glancy 原生窗口及阅读视图，Syntax 离线分词、Diagram 离线图表及 Math 公式辅助程序 |
+| `apps/macos/ThirdParty/SwiftMath/` | 固定提交、编译输入校验、字体来源及许可说明 |
 | `apps/macos/ThirdParty/Mermaid/` | 固定版本的流程图和时序图模块、打包脚本、锁文件、校验与许可声明 |
 | `apps/macos/ThirdParty/Prism/` | 固定版本的分词组件、来源、校验信息和 MIT 许可 |
 | `apps/macos/Scripts/` | 构建、样本生成、测试、统计和清理脚本 |

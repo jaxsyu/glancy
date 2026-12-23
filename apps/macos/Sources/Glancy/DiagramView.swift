@@ -1,0 +1,271 @@
+import AppKit
+
+final class DiagramZoom {
+    var percent: CGFloat?
+    var pan = NSPoint.zero
+}
+
+// The frame always stays inside the viewport. Scaling only changes the vector
+// drawing transform, never the size of a scroll document or a backing bitmap.
+final class DiagramCanvas: NSView {
+    let zoom: DiagramZoom
+    let standalone: Bool
+    var drawing: DiagramSVG? { didSet { needsDisplay = true; needsLayout = true } }
+    var changed: (() -> Void)?
+    var failed: (() -> Void)?
+    private var drag: NSPoint?
+    override var isFlipped: Bool { true }
+    #if GLANCY_BENCH
+    var strong = false { didSet { needsDisplay = true } }
+    private(set) var painted: UInt64 = 0
+    #endif
+
+    init(_ zoom: DiagramZoom, standalone: Bool) {
+        self.zoom = zoom
+        self.standalone = standalone
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Mermaid 图表")
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+    @objc private func refresh() { needsDisplay = true; changed?() }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+
+    var percent: CGFloat {
+        if let value = zoom.percent { return value }
+        guard let size = drawing?.size else { return 100 }
+        let fit = min(bounds.width / size.width, standalone ? bounds.height / size.height : 1)
+        return max(25, min(100, floor(fit * 100)))
+    }
+
+    private var overflow: NSPoint {
+        guard let size = drawing?.size else { return .zero }
+        return NSPoint(x: max(0, (size.width * percent / 100 - bounds.width) / 2),
+                       y: max(0, (size.height * percent / 100 - bounds.height) / 2))
+    }
+
+    @discardableResult
+    func move(dx: CGFloat, dy: CGFloat) -> Bool {
+        let limit = overflow
+        let old = zoom.pan
+        zoom.pan.x = min(limit.x, max(-limit.x, old.x + dx))
+        zoom.pan.y = min(limit.y, max(-limit.y, old.y + dy))
+        if old != zoom.pan { needsDisplay = true; return true }
+        return false
+    }
+
+    func step(_ direction: Int) {
+        let steps: [CGFloat] = [25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 400]
+        if direction == 0 { zoom.pan = .zero; scale(100) }
+        else if direction > 0 { scale(steps.first { $0 > percent } ?? 400) }
+        else { scale(steps.last { $0 < percent } ?? 25) }
+    }
+
+    func scale(_ value: CGFloat, around focus: NSPoint? = nil) {
+        let target = min(400, max(25, value))
+        let factor = target / percent
+        let x = (focus?.x ?? bounds.midX) - bounds.midX
+        let y = (focus?.y ?? bounds.midY) - bounds.midY
+        zoom.percent = target
+        move(dx: (zoom.pan.x - x) * (factor - 1), dy: (zoom.pan.y - y) * (factor - 1))
+        needsDisplay = true
+        changed?()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func layout() {
+        super.layout()
+        move(dx: 0, dy: 0)
+        changed?()
+    }
+
+    override func resetCursorRects() {
+        if overflow != .zero { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard overflow != .zero else { return }
+        drag = convert(event.locationInWindow, from: nil)
+        NSCursor.closedHand.set()
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let previous = drag else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        move(dx: point.x - previous.x, dy: point.y - previous.y)
+        drag = point
+    }
+    override func mouseUp(with event: NSEvent) {
+        if drag != nil { drag = nil; window?.invalidateCursorRects(for: self) }
+    }
+    override func magnify(with event: NSEvent) {
+        guard event.magnification.isFinite else { return }
+        scale(percent * (1 + event.magnification), around: convert(event.locationInWindow, from: nil))
+    }
+    override func scrollWheel(with event: NSEvent) {
+        let horizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+        let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+        if standalone || horizontal || percent > 100 {
+            let dx = event.scrollingDeltaX * factor
+            let dy = event.scrollingDeltaY * factor
+            if move(dx: horizontal || standalone ? dx : 0, dy: !horizontal || standalone ? dy : 0) { return }
+        }
+        if !standalone { super.scrollWheel(with: event) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let drawing else { return }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        var contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        #if GLANCY_BENCH
+        contrast = contrast || strong
+        #endif
+        guard let image = drawing.image(dark: dark, contrast: contrast) else {
+            DispatchQueue.main.async { [weak self, weak drawing] in
+                if let self, self.drawing === drawing { self.failed?() }
+            }
+            return
+        }
+        let width = drawing.size.width * percent / 100, height = drawing.size.height * percent / 100
+        let frame = NSRect(x: bounds.midX + zoom.pan.x - width / 2, y: bounds.midY + zoom.pan.y - height / 2,
+                           width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        bounds.intersection(dirtyRect).clip()
+        image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
+        #if GLANCY_BENCH
+        if painted == 0 { painted = DispatchTime.now().uptimeNanoseconds }
+        #endif
+    }
+}
+
+private final class DiagramPill: ReaderMaterial {
+    override var radius: CGFloat { 15 }
+    override var background: NSColor { MarkdownStyle.surface }
+}
+
+final class DiagramView: NSView {
+    let canvas: DiagramCanvas
+    let mode = NSSegmentedControl(labels: ["图表", "源码"], trackingMode: .selectOne, target: nil, action: nil)
+    private let zoomBar = DiagramPill()
+    private let actions = DiagramPill()
+    let minus = ToolbarButton(), plus = ToolbarButton(), percent = ToolbarButton()
+    let copyButton = ToolbarButton(), expand = ToolbarButton()
+    let hint = NSTextField(labelWithString: "")
+    private var feedback: DispatchWorkItem?
+    var onCopy: ((NSPasteboard) -> Bool)?
+    var onMode: ((Bool) -> Void)?
+    var onOpen: (() -> Void)?
+    var tabOrder: [NSView] { [mode, minus, percent, plus, copyButton, expand] }
+
+    override var isFlipped: Bool { true }
+    init(_ zoom: DiagramZoom, standalone: Bool = false) {
+        canvas = DiagramCanvas(zoom, standalone: standalone)
+        super.init(frame: .zero)
+        addSubview(canvas)
+        addSubview(zoomBar)
+        addSubview(actions)
+        addSubview(mode)
+        addSubview(hint)
+        mode.isHidden = standalone
+        mode.segmentStyle = .rounded
+        mode.controlSize = .small
+        mode.target = self
+        mode.action = #selector(toggle)
+        mode.setAccessibilityLabel("图表或源码")
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = MarkdownStyle.secondary
+        hint.lineBreakMode = .byTruncatingTail
+        hint.alignment = .center
+        func configure(_ b: ToolbarButton, _ icon: String?, _ label: String, _ action: Selector, in group: NSView) {
+            b.target = self
+            b.action = action
+            b.isBordered = false
+            b.contentTintColor = .labelColor
+            b.setAccessibilityLabel(label)
+            b.toolTip = label
+            if let icon {
+                b.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)?
+                    .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
+                b.imagePosition = .imageOnly
+            }
+            group.addSubview(b)
+        }
+        configure(minus, "minus", "缩小图表", #selector(scale), in: zoomBar)
+        configure(percent, nil, "恢复至 100%", #selector(scale), in: zoomBar)
+        configure(plus, "plus", "放大图表", #selector(scale), in: zoomBar)
+        configure(copyButton, "doc.on.doc", "复制 Mermaid 源码", #selector(copySourceButton), in: actions)
+        configure(expand, "arrow.up.left.and.arrow.down.right", "在窗口中打开", #selector(open), in: actions)
+        expand.isHidden = standalone
+        percent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        canvas.changed = { [weak self] in self?.updateScale() }
+        updateScale()
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func present(_ drawing: DiagramSVG?, source: Bool = false, message: String = "") {
+        canvas.drawing = drawing
+        canvas.isHidden = source || drawing == nil
+        zoomBar.isHidden = canvas.isHidden
+        expand.isHidden = canvas.standalone || canvas.isHidden
+        mode.selectedSegment = source ? 1 : 0
+        mode.setToolTip(source && drawing == nil ? "重试加载图表" : "显示图表", forSegment: 0)
+        hint.stringValue = message
+        hint.isHidden = message.isEmpty
+        actions.isHidden = canvas.standalone && drawing == nil
+        needsLayout = true
+        needsDisplay = true
+        updateScale()
+    }
+
+    @objc private func toggle() { onMode?(mode.selectedSegment == 1) }
+    @objc private func scale(_ sender: NSButton) { canvas.step(sender === plus ? 1 : sender === minus ? -1 : 0) }
+    @objc private func open() { onOpen?() }
+    @objc private func copySourceButton() { copySource(to: .general) }
+    func copySource(to pasteboard: NSPasteboard) {
+        let ok = onCopy?(pasteboard) == true
+        feedback?.cancel()
+        copyButton.image = NSImage(systemSymbolName: ok ? "checkmark" : "exclamationmark", accessibilityDescription: nil)
+        copyButton.setAccessibilityLabel(ok ? "已复制" : "复制失败")
+        let reset = DispatchWorkItem { [weak self] in
+            self?.copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+            self?.copyButton.setAccessibilityLabel("复制 Mermaid 源码")
+        }
+        feedback = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: reset)
+    }
+
+    private func updateScale() {
+        let value = canvas.percent
+        let title = "\(Int(value.rounded()))%"
+        if percent.title != title { percent.title = title; percent.setAccessibilityValue(title) }
+        minus.isEnabled = value > 25
+        plus.isEnabled = value < 400
+        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        for pill in [zoomBar, actions] where pill.contrast != strong {
+            pill.updateMaterial(reduceTransparency: true, increaseContrast: strong)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width, h = bounds.height
+        let wrapped = w < 298 && !mode.isHidden && !zoomBar.isHidden
+        let y: CGFloat = wrapped ? 44 : 9
+        let aw: CGFloat = expand.isHidden ? 34 : 64
+        mode.frame = NSRect(x: 9, y: 11, width: 91, height: 28)
+        actions.frame = NSRect(x: w - aw - 9, y: y, width: aw, height: 30)
+        zoomBar.frame = NSRect(x: actions.frame.minX - 116, y: y, width: 110, height: 30)
+        for (b, x, width) in [(minus, 2, 29), (percent, 31, 48), (plus, 79, 29),
+                              (copyButton, 2, 30), (expand, 32, 30)] {
+            b.frame = NSRect(x: x, y: 1, width: width, height: 28)
+        }
+        let inset: CGFloat = canvas.standalone ? 48 : 13
+        let top = y + 39
+        canvas.frame = NSRect(x: inset, y: top, width: max(0, w - 2 * inset), height: max(0, h - top - inset))
+        hint.frame = NSRect(x: 8, y: mode.selectedSegment == 1 ? 44 : h / 2 - 9, width: max(0, w - 16), height: 19)
+    }
+}

@@ -106,6 +106,14 @@ final class ReadingText: LinkedText {
             embedded = model?.blocks.filter { $0.embedded } ?? []
         }
     }
+    var diagramControls: [NSView] {
+        mounted.keys.sorted().flatMap { offset -> [NSView] in
+            guard let item = mounted[offset]?.textAttachment as? BlockAttachment, let panel = item.diagramView,
+                  !panel.visibleRect.isEmpty else { return [] }
+            return panel.tabOrder
+        }
+    }
+
     private var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
 
@@ -452,6 +460,22 @@ final class MarkdownReader {
         view.reflectScrolledClipView(view.contentView)
     }
 
+    lazy var diagramCache = DiagramCache()
+    private weak var temporaryDiagram: BlockAttachment?
+
+    func reflowDiagram(_ item: BlockAttachment) {
+        guard let storage = text.textStorage, item.block.range.location < storage.length,
+              attachment(item.block) === item else { return }
+        let follow = matchIsVisible
+        preservePosition {
+            storage.edited(.editedAttributes, range: item.block.range, changeInLength: 0)
+            view.layoutSubtreeIfNeeded()
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
+        text.syncAttachments()
+        if follow && !matchIsVisible { revealMatch() }
+    }
+
     weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
 
@@ -593,6 +617,7 @@ final class MarkdownReader {
         #endif
         cancelSearch()
         query = ""
+        diagramCache = DiagramCache()
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         inlineImages.removeAll()
         cachedOutline = nil
@@ -713,6 +738,13 @@ final class MarkdownReader {
         }
     }
 
+    private func hideTemporarySource() {
+        if let item = temporaryDiagram {
+            temporaryDiagram = nil
+            item.diagram?.revealSource(false, in: self, item: item)
+        }
+    }
+
     private func cancelSearch() {
         generation += 1
         search.cancelAllOperations()
@@ -729,6 +761,7 @@ final class MarkdownReader {
         current = -1
         highlighted?.setMatch(nil)
         highlighted = nil
+        hideTemporarySource()
     }
 
     func find(_ query: String) {
@@ -806,7 +839,15 @@ final class MarkdownReader {
         guard let model = text.model else { return }
         let hit = hits[current]
         let block = model.blocks[hit.block]
-        if let attachment = attachment(block) {
+        let item = attachment(block)
+        if temporaryDiagram !== item {
+            hideTemporarySource()
+        }
+        if let attachment = item {
+            if scroll, let diagram = attachment.diagram {
+                temporaryDiagram = attachment
+                diagram.revealSource(true, in: self, item: attachment)
+            }
             highlighted = attachment
             attachment.setMatch(hit.local, restoring: offset)
             guard scroll else { return }

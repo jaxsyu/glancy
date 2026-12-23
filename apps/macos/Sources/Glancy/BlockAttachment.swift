@@ -5,6 +5,10 @@ import ReaderCore
 final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
     let block: Block
+    let diagram: DiagramBlock?
+    var diagramView: DiagramView? { scroll?.diagramView }
+
+    func updateDiagram() { scroll?.updateDiagram() }
     private(set) var images: [Int: Illustration]
     private(set) var metrics: BlockLayout
     private(set) weak var content: LinkedText?
@@ -47,6 +51,7 @@ final class BlockAttachment: NSTextAttachment {
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         self.images = images
         self.block = block
+        diagram = block.language?.lowercased() == "mermaid" ? DiagramBlock() : nil
         metrics = BlockLayout(block, images: images, size: size)
         super.init(data: nil, ofType: Self.type)
         // ReadingText explicitly mounts a single provider per visible fragment.
@@ -87,12 +92,16 @@ final class BlockAttachment: NSTextAttachment {
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
                                    location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
-        CGRect(x: 0, y: 0, width: max(40, line.width), height: metrics.height)
+        let height = diagram.flatMap { $0.showingSource ? nil : $0.chartHeight } ?? metrics.height
+        return CGRect(x: 0, y: 0, width: max(40, line.width), height: height)
     }
 
     func mount(in scroll: NSScrollView) {
         guard let inner = scroll.documentView as? BlockText else { return }
         content = inner
+        if let diagram, let panel = diagramView, let reader = (scroll.superview as? ReadingText)?.reader {
+            diagram.mount(self, reader: reader, panel: panel)
+        }
         inner.syntax = cachedSyntax
         inner.populate(self, width: scroll.frame.width)
         inner.setHighlights(highlights, current: current)
@@ -111,6 +120,7 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     func unmount() {
+        diagram?.unmount()
         job?.deliver = nil
         job = nil
         if let content, content.overlaysSelection {
@@ -145,7 +155,7 @@ final class BlockAttachment: NSTextAttachment {
     // TextKit accounts for actual row heights, column alignment, attachments
     // and tab stops. Neither the code bar nor the pinned column enters the text.
     private var logicalRect: NSRect? {
-        guard let content, let match, let layout = content.textLayoutManager,
+        guard diagram?.showingSource != false, let content, let match, let layout = content.textLayoutManager,
               let manager = layout.textContentManager,
               let start = manager.location(manager.documentRange.location, offsetBy: match.location),
               let end = manager.location(start, offsetBy: match.length),
@@ -213,6 +223,7 @@ final class BlockAttachment: NSTextAttachment {
 private final class HorizontalScroll: NSScrollView {
     weak var owner: BlockAttachment?
     let edges = BlockEdges()
+    var diagramView: DiagramView?
     var button: NSButton?
     private var label: NSTextField?
     private var feedback: DispatchWorkItem?
@@ -243,6 +254,15 @@ private final class HorizontalScroll: NSScrollView {
                                              : [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
             return
         }
+        if let diagram = attachment.diagram {
+            let panel = DiagramView(diagram.zoom)
+            diagramView = panel
+            addSubview(panel, positioned: .above, relativeTo: nil)
+            layer?.cornerRadius = 13
+            layer?.borderWidth = 1
+            updateDiagram()
+            return
+        }
         let language = NSTextField(labelWithString: attachment.block.language ?? "")
         language.font = .systemFont(ofSize: 12)
         language.textColor = MarkdownStyle.secondary
@@ -259,6 +279,23 @@ private final class HorizontalScroll: NSScrollView {
         copy.setAccessibilityLabel("复制整块代码")
         addSubview(copy)
         button = copy
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if diagramView != nil { updateDiagram() }
+    }
+
+    func updateDiagram() {
+        guard let diagram = owner?.diagram else { return }
+        let source = diagram.showingSource
+        contentView.isHidden = !source
+        edges.isHidden = !source
+        hasHorizontalScroller = source
+        backgroundColor = source ? MarkdownStyle.surface : MarkdownStyle.paper
+        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        layer?.borderColor = (strong ? NSColor.secondaryLabelColor : MarkdownStyle.divider).cgColor
+        needsLayout = true
     }
 
     @objc private func copyBlock() { owner?.copyCode(to: .general) }
@@ -278,6 +315,11 @@ private final class HorizontalScroll: NSScrollView {
     override func layout() {
         super.layout()
         edges.frame = contentView.frame
+        if let diagramView {
+            let h = contentView.isHidden ? bounds.height : BlockLayout.diagramBar
+            diagramView.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
+            return
+        }
         guard let button, let label else { return }
         let y = isFlipped ? 0 : bounds.height - BlockLayout.codeBar
         let width = ceil(button.intrinsicContentSize.width) + 8
@@ -414,7 +456,7 @@ private final class BlockText: LinkedText {
         if block.kind == .code {
             text = attachment.metrics.code(block.text)
             naturalWidth = ceil(text.size().width) + 16 + 20
-            textContainerInset = NSSize(width: 16, height: BlockLayout.codeBar + 2)
+            textContainerInset = NSSize(width: 16, height: attachment.metrics.barHeight + 2)
         } else {
             let styled = NSMutableAttributedString(string: block.text)
             let table = TableLayout(block, images: attachment.images, metrics: attachment.metrics, text: styled)

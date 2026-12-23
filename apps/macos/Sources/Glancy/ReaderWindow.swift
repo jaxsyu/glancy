@@ -58,6 +58,10 @@ private final class DocumentWindow: NSWindow {
                 if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
                    event.type != .scrollWheel || event.momentumPhase.isEmpty {
                     if event.type == .magnify, let md = reader.markdown {
+                        if let canvas = contentView?.hitTest(event.locationInWindow) as? DiagramCanvas {
+                            canvas.magnify(with: event)
+                            return
+                        }
                         md.magnify(by: event.magnification, phase: event.phase)
                         reader.preferencesPanel?.controls.refresh()
                         return
@@ -800,7 +804,7 @@ extension ReaderWindow {
                 return true
             }
             let navigation = surface?.navigationOrder ?? []
-            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body]
+            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body] + (markdown?.text.diagramControls ?? [])
             order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
             guard !order.isEmpty else { return false }
             let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }

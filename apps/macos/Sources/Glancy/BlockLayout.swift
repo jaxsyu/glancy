@@ -8,6 +8,8 @@ struct BlockLayout {
     var codeSize: CGFloat { bodySize * 14.5 / 17 }
     var codeLine: CGFloat { codeSize * 1.65 }
     static let codeBar: CGFloat = 40
+    static let diagramBar: CGFloat = 66
+    private(set) var barHeight = codeBar
     var tableSize: CGFloat { max(12, bodySize * 15 / 17) }
     var tableLine: CGFloat { tableSize * 1.55 }
     static let tableInset: CGFloat = 18
@@ -22,7 +24,8 @@ struct BlockLayout {
         if block.kind == .code {
             // A terminal newline belongs to the clipboard, not another visible row.
             let lines = block.text.utf8.reduce(block.text.hasSuffix("\n") ? 0 : 1) { $1 == 10 ? $0 + 1 : $0 }
-            height = Self.codeBar + 2 + CGFloat(max(1, lines)) * codeLine + 16
+            if block.language?.lowercased() == "mermaid" { barHeight = Self.diagramBar }
+            height = barHeight + 2 + CGFloat(max(1, lines)) * codeLine + 16
             rowBottoms = []
             return
         }

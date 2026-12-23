@@ -1,0 +1,106 @@
+import AppKit
+import ReaderCore
+
+// Lightweight state belongs to the attachment, not the temporary provider.
+// Only a mounted canvas (or a separate window) holds a decoded drawing.
+final class DiagramBlock {
+    let zoom = DiagramZoom()
+    private weak var owner: BlockAttachment?
+    private weak var reader: MarkdownReader?
+    private weak var drawing: DiagramSVG?
+    private weak var panel: DiagramView?
+    private var ticket: DiagramRenderer.Ticket?
+    private var height: CGFloat = 212
+    private var source = false
+    private var temporary = false
+    private(set) var error: DiagramFailure?
+    var showingSource: Bool { source || temporary || error != nil }
+    var chartHeight: CGFloat { height }
+
+    func mount(_ owner: BlockAttachment, reader: MarkdownReader, panel: DiagramView) {
+        self.owner = owner
+        self.reader = reader
+        self.panel = panel
+        panel.onCopy = { [weak owner] board in owner?.copyCode(to: board) == true }
+        panel.onMode = { [weak self] source in self?.choose(source) }
+        panel.canvas.failed = { [weak self] in self?.finish(.failure(.failed)) }
+        let previous = height
+        if !showingSource { request() }
+        update()
+        if previous != height {
+            // Never edit storage inside TextKit's provider layout callback.
+            DispatchQueue.main.async { [weak owner, weak reader] in
+                if let owner { reader?.reflowDiagram(owner) }
+            }
+        }
+    }
+
+    func unmount() {
+        ticket?.receive = nil
+        ticket = nil
+        panel = nil
+    }
+
+    private func request() {
+        guard ticket == nil, let owner, let reader, panel != nil else { return }
+        if let hit = drawing ?? reader.diagramCache.drawing(owner.block.text) {
+            drawing = hit
+            height = Self.height(for: hit)
+            panel?.canvas.drawing = hit
+            return
+        }
+        ticket = DiagramRenderer.shared.submit(owner.block.text) { [weak self] result in
+            self?.finish(result)
+        }
+    }
+
+    private static func height(for drawing: DiagramSVG) -> CGFloat {
+        min(620, max(152, ceil(drawing.size.height) + 66))
+    }
+
+    private func finish(_ result: DiagramRenderer.Output) {
+        ticket = nil
+        guard let reader, let owner, panel != nil else { return }
+        switch result {
+        case .success(let svg):
+            reader.diagramCache.insert(svg, for: owner.block.text)
+            drawing = svg
+            height = Self.height(for: svg)
+        case .failure(let reason):
+            error = reason
+        }
+        update()
+        reader.reflowDiagram(owner)
+    }
+
+    func choose(_ showSource: Bool) {
+        temporary = false
+        source = showSource
+        if !showSource {
+            error = nil
+            request()
+            if let content = owner?.content, content.window?.firstResponder === content {
+                content.window?.makeFirstResponder(reader?.text)
+            }
+        }
+        update()
+        if let owner { reader?.reflowDiagram(owner) }
+    }
+
+    func revealSource(_ reveal: Bool, in reader: MarkdownReader, item: BlockAttachment) {
+        guard temporary != reveal, !source, error == nil else { return }
+        self.reader = reader
+        owner = item
+        temporary = reveal
+        if !reveal { request() }
+        update()
+        if let owner { reader?.reflowDiagram(owner) }
+    }
+
+    private func update() {
+        guard let panel else { return }
+        let message = error?.message ?? (drawing == nil && !showingSource ? "正在绘制图表…" : "")
+        panel.present(drawing, source: showingSource, message: message)
+        owner?.updateDiagram()
+    }
+}

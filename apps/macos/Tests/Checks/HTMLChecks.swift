@@ -45,6 +45,9 @@ func checkHTMLFragments() {
           && doc.blocks[1].inlineMath.count == 1 && doc.blocks[2].list != nil
           && doc.blocks[3].language == "html" && doc.blocks[3].spans.isEmpty
           && doc.matches("第二步").count == 1 && doc.blocks.last?.kind == .heading(2), "AST split and quoted closing tags")
+    let nested = ReadingDocument(markdown: "<details><summary>外</summary><details open><summary>内</summary>\n\n$$x^2$$\n\n</details></details>")
+    check(nested.disclosures.map(\.summary) == [0, 1] && nested.blocks.last?.displayMath != nil,
+          "display formula remains a math attachment across nested disclosures")
     let bad = "<div>未闭合\n\n## 后续"
     let kept = ReadingDocument(markdown: bad)
     check(kept.blocks.map(\.text) == ["<div>未闭合", "后续"] && kept.blocks.last?.kind == .heading(2),
@@ -69,6 +72,8 @@ func checkHTMLFragments() {
         "<div>" + image + "<script>1</script></div>",
         "<object>\n\n![不加载](test.png)\n\n</object>",
         "<details onclick='bad()'><summary>标题</summary>\n\n[不跳转](a.md)\n\n</details>",
+        "<video>![hidden](private.png)</video>",
+        "<table><tr><td><i>line<br>more</i></td></tr></table>",
         "<iframe>" + image + "</iframe>", "<form><button>go</button></form>",
         "<div><b>" + image + "</div></b>", "<svg>" + image + "</svg>",
         "<a href='java&#x73;cript:bad()'>" + image + "</a>",

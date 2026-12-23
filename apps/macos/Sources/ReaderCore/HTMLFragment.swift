@@ -12,6 +12,7 @@ struct HTMLNode {
     var style = HTMLStyle()
     var children: [HTMLNode] = []
     var markdown: [Markup] = []
+    var display: String?
     var inline: InlineText?
     var image: HTMLImage?
     var isBlock: Bool { Self.blocks.contains(name) || name == "#markdown" }
@@ -67,18 +68,27 @@ struct HTMLNode {
         }
     }
 
-    func check(parent: String, ancestors: Set<String>) throws {
-        let required: [String: Set<String>] = ["tr": ["table", "thead", "tbody", "tfoot"],
+    private static let required: [String: Set<String>] = ["tr": ["table", "thead", "tbody", "tfoot"],
             "td": ["tr"], "th": ["tr"], "thead": ["table"], "tbody": ["table"], "tfoot": ["table"],
             "summary": ["details"], "li": ["ul", "ol"]]
-        if let parents = required[name] {
+
+    func check(parent: String, ancestors: Set<String>) throws {
+        if let parents = Self.required[name] {
             guard parents.contains(parent) else { throw HTMLFailure.invalid }
         } else if Self.structural.contains(parent) { throw HTMLFailure.invalid }
+        if !ancestors.isDisjoint(with: Self.cells), name == "br" ||
+            (name == "code" && text.contains(where: { $0.isNewline || $0 == "\t" })) { throw HTMLFailure.invalid }
         if isBlock, parent != "", !Self.containers.contains(parent), name != "li" { throw HTMLFailure.invalid }
         if name == "table" && ancestors.contains("table") || name == "a" && ancestors.contains("a") {
             throw HTMLFailure.invalid
         }
-        if (name == "img" || name == "a"), !ancestors.allSatisfy({
+        let resource = inline?.spans.contains { _, style in
+            switch style {
+            case .image, .link: return true
+            default: return false
+            }
+        } ?? false
+        if (resource || name == "img" || name == "a"), !ancestors.allSatisfy({
             Self.blocks.contains($0) || Self.inlineTags.contains($0) || Self.structural.contains($0) || Self.cells.contains($0)
         }) { throw HTMLFailure.invalid }
     }
@@ -86,7 +96,7 @@ struct HTMLNode {
     var blank: Bool { name.isEmpty && inline == nil && text.allSatisfy(\.isWhitespace) }
     var content: [HTMLNode] { children.filter { !$0.blank } }
 
-    mutating func finish() throws {
+    func finish() throws {
         switch name {
         case "details":
             guard content.first?.name == "summary", content.dropFirst().allSatisfy({ $0.name != "summary" }),
@@ -95,8 +105,6 @@ struct HTMLNode {
             let rows = tableRows
             guard let count = rows.first?.content.count, (1...64).contains(count), rows.count <= 512,
                   rows.allSatisfy({ $0.content.count == count }) else { throw HTMLFailure.invalid }
-        case "td", "th":
-            guard !children.contains(where: { $0.name == "br" }) else { throw HTMLFailure.invalid }
         default: break
         }
     }
@@ -251,7 +259,7 @@ extension HTMLFragment {
                 guard !input.scanner.isAtEnd else { break }
                 let start = input.scanner.currentIndex
                 let name: String, closing: Bool
-                if let tag = try? input.tag() {
+                if !inline, let tag = try? input.tag() {
                     name = tag.node.name
                     closing = tag.closing
                 } else {
@@ -262,11 +270,17 @@ extension HTMLFragment {
                     guard let key = input.scanner.scanCharacters(from: HTMLScanner.names) else { continue }
                     name = key.lowercased()
                 }
+                if !inline && !closing && ["pre", "code", "script", "style"].contains(name) {
+                    let close = "</" + name + ">"
+                    _ = input.scanner.scanUpToString(close)
+                    if input.scanner.scanString(close) != nil { continue }
+                }
                 if closing, let from = opened[name]?.popLast() {
                     pairs[from] = max(i, pairs[from] ?? i)
                 } else if !closing && !HTMLNode.void.contains(name) {
                     opened[name, default: []].append(i)
                 }
+                if inline { break }
             }
         }
         if inline {

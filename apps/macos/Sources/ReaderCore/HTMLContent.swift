@@ -82,7 +82,10 @@ extension InlineText {
                 end = HTMLFragment.end(pairs, from: next)
             }
             i = end + 1
-            let raw = source.original(nodes[start], through: nodes[end]) ?? nodes[start...end].map { $0.format() }.joined()
+            guard let raw = source.original(nodes[start], through: nodes[end]), !raw.isEmpty else {
+                text += source.originalLines(nodes[start], through: nodes[end])
+                continue
+            }
             do {
                 guard raw.utf8.count <= HTMLFragment.limit else { throw HTMLFailure.invalid }
                 var parser = HTMLFragment()
@@ -166,8 +169,10 @@ extension Builder {
             guard let first = nodes[i] as? HTMLBlock else { visit(nodes[i]); i += 1; continue }
             let end = HTMLFragment.end(pairs, from: i)
             i = end + 1
-            let raw = start == end ? source.original(first) : source.original(first, through: nodes[end])
-                ?? nodes[start...end].map { $0.format() }.joined(separator: "\n")
+            guard let raw = start == end ? source.original(first) : source.original(first, through: nodes[end]) else {
+                add(.paragraph, InlineText(text: source.originalLines(first, through: nodes[end])))
+                continue
+            }
             do {
                 guard raw.utf8.count <= HTMLFragment.limit else { throw HTMLFailure.invalid }
                 var parser = HTMLFragment()
@@ -176,9 +181,12 @@ extension Builder {
                     if let html = nodes[cursor] as? HTMLBlock {
                         try parser.read(source.original(html))
                         cursor += 1
+                    } else if let run = displays[cursor], run.end <= end {
+                        try parser.append(HTMLNode(name: "#markdown", display: run.text))
+                        cursor = run.end
                     } else {
                         let from = cursor
-                        while cursor <= end && !(nodes[cursor] is HTMLBlock) { cursor += 1 }
+                        repeat { cursor += 1 } while cursor <= end && !(nodes[cursor] is HTMLBlock) && displays[cursor] == nil
                         try parser.append(HTMLNode(name: "#markdown", markdown: Array(nodes[from..<cursor])))
                     }
                 }
@@ -218,6 +226,7 @@ extension Builder {
             defer { localHeadings = wasLocal }
             switch node.name {
             case "#markdown":
+                if let display = node.display { add(.paragraph, InlineText(text: display), display: true) }
                 for child in node.markdown { visit(child, inQuote: quote) }
             case "h1", "h2", "h3", "h4", "h5", "h6", "summary":
                 var title = InlineText()

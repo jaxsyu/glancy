@@ -79,6 +79,16 @@ final class LiteralSource {
         return String(bytes: bytes[start..<end], encoding: .utf8)
     }
 
+    // If cmark did not supply usable columns (e.g. a malformed last
+    // token), keep the original lines inert. Never reconstruct HTML from text.
+    func originalLines(_ first: Markup, through last: Markup) -> String {
+        guard let start = first.range?.lowerBound.line, let end = last.range?.upperBound.line,
+              lines.indices.contains(start - 1), lines.indices.contains(end - 1), start <= end else {
+            return (first as? InlineHTML)?.rawHTML ?? (first as? HTMLBlock)?.rawHTML ?? ""
+        }
+        return String(decoding: bytes[lines[start - 1].startIndex..<lines[end - 1].endIndex], as: UTF8.self)
+    }
+
     func original(_ node: HTMLBlock) -> String {
         var raw = node.rawHTML
         if raw.last == "\n" { raw.removeLast() }

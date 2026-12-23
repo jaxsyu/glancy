@@ -103,7 +103,7 @@ final class DiagramBlock {
             }
         }
         update()
-        if let owner { reader?.reflowDiagram(owner) }
+        if let owner { reader?.reflowDiagram(owner, manualSwitch: true) }
     }
 
     func revealSource(_ reveal: Bool, in reader: MarkdownReader, item: BlockAttachment) {

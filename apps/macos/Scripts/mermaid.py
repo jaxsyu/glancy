@@ -233,6 +233,26 @@ def mermaid(d, resize, capture):
         d.check("window key " + key, state["count"] == 0 if key == "w" else state.get("scale") == (125 if key == "+" else 100), state=state)
     go(1)
     shot("sequence-light")
+    # Leave the bottom of 8.1 at the clip edge, as in a continuous scroll.
+    # A clipped attachment must not become a navigation target on a toggle.
+    d.send("mdScroll", name, -24)
+    shot("toggle-chart")
+    heading = CASES[1][0]
+    before = d.send("measure", name, heading)
+    chart = inspect("", 1)
+    for mode in ("source", "chart"):
+        changed = inspect(mode, 1)
+        shot("toggle-source" if mode == "source" else "toggle-back")
+        after = d.send("measure", name, heading)
+        settled = inspect("", 1)
+        d.check("8.2 stays in place " + mode, before["visible"] and after["visible"]
+                and chart["chart"] and settled[mode] and settled["intact"]
+                and abs(after["windowY"] - before["windowY"]) <= 1
+                and all(abs(s["offset"] - chart["offset"]) <= 1 for s in (changed, settled))
+                and abs(settled["modeY"] - chart["modeY"]) <= 1,
+                headingY=[before["windowY"], after["windowY"]], modeY=[chart["modeY"], settled["modeY"]],
+                offsets=[chart["offset"], changed["offset"], settled["offset"]], ms=changed["elapsed"])
+    go(1)
     d.send("theme", name, "深色")
     shot("sequence-dark")
     for i in range(2, len(CASES)):

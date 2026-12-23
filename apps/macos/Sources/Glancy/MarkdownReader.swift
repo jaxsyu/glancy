@@ -464,14 +464,24 @@ final class MarkdownReader {
     lazy var diagramCache = DiagramCache()
     private weak var temporaryDiagram: BlockAttachment?
 
-    func reflowDiagram(_ item: BlockAttachment) {
+    func reflowDiagram(_ item: BlockAttachment, manualSwitch: Bool = false) {
         guard let storage = text.textStorage, item.block.range.location < storage.length,
               attachment(item.block) === item else { return }
-        let follow = matchIsVisible
-        preservePosition {
+        let follow = !manualSwitch && matchIsVisible
+        let y = text.visibleRect.minY
+        func layout() {
             storage.edited(.editedAttributes, range: item.block.range, changeInLength: 0)
             view.layoutSubtreeIfNeeded()
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
+        // Re-anchoring through a clipped attachment can reveal its entire
+        // first line (the preceding diagram). Only compensate for changes
+        // above the viewport. A manual toggle keeps its controls in place.
+        if manualSwitch || (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y {
+            layout()
+            if text.visibleRect.minY != y { scroll(y: y) }
+        } else {
+            preservePosition(during: layout)
         }
         text.syncAttachments()
         if follow && !matchIsVisible { revealMatch() }

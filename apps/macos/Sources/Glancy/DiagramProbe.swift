@@ -85,6 +85,7 @@ extension MarkdownReader {
                     && (canvas.isHidden || !canvas.frame.intersects(rect))
             }
             if !detached, let item {
+                result["modeY"] = panel.mode.convert(panel.mode.bounds, to: text).minY - text.visibleRect.minY
                 result["intact"] = item.content?.string.utf8.elementsEqual(item.block.text.utf8) == true
                 result["reason"] = item.diagram?.error?.rawValue ?? ""
                 result["prism"] = item.syntaxInspection?["eligible"]

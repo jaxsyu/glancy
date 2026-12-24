@@ -376,8 +376,11 @@ public struct ReadingDocument {
 
     public func anchor(at index: Int, localOffset: Int = 0, viewportOffset: Double = 0, fraction: Double) -> Anchor {
         let block = blocks[index]
+        // Like a hit, a table anchor is local to the cell text stream.
+        let offset = block.kind == .table ? ((0..<block.text.utf16.count).contains(localOffset) ? localOffset : 0)
+                                         : min(max(0, localOffset), block.range.length - 1)
         return Anchor(block: block, index: index, previous: neighbor(index - 1), next: neighbor(index + 1),
-                      localOffset: min(max(0, localOffset), block.range.length - 1),
+                      localOffset: offset,
                       viewportOffset: viewportOffset, fraction: min(1, max(0, fraction)))
     }
 

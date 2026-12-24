@@ -51,6 +51,27 @@ final class BlockAttachment: NSTextAttachment {
         return match == nil || followsMatch(in: clip.bounds) ? nil : clip.bounds.minX
     }
 
+    private var explicitSelection: NSRange? {
+        guard let content else { return savedSelection }
+        return content.hasExplicitSelection ? content.selectedRange() : nil
+    }
+
+    private var tableOffset: CGFloat? {
+        if match != nil { return manualOffset }
+        return scroll?.contentView.bounds.minX ?? savedOffset
+    }
+
+    var hasTableState: Bool { (explicitSelection?.length ?? 0) > 0 || (tableOffset ?? 0) > 0 }
+
+    func restoreTableState(from old: BlockAttachment) {
+        savedSelection = old.explicitSelection
+        savedOffset = old.tableOffset
+    }
+
+    func revealTableMatch() {
+        if block.kind == .table, let scroll { position(in: scroll) }
+    }
+
     func setHighlights(_ ranges: [NSRange], current: NSRange?) {
         highlights = ranges
         self.current = current

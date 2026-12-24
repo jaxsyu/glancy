@@ -62,6 +62,9 @@ let line = doc.anchor(at: 1, localOffset: 5, viewportOffset: -7.5, fraction: 0.4
 check(moved.restore(line) == .block(3) && line.localOffset == 5 && line.viewportOffset == -7.5
       && line.fraction == 0.42, "retain UTF-16 and signed viewport offsets")
 let tableAnchor = doc.anchor(at: 2, localOffset: 12, viewportOffset: -32, fraction: 1.2)
+let cellAnchor = doc.anchor(at: 2, localOffset: 6, viewportOffset: 8, fraction: 0.2)
+check(cellAnchor.localOffset == 6 && moved.restore(cellAnchor) == .block(4)
+      && doc.anchor(at: 4, localOffset: 6, fraction: 0).localOffset == 0, "valid table offset and unchanged code anchor")
 check(tableAnchor.localOffset == 0 && tableAnchor.fraction == 1, "clamp outer attachment offset and overscroll")
 check(ReadingDocument(markdown: "").restore(line) == .fraction, "empty destination")
 let repeated = ReadingDocument(markdown: "# Notes\n\na\n\nTwin\n\nb\n\nc\n\nTwin\n\nd")

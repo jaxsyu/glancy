@@ -190,6 +190,27 @@ final class ReadingText: LinkedText {
     fileprivate private(set) var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
 
+    var hasVisibleTable: Bool {
+        mounted.values.contains { provider in
+            (provider.textAttachment as? BlockAttachment)?.block.kind == .table &&
+                provider.view?.frame.intersects(visibleRect) == true
+        }
+    }
+
+    func tableAnchor(in model: ReadingDocument, fraction: Double) -> ReadingDocument.Anchor? {
+        let top = visibleRect.minY
+        let probe = top + 27
+        for (offset, provider) in mounted {
+            guard let frame = provider.view?.frame, frame.minY <= probe, frame.maxY > probe,
+                  let table = (provider.textAttachment as? BlockAttachment)?.metrics.table,
+                  let index = model.index(at: offset) else { continue }
+            let anchor = table.anchor(at: probe - frame.minY)
+            return model.anchor(at: index, localOffset: anchor.offset,
+                                viewportOffset: frame.minY + anchor.y - top, fraction: fraction)
+        }
+        return nil
+    }
+
     // Between consecutive resizes TextKit hit testing can report a distant
     // fragment even though the same line is still at the top of the clip.
     // Reuse that line only while the rendered width and scroll origin match.
@@ -612,8 +633,28 @@ final class MarkdownReader {
     weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
 
+    // AppKit can move the clip during the full-screen animation even
+    // when the capped reading width is unchanged.
+    private var tableTransition: (anchor: ReadingDocument.Anchor, follow: Bool)?
+
+    func beginTableTransition() {
+        guard text.hasVisibleTable, let anchor = captureAnchor() else { return }
+        tableTransition = (anchor, matchIsVisible)
+    }
+
+    func cancelTableTransition() { tableTransition = nil }
+
+    func finishTableTransition() {
+        guard let saved = tableTransition else { return }
+        tableTransition = nil
+        _ = restoreAnchor(saved.anchor)
+        text.syncAttachments()
+        if saved.follow { revealMatch() }
+    }
+
     func captureAnchor() -> ReadingDocument.Anchor? {
         guard let model = text.model, !model.blocks.isEmpty else { return nil }
+        if let anchor = text.tableAnchor(in: model, fraction: fraction) { return anchor }
         let point = topPosition
         guard let index = model.index(at: point) else { return nil }
         let block = model.blocks[index].range
@@ -657,6 +698,7 @@ final class MarkdownReader {
 
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content, relocating: Bool) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
+        cancelTableTransition()
         let anchor = captureAnchor()
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
@@ -699,6 +741,18 @@ final class MarkdownReader {
                       let item = content.text.attribute(.attachment, at: blocks[0].range.location,
                                                         effectiveRange: nil) as? BlockAttachment else { continue }
                 item.math?.source = true
+            }
+        }
+        if !relocating, let old = text.model {
+            for block in text.embedded where block.kind == .table {
+                guard let previous = attachment(block), previous.hasTableState,
+                      let index = old.index(at: block.range.location),
+                      case .block(let moved) = model.restore(old.anchor(at: index, fraction: 0)) else { continue }
+                let next = model.blocks[moved]
+                guard next.kind == .table, next.text.utf8.elementsEqual(block.text.utf8),
+                      let item = content.text.attribute(.attachment, at: next.range.location,
+                                                        effectiveRange: nil) as? BlockAttachment else { continue }
+                item.restoreTableState(from: previous)
             }
         }
         let state = DisclosureState(model, content: content.text, restoring: relocating ? nil : disclosures, from: text.model)
@@ -809,19 +863,29 @@ final class MarkdownReader {
         text.scrollRangeToVisible(range)
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-        if let bounds = rect(for: range) {
+        func anchorY() -> CGFloat? {
+            if block.kind == .table, let table = attachment(block)?.metrics.table,
+               let layout = text.textLayoutManager, let manager = layout.textContentManager,
+               let position = manager.location(manager.documentRange.location, offsetBy: range.location),
+               let fragment = layout.textLayoutFragment(for: position), fragment.state == .layoutAvailable {
+                return fragment.layoutFragmentFrame.minY + fragment.frameForTextAttachment(at: position).minY
+                    + text.textContainerOrigin.y + table.y(for: localOffset)
+            }
+            guard let bounds = rect(for: range), bounds.height > 0 else { return nil }
+            return bounds.minY
+        }
+        if let y = anchorY() {
             // Keep a new destination below the fade and inside the topPosition
             // sample. Restoring a saved position always retains its exact offset.
             let inset = view.bounds.width < 460 ? 18 : text.textContainerOrigin.y
-            scroll(y: bounds.minY - (viewportOffset ?? inset))
+            scroll(y: y - (viewportOffset ?? inset))
         }
         // A replacement can revise the estimated heights above a distant
         // match. Correct once, before search resumes or the user can scroll.
         if verifyAfterReplacement, let viewportOffset {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-            if let rect = rect(for: range), rect.height > 0,
-               abs(rect.minY - text.visibleRect.minY - viewportOffset) > 0.5 {
-                scroll(y: rect.minY - viewportOffset)
+            if let y = anchorY(), abs(y - text.visibleRect.minY - viewportOffset) > 0.5 {
+                scroll(y: y - viewportOffset)
             }
         }
     }
@@ -833,6 +897,7 @@ final class MarkdownReader {
     }
 
     func unload() {
+        cancelTableTransition()
         temporarySource = nil
         closeDiagrams()
         changed = nil
@@ -911,6 +976,7 @@ final class MarkdownReader {
                 text.textLayoutManager?.textViewportLayoutController.layoutViewport()
                 text.syncAttachments()
             }
+            highlighted.revealTableMatch()
             // A block can be taller than the viewport. Follow the actual line, not the whole attachment.
             if let content = highlighted.content, let rect = highlighted.matchRect {
                 let line = text.convert(rect, from: content).insetBy(dx: 0, dy: -6)

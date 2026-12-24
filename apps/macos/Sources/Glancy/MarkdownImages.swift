@@ -160,6 +160,10 @@ final class MarkdownImages {
             guard region.intersects(frame) else { return false }
             guard let cell = target.cell, let table = text.textStorage?.attribute(.attachment, at: text.mathMap.display(target.offset),
                 effectiveRange: nil) as? BlockAttachment, let row = table.metrics.imageRows[cell] else { return true }
+            if let picture = table.metrics.table?.imageFrames[cell] {
+                // A single wrapped row can itself be taller than a screen.
+                return picture.minY + frame.minY < region.maxY && picture.maxY + frame.minY > region.minY
+            }
             let bottoms = table.metrics.rowBottoms
             let y = frame.minY + (row == 0 ? 0 : bottoms[row - 1])
             return y < region.maxY && frame.minY + bottoms[row] > region.minY

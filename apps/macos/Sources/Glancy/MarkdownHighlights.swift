@@ -40,6 +40,7 @@ final class MarkView: NSView {
 
 extension LinkedText {
     func syncHighlights() {
+        if table != nil { setNeedsDisplay(visibleRect); return }
         guard !marks.isEmpty || (overlaysSelection && hasExplicitSelection) else {
             markView?.removeFromSuperview()
             markView = nil
@@ -194,5 +195,100 @@ extension LinkedText {
                 rect.intersection(part).fill(using: .sourceOver)
             }
         }
+    }
+}
+
+extension BlockText {
+    // Shape only lines in the dirty rows. Both the normal and pinned passes
+    // share text, selection, link tracking and the same original UTF-16 ranges.
+    func drawCells(in dirty: CGRect) {
+        guard let table, let context = NSGraphicsContext.current?.cgContext else { return }
+        let selected = hasExplicitSelection ? selectedRange() : NSRange(location: 0, length: 0)
+        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let first = table.row(at: dirty.minY)
+        var low = 0, high = marks.count
+        while low < high {
+            let mid = (low + high) / 2
+            if NSMaxRange(marks[mid]) <= table.rows[first][0].range.location { low = mid + 1 } else { high = mid }
+        }
+        let text = table.text
+        for r in first...table.row(at: dirty.maxY) {
+            for cell in table.rows[r] {
+                for line in cell.lines where line.range.length > 0 && line.frame.intersects(dirty) {
+                    let glyphs = line.shape(in: text)
+                    func draw(_ run: CTLine) {
+                        context.saveGState()
+                        context.translateBy(x: line.frame.minX, y: line.baseline)
+                        context.scaleBy(x: 1, y: -1)
+                        context.textMatrix = .identity
+                        context.textPosition = .zero
+                        CTLineDraw(run, context)
+                        context.restoreGState()
+                    }
+                    text.enumerateAttributes(in: line.range) { attrs, span, _ in
+                        if let color = attrs[.backgroundColor] as? NSColor {
+                            color.setFill()
+                            line.rect(for: span, glyphs: glyphs).fill(using: .sourceOver)
+                        }
+                        if attrs[.strikethroughStyle] != nil || attrs[.underlineStyle] != nil {
+                            let rect = line.rect(for: span, glyphs: glyphs)
+                            let y = attrs[.strikethroughStyle] != nil ? rect.midY : line.baseline + 2
+                            (attrs[.foregroundColor] as? NSColor ?? MarkdownStyle.ink).setFill()
+                            CGRect(x: rect.minX, y: y, width: rect.width, height: 1).fill(using: .sourceOver)
+                        }
+                    }
+                    draw(glyphs)
+                    func paint(_ rect: CGRect, fill: NSColor, ink: NSColor, radius: CGFloat) {
+                        context.saveGState()
+                        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                        path.addClip()
+                        fill.setFill()
+                        rect.fill(using: .sourceOver)
+                        // Core Text also paints attributed backgrounds. Strip them
+                        // on the clipped overlay, keeping colour emoji intact.
+                        let marked = NSMutableAttributedString(attributedString: text.attributedSubstring(from: line.range))
+                        let all = NSRange(location: 0, length: marked.length)
+                        marked.removeAttribute(.backgroundColor, range: all)
+                        marked.addAttribute(.foregroundColor, value: ink, range: all)
+                        draw(CTLineCreateWithAttributedString(marked))
+                        if strong && radius > 0 { ink.setStroke(); path.lineWidth = 2; path.stroke() }
+                        context.restoreGState()
+                    }
+                    var underline: CGRect?
+                    while low < marks.count && NSMaxRange(marks[low]) <= line.range.location { low += 1 }
+                    for mark in marks[low...] {
+                        if mark.location >= NSMaxRange(line.range) { break }
+                        let current = mark == currentMark
+                        let rect = line.rect(for: mark, glyphs: glyphs)
+                        paint(rect, fill: current ? currentFill : ordinary, ink: current ? currentInk : ordinaryInk, radius: 3)
+                        if current {
+                            let thickness: CGFloat = strong ? 2 : 1.5
+                            underline = CGRect(x: rect.minX, y: rect.maxY - thickness, width: rect.width, height: thickness)
+                        }
+                    }
+                    let part = NSIntersectionRange(line.range, selected)
+                    let selection = part.length > 0 ? line.rect(for: part, glyphs: glyphs) : CGRect.null
+                    if !selection.isNull { paint(selection, fill: selectionFill, ink: selectionInk, radius: 0) }
+                    if let underline {
+                        markUnderline.setFill()
+                        underline.fill(using: .sourceOver)
+                        if underline.intersects(selection) {
+                            selectedUnderline.setFill()
+                            underline.intersection(selection).fill(using: .sourceOver)
+                        }
+                    }
+                    if !table.imageFrames.isEmpty {
+                        text.enumerateAttribute(.attachment, in: line.range) { item, span, _ in
+                            guard let picture = item as? NSTextAttachment,
+                                  let frame = table.imageFrames[span.location],
+                                  let origin = self.textLayoutManager?.documentRange.location else { return }
+                            let bitmap = picture.image(for: frame, attributes: [:], location: origin, textContainer: self.textContainer)
+                            bitmap?.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                        }
+                    }
+                }
+            }
+        }
+        linkLines.drawTable(table, in: dirty)
     }
 }

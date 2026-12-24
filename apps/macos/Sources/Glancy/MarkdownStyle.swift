@@ -258,7 +258,7 @@ struct MarkdownStyle {
         let body = NSRange(location: 0, length: block.text.utf16.count)
         let base = block.html?.box?.background.map(Self.htmlFill) ?? Self.paper
         if block.kind == .table, block.hasTableHeader, block.html?.box?.background == nil {
-            let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
+            let header = block.tableHeaderRange
             line.addAttribute(backdrop, value: Self.surface, range: header)
         }
         if let html = block.html {

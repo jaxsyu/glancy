@@ -13,6 +13,7 @@ extension NSMutableAttributedString {
 
 class LinkedText: NSTextView {
     lazy var linkLines = MarkdownLinkLines(self)
+    var table: TableLayout?
     var marks: [NSRange] = []
     var currentMark: NSRange?
     var markView: MarkView?
@@ -47,6 +48,7 @@ class LinkedText: NSTextView {
     @objc private func selectionChanged() {
         automaticSelection = false
         linkLines.updateFocus()
+        if table != nil { setNeedsDisplay(visibleRect) }
         if overlaysSelection { syncHighlights() } else { markView?.needsDisplay = true }
     }
 

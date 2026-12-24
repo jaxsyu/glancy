@@ -93,6 +93,30 @@ final class MarkdownLinkLines: NSObject {
             }
         }
 
+        stroke(in: dirty, text: text, storage: storage)
+    }
+
+    func drawTable(_ table: TableLayout, in dirty: CGRect) {
+        guard let text, let storage = text.textStorage else { return }
+        let visible = text.visibleRect.union(dirty)
+        segments.removeAll(keepingCapacity: true)
+        for row in table.rows[table.row(at: visible.minY)...table.row(at: visible.maxY)] {
+            for cell in row {
+                storage.enumerateAttribute(.link, in: cell.range) { value, range, _ in
+                    guard value != nil, table.imageFrames[range.location] == nil else { return }
+                    let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+                    for line in cell.lines where NSIntersectionRange(line.range, range).length > 0 {
+                        let frame = line.rect(for: range, glyphs: line.shape(in: table.text))
+                        self.segments.append(Segment(link: range, frame: frame,
+                            underline: line.baseline + (font?.pointSize ?? 14) * 0.19))
+                    }
+                }
+            }
+        }
+        stroke(in: dirty, text: text, storage: storage)
+    }
+
+    private func stroke(in dirty: CGRect, text: LinkedText, storage: NSTextStorage) {
         // At most one tracking area, regardless of how many links the page contains.
         if segments.isEmpty {
             if let area { text.removeTrackingArea(area); self.area = nil }

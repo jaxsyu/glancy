@@ -33,6 +33,13 @@ final class Illustration {
         }
     }
 
+    func tableSize(width: CGFloat) -> CGSize {
+        let intrinsic = attachment.bounds.size
+        guard intrinsic.width > width else { return intrinsic }
+        return (attachment as? PictureAttachment)?.card?.size(width: width)
+            ?? CGSize(width: width, height: intrinsic.height * width / intrinsic.width)
+    }
+
     // TextKit can retain old viewport fragments after a refresh or close.
     deinit { attachment.image = nil }
 }
@@ -207,18 +214,24 @@ extension LinkedText {
         for index in [caret, caret - 1] where index >= 0 && index < storage.length {
             guard let item = storage.attribute(.attachment, at: index, effectiveRange: nil) as? PictureAttachment,
                   item.card?.choose == true || storage.attribute(.link, at: index, effectiveRange: nil) != nil,
-                  let location = manager.location(manager.documentRange.location, offsetBy: index),
-                  let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable,
-                  let end = manager.location(location, offsetBy: 1),
-                  let span = NSTextRange(location: location, end: end) else { continue }
-            // TextKit can count the alignment offset twice in the attachment's x
-            // coordinate. Use the glyph segment for x and the actual bitmap for y.
-            let origin = textContainerOrigin
-            var frame = fragment.frameForTextAttachment(at: location)
-                .offsetBy(dx: origin.x, dy: fragment.layoutFragmentFrame.minY + origin.y)
-            layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, rect, _, _ in
-                frame.origin.x = origin.x + rect.minX
-                return false
+                  let location = manager.location(manager.documentRange.location, offsetBy: index) else { continue }
+            let frame: CGRect
+            if let cell = table?.imageFrames[index] {
+                frame = cell
+            } else {
+                guard let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable,
+                      let end = manager.location(location, offsetBy: 1),
+                      let span = NSTextRange(location: location, end: end) else { continue }
+                // TextKit can count the alignment offset twice in the attachment's x
+                // coordinate. Use the glyph segment for x and the actual bitmap for y.
+                let origin = textContainerOrigin
+                var rect = fragment.frameForTextAttachment(at: location)
+                    .offsetBy(dx: origin.x, dy: fragment.layoutFragmentFrame.minY + origin.y)
+                layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, glyph, _, _ in
+                    rect.origin.x = origin.x + glyph.minX
+                    return false
+                }
+                frame = rect
             }
             if let card = item.card, card.choose, card.buttonFrame(in: frame).contains(point) {
                 if case .retry(let name) = card.access { reader.session.images?.retry(name) }

@@ -20,6 +20,8 @@
 
 这 11 个包的 peerDependencies 均为 core 和 shared。mermaid-base 依赖 core，shared 的 peerDependency 为 core。适配器直接使用 core/limits 的 LimitError。以上 14 包均固定为 13.0.0，MIT 许可相同。随包分发[包名清单、许可及 core 的第三方声明](Mermaid-LICENSE.txt)（Braintree 和 mermaid-ascii）。esbuild 0.25.12 与其平台二进制只用于维护。
 
+[适配器](renderer.js)对 gitGraph、gantt、xychart 沿用插件的解析与布局，补查父边、标签、任务引用、时间范围和分类数。只在已有布局上错开横向提交标签、隐藏重复或过密的日期文字、分列同组柱并将折线放在最上层。甘特日期由独立辅助进程以 UTC 计算。升级时核对以上模型字段以及原生绘制所依赖的 `class`、`data-id`、路径和基线，使用[综合样本](../../../../docs/design/samples/Mermaid%20综合测试.md)复验。
+
 ## 复现
 
 只在更新依赖或[适配器](renderer.js)时，在独立临时目录复制两个 JSON 和 renderer.js。核对发布提交、锁文件内的 npm 官方地址、SHA-512、版本、依赖及声明。使用 Node.js ≥ 20，本次用 Node 26、npm 11。在临时目录执行以下命令。

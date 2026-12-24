@@ -10,7 +10,7 @@ import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
 GROUPS = ("functional", "startup", "md-startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "pointer", "find", "recent", "workflow", "panel", "settings", "sidebar",
-          "attachments", "tables", "decorations", "syntax", "mermaid", "math", "html", "feedback", "history", "history-input", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
+          "attachments", "live-resize", "tables", "decorations", "syntax", "mermaid", "math", "html", "feedback", "history", "history-input", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
 MARK = ".glancy-result"
 OUTPUT = re.compile(
     r"raw\.jsonl|checkpoints\.jsonl|app\.log|long\.(md|pdf)(-\d+\.vmmap|\.heap|\.sample)|"

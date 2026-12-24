@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 from attachments import attachments
+from live_resize import live_resize
 from decorations import decorations
 from tables import tables
 from syntax import syntax
@@ -2115,7 +2116,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
-              "pointer": lambda d: typography(d, scenario=pointer),
+              "pointer": lambda d: typography(d, scenario=pointer), "live-resize": live_resize,
               "attachments": lambda d: typography(d, scenario=attachments),
               "tables": lambda d: typography(d, scenario=tables),
               "decorations": lambda d: typography(d, scenario=decorations),
@@ -2141,6 +2142,9 @@ if __name__ == "__main__":
             raise
         finally:
             driver.stop()
+            if args.group == "live-resize":
+                subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme"],
+                               capture_output=True)
             if args.group in ("decorations", "tables", "attachments"):
                 subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.layout"],
                                capture_output=True)

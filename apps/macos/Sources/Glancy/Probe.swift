@@ -665,7 +665,21 @@ final class Probe {
                 item.inspectSelection(arg, to: pasteboard)
                 result["copy"] = pasteboard.string(forType: .string)
             }
-        case "decorations":
+        case "resizeTiming":
+            if arg == "start" {
+                md?.text.resizeSamples = []
+            } else {
+                result["samples"] = md?.text.resizeSamples
+                md?.text.resizeSamples = nil
+            }
+        case "resizeEdge":
+            if let w = r.window, let frame = w.screen?.visibleFrame {
+                let x = arg == "left" ? frame.maxX - w.frame.width - 44 : frame.minX + 44
+                w.setFrameOrigin(NSPoint(x: x, y: frame.maxY - w.frame.height - 25))
+                result["limit"] = frame.width - 88
+                result["window"] = w.windowNumber
+            }
+        case "decorations", "resizeFrame":
             // Capture WindowServer pixels before inspecting even the viewport range.
             guard let text = md?.text, let window = r.window, let image = capture(window),
                   let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -681,6 +695,23 @@ final class Probe {
             }
             result = text.embedInfo
             result["pixels"] = [image.width, image.height]
+            if args[0] == "resizeFrame" {
+                result["window"] = window.frame.width
+                result["live"] = window.inLiveResize
+                result["textLive"] = text.inLiveResize
+                result["preserve"] = [window.preservesContentDuringLiveResize, text.preservesContentDuringLiveResize]
+                result["clip"] = md?.view.contentSize.width
+                result["column"] = text.textContainer?.containerSize.width
+                result["inset"] = text.textContainerInset.width
+                result["origin"] = text.textContainerOrigin.x
+                let x = text.convert(NSPoint.zero, to: nil).x
+                result["area"] = x
+                result["blocks"] = text.mountedProviders.compactMap { p -> [CGFloat]? in
+                    guard let f = p.view?.frame else { return nil }
+                    return [x + f.minX, f.minY - text.visibleRect.minY, f.width, f.height]
+                }
+                if let mark = md?.visibleMatchRect { result["mark"] = x + mark.minX }
+            }
             result["tracked"] = trackedLines.allObjects.count
             result["lines"] = text.lines.keys.sorted().compactMap { key -> [CGFloat]? in
                 guard let line = text.lines[key], line.superview === text else { return nil }
@@ -1124,6 +1155,8 @@ final class Probe {
                     var bounds = clip.bounds
                     bounds.origin.y = i % 2 == 0 ? 1_000_000 : 0
                     clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                } else if arg == "center" {
+                    window.setContentSize(NSSize(width: CGFloat(900 + (i < 12 ? i : 24 - i) * 32), height: root.bounds.height))
                 } else if arg == "resize" {
                     window.setContentSize(NSSize(width: CGFloat(540 + (i % 12) * 12), height: root.bounds.height))
                 } else {

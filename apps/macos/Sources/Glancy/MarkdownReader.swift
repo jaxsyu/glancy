@@ -306,6 +306,16 @@ final class ReadingText: LinkedText {
         let windowWidth = window?.frame.width ?? newSize.width
         let width = style.columnWidth(available: newSize.width, windowWidth: windowWidth)
         let wrap = width != container.containerSize.width
+        #if GLANCY_BENCH
+        let start = resizeSamples == nil ? nil : DispatchTime.now().uptimeNanoseconds
+        defer {
+            if let start, (resizeSamples?.count ?? 0) < 2048 {
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                resizeSamples?.append([Double(start) / 1e6, Double(elapsed) / 1e6,
+                                       Double(newSize.width), wrap ? 1 : 0, inLiveResize ? 1 : 0])
+            }
+        }
+        #endif
         let anchor = wrap ? resizeAnchor ?? anchorForResize() : nil
         let follow = wrap && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
         super.setFrameSize(newSize)
@@ -443,6 +453,7 @@ final class ReadingText: LinkedText {
     }
     #if GLANCY_BENCH
     var didPaint = false
+    var resizeSamples: [[Double]]?
     private var syncCount = 0
     private var syncY: CGFloat = -1
     private var draws = 0

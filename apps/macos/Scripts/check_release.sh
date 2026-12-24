@@ -38,6 +38,7 @@ done
 [[ $symbols != *SecItemCopyMatching* && $symbols != *SecItemAdd* ]] || fail "Keychain item access in Bench"
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
 [[ $symbols == *trackedLines* && $symbols == *simulateContrast* ]] || fail "Bench missing decoration test probe"
+[[ $symbols == *resizeSamples* ]] || fail "Bench missing live resize timing"
 [[ $markers != *noteNewRecentDocumentURL:* && $markers != *clearRecentDocuments:* ]] || fail "system recents in Bench"
 symbols=$(nm "$release")
 markers=$(strings "$release")
@@ -50,6 +51,7 @@ markers=$(strings "$release")
 [[ $symbols != *htmlInspection* ]] || fail "HTML test probe"
 [[ $symbols != *tableInspection* ]] || fail "table test probe"
 [[ $symbols != *trackedLines* && $symbols != *simulateContrast* ]] || fail "decoration test probe"
+[[ $symbols != *resizeSamples* && $symbols != *CGEventCreateMouseEvent* ]] || fail "live resize test probe"
 [[ $symbols != *mathInspection* ]] || fail "math test probe"
 [[ $symbols != *syntaxInspection* && $symbols != *geometryPreserved* ]] || fail "syntax test probe"
 [[ $markers != *GLANCY_BENCH* && $markers != *GLANCY_TRACE* ]] || fail "test environment switch"

@@ -178,6 +178,7 @@ def excerpts(d):
         time.sleep(1.3)
         f = rails(d, name, label, False, expected=8)
         d.check(label + " screen", d.send("fullscreen", name)["full"] == full)
+        d.check(label + " keeps top inset", f.info["y"] == 0, y=f.info["y"])
     d.send("anchor", name, "抵达")
     time.sleep(.8)
     folded = rails(d, name, "folded", False, save=True, expected=3)

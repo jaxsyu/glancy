@@ -227,12 +227,13 @@ def exercise(d):
 
     d.send("activate")
     d.send("width", MD, 580)
+    # Prose now wraps. Keep the manual 120 pt pan meaningful with four date columns.
     wide = "Long column " * 15
     replace(f"""# 图片回填
 
-| 图 | 横向滚动 | 标记 |
-| --- | --- | --- |
-| ![表格]({base}/slow) | {wide} | 滚动命中 |""")
+| 图 | 横向滚动 | 初测 | 复测 | 核对 | 存档 | 标记 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ![表格]({base}/slow) | {wide} | 2026-10-01 | 2026-10-02 | 2026-10-03 | 2026-10-04 | 滚动命中 |""")
     d.send("focus")
     d.send("find", MD, "滚动命中")
     assert d.state(condition=lambda s: s.get("fullyVisible")).get("fullyVisible")

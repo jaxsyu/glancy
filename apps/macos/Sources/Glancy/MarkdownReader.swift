@@ -811,9 +811,21 @@ final class MarkdownReader {
         text.setNeedsDisplay(text.visibleRect)
     }
 
+    #if GLANCY_BENCH
+    var tableFillTimes: [Double] = []
+    #endif
+
     func displayImage(_ result: MarkdownImages.Bitmap?, at targets: [MarkdownStyle.Target],
                       access: Illustration.Access? = nil) {
         guard let storage = text.textStorage, !targets.isEmpty else { return }
+        #if GLANCY_BENCH
+        let start = DispatchTime.now().uptimeNanoseconds
+        defer {
+            if targets.contains(where: { $0.cell != nil }), tableFillTimes.count < 512 {
+                tableFillTimes.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            }
+        }
+        #endif
         let follow = matchIsVisible
         preservePosition {
             // An editing transaction across distant references would invalidate

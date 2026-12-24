@@ -185,16 +185,24 @@ def html_checks(d, resize, capture):
         d.check("narrow layout " + str(size), h()["map"] and h()["opened"][1]
                 and d.state(NAME)["outerX"] == 0 and h("style:Cmd")["size"] < size)
     d.send("layout", NAME, "reset")
-    # Keep both widths inside the native pinned-column interval.
+    # The five-column sample now fits at 16 pt. Require real overflow
+    # at a larger size, retaining the original pin and last-column checks.
     resize(NAME, 660)
     h("body")
     last = find("HTML-COLUMN-END")
     time.sleep(.4)
     narrow = resize(NAME, 580)
+    d.check("adaptive HTML final cell", all(s.get("fullyVisible") and s.get("pinned") == 0
+            and s["offset"] == s["outerX"] == 0 and s["selection"] == "HTML-COLUMN-END" for s in (last, narrow)),
+            last=last, narrow=narrow)
+    d.send("layout", NAME, "30")
+    last = resize(NAME, 660)
+    narrow = resize(NAME, 580)
     d.check("native wide table final cell", last.get("fullyVisible") and last.get("pinned", 0) > 0
             and narrow.get("fullyVisible") and narrow.get("pinned", 0) > 0 and narrow["offset"] > 0 and narrow["outerX"] == 0
             and narrow["selection"] == "HTML-COLUMN-END", last=last, narrow=narrow)
     snap("table")
+    d.send("layout", NAME, "reset")
     key("esc")
     d.check("table cell selection", h("select:HTML-COLUMN-END").get("copy") == "HTML-COLUMN-END")
     rows = d.send("copy", NAME, "序号~尾行")["copy"]

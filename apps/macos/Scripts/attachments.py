@@ -55,9 +55,10 @@ def attachments(d, _resize, _capture):
     frame("settled", ("text",))
     scroll(-390)
     frame("tables", tables, save=True)
-    scroll(305)
+    # Three wrapped body rows add 65.65 pt before the code block.
+    scroll(371)
     frame("text", ("text",), save=True)
-    scroll(625)
+    scroll(559)
     # The flowchart is taller than the former source block. Capture the
     # complete diagram after scrolling, then repeat the original source frame.
     scroll(220)

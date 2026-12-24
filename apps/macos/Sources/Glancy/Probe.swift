@@ -998,13 +998,28 @@ final class Probe {
             r.bar.applyMaterial(reduceTransparency: arg != "reset" || workspace.accessibilityDisplayShouldReduceTransparency,
                                 increaseContrast: contrast || workspace.accessibilityDisplayShouldIncreaseContrast)
             result["solid"] = r.bar.solidGroups
+        case "table": result = md?.tableInspection(arg, pasteboard: pasteboard) ?? [:]
+        case "tableMetrics":
+            guard let md else { break }
+            result["fills"] = md.tableFillTimes
+            result["tables"] = md.text.mountedProviders.compactMap { provider -> [String: Any]? in
+                guard let table = provider.textAttachment as? BlockAttachment, table.block.kind == .table,
+                      let content = table.content, let view = provider.view else { return nil }
+                return ["offset": table.block.range.location, "width": content.frame.width, "clip": view.frame.width,
+                        "pin": table.pinnedWidth, "height": view.frame.height, "rows": table.metrics.rowBottoms,
+                        "y": view.frame.minY - md.text.visibleRect.minY]
+            }
         case "motion":
             guard let window = r.window, let root = window.contentView,
                   let clip = md?.view.contentView ?? pdf?.view.documentView?.enclosingScrollView?.contentView else { break }
             var times: [Double] = []
             for i in 0..<24 {
                 let start = DispatchTime.now().uptimeNanoseconds
-                if arg == "resize" {
+                if arg == "remount" {
+                    var bounds = clip.bounds
+                    bounds.origin.y = i % 2 == 0 ? 1_000_000 : 0
+                    clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                } else if arg == "resize" {
                     window.setContentSize(NSSize(width: CGFloat(540 + (i % 12) * 12), height: root.bounds.height))
                 } else {
                     var bounds = clip.bounds
@@ -1485,7 +1500,9 @@ final class Probe {
                             result["pinned"] = width
                             // firstRect returns zero when the original cell is offscreen.
                             // Measure the separately drawn pinned segment in the clip.
-                            if width > 0, target !== md.text, let layout = target.textLayoutManager,
+                            if let table = target.table, let box = table.bounds(for: range) {
+                                local = box
+                            } else if width > 0, target !== md.text, let layout = target.textLayoutManager,
                                let manager = layout.textContentManager,
                                let start = manager.location(manager.documentRange.location, offsetBy: range.location),
                                let end = manager.location(start, offsetBy: range.length),

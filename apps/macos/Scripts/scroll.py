@@ -80,8 +80,14 @@ def scroll(d, name, actions, *, dock=False, idle=0):
     d.stop()
 
 
-def navigation(d, name, width=920, idle=0):
+def at_end(state):
+    return abs(state["height"] - state["origin"] - state["clip"]) <= 1
+
+
+def navigation(d, name, width=920, idle=0, *, height=790):
     launch(d, name, width)
+    if height != 790:
+        d.send("size", name, f"{width}x{height}")
     if idle:
         time.sleep(idle)
     narrow = width < 680
@@ -92,15 +98,25 @@ def navigation(d, name, width=920, idle=0):
         d.record("click", chapter=value, width=width, **data)
         assert data["floating"] == narrow and data["row"] >= 0
 
-    def check(value):
+    def check(value, *, sidebar_open=True):
         state = d.send("chapterTarget", name, value)
         if narrow and not state["open"]:
             assert d.send("sidebar", name, "toggle")["floating"]
             state = d.send("chapterTarget", name, value)
-        correct = state.get("visible") and all(state.get(k) == value for k in ("current", "model", "marked"))
+        correct = state["open"] == sidebar_open and state["visible"] and state.get("model") == value
+        if sidebar_open:
+            correct = correct and state["rowLit"] and state.get("current") == state.get("marked") == value
         if name == ARCH and value == LAST:
-            correct = correct and abs(state["y"] - 26) <= 1
-        d.check("visible chapter and highlighted row", correct and state["rowLit"], chapter=value, state=state)
+            correct = correct and state["top"] == state["block"] and abs(state["y"] - 26) <= 1
+        if name == NAME:
+            chart = d.send("diagram", name, "22:")
+            plot = chart.get("plot")
+            d.check("last XY chart fits at document end", chart.get("chart") and chart["visible"]
+                    and plot and plot[1] >= height - state["clip"] and plot[1] + plot[3] <= height
+                    and state["y"] > 26 and at_end(state),
+                    state=state, chart=chart)
+        d.check("visible chapter and highlighted row" if sidebar_open else "heading after hiding sidebar",
+                correct, chapter=value, state=state)
         return state
 
     click(title)
@@ -112,12 +128,23 @@ def navigation(d, name, width=920, idle=0):
     time.sleep(.35)
     settled = check(title)
     log = d.send("scrollLog", name)
-    d.record("jump", idle=idle, width=width, initial=initial, **log)
+    d.record("jump", idle=idle, width=width, windowHeight=height, initial=initial, **log)
     if name == NAME:
-        d.check("last chart retained its heading", initial["visible"] and abs(initial["y"] - settled["y"]) <= 1,
-                before=initial, after=settled)
+        # The placeholder grows with the selected chart. Both the placeholder
+        # and the final plot must reach EOF. Reclicking must not improve the fit.
+        d.check("last heading initially at document end", initial["visible"] and at_end(initial), state=initial)
+        click(title)
+        repeated = check(title)
+        d.check("repeated click keeps the settled XY heading", abs(repeated["y"] - settled["y"]) <= 1,
+                before=settled, after=repeated)
     else:
         d.check("no off-screen diagram requested", "request" not in log["spans"])
+    if not narrow:
+        for shown in (False, True):
+            assert d.send("sidebar", name, "toggle")["open"] == shown
+            time.sleep(.15)
+            check(title, sidebar_open=shown)
+    if name == ARCH:
         click("Glancy 架构设计")
         time.sleep(.1)
         check("Glancy 架构设计")
@@ -134,30 +161,50 @@ def navigation(d, name, width=920, idle=0):
         away = d.send("chapterTarget", name, title)
         d.check("scroll releases chapter", away["model"] != title and away["model"] == away["current"]
                 and not away["rowLit"], state=away)
+        if not narrow:
+            assert not d.send("sidebar", name, "toggle")["open"]
+            assert d.send("sidebar", name, "toggle")["open"]
+            time.sleep(.15)
+            reopened = d.send("chapterTarget", name, title)
+            d.check("reopening sidebar does not restore a cancelled jump", reopened["model"] != title
+                    and reopened["model"] == reopened["current"] and not reopened["rowLit"], state=reopened)
     d.stop()
 
 
-def delayed(d):
+def delayed(d, *, target, scroll_away):
     # Unlike a direct clip mutation, the key goes through DocumentWindow
-    # while the target is still on screen and the previous chart is pending.
+    # while the title is still on screen and a chart is pending.
     name, title = "delayed.md", "归档记录"
-    (d.data / name).write_text("# 工作记录\n\n" + "前文段落。\n\n" * 45 + fence("mermaid", FLOW)
-                               + "## 归档记录\n\n阅读到这里。\n")
+    content = "## 归档记录\n\n阅读到这里。\n"
+    diagram = fence("mermaid", FLOW)
+    (d.data / name).write_text("# 工作记录\n\n" + "前文段落。\n\n" * 45
+                               + (content + diagram if target else diagram + content))
     launch(d, name)
+    if target:
+        d.send("size", name, "920x500")
     d.send("holdDiagram", name)
     assert d.send("clickChapter", name, title)["row"] > 0
     assert d.state(name, lambda state: state["held"])["held"]
     chosen = d.send("chapterTarget", name, title)
     d.check("bottom clamp selects visible row", chosen["rowLit"] and chosen["visible"]
-            and chosen["model"] == title and chosen["y"] > 26, state=chosen)
-    assert d.send("key", name, "up")["delivered"]
-    moved = d.send("chapterTarget", name, title)
+            and chosen["model"] == title and chosen["y"] > 26 and at_end(chosen), state=chosen)
+    if scroll_away:
+        assert d.send("key", name, "up")["delivered"]
+        moved = d.send("chapterTarget", name, title)
     d.send("release", name)
     assert wait_diagram(d, name, 0)["chart"]
     after = d.send("chapterTarget", name, title)
-    d.check("key cancels follow before delayed fill", moved["origin"] < chosen["origin"] and moved["visible"]
-            and abs(moved["origin"] - after["origin"]) <= 1 and after["current"] != title
-            and not after["rowLit"], moved=moved, after=after)
+    if scroll_away:
+        d.check("key cancels follow before delayed fill", moved["origin"] < chosen["origin"] and moved["visible"]
+                and abs(moved["origin"] - after["origin"]) <= 1 and after["current"] != title
+                and not after["rowLit"], moved=moved, after=after)
+    else:
+        # Growth before the title must not shift it. Growth below it can
+        # turn a short final section into one that fills the whole viewport.
+        expected = 26 if target else chosen["y"]
+        d.check("align after target grows" if target else "stable title after preceding chart grows",
+                after["visible"] and after["rowLit"] and after["model"] == title
+                and abs(after["y"] - expected) <= 1, before=chosen, after=after)
     d.stop()
 
 
@@ -172,7 +219,11 @@ def main():
             for width, delay in [(920, 0), (580, 0), (920, 3)]:
                 navigation(d, ARCH, width, delay)
             navigation(d, NAME)
-            delayed(d)
+            for name in (ARCH, NAME):
+                navigation(d, name, 856, height=706)
+            for target in (False, True):
+                for scroll_away in (False, True):
+                    delayed(d, target=target, scroll_away=scroll_away)
             for dock in (False, True):
                 scroll(d, ARCH, ["down", "up", "down"], dock=dock)
             scroll(d, ARCH, ["down"], idle=3)

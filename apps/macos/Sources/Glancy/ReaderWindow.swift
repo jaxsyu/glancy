@@ -94,7 +94,10 @@ private final class DocumentWindow: NSWindow {
                 }
             case .leftMouseDown:
                 if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)) { reader.pdf?.userMoved() }
-                if !insidePanel, contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
+                if !insidePanel, let scroller = contentView?.hitTest(event.locationInWindow) as? NSScroller {
+                    if scroller === reader.markdown?.view.verticalScroller { reader.markdown?.geometry = nil }
+                    reader.session.history.userAction()
+                }
             default: break
             }
             super.sendEvent(event)

@@ -315,6 +315,8 @@ final class ReadingText: LinkedText {
             reader.scroll(y: y)
         }
         endResize()
+        reader?.prepareGeometry()
+        if let reader { reader.geometry?.schedule(in: reader) }
     }
 
     func endResize() {
@@ -365,6 +367,7 @@ final class ReadingText: LinkedText {
         if insetChanged { textContainerInset = inset }
         if wrap { container.containerSize.width = width }
         if reposition {
+            reader.prepareGeometry()
             if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else {
@@ -466,11 +469,11 @@ final class ReadingText: LinkedText {
         syncCount += 1
         syncY = visibleRect.minY
         #endif
-        // Large formula collections should not walk every attachment on every draw.
+        // The block array is ordered by logical offset, including ordinary tables and code.
         var first = 0, end = Int.max
         // During a full-screen transition TextKit may publish an empty range
         // while the visible fragments are still laid out. Use their frames then.
-        if reader?.math != nil || reader?.disclosures != nil, let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty {
+        if let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty {
             let lower = mathMap.source(manager.offset(from: start, to: viewport.location))
             end = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
             var high = embedded.count
@@ -555,6 +558,7 @@ final class ReadingText: LinkedText {
             ring.stroke()
         }
         syncAttachments()
+        if let reader { reader.geometry?.schedule(in: reader) }
         #if GLANCY_BENCH
         draws += 1
         if model != nil && dirtyRect.intersects(visibleRect) { didPaint = true }
@@ -716,6 +720,7 @@ final class MarkdownReader {
         if follow { revealMatch() }
         text.setNeedsDisplay(text.visibleRect)
         adjustment = anchor.map { ($0, text.visibleRect.origin, ProcessInfo.processInfo.systemUptime) }
+        prepareGeometry()
     }
 
     private(set) var disclosures: DisclosureState?
@@ -730,6 +735,7 @@ final class MarkdownReader {
     fileprivate var diagramHeading: (index: Int, offset: CGFloat, viewport: NSRect)?
 
     func navigate(to entry: MarkdownOutline.Entry) {
+        geometry = nil
         guard let model = text.model, model.blocks.indices.contains(entry.block) else { return }
         diagramHeading = nil
         let block = model.blocks[entry.block]
@@ -799,6 +805,7 @@ final class MarkdownReader {
         guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
+        if let geometry, let index = text.model?.index(at: item.block.range.location) { geometry.invalidate(index) }
         let follow = !manualSwitch && matchIsVisible
         let y = text.visibleRect.minY
         func layout() {
@@ -824,6 +831,18 @@ final class MarkdownReader {
     }
 
     private(set) var math: MarkdownMath?
+
+    var geometry: MarkdownGeometry?
+    fileprivate func prepareGeometry() {
+        geometry = nil
+        // Long documents and changing source/display projections keep
+        // demand layout. A complete pass is useful near the start only.
+        guard let count = text.model?.blocks.count, count <= 512, count > 0,
+              math == nil, disclosures == nil, !text.inLiveResize,
+              view.contentView.bounds.minY == 0, text.frame.height > 2 * view.contentSize.height else { return }
+        geometry = MarkdownGeometry()
+    }
+
     weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
 
@@ -869,6 +888,7 @@ final class MarkdownReader {
     }
 
     func resume(_ marker: ReadingDocument.Position, at destination: ReadingDocument.Destination) {
+        geometry = nil
         restoration = destination
         place(destination, localOffset: marker.localOffset, viewportOffset: marker.viewportOffset, fraction: marker.fraction)
     }
@@ -969,6 +989,7 @@ final class MarkdownReader {
         text.setSelectedRange(selection.map(text.mathMap.display) ?? NSRange(location: 0, length: 0))
         view.layoutSubtreeIfNeeded()
         restoration = anchor.map(restoreAnchor)
+        prepareGeometry()
         math?.schedule()
         if !query.isEmpty { request(target) }
     }
@@ -1014,6 +1035,9 @@ final class MarkdownReader {
     func displayImage(_ result: MarkdownImages.Bitmap?, at targets: [MarkdownStyle.Target],
                       access: Illustration.Access? = nil) {
         guard let storage = text.textStorage, !targets.isEmpty else { return }
+        if let geometry, let earliest = targets.map(\.offset).min(), let index = text.model?.index(at: earliest) {
+            geometry.invalidate(index)
+        }
         #if GLANCY_BENCH
         let start = DispatchTime.now().uptimeNanoseconds
         defer {
@@ -1123,6 +1147,7 @@ final class MarkdownReader {
         disclosures?.detach()
         disclosures = nil
         text.model = nil
+        geometry = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
         // Retire reusable allocator pages after large TextKit snapshots go away.
@@ -1337,6 +1362,7 @@ final class MarkdownReader {
     }
 
     func find(_ query: String) {
+        geometry = nil
         cancelSearch()
         if let state = disclosures, !state.temporary.isEmpty {
             for group in state.groups.reversed() where state.temporary.contains(group.summary) {
@@ -1397,6 +1423,7 @@ final class MarkdownReader {
     }
 
     func step(_ direction: Int) {
+        geometry = nil
         guard let model = text.model, !hits.isEmpty else { return }
         highlighted?.setMatch(nil)
         highlighted = nil

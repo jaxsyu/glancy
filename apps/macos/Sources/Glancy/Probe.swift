@@ -777,6 +777,7 @@ final class Probe {
             if arg == "attachments", let md, let model = md.text.model {
                 md.text.lines.values.forEach { closedObjects.add($0) }
                 closedObjects.add(md.math)
+                closedObjects.add(md.geometry)
                 closedObjects.add(md.disclosures)
                 md.disclosures?.buttons.values.forEach { closedObjects.add($0) }
                 for block in model.blocks where block.embedded { closedBlocks.add(md.attachment(block)) }

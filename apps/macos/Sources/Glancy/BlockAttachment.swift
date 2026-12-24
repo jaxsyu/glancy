@@ -173,7 +173,7 @@ final class BlockAttachment: NSTextAttachment {
         if math != nil { updateMath() }
         if let savedSelection { inner.setSelectedRange(savedSelection) }
         if match != nil { selectMatch() }
-        else if let savedOffset { position(in: scroll, restoring: savedOffset) }
+        else if let savedOffset, savedOffset != 0 { position(in: scroll, restoring: savedOffset) }
         if block.kind == .code, cachedSyntax == nil, let input = SyntaxInput(block.language, block.text) {
             job = CodeSyntax.shared.submit(input) { [weak self, weak inner] result in
                 guard let self, let inner, self.content === inner else { return }

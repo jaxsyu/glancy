@@ -1,4 +1,5 @@
 """Drive native document windows with local events and check the persisted viewport."""
+import sqlite3
 import subprocess
 import time
 
@@ -19,6 +20,7 @@ def exercise(d):
     source = "".join(f"# 第 {section} 章\n\n" + "".join(
         f"段落 {section}-{line:02d} · 阅读位置测试\n\n" for line in range(36)) for section in range(6))
     (d.data / MD).write_text(source)
+    (d.output / "阅读位置测试.md").write_text(source)
     original = fingerprint(d.data)
     requests = d.tmp / "key-requests"
     requests.write_text("0")
@@ -67,12 +69,61 @@ def exercise(d):
         d.send("reopen", name)
         assert d.wait("ready")["file"] == name
 
+    def ui(action=""):
+        return d.send("settings", MD, action)
+
+    def privacy():
+        d.send("activate")
+        key(MD, ",")
+        ui("隐私")
+        return wait(ready=True)
+
+    def wait(**fields):
+        end = time.monotonic() + 3
+        while True:
+            info = ui()
+            if all(info.get(k) == v for k, v in fields.items()):
+                return info
+            assert time.monotonic() < end, (fields, info)
+            time.sleep(.03)
+
+    def snapshot(name):
+        time.sleep(.3)
+        ui("snapshot")
+        image, = d.tmp.glob("check-*.png")
+        image.rename(d.output / f"privacy-{name}-1-1.png")
+
     d.launch(MD, True, foreground=True)
-    assert d.state()["memory"]
+    initial = privacy()
+    d.check("Independent defaults", initial["remote"] and initial["recent"]
+            and not initial["memory"] and not initial["error"])
+    snapshot("off")
+    key(MD, "esc", "pgdn")
+    d.launch(PDF, foreground=True)
+    page(42)
+    d.stop()
+    d.check("No key access or position before opt-in", requests.read_text() == "0" and not rows(d))
+    d.launch(PDF, True, foreground=True)
+    d.launch(MD, foreground=True)
+    d.check("Off opens at beginning", d.state(PDF)["page"] == 1 and d.state()["topBlock"] == 0)
+    key(MD, "pgdn")
+    prior = paragraph()
+    privacy()
+    ui("memory")
+    enabled = wait(ready=True, memory=True, error=False)
+    snapshot("on")
+    key(MD, "esc")
+    d.check("Opt-in preserves viewport and other choices", enabled["recent"] and enabled["remote"]
+            and paragraph() == prior and not rows(d) and requests.read_text() == "1")
+    d.send("activate", PDF)
+    page(42)
+    key(PDF, "w")
+    d.send("activate")
     scroll(MD, "wheel")
     wheel = paragraph()
     fast_reopen(MD)
     verify_md("Wheel and immediate reopen", wheel)
+    d.check("Both windows resume saving after opt-in", wheel[0] > prior[0] and len(rows(d)) == 2)
     scroll(MD, "trackpad")
     time.sleep(.2)
     finger = paragraph()
@@ -110,6 +161,10 @@ def exercise(d):
     fast_reopen(MD)
     verify_md("Find and reopen", found)
     d.launch(PDF, foreground=True)
+    d.check("Existing PDF saved after opt-in", d.state(PDF)["page"] == 42)
+    page(16)
+    fast_reopen(PDF)
+    assert d.state(PDF)["page"] == 16
     page(42)
     fast_reopen(PDF)
     d.check("Page field Return and immediate reopen", d.state(PDF)["page"] == 42)
@@ -137,5 +192,84 @@ def exercise(d):
     d.launch(MD, foreground=True)
     verify_md("Rapid wheels then Command Q", final_md)
     verify_pdf("PDF after Command Q", final_pdf)
+    d.stop()
+    saved = rows(d)
+    denied = d.tmp / "no-key"
+    denied.touch()
+    for trial in range(2):
+        attempts = int(requests.read_text())
+        d.launch(MD, True, foreground=True)
+        key(MD, "pgdn")
+        d.launch(PDF, foreground=True)
+        page(42)
+        fast_reopen(PDF)
+        fast_reopen(MD)
+        status = privacy()
+        d.check("Denied key, readable windows and one attempt " + str(trial),
+                status["memory"] and status["retry"] and status["canToggle"] and status["recent"]
+                and status["remote"] and not status["sheet"] and "暂时无法保存或恢复阅读位置" in status["failure"]
+                and d.state()["topBlock"] == 0 and d.state(PDF)["page"] == 1 and rows(d) == saved
+                and int(requests.read_text()) == attempts + 1)
+        if trial == 0:
+            d.stop()
+    snapshot("unavailable")
+    ui("重试")
+    wait(ready=True, error=True)
+    assert int(requests.read_text()) == attempts + 2
+    denied.unlink()
+    ui("重试")
+    wait(ready=True, error=False, memory=True)
+    d.check("Silent retry keeps both open viewports and old records",
+            int(requests.read_text()) == attempts + 3 and d.state()["topBlock"] == 0
+            and d.state(PDF)["page"] == 1 and rows(d) == saved)
+    key(MD, "esc", "pgdn")
+    after_retry = paragraph()
+    d.send("activate", PDF)
+    page(42)
+    key(PDF, "=")
+    scroll(PDF, "wheel")
+    after_page = report()
+    d.stop(shortcut=PDF)
+    d.launch(PDF, True, foreground=True)
+    d.launch(MD, foreground=True)
+    verify_md("Retry replaces cached nil Markdown access", after_retry)
+    verify_pdf("Retry replaces cached nil PDF access", after_page)
+
+    before = rows(d)
+    with sqlite3.connect(d.tmp / "history/positions.sqlite") as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        key(MD, "pgdn")
+        locked = paragraph()
+        privacy()
+        status = wait(ready=True, error=True)
+        ui("重试")
+        waiting = wait(ready=True, error=True)
+        d.check("Write lock visible, retry still denied", waiting["memory"] and status["retry"]
+                and rows(d) == before and not waiting["sheet"])
+    ui("重试")
+    wait(ready=True, error=False)
+    key(MD, "esc")
+    d.check("Storage retry preserves position", locked == paragraph() and rows(d) == before)
+    key(MD, "pgdn")
+    moved = paragraph()
+    fast_reopen(MD)
+    verify_md("Storage retry resumes saving", moved)
+    d.stop()
+    saved = rows(d)
+    attempts = requests.read_text()
+    with sqlite3.connect(d.tmp / "history/positions.sqlite") as lock:
+        lock.execute("BEGIN EXCLUSIVE")
+        d.launch(MD, True, foreground=True)
+        key(MD, "pgdn")
+        reading = paragraph()
+        status = privacy()
+        d.check("Unknown setting is not an opt-out", status["error"] and status["retry"] and not status["canToggle"]
+                and status["history"] == "暂时无法读取阅读位置设置" and requests.read_text() == attempts)
+    ui("重试")
+    wait(ready=True, error=False, memory=True)
+    d.check("Read retry recovers preference without a jump", rows(d) == saved and paragraph() == reading)
+    key(MD, "esc")
+    fast_reopen(MD)
+    verify_md("Retry can read old database", moved)
     d.stop()
     d.check("File names, bytes, timestamps and hashes preserved", original == fingerprint(d.data))

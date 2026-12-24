@@ -73,6 +73,8 @@ def typography(d, *, scenario=None):
             return scenario(d, resize, capture)
         for name in (notes, plan):
             d.launch(name, cold=name == notes, foreground=True)
+            if name == notes:
+                d.enable_history(name)
             resize(name, 920)
             capture(name, "浅色", name + "-light")
             measure(name, 920, 630)
@@ -162,6 +164,7 @@ def theme(d):
         d.check("initial system appearance", matches("", "跟随系统"))
         switch("浅色", "")
         d.launch(MD)
+        d.enable_history()
         d.launch(PDF)
         d.check("new windows", matches(MD, "浅色") and matches(PDF, "浅色"))
         d.send("zoom", PDF)

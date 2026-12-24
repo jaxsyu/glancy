@@ -449,7 +449,6 @@ final class Probe {
             window.sendEvent(mouse(.leftMouseDown, 0))
         } else {
             let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
-            let screen = window.convertPoint(toScreen: point)
             let wheel = input == "wheel"
             // CGScrollPhase and CGMomentumScrollPhase have different end values.
             let phase, momentum: Int64
@@ -467,15 +466,24 @@ final class Probe {
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: wheel ? .line : .pixel,
                                    wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else { return [:] }
             cg.timestamp = DispatchTime.now().uptimeNanoseconds
-            cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - screen.y)
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+            // A local CGEvent has no associated window. Supply window coordinates.
+            cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
+            // Only the leading precise event enters AppKit's asynchronous scroll
+            // pipeline without a hardware device. Deliver later deltas synchronously.
+            if !wheel && phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
             guard let event = NSEvent(cgEvent: cg),
                   event.momentumPhase.isEmpty == (momentum == 0),
                   event.phase.isEmpty == (phase == 0) else { return [:] }
-            window.sendEvent(event)
+            if momentum == 2 {
+                // Local events have no WindowServer momentum target. Follow the
+                // key window's responder chain for the coasting delta.
+                guard window.isKeyWindow,
+                      NSApp.sendAction(#selector(NSResponder.scrollWheel(with:)), to: nil, from: event) else { return [:] }
+            } else {
+                window.sendEvent(event)
+            }
         }
         return ["distance": abs(clip.bounds.minY - start)]
     }

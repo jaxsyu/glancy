@@ -48,6 +48,9 @@ def inventory(folder):
                 ".mermaid.pending", "mermaid", "mermaid.failed", ".mermaid.previous", ".mermaid.failed.previous"))
             sample = sample or (path.name == "数学公式综合测试.md" and folder.name in (
                 ".math.pending", "math", "math.failed", ".math.previous", ".math.failed.previous"))
+            sample = sample or (path.name == "阅读位置测试.md" and folder.name in (
+                ".history-input.pending", "history-input", "history-input.failed", ".history-input.previous",
+                ".history-input.failed.previous"))
             if not sample and not OUTPUT.fullmatch(path.name):
                 return None
             files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()

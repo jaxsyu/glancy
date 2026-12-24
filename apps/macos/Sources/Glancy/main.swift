@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读位置…", action: #selector(confirmClear), keyEquivalent: "")
     var settings: SettingsController?
     var failedMemoryAction: MemoryAction?
+    var memoryBusy = true
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -278,12 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.isEnabled = false
             application.addItem(item)
         }
-        Task { @MainActor in
-            remember.state = await HistoryWrites.store.isEnabled ? .on : .off
-            remember.isEnabled = true
-            clearMemory.isEnabled = true
-            settings?.refreshPrivacy()
-        }
+        observeMemory()
         application.addItem(.separator())
         application.addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("文件")

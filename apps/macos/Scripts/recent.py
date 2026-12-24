@@ -47,6 +47,7 @@ def exercise(d):
     original = (d.data / MD).read_bytes()
     (d.data / MD).write_bytes(b"[Report](sample.pdf)\n\n" + original)
     d.launch(MD, True, foreground=True)
+    d.enable_history(MD)
     first = menu()
     d.check("Cold URL event, default on", first["enabled"] and first["notes"] == 1 and first["names"] == [MD]
             and first["windows"] == 1 and not first["empty"])
@@ -158,7 +159,7 @@ def exercise(d):
     time.sleep(.75)
     saved = rows(d)
     state = privacy()
-    d.check("Independent defaults", state["memory"] and state["recent"] and bool(saved))
+    d.check("Independent settings", state["memory"] and state["recent"] and state["remote"] and bool(saved))
     d.send("theme", MD, "深色")
     time.sleep(.35)
     ui("snapshot")

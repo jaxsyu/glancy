@@ -31,7 +31,7 @@ final class ReadingHistoryDatabase {
             CREATE TABLE IF NOT EXISTS settings (
                 id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL, generation INTEGER NOT NULL
             );
-            INSERT OR IGNORE INTO settings VALUES (1, 1, 0);
+            INSERT OR IGNORE INTO settings VALUES (1, 0, 0);
             CREATE TABLE IF NOT EXISTS positions (id BLOB PRIMARY KEY, record BLOB NOT NULL) WITHOUT ROWID;
             """)
     }

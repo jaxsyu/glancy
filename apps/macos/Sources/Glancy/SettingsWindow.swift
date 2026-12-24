@@ -427,23 +427,22 @@ extension SettingsController {
 
     @objc private func clear() { app.confirmClear() }
 
-    @objc private func retry() {
-        if let action = app.failedMemoryAction { app.changeMemory(action) }
-    }
+    @objc private func retry() { app.retryMemory() }
 
     func refreshPrivacy() {
         guard page == .privacy else { return }
         let failure = app.failedMemoryAction
-        let ready = app.clearMemory.isEnabled
+        let ready = !app.memoryBusy
+        let unavailable = HistoryWrites.status?.unavailable == true
+        let failed = failure != nil || unavailable
         remoteSwitch?.state = ReadingPreferences.loadsRemoteImages ? .on : .off
         recentSwitch?.state = app.recent.enabled ? .on : .off
         memorySwitch?.state = app.remember.state
-        memorySwitch?.isEnabled = ready && failure == nil
-        clearButton?.isEnabled = ready && failure == nil
-        retryButton?.isHidden = failure == nil
-        retryButton?.isEnabled = ready && failure != nil
-        memoryError?.isHidden = failure == nil
-        let failed = failure != nil
+        memorySwitch?.isEnabled = app.remember.isEnabled && failure == nil
+        clearButton?.isEnabled = app.clearMemory.isEnabled && failure == nil
+        retryButton?.isHidden = !failed
+        retryButton?.isEnabled = ready && failed
+        memoryError?.isHidden = !failed
         let offset: CGFloat = failed ? 68 : 0
         form.frame.size.height = 550 + offset
         form.cards = [42, 212].map { NSRect(x: 23, y: $0, width: 514, height: 122) }
@@ -459,8 +458,15 @@ extension SettingsController {
             let message = failure == .disable ? "未能关闭记忆并清除记录。" : "无法写入本地存储。"
             memoryError?.stringValue = message + "旧记录可能仍在本机。\n保存和恢复阅读位置已暂停。"
             if ready, let retryButton { move(to: retryButton) }
+        } else if HistoryWrites.status?.enabled == nil {
+            memoryStatus?.stringValue = ready ? "暂时无法读取阅读位置设置" : "正在检查…"
+            memoryError?.stringValue = "请检查本机存储空间和访问权限后重试。"
         } else if ready {
+            if unavailable {
+                memoryError?.stringValue = "暂时无法保存或恢复阅读位置。\n确认钥匙串和本机存储可用后，请重试。"
+            }
             Task { @MainActor [weak self] in
+                await HistoryWrites.store.checkAccess()
                 let saved = await HistoryWrites.store.hasRecords
                 guard let self, self.lookup == request else { return }
                 self.memoryStatus?.stringValue = saved.map { $0 ? "本机保存的阅读位置" : "暂无保存的阅读位置" }
@@ -621,7 +627,9 @@ extension SettingsController {
             "recent": recentSwitch?.state == .on,
             "memory": memorySwitch?.state == .on, "history": memoryStatus?.stringValue ?? "",
             "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,
-            "ready": app.clearMemory.isEnabled, "sheet": window.attachedSheet != nil,
+            "ready": !app.memoryBusy, "sheet": window.attachedSheet != nil,
+            "failure": memoryError?.isHidden == false ? memoryError?.stringValue ?? "" : "",
+            "retry": retryButton?.isEnabled == true, "canToggle": memorySwitch?.isEnabled == true,
             "update": updateStatus?.stringValue ?? "", "apps": pickers.map { $0.titleOfSelectedItem ?? "" },
             "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy { ExternalApplication($0) != nil }]
         if let reading { result["controls"] = reading.inspect(action) }

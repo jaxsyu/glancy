@@ -49,6 +49,7 @@ def exercise(d):
         return wait(sheet=True)["labels"]
 
     d.launch(name, True, foreground=True)
+    d.enable_history(name)
     send("width", 580)
     keys("f")
     send("type", "NB-2049")

@@ -79,6 +79,7 @@ def exercise(d):
             d.record(name + " " + operation, ms=timings)
 
     d.launch(notes, True, foreground=True)
+    d.enable_history(notes)
     motion()
     d.send("top", name)
     for width in (920, 620, 619, 460, 459, 360, 580):

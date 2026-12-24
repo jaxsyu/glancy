@@ -159,6 +159,13 @@ class Driver:
                 return result
             time.sleep(.03)
 
+    def enable_history(self, name=MD):
+        before = self.state(name, lambda s: s["menuReady"])
+        assert before["menuReady"] and not before["memory"], before
+        assert self.send("toggleMemory", name)["title"] == "记住阅读位置"
+        after = self.state(name, lambda s: s["menuReady"] and s["memory"])
+        assert after["menuReady"] and after["memory"] and not after["sheet"], after
+
     def images_ready(self, name=MD):
         # Image assertions wait separately. Never shift the ready/updated clock.
         state = self.state(name, lambda s: s["pendingImages"] == 0)

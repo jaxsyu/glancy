@@ -168,6 +168,17 @@ func clearing(_ directory: URL, _ history: ReadingHistory, _ second: ReadingHist
 
 func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) async throws {
     let files = FileManager.default
+    var count = 0
+    let transient = ReadingHistory(directory: root.appendingPathComponent("reenable")) {
+        count += 1
+        return count == 1 ? nil : key
+    }
+    try check(await transient.setEnabled(true), "store preference while key is unavailable")
+    try check(await transient.status.unavailable && count == 1, "cannot silently save after denied enable")
+    try check(await transient.disableIfEmpty() == true, "disable empty service without key")
+    try check(await transient.setEnabled(true), "explicit re-enable rechecks key")
+    try check(await transient.ticket(for: url) != nil && count == 2, "re-enable clears denial without restart")
+
     let link = root.appendingPathComponent("linked-directory")
     try files.createSymbolicLink(at: link, withDestinationURL: docs)
     let redirected = ReadingHistory(directory: link) { key }
@@ -183,4 +194,32 @@ func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) asy
     await unavailable.retry()
     try check(await unavailable.status.unavailable, "storage corruption stays visible on retry")
     try check(try Data(contentsOf: file) == bytes, "do not overwrite unrecognized data")
+}
+
+// D8 settings did not say whether enabled=1 was the default or an explicit choice.
+func legacySettings(_ root: URL, _ url: URL, _ key: SymmetricKey) async throws {
+    for enabled in [false, true] {
+        let directory = root.appendingPathComponent(enabled ? "legacy-on" : "legacy-off")
+        let original = try ReadingHistoryDatabase(directory: directory)
+        if enabled { try original.enable() }
+        let ticket = ReadingTicket(path: url.standardizedFileURL.path, owner: UUID(), generation: 0, master: key)
+        let record = try ticket.capture(pdf()).encoded()
+        if enabled {
+            try check(try original.write(record, id: ticket.id, generation: 0), "legacy generation zero record")
+        }
+        var requests = 0
+        let upgraded = ReadingHistory(directory: directory) {
+            requests += 1
+            return key
+        }
+        try check(await upgraded.isEnabled == enabled, "preserve existing setting \(enabled)")
+        let access = await upgraded.ticket(for: url)
+        if enabled {
+            let reopened = try require(access)
+            try check(page(await upgraded.load(reopened))?.page == 42, "existing record is readable")
+            try check(try original.read(id: ticket.id, generation: 0) == record, "unchanged v1 bytes")
+        } else {
+            try check(access == nil && requests == 0, "legacy opt-out never requests a key")
+        }
+    }
 }

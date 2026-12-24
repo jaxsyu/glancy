@@ -98,6 +98,8 @@ func checkKeychain(_ action: String, id: UUID, directory: URL) async throws {
     switch action {
     case "create":
         guard status() == errSecItemNotFound else { throw CheckFailure("expected unused test service, status \(status())") }
+        try check(await !history.isEnabled && requests == 0, "new private store leaves keychain alone")
+        try check(await history.setEnabled(true), "opt in before saving")
         let ticket = try require(await history.ticket(for: url))
         try check(await history.save(ticket.capture(pdf()), immediately: true), "save with system Keychain")
         let markdown = try require(await history.ticket(for: plan))

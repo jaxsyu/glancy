@@ -71,6 +71,7 @@ def history(d):
                 y=[expected_y, y], xy=[point, xy], page=pdf["page"], zoom=pdf["zoom"])
 
     first = d.launch(MD, True)
+    d.enable_history()
     d.check("first open", d.state()["memory"] and first["topBlock"] == 0 and not rows(d))
     assert d.send("heading", MD, heading)["index"] >= 0
     assert d.send("clickLink", MD, "查看报告")["activated"]
@@ -160,7 +161,10 @@ def history(d):
     d.send("enterPage", PDF, 42)
     d.send("anchor", MD, "第0行")
     time.sleep(.6)
+    viewport = measure("第0行"), marker()
     menu("toggleMemory", False)
+    d.check("Disable leaves open windows in place", abs(measure("第0行") - viewport[0]) <= 1
+            and d.state(PDF)["page"] == 42 and max(abs(a-b) for a, b in zip(marker(), viewport[1])) <= 1)
     d.send("enterPage", PDF, 32)
     d.send("pageDown")
     d.stop()
@@ -254,9 +258,9 @@ def history(d):
 def history_startup(d):
     expected = d.tmp / "target"
     assert (d.data / MD).stat().st_size == (d.data / HOT).stat().st_size == 102400
-    # First create the isolated store/key and give the OS a chance to authorize
-    # the signed test build. No sample position may be present during baseline.
+    # Keep the same fixtures, executable, sender, viewport check and key across all three states.
     d.launch(MD, True)
+    assert not d.state()["memory"]
     d.stop()
     assert not rows(d)
 
@@ -274,7 +278,7 @@ def history_startup(d):
             assert frame["page" if name == PDF else "topBlock"] == target
             transitions = [frame[k] for k in ("sent", "received", "start", "prepared", "applied", "observed")]
             assert transitions == sorted(transitions)
-            d.record(title, trial=trial, restored=restored, **frame)
+            d.record(title, trial=trial, enabled=enabled, restored=restored, **frame)
             peaks.append(frame["peakFootprint"])
             times.append(frame["ms"])
             if hot:
@@ -283,10 +287,17 @@ def history_startup(d):
                 d.stop()
         expected.unlink()
         d.stop()
-        print(title, "restored" if restored else "first", "median", statistics.median(times),
+        print(title, mode, "median", statistics.median(times),
               "p95", sorted(times)[28], "peak MiB", round(max(peaks)/2**20, 2), flush=True)
 
-    for restored in (False, True):
+    for mode in ("disabled", "empty", "restored"):
+        restored = mode == "restored"
+        enabled = mode != "disabled"
+        if mode == "empty":
+            d.launch(MD, True)
+            d.enable_history()
+            d.stop()
+            assert not rows(d)
         if restored:
             assert not rows(d)
             d.launch(MD, True)
@@ -301,6 +312,8 @@ def history_startup(d):
             assert d.state(PDF)["page"] == 42
             d.stop()
             assert len(rows(d)) == 3
+        with sqlite3.connect(d.tmp / "history/positions.sqlite") as db:
+            assert db.execute("SELECT enabled FROM settings").fetchall() == [(int(enabled),)]
         run("cold-md", MD, block if restored else 0, restored)
         run("hot-md", HOT, block if restored else 0, restored)
         run("cold-pdf", PDF, 42 if restored else 1, restored)

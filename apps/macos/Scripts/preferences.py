@@ -44,6 +44,7 @@ def preferences(d, resize, capture):
 
     try:
         d.launch(notes, True, foreground=True)
+        d.enable_history(notes)
         resize(notes, 580)
         d.images_ready(notes)
         initial = change()

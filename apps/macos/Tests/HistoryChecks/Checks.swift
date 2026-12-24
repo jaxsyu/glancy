@@ -62,8 +62,19 @@ func run(_ root: URL) async throws {
     let db = root.appendingPathComponent("history")
     let key = SymmetricKey(size: .bits256)
     func store() -> ReadingHistory { ReadingHistory(directory: db) { key } }
-    let history = store()
-    try check(await history.isEnabled, "enabled by default")
+    var requests = 0
+    let history = ReadingHistory(directory: db) {
+        requests += 1
+        return key
+    }
+    try check(await !history.isEnabled, "new database defaults to off")
+    await history.checkAccess()
+    try check(await history.ticket(for: md) == nil, "no Markdown ticket by default")
+    try check(await history.ticket(for: report) == nil, "no PDF ticket by default")
+    try check(await history.hasRecords == false && requests == 0, "no records or key requests before opt-in")
+    try check(await history.setEnabled(true), "opt in")
+    try check(await store().isEnabled && requests == 1, "enabled survives reopen")
+    try await legacySettings(root, md, key)
     let plan = try require(await history.ticket(for: md))
     let other = try require(await history.ticket(for: same))
     let book = try require(await history.ticket(for: report))

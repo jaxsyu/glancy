@@ -31,14 +31,17 @@ codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc s
 # Require positive matches in Bench so a broken detector cannot silently pass.
 symbols=$(nm "$bench")
 markers=$(strings "$bench")
-for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection htmlInspection; do
+for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage CGEventCreateScrollWheelEvent2 ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection htmlInspection; do
     [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
 done
+[[ $symbols != *SecKeychainCopyDefault* ]] || fail "default Keychain access in Bench"
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
 [[ $markers != *noteNewRecentDocumentURL:* && $markers != *clearRecentDocuments:* ]] || fail "system recents in Bench"
 symbols=$(nm "$release")
 markers=$(strings "$release")
 [[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
+[[ $symbols != *CGEventCreateScrollWheelEvent2* ]] || fail "synthetic scroll input in Release"
+[[ $symbols == *SecKeychainCopyDefault* ]] || fail "missing reading position Keychain access"
 [[ $symbols != *diagramInspection* ]] || fail "diagram test probe"
 [[ $symbols != *htmlInspection* ]] || fail "HTML test probe"
 [[ $symbols != *mathInspection* ]] || fail "math test probe"

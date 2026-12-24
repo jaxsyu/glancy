@@ -31,6 +31,7 @@ def attachments(d, _resize, _capture):
         return result
 
     d.launch(name, True, foreground=True)
+    d.enable_history(name)
     d.send("theme", name, "深色")
     d.send("size", name, "854x707")
     time.sleep(.6)

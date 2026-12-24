@@ -3,6 +3,34 @@ import AppKit
 extension AppDelegate {
     enum MemoryAction { case enable, disable, clear }
 
+    func observeMemory() {
+        Task {
+            await HistoryWrites.store.observe { [weak self] status in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let initial = HistoryWrites.status == nil
+                    HistoryWrites.status = status
+                    self.remember.state = status.enabled == true ? .on : .off
+                    self.setMemoryBusy(initial ? false : self.memoryBusy)
+                }
+            }
+        }
+    }
+
+    func retryMemory() {
+        guard !memoryBusy else { return }
+        if let failedMemoryAction { changeMemory(failedMemoryAction); return }
+        guard HistoryWrites.status?.unavailable == true else { return }
+        setMemoryBusy(true)
+        // Discard completed nil ticket tasks in every window. No late restore
+        // or save until the next open or deliberate movement.
+        invalidateHistory()
+        HistoryWrites.submit { store in
+            await store.retry()
+            DispatchQueue.main.async { self.setMemoryBusy(false) }
+        }
+    }
+
     @objc func toggleMemory() {
         guard remember.isEnabled else { return }
         if let failedMemoryAction { showMemoryError(failedMemoryAction); return }
@@ -59,8 +87,10 @@ extension AppDelegate {
     }
 
     private func setMemoryBusy(_ busy: Bool) {
-        remember.isEnabled = !busy
-        clearMemory.isEnabled = !busy
+        memoryBusy = busy
+        let ready = !busy && HistoryWrites.status?.enabled != nil
+        remember.isEnabled = ready
+        clearMemory.isEnabled = ready
         settings?.refreshPrivacy()
     }
 
@@ -82,7 +112,6 @@ extension AppDelegate {
 
     private func finishMemory(_ action: MemoryAction, success: Bool) {
         failedMemoryAction = success ? nil : action
-        if success, action != .clear { remember.state = action == .enable ? .on : .off }
         setMemoryBusy(false)
         if success {
             settings?.memoryChanged(action)

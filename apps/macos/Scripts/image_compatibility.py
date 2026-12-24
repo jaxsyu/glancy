@@ -190,6 +190,7 @@ def exercise(d):
     time.sleep(.25)
     active = stats()
     d.check("Local queue unaffected", all(d.state(n)["picture"] == [False, True] for n in (MD, HOT)))
+    d.enable_history()
     ui("menu")
     ui("隐私")
     time.sleep(.25)

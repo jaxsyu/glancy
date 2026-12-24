@@ -1,9 +1,10 @@
 """Drive native document windows with local events and check the persisted viewport."""
+import shutil
 import sqlite3
 import subprocess
 import time
 
-from bench import MD, PDF, fingerprint
+from bench import HOT, MD, PDF, fingerprint
 from history import rows
 
 
@@ -21,6 +22,8 @@ def exercise(d):
         f"段落 {section}-{line:02d} · 阅读位置测试\n\n" for line in range(36)) for section in range(6))
     (d.data / MD).write_text(source)
     (d.output / "阅读位置测试.md").write_text(source)
+    shutil.copy(d.data / "sample.png", d.data / "slow.png")
+    (d.data / HOT).write_text("![色卡](slow.png)\n\n" + source)
     original = fingerprint(d.data)
     requests = d.tmp / "key-requests"
     requests.write_text("0")
@@ -271,5 +274,35 @@ def exercise(d):
     key(MD, "esc")
     fast_reopen(MD)
     verify_md("Retry can read old database", moved)
+
+    d.launch(PDF, foreground=True)
+    d.send("close", MD)
+    d.send("holdRestore", PDF, MD)
+    assert d.wait("ready")["topBlock"] == 0 and d.state(MD, lambda s: s["held"])["held"]
+    scroll(MD, "wheel")
+    manual = paragraph()
+    d.send("release")
+    d.check("Late restore yields to wheel input", manual != moved and paragraph() == manual
+            and d.state()["mode"] == "initial")
+
+    d.send("imageRead", MD, "arm")
+    d.send("openSample", MD, HOT)
+    assert d.wait("ready")["file"] == HOT and d.send("imageRead")["held"]
+    key(HOT, "pgdn")
+    pending = d.state(HOT)["topBlock"]
+    privacy()
+    wait(clear=True)
+    ui("清除阅读位置…")
+    wait(sheet=True)
+    ui("confirm")
+    wait(sheet=False, ready=True, clear=False, memory=True)
+    d.check("Clear preserves viewport during a pending image read",
+            pending > 0 and d.state(HOT)["topBlock"] == pending and not rows(d))
+    assert d.send("imageRead")["held"]
+    d.send("imageRead", MD, "release")
+    assert d.images_ready(HOT)["picture"] == [True]
+    d.send("width", HOT, 580)
+    time.sleep(.65)
     d.stop()
+    d.check("Late image fill, reflow and quit cannot resurrect cleared positions", not rows(d))
     d.check("File names, bytes, timestamps and hashes preserved", original == fingerprint(d.data))

@@ -1,4 +1,5 @@
 """Observe cached scrolling without a find, layout, state query or redraw before capture."""
+import subprocess
 import time
 
 from bench import MD
@@ -30,6 +31,33 @@ def attachments(d, _resize, _capture):
                 and all(result["ink"].get(kind, 0) >= 10 for kind in expected), frame=result)
         return result
 
+    # Check the new 17/750 column before replaying the original 16/630
+    # cached-scroll distances. Capture before querying any layout geometry.
+    d.launch(name, True, foreground=True)
+    d.send("size", name, "854x707")
+    time.sleep(.6)
+    frame("default-open", empty=True)
+    # A single large initial jump is capped by TextKit's current estimate.
+    # Approach incrementally, then use the first mounted table as the origin.
+    scroll(25, 60, .026)
+    entry = frame("default-entry", ("table-4",))
+    origin = round(min(entry["views"])) - 48
+    scroll(origin - entry["y"])
+    frame("default-tables", tables, save=True)
+    scroll(460)
+    frame("default-code", ("text",), save=True)
+    scroll(450)
+    frame("default-csv", ("csv",))
+    scroll(330)
+    time.sleep(.6)
+    frame("default-chart", ("mermaid",), save=True)
+    scroll(-4000)
+    frame("default-offscreen", empty=True)
+    scroll(origin)
+    frame("default-remount", tables)
+    d.stop()
+    subprocess.run(["defaults", "write", "org.glancy.reader.bench", d.tmp.name + ".theme.layout",
+                    "-dict", "size", "-int", "16", "width", "-int", "630"], check=True)
     d.launch(name, True, foreground=True)
     d.enable_history(name)
     d.send("theme", name, "深色")

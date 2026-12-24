@@ -566,10 +566,22 @@ def mermaid(d, resize, capture):
             shot("zoom-200")
     shot("zoom-400", retina=True)
     d.check("maximum", zoom["scale"] == 400 and zoom["enabled"] == [True, False] and zoom["label"] == "400%")
+    # The 780 pt plot overflows the new 750 - 2 × 13 pt canvas by 28 pt
+    # on each side. Also replay the full 43 pt pan in the original 630 pt column.
+    edge = inspect("pan")
+    d.check("pan stops at wider column edge", edge["size"][0] == 750 and edge["plot"][2] == 780
+            and edge["pan"] == [28, -61] and edge["body"] == initial["body"]
+            and edge["offset"] == initial["offset"] and d.state(name)["outerX"] == 0, state=edge)
+    inspect("reset")
+    resize(name, 684)
+    for _ in range(7):
+        inspect("+")
     panned = inspect("pan")
-    d.check("pan and isolated state", panned["pan"] == [43, -61] and panned["body"] == initial["body"]
-            and panned["offset"] == initial["offset"] and d.state(name)["outerX"] == 0, state=panned)
+    d.check("pan and isolated state", panned["size"][0] == 630 and panned["pan"] == [43, -61]
+            and panned["body"] == initial["body"] and panned["offset"] == initial["offset"]
+            and d.state(name)["outerX"] == 0, state=panned)
     reset = inspect("reset")
+    resize(name, 920)
     d.check("reset and recenter", reset["pan"] == [0, 0] and reset["label"] == "100%")
     burst = inspect("burst")
     d.check("zoom never rerenders", burst["started"] == initial["started"] and burst["scale"] == 100,
@@ -582,7 +594,7 @@ def mermaid(d, resize, capture):
     d.check("narrow toolbar", inspect()["fits"])
     shot("narrow")
     d.send("layout", name, "+")
-    d.check("larger body independent", inspect()["body"] == 17 and inspect()["scale"] == 100)
+    d.check("larger body independent", initial["body"] == 17 and inspect()["body"] == 18 and inspect()["scale"] == 100)
     d.send("layout", name, "global")
     resize(name, 920)
     inspect("pinch")

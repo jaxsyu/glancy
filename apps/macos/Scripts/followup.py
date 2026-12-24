@@ -2141,7 +2141,7 @@ if __name__ == "__main__":
             raise
         finally:
             driver.stop()
-            if args.group in ("decorations", "tables"):
+            if args.group in ("decorations", "tables", "attachments"):
                 subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.layout"],
                                capture_output=True)
             if args.group == "links":

@@ -37,7 +37,9 @@ def find(d):
         d.wait("updated")
 
     d.launch(name, True, foreground=True)
-    command("width", 580)
+    # At 17 pt the first quote line is above a 710 pt window when AppKit
+    # centers the second hit. Keep both lines measurable at the same width.
+    command("size", "580x790")
     key("shift-o")
     assert command("sidebar").get("floating")
     key("f")
@@ -51,6 +53,7 @@ def find(d):
             and second.get("fullyVisible") and second.get("selection") == word, state=second)
     quote = "开馆前的设备调试"
     before = command("measure", quote)
+    last_line = command("measure", "服务费。")
     checklist = command("measure", "核对清单")
     revised = original.replace("## 开放时间", "本周补充维护成本说明。\n\n## 开放时间")
     save(revised)
@@ -58,8 +61,11 @@ def find(d):
     after = command("measure", quote)
     d.check("T03 stable reading line", before["visible"] and after["visible"] and abs(before["y"] - after["y"]) <= 1,
             before=before, after=after)
-    # firstRect clips the first line at the viewport boundary. Also compare
-    # a completely visible heading immediately above the active result.
+    last_after = command("measure", "服务费。")
+    d.check("T03 stable wrapped quote", last_line["visible"] and last_after["visible"]
+            and last_line["y"] > before["y"] and abs(last_line["y"] - last_after["y"]) <= 1,
+            before=last_line, after=last_after)
+    # Also compare the heading immediately above the active result.
     moved = command("measure", "核对清单")
     d.check("T03 checklist stays in place", checklist["visible"] and moved["visible"]
             and abs(checklist["y"] - moved["y"]) <= 1, before=checklist, after=moved)

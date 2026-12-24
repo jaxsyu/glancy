@@ -96,6 +96,20 @@ class OutputTests(unittest.TestCase):
         (other / name).write_text("other")
         self.assertIsNone(clean.inventory(other))
 
+    def test_mermaid_samples_stay_in_group(self):
+        names = ("Mermaid 综合测试.md", "Mermaid 边界测试.md")
+        with clean.result_dir("mermaid") as temp:
+            for name in names:
+                (temp / name).write_text("fixture")
+        folder = self.results / "mermaid"
+        self.assertEqual(set(clean.verified(folder, "passed")), set(names))
+        (folder / names[1]).write_text("edited")
+        self.assertFalse(clean.clear(folder, True))
+        other = self.results / "syntax"
+        other.mkdir()
+        (other / names[1]).write_text("other")
+        self.assertIsNone(clean.inventory(other))
+
     def test_legacy_empty_failure(self):
         with clean.locked() as root:
             legacy = root / "hot"

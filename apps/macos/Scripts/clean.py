@@ -44,7 +44,7 @@ def inventory(folder):
         if path.name != MARK:
             sample = path.name == "语法高亮.md" and folder.name in (
                 ".syntax.pending", "syntax", "syntax.failed", ".syntax.previous", ".syntax.failed.previous")
-            sample = sample or (path.name == "Mermaid 综合测试.md" and folder.name in (
+            sample = sample or (path.name in ("Mermaid 综合测试.md", "Mermaid 边界测试.md") and folder.name in (
                 ".mermaid.pending", "mermaid", "mermaid.failed", ".mermaid.previous", ".mermaid.failed.previous"))
             sample = sample or (path.name == "数学公式综合测试.md" and folder.name in (
                 ".math.pending", "math", "math.failed", ".math.previous", ".math.failed.previous"))

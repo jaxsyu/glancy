@@ -81,6 +81,14 @@ extension MarkdownReader {
             result["decoded"] = canvas.drawing?.decoded
             result["firstDraw"] = canvas.firstDraw
             result["size"] = [panel.bounds.width, panel.bounds.height]
+            if let drawing = canvas.drawing, let window = panel.window, !canvas.isHidden {
+                // Top-left coordinates in the nominal WindowServer capture.
+                let center = canvas.convert(NSPoint(x: canvas.bounds.midX + canvas.zoom.pan.x,
+                                                    y: canvas.bounds.midY + canvas.zoom.pan.y), to: nil)
+                let width = drawing.size.width * canvas.percent / 100
+                let height = drawing.size.height * canvas.percent / 100
+                result["plot"] = [center.x - width / 2, window.frame.height - center.y - height / 2, width, height]
+            }
             result["scaleFactor"] = panel.window?.backingScaleFactor
             result["visible"] = !panel.visibleRect.isEmpty
             result["full"] = panel.window?.styleMask.contains(.fullScreen)

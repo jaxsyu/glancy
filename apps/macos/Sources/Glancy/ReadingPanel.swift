@@ -41,7 +41,7 @@ extension ReaderWindow {
             if let range = panel.findSelection, NSMaxRange(range) <= field.stringValue.utf16.count {
                 field.currentEditor()?.selectedRange = range
             }
-        } else if restore, let button = panel.source, !button.isHiddenOrHasHiddenAncestor, button.isEnabled {
+        } else if restore, !handlingMouseDown, window.isKeyWindow, let button = panel.source, !button.isHiddenOrHasHiddenAncestor, button.isEnabled {
             window.makeFirstResponder(button)
         } else {
             window.makeFirstResponder(restore ? markdown?.text ?? pdf?.view : nil)
@@ -157,8 +157,7 @@ final class ReadingPanel: ReaderPanel {
     required init?(coder: NSCoder) { nil }
 
     func focusFirst() {
-        controls.focusFirst(keyboard: source == nil || source === reader?.bar.more ||
-            window?.firstResponder === source || NSApp.currentEvent?.type == .keyDown)
+        controls.focusFirst(keyboard: reader?.handlingMouseDown != true)
     }
 
     func position(in surface: ReaderSurface, top: CGFloat) {
@@ -608,7 +607,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
             move(to: enabled[(index + (shift ? -1 : 1) + enabled.count) % enabled.count])
             return true
         }
-        if enter, let button = current as? NSButton {
+        if enter || key == 49, let button = current as? NSButton {
             button.performClick(nil)
             return true
         }

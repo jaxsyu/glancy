@@ -4,6 +4,7 @@ import subprocess
 import time
 
 from bench import ROOT, PDF
+from decorations import Frame
 
 
 def workflow(d):
@@ -45,6 +46,29 @@ def exercise(d):
     d.launch(name, True, folder=folder, foreground=True)
     send("theme", "浅色")
     send("size", "760x540")
+    def ring(rect, label):
+        time.sleep(.32)
+        frame = Frame(d, name, label, save=True)
+        x, y, w, h = map(round, rect)
+        def blue(pixel):
+            red, green, b = pixel
+            return b - red > 55 and b - green > 20
+        return sum(blue(frame.pixel(i, j)) for i in range(x - 5, x + w + 5)
+                   for j in range(y - 5, y + h + 5) if i <= x or i >= x+w-1 or j <= y or j >= y+h-1)
+
+    time.sleep(.2)
+    for command, close in [("name", "close"), ("aa", "aa")]:
+        first = send("mousePanel", command)
+        closed = send("mousePanel", close)
+        count = ring(first["rect"], "dismiss-" + command)
+        d.check("Mouse restores reading " + command, first["open"] and not closed["open"]
+                and closed["body"] and count == 0, closed=closed, pixels=count)
+        again = send("mousePanel", command)
+        if command == "name":
+            closed_name = closed["rect"]
+            count = ring(closed_name, "second-open")
+            d.check("Mouse reopen without close ring", again["open"] and count == 0, pixels=count)
+        assert send("mousePanel", command)["body"]
     value = panel("toggle")
     d.check("Two rows under filename", value["open"] and value["name"] == plan and value["directory"]
             and value["root"] and value["volume"] and value["path"] and value["tooltip"] and value["expanded"] and value["fits"]
@@ -54,7 +78,10 @@ def exercise(d):
     shot("location-dark")
     d.check("Toggle filename", not panel("toggle")["open"] and not panel()["expanded"])
     key("return")
-    d.check("Keyboard activation", panel().get("focused"))
+    d.check("Keyboard activation", panel().get("focused") and ring(closed_name, "keyboard-open") > 30)
+    key("space")
+    d.check("Space closes path with keyboard focus", not panel()["open"] and send("keyboard")["focus"] == name)
+    key("return")
     key("tab")
     d.check("Select and copy name", panel().get("copied"), panel=panel())
     key("tab")
@@ -73,6 +100,11 @@ def exercise(d):
     assert send("clickLink", "最安静的地方")["activated"]
     time.sleep(.15)
     d.check("Consume outside click on real link", not panel()["open"] and not d.state(name)["sheet"]
+            and d.state(name)["handoffs"] == 0)
+    send("mousePanel", "aa")
+    assert send("clickLink", "最安静的地方")["activated"]
+    time.sleep(.15)
+    d.check("Aa consumes outside link", not send("panel")["open"] and not d.state(name)["sheet"]
             and d.state(name)["handoffs"] == 0)
     key("f")
     send("type", "维护成本")
@@ -143,6 +175,13 @@ def exercise(d):
 
     name = PDF
     d.launch(name, foreground=True)
+    send("size", "940x600")
+    time.sleep(.3)
+    for command in ["name", "aa"]:
+        opened = send("mousePanel", command)
+        closed = send("mousePanel", command)
+        d.check("PDF mouse " + command, opened["open"] and not closed["open"] and closed["body"], state=closed)
+        shot("pdf-dismiss-" + command)
     send("size", "360x500")
     time.sleep(.2)
     d.check("More reveals hidden PDF name", not send("toolbar")["name"] and panel("more")["name"] == name)

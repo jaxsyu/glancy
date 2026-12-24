@@ -32,6 +32,11 @@ private final class DocumentWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
+            let previous = reader.handlingMouseDown
+            if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+                reader.handlingMouseDown = true
+            } else if event.type == .keyDown { reader.handlingMouseDown = false }
+            defer { reader.handlingMouseDown = previous }
             if let popup = reader.activePanel {
                 let point = event.locationInWindow
                 let inside = popup.bounds.contains(popup.convert(point, from: nil))
@@ -92,6 +97,8 @@ private final class DocumentWindow: NSWindow {
                 if !insidePanel, contentView?.hitTest(event.locationInWindow) is NSScroller { reader.session.history.userAction() }
             default: break
             }
+            super.sendEvent(event)
+            return
         }
         super.sendEvent(event)
     }
@@ -125,6 +132,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var markdown: MarkdownReader? { session.markdown }
     var pdf: PDFReader? { session.pdf }
     private(set) lazy var bar = ReaderToolbar(self)
+    var handlingMouseDown = false
     var preferencesPanel: ReadingPanel?
     var locationPanel: LocationPanel?
     weak var applicationMenu: NSMenu?

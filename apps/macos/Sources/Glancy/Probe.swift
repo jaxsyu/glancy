@@ -843,7 +843,7 @@ final class Probe {
                                 clickCount: 1, pressure: 1)!
                         }
                         NSApp.postEvent(event(.leftMouseUp), atStart: true)
-                        if r.locationPanel != nil { window.sendEvent(event(.leftMouseDown)) }
+                        if r.activePanel != nil { window.sendEvent(event(.leftMouseDown)) }
                         else { text.mouseDown(with: event(.leftMouseDown)) }
                     } else {
                         text.clicked(onLink: value, at: offset)
@@ -1077,6 +1077,21 @@ final class Probe {
                     save(image, name: "check-\(seq)")
                 }
             } else { result["open"] = false }
+        case "mousePanel":
+            guard let window = r.window, let view = arg == "close" ? r.locationPanel?.closeButton :
+                (arg == "name" ? r.bar.filename : r.bar.preferences) as NSView? else { break }
+            let rect = view.convert(view.bounds, to: nil)
+            let point = NSPoint(x: rect.midX, y: rect.midY)
+            func click(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            }
+            NSApp.postEvent(click(.leftMouseUp), atStart: true)
+            window.sendEvent(click(.leftMouseDown))
+            result["open"] = r.activePanel != nil
+            result["body"] = window.firstResponder === (md?.text ?? pdf?.view as NSView?)
+            result["rect"] = [rect.minX, window.frame.height - rect.maxY, rect.width, rect.height]
         case "location":
             guard let root = r.surface else { break }
             if arg == "toggle" { r.bar.filename.performClick(nil) }

@@ -13,7 +13,7 @@ extension ReaderWindow {
         surface.addSubview(panel)
         surface.needsLayout = true
         surface.layoutSubtreeIfNeeded()
-        if window.firstResponder !== source && NSApp.currentEvent?.type != .keyDown && source !== bar.more {
+        if handlingMouseDown {
             panel.closeButton.focusRingType = .none
         }
         window.makeFirstResponder(panel.closeButton)
@@ -142,7 +142,7 @@ final class LocationPanel: ReaderPanel {
         guard let window else { return false }
         switch event.keyCode {
         case 53: (window.windowController as? ReaderWindow)?.closeLocation()
-        case 36, 76:
+        case 36, 49, 76:
             guard window.firstResponder === closeButton else { return false }
             closeButton.performClick(nil)
         case 48:

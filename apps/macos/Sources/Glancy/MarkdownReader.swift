@@ -473,20 +473,28 @@ final class ReadingText: LinkedText {
         syncY = visibleRect.minY
         #endif
         // The block array is ordered by logical offset, including ordinary tables and code.
-        var first = 0, end = Int.max
+        var candidates = embedded[...]
         // During a full-screen transition TextKit may publish an empty range
         // while the visible fragments are still laid out. Use their frames then.
         if let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty {
             let lower = mathMap.source(manager.offset(from: start, to: viewport.location))
-            end = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
-            var high = embedded.count
-            while first < high {
-                let mid = (first + high) / 2
-                if embedded[mid].range.location < lower { first = mid + 1 } else { high = mid }
+            let upper = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
+            func lowerBound(_ offset: Int) -> Int {
+                var low = 0, high = embedded.count
+                while low < high {
+                    let mid = (low + high) / 2
+                    if embedded[mid].range.location < offset { low = mid + 1 } else { high = mid }
+                }
+                return low
             }
+            // A neighbouring attachment may still intersect the 100 pt margin
+            // after rewrapping. Its actual fragment frame decides membership.
+            let margin = reader?.math == nil && reader?.disclosures == nil ? 1 : 0
+            let first = max(0, lowerBound(lower) - margin)
+            let end = min(embedded.count, lowerBound(upper) + margin)
+            candidates = embedded[first..<end]
         }
-        for block in embedded[first...] {
-            if block.range.location >= end { break }
+        for block in candidates {
             #if GLANCY_BENCH
             scans += 1
             #endif
@@ -863,7 +871,7 @@ final class MarkdownReader {
         // Long documents and changing source/display projections keep
         // demand layout. A complete pass is useful near the start only.
         guard let count = text.model?.blocks.count, count <= 512, count > 0,
-              math == nil, disclosures == nil, !text.inLiveResize,
+              math == nil, disclosures == nil, query.isEmpty, !text.inLiveResize,
               view.contentView.bounds.minY == 0, text.frame.height > 2 * view.contentSize.height else { return }
         geometry = MarkdownGeometry()
     }

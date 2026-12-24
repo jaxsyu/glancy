@@ -678,6 +678,21 @@ def continuity(d):
             and reopened.get("selection") == "Alpha" and reopened["count"] == "1 / 1"
             and d.state(HOT).get("selection") == "English", state=reopened)
 
+    # Reflow from the top puts the previous table just outside TextKit's
+    # reported range, but still inside the attachment mounting margin.
+    d.send("size", MD, "860x710")
+    table = find("表格末列值")
+    find("代码末尾词")
+    d.send("top")
+    top = d.state()
+    d.send("width", MD, 580)
+    narrow = d.state(condition=lambda s: s["viewport"] == 580 and s.get("fullyVisible"))
+    d.check("keep adjacent table across reflow from top",
+            top["topBlock"] == 0 and table["offset"] > 0 and narrow.get("selection") == "代码末尾词"
+            and narrow.get("fullyVisible") and all(len(s["otherOffsets"]) == 1
+            and abs(s["otherOffsets"][0] - table["offset"]) < 1 for s in (top, narrow)),
+            table=table, top=top, narrow=narrow)
+
 
 def unicode_images(d):
     # U+0301 can join the preceding slash into one Swift Character.

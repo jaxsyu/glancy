@@ -83,6 +83,23 @@ func checkHTMLFragments() {
     check(block.kind == .table && block.alignments == [.left, .right] && block.html?.cells[1][1] == .right
           && block.spans.count == 5 && table.matches("末列").first?.local.location == 6
           && table.plainText(in: block.range) == "A\tB\n🙂\t末列\n结束\t42", "HTML table hit, cells, image link and copy")
+    let rawBreak = "<table><tr><td><i>line<br>more</i></td></tr></table>"
+    let explicit = ReadingDocument(markdown: rawBreak)
+    let cell = explicit.blocks[0]
+    check(explicit.blocks.count == 1 && cell.kind == .table && cell.text == "line\u{2028}more"
+          && cell.html?.original(at: 6) == rawBreak && cell.html?.cells == [[.left]]
+          && cell.spans.count == 1 && cell.spans[0].0 == NSRange(location: 0, length: 9)
+          && explicit.matches("more").first?.local == NSRange(location: 5, length: 4)
+          && explicit.plainText(in: cell.range) == cell.text, "styled br stays inside one HTML cell")
+    for raw in ["| A<br>B | C |\n| --- | --- |\n| 🙂<br/>x | y |",
+                "<table><tr><th>A<br>B</th><th>C</th></tr><tr><td>🙂<br/>x</td><td>y</td></tr></table>"] {
+        let doc = ReadingDocument(markdown: raw)
+        let table = doc.blocks[0]
+        check(doc.blocks.count == 1 && table.kind == .table && table.alignments.count == 2
+              && doc.plainText(in: table.range) == "A\u{2028}B\tC\n🙂\u{2028}x\ty"
+              && doc.matches("x").first?.local == NSRange(location: 9, length: 1),
+              "Markdown and HTML explicit lines preserve columns, rows and UTF-16")
+    }
     let unknown = ReadingDocument(markdown: "前 <x-note>可读 &amp; &lt;img&gt;</x-note> 后")
     check(unknown.blocks[0].text == "前 可读 & <img> 后" && unknown.blocks[0].spans.isEmpty
           && unknown.blocks[0].html?.original(at: 2) == "<x-note>可读 &amp; &lt;img&gt;</x-note>", "unknown inert text")
@@ -92,7 +109,9 @@ func checkHTMLFragments() {
         "<object>\n\n![不加载](test.png)\n\n</object>",
         "<details onclick='bad()'><summary>标题</summary>\n\n[不跳转](a.md)\n\n</details>",
         "<video>![hidden](private.png)</video>",
-        "<table><tr><td><i>line<br>more</i></td></tr></table>",
+        "<table><tr><td><i>line<br onclick='bad()'>more</i></td></tr></table>",
+        "<table><tr><td><code>a\tb</code></td></tr></table>",
+        "<table><tr><td><code>a\nb</code></td></tr></table>",
         "<iframe>" + image + "</iframe>", "<form><button>go</button></form>",
         "<div><b>" + image + "</div></b>", "<svg>" + image + "</svg>",
         "<a href='java&#x73;cript:bad()'>" + image + "</a>",

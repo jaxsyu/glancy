@@ -76,8 +76,9 @@ struct HTMLNode {
         if let parents = Self.required[name] {
             guard parents.contains(parent) else { throw HTMLFailure.invalid }
         } else if Self.structural.contains(parent) { throw HTMLFailure.invalid }
-        if !ancestors.isDisjoint(with: Self.cells), name == "br" ||
-            (name == "code" && text.contains(where: { $0.isNewline || $0 == "\t" })) { throw HTMLFailure.invalid }
+        // br uses U+2028 inside a cell. Literal code must not inject structural tabs or rows.
+        if !ancestors.isDisjoint(with: Self.cells), name == "code",
+           text.contains(where: { $0.isNewline || $0 == "\t" }) { throw HTMLFailure.invalid }
         if isBlock, parent != "", !Self.containers.contains(parent), name != "li" { throw HTMLFailure.invalid }
         if name == "table" && ancestors.contains("table") || name == "a" && ancestors.contains("a") {
             throw HTMLFailure.invalid

@@ -446,7 +446,10 @@ func checkLinks() {
     check(MarkdownLink("#%E6%88%90%E6%9C%AC%20估算") == .heading("成本 估算") &&
           MarkdownLink("资料/a%20%23%2520.md#一") == .document("资料/a #%20.md", heading: "一"),
           "decode links once after splitting fragments")
-    for bad in ["", "#", "//host/a.md", "https://user@evil.invalid", "file:///tmp/a.md",
+    check(MarkdownLink("%2E%2E/资料/Cafe%CC%81%20%25.md#标题") == .document("../资料/Café %.md", heading: "标题"),
+          "explicit relative parent with composed filename and literal percent")
+    for bad in ["%2F%2Fremote/doc.pdf", "..%2F%5Cfile.md", "%66ile%3A///x.md", "../a%0Ab.md",
+                "", "#", "//host/a.md", "https://user@evil.invalid", "file:///tmp/a.md",
                 "javascript:run()", "mailto:a@b", "a%00.md", "doc.pdf#page=3", "a%GG.md",
                 "a.md?op=1", "%2Ftmp/a.md", "smb://host/a.md", "https:///missing"] {
         check(MarkdownLink(bad) == .unsupported, "reject invalid or unsafe link " + bad)

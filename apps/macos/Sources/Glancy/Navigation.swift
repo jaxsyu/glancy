@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import ReaderCore
+import UniformTypeIdentifiers
 
 extension ReaderWindow {
     @objc func showOutline(_ sender: Any?) {
@@ -55,28 +56,62 @@ extension ReaderWindow {
                 showMessage("仅支持链接到 Markdown 和 PDF 文档")
                 return
             }
-            let generation = opener?.recent.currentGeneration
-            session.resolveLink(relative) { [weak self] result in
-                guard let self, self.window?.attachedSheet == nil else { return }
-                switch result {
-                case .success(let target):
-                    guard let opener = self.opener else { return }
-                    opener.openDocuments([target], fromLink: true, heading: heading,
-                                         recordRecent: generation != nil && generation == opener.recent.currentGeneration)
-                case .failure(ImageFailure.missing):
-                    self.showMessage("找不到链接指向的文件")
-                case .failure(ImageFailure.unauthorized):
-                    self.showMessage("文件位于文档目录外或没有读取权限", detail: "请通过「文件 → 打开…」选择原文件。")
-                case .failure(ImageFailure.unsupported):
-                    self.showMessage("仅支持链接到 Markdown 和 PDF 文档")
-                case .failure:
-                    self.showMessage("无法读取链接指向的本地文件")
-                }
-            }
+            openLinkedDocument(relative, heading: heading, generation: opener?.recent.currentGeneration)
         case .web(let url):
             confirmWebsite(url)
         case .unsupported:
             showMessage("链接无效或不受支持")
+        }
+    }
+
+    private func openLinkedDocument(_ path: String, heading: String?, generation: Int?, selected: URL? = nil) {
+        guard let opener else { return }
+        let open = opener.readers.compactMapValues { $0.session.displayedStamp }
+        session.resolveLink(path, open: open, selected: selected) { [weak self] result in
+            guard let self, let opener = self.opener, let window = self.window, window.attachedSheet == nil else { return }
+            switch result {
+            case .success(let target):
+                opener.openDocuments([target], fromLink: true, heading: heading,
+                                     recordRecent: generation != nil && generation == opener.recent.currentGeneration)
+            case .failure(ImageFailure.missing):
+                self.showMessage("找不到链接指向的文件")
+            case .failure(ImageFailure.unauthorized):
+                let alert = NSAlert()
+                alert.messageText = "没有读取权限"
+                alert.informativeText = "请选择链接指向的文件：\(path)"
+                alert.addButton(withTitle: "取消")
+                alert.addButton(withTitle: "选择文件…")
+                alert.beginSheetModal(for: window) { [weak self, revision = self.session.revision] response in
+                    guard response == .alertSecondButtonReturn, let self, self.opener != nil,
+                          self.session.revision == revision, let window = self.window else { return }
+                    #if GLANCY_BENCH
+                    if let probe = Probe.shared {
+                        if let selected = probe.linkSelection {
+                            self.openLinkedDocument(path, heading: heading, generation: generation, selected: selected)
+                        }
+                        return
+                    }
+                    #endif
+                    let panel = NSOpenPanel()
+                    panel.message = "请选择链接指向的文件：\(path)"
+                    panel.allowedContentTypes = ["md", "markdown", "pdf"].compactMap { UTType(filenameExtension: $0) }
+                    panel.resolvesAliases = false
+                    panel.beginSheetModal(for: window) { [weak self] choice in
+                        guard choice == .OK, let file = panel.url, let self, self.session.revision == revision else { return }
+                        self.openLinkedDocument(path, heading: heading, generation: generation, selected: file)
+                    }
+                }
+            case .failure(ImageFailure.mismatch):
+                self.showMessage("所选文件与链接目标不符")
+            case .failure(ImageFailure.unsupported):
+                self.showMessage("仅支持链接到 Markdown 和 PDF 文档")
+            case .failure(ImageFailure.unsafe), .failure(ImageFailure.loop):
+                self.showMessage("仅支持安全的本地普通文件", detail: "请检查符号链接或文件所在的卷。")
+            case .failure(ImageFailure.offline):
+                self.showMessage("文件未下载到本机")
+            case .failure:
+                self.showMessage("无法读取链接指向的本地文件")
+            }
         }
     }
 

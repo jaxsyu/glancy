@@ -127,8 +127,8 @@ enum ImageDecoder {
     }
 }
 
-/// Document links stay inside the tree. Only image references can traverse
-/// outside it, with local-volume checks before reading the target.
+/// Images and activated document links share local-file checks, but only the
+/// user-written document path may request a parent outside the document tree.
 struct DocumentDirectory {
     static func openFile(_ path: String, validate: (stat) throws -> Void = { _ in }) throws -> (stat, FileHandle) {
         var before = stat()
@@ -145,7 +145,7 @@ struct DocumentDirectory {
         var volume = statfs()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_dev == before.st_dev, info.st_ino == before.st_ino,
-              fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else {
+              fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) == UInt32(MNT_LOCAL) else {
             throw ImageFailure.unsafe
         }
         guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
@@ -168,12 +168,9 @@ struct DocumentDirectory {
         root = Self.canonical(parent) ?? parent.path
     }
 
-    func contains(_ path: String) -> Bool {
-        root == "/" || path.utf8.starts(with: (root + "/").utf8)
-    }
-
-    func resolve(_ relative: String) throws -> String {
-        try resolve(relative, image: false)
+    func resolveDocument(_ relative: String) throws -> String {
+        guard !relative.isEmpty, relative.unicodeScalars.first != "/" else { throw ImageFailure.invalid }
+        return try resolve(relative, image: false)
     }
 
     func resolveImage(_ reference: String) throws -> String {
@@ -186,28 +183,40 @@ struct DocumentDirectory {
         func reversedComponents(_ path: String) -> [String] {
             path.unicodeScalars.split(separator: "/").reversed().map(String.init)
         }
-        var pending = reversedComponents(relative)
+        let excluded = try Self.excludedMounts()
+        // A directory symlink to "." must not turn "sub/../" into an
+        // additional parent step. Compute the outermost *explicit* parent.
+        var limit = root
+        if !image {
+            var depth = 0
+            for part in relative.unicodeScalars.split(separator: "/") {
+                if String(part) == ".." {
+                    if depth == 0 { limit = (limit as NSString).deletingLastPathComponent }
+                    else { depth -= 1 }
+                } else if String(part) != "." { depth += 1 }
+            }
+        }
         var directory = image && relative.unicodeScalars.first == "/" ? "/" : root
-        let excluded = image ? try Self.excludedMounts() : []
+        var pending = reversedComponents(relative)
+        // The suffix of pending consists of symlink expansions. Each expansion
+        // must stay inside its own boundary, including any nested symlinks.
+        var boundaries: [(end: Int, base: String)] = []
         var links = 0
-        while let part = pending.popLast() {
+        while !pending.isEmpty {
+            while boundaries.last?.end == pending.count { boundaries.removeLast() }
+            let part = pending.removeLast()
             if part == "." { continue }
             if part == ".." {
+                guard image || (directory != limit && boundaries.last?.base != directory) else { throw ImageFailure.unsafe }
                 directory = (directory as NSString).deletingLastPathComponent
                 continue
             }
             let path = (directory == "/" ? "/" : directory + "/") + part
             guard path.utf8.count < PATH_MAX else { throw ImageFailure.invalid }
-            guard image || contains(path) else {
-                // No access to outside paths before the user selects a file.
-                directory = path
-                continue
-            }
-            if image && excluded.contains(where: { path.caseInsensitiveCompare($0) == .orderedSame ||
-                path.lowercased().hasPrefix($0.lowercased() + "/") }) { throw ImageFailure.unsafe }
+            try Self.checkMount(path, excluding: excluded)
             var info = stat()
             guard lstat(path, &info) == 0 else {
-                if errno == EACCES || errno == EPERM {
+                if image && (errno == EACCES || errno == EPERM) {
                     guard !pending.contains("..") else { throw ImageFailure.unauthorized }
                     return ([path] + pending.reversed()).joined(separator: "/")
                 }
@@ -218,14 +227,25 @@ struct DocumentDirectory {
                 guard links <= 32 else { throw ImageFailure.loop }
                 guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
                 else { throw ImageFailure.unreadable }
-                if target.unicodeScalars.first == "/" { directory = "/" }
+                if !image {
+                    // Preserve in-tree links. Outside the tree an explicit ../
+                    // does not grant a symlink free access to the entire volume.
+                    let inTree = directory == root || directory.utf8.starts(with: (root + "/").utf8)
+                    let base = boundaries.last?.base ?? (inTree ? root : directory)
+                    guard base != "/" else { throw ImageFailure.unsafe }
+                    boundaries.append((pending.count, base))
+                    if target.unicodeScalars.first == "/" {
+                        guard target.utf8.starts(with: (base + "/").utf8) else { throw ImageFailure.unsafe }
+                        directory = base
+                        pending.append(contentsOf: reversedComponents(String(target.unicodeScalars.dropFirst(base.unicodeScalars.count))))
+                        continue
+                    }
+                } else if target.unicodeScalars.first == "/" { directory = "/" }
                 pending.append(contentsOf: reversedComponents(target))
             } else {
-                if image {
-                    var volume = statfs()
-                    guard statfs(path, &volume) == 0 else { throw ImageFailure.accessError }
-                    guard volume.f_flags & UInt32(MNT_LOCAL) != 0 else { throw ImageFailure.unsafe }
-                }
+                var volume = statfs()
+                guard statfs(path, &volume) == 0 else { throw ImageFailure.accessError }
+                guard volume.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) == UInt32(MNT_LOCAL) else { throw ImageFailure.unsafe }
                 guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
                 guard pending.isEmpty || info.st_mode & S_IFMT == S_IFDIR else { throw ImageFailure.missing }
                 directory = path
@@ -236,6 +256,13 @@ struct DocumentDirectory {
 
     // Consult the cached mount table before touching a mount point. Recheck
     // each resolved component and the actual descriptor after opening.
+    static func checkMount(_ path: String, excluding: [String]? = nil) throws {
+        let lowered = path.lowercased()
+        if try (excluding ?? excludedMounts()).contains(where: { lowered == $0 || lowered.utf8.starts(with: ($0 + "/").utf8) }) {
+            throw ImageFailure.unsafe
+        }
+    }
+
     private static func excludedMounts() throws -> [String] {
         var list: UnsafeMutablePointer<statfs>?
         let count = getmntinfo_r_np(&list, MNT_NOWAIT)
@@ -248,6 +275,6 @@ struct DocumentDirectory {
                 String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
             })
         }
-        return paths
+        return paths.map { $0.lowercased() }
     }
 }

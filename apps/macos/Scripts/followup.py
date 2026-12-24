@@ -28,6 +28,7 @@ import shutil
 import statistics
 import subprocess
 import time
+import unicodedata
 
 from bench import APP, ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
 from history import history, history_startup, rows
@@ -1009,13 +1010,54 @@ def in_front(window):
             and window["key"] and window["main"])
 
 
+def round_trips(d):
+    arch, spec = "Glancy_架构设计.md", "v1.0.md"
+    docs = ROOT.parents[1] / "docs"
+    (d.data / "prd").mkdir()
+    for file in [arch, "prd/" + spec]:
+        shutil.copyfile(docs / file, d.data / file)
+    d.launch(arch, True, foreground=True)
+    d.send("size", arch, "920x760")
+    time.sleep(.3)
+    assert d.send("clickLink", arch, "初版 PRD")["activated"]
+    assert d.wait("ready")["file"] == spec
+    time.sleep(.3)
+    initial = {name: d.state(name) for name in [arch, spec]}
+    for _ in range(3):
+        for source, label, target in [(spec, "架构设计", arch), (arch, "初版 PRD", spec)]:
+            assert d.send("clickLink", source, label)["activated"]
+            now = d.state(target, lambda s: in_front(d.send("navigation", target)))
+            d.check("round trip " + label, in_front(d.send("navigation", target)) and now["windows"] == 2
+                    and not d.state(source)["sheet"] and all(now.get(k) == initial[target].get(k)
+                    for k in ("window", "topBlock", "selection", "count", "fraction")), state=now)
+    assert d.send("close", arch)["windows"] == 1
+    assert d.send("clickLink", spec, "架构设计")["activated"]
+    reopened = d.wait("ready")
+    d.check("reopen closed parent", reopened["file"] == arch and reopened["windows"] == 2
+            and d.state(arch)["window"] != initial[arch]["window"], state=reopened)
+    d.stop()
+
+
 def links(d):
+    round_trips(d)
     md, pdf, second = "方案.md", "报告.pdf", "说明 (一).MaRkDown"
     folder = d.data / "资料"
     folder.mkdir()
     shutil.copy(d.data / PDF, folder / pdf)
     (folder / second).write_text(section("前言") + section("参考 章节"))
-    (d.data / "拒绝.md").write_text("denied")
+    other = d.tmp / "同级"
+    other.mkdir()
+    nearby = "咖啡 Café 100%.md"
+    (other / "outside.md").write_text(section("outside"))
+    (other / nearby).write_text(section("开篇") + section("目的地"))
+    (d.data / nearby).write_text(section("同名"))
+    (d.data / "内部.md").symlink_to("资料/" + second)
+    (d.data / "循环.md").symlink_to("循环.md")
+    (d.data / "跨界").symlink_to("../同级")
+    (d.data / "原地").symlink_to(".")
+    (d.data / "特殊.md").mkdir()
+    os.mkfifo(d.data / "队列.md")
+    (d.data / "拒绝.md").write_text(section("涉及读取权限的文档"))
     (d.data / "拒绝.md").chmod(0)
     (d.tmp / "outside.md").write_text(section("outside"))
     (d.data / "外部.md").symlink_to(d.tmp / "outside.md")
@@ -1041,6 +1083,11 @@ def links(d):
 
 [好像是本地文件]({website}) [长地址]({long_url}) [标题缺失](#missing) [文件缺失](没有.md)
 [无权限](拒绝.md) [越界](外部.md) [脚本](javascript:run) [程序](tool.app) [页码](报告.pdf#page=42)
+[循环](循环.md) [换层](原地/../outside.md) [目录跳出](跨界/咖啡%20Café%20100%25.md)
+[管道](队列.md) [伪装目录](特殊.md) [绝对](/tmp/拒绝.md) [文件网址](file:///tmp/拒绝.md)
+[内部别名](内部.md) [上级](../同级/outside.md) [缺失上级](../不存在.md)
+[同级文档](../同级/咖啡%20Cafe%CC%81%20100%25.md#目的地)
+[多层返回](资料/../../同级/咖啡%20Café%20100%25.md) [同名本地](咖啡%20Café%20100%25.md)
 
 """ + section("附录"))
     source.write_text(text)
@@ -1122,6 +1169,10 @@ def links(d):
     linked = d.state(second)
     d.check("relative MD with anchor", linked["top"] == "参考 章节" and linked["windows"] == 2, state=linked)
     d.check("targets unchanged", fingerprint(folder) == before)
+    activate("内部别名")
+    assert d.wait("focused")["file"] == second
+    d.check("safe symlink keeps open Markdown and anchor", d.state(second)["top"] == linked["top"]
+            and d.state(second)["window"] == linked["window"])
     (folder / second).unlink()
     (folder / second).symlink_to(d.tmp / "outside.md")
     d.wait("error")
@@ -1130,12 +1181,50 @@ def links(d):
             and replaced["top"] == linked["top"], state=replaced)
     d.send("close", second)
     for label, expected in [("标题缺失", "标题"), ("文件缺失", "找不到"), ("无权限", "权限"),
-                            ("越界", "权限"), ("脚本", "不受支持"), ("程序", "仅支持"), ("页码", "不受支持")]:
+                            ("越界", "符号链接"), ("换层", "符号链接"), ("目录跳出", "符号链接"),
+                            ("循环", "符号链接"), ("管道", "普通文件"), ("伪装目录", "普通文件"),
+                            ("缺失上级", "找不到"), ("绝对", "不受支持"), ("文件网址", "不受支持"), ("脚本", "不受支持"), ("程序", "仅支持"), ("页码", "不受支持")]:
         activate(label)
         message = dismiss()
         state = d.state(md, lambda s: not s["sheet"])
         d.check(label, expected in message and state["windows"] == 1 and state["top"] == "成本估算"
                 and not state["handoffs"], message=message, state=state)
+    for selected in ("", md, "拒绝.md"):
+        d.send("linkSelection", md, selected)
+        activate("无权限")
+        assert d.state(md, lambda s: s["sheet"])["sheet"]
+        if selected: (d.data / "拒绝.md").chmod(0o600)
+        assert "选择文件" in dismiss(True)
+        if selected == md:
+            time.sleep(.4)
+            d.check("permission picker rejects wrong file", "不符" in dismiss())
+            (d.data / "拒绝.md").chmod(0)
+        elif selected:
+            d.check("permission picker revalidates the intended file", d.wait("ready")["file"] == selected)
+            d.send("close", selected)
+        else:
+            assert not d.state(md, lambda s: not s["sheet"])["sheet"]
+            d.check("permission cancel preserves source", d.state(md)["windows"] == 1)
+    activate("上级")
+    assert d.wait("ready")["file"] == "outside.md"
+    d.send("close", "outside.md")
+    activate("同级文档")
+    assert unicodedata.normalize("NFC", d.wait("ready")["file"]) == nearby
+    assert d.state(nearby)["top"] == "目的地"
+    d.send("focus", nearby)
+    d.send("find", nearby, "目的地")
+    state = d.state(nearby, lambda s: s.get("selection") == "目的地")
+    activate("多层返回")
+    assert unicodedata.normalize("NFC", d.wait("focused")["file"]) == nearby
+    back = d.state(nearby)
+    d.check("sibling composed name and anchor, preserve live match", state["selection"] == "目的地" and all(back[k] == state[k] for k in
+            ("window", "fraction", "count", "selection", "hits")), state=state, back=back)
+    activate("同名本地")
+    assert unicodedata.normalize("NFC", d.wait("ready")["file"]) == nearby
+    d.check("namesakes remain separate", d.state("data/" + nearby)["windows"] == 3
+            and d.state("data/" + nearby)["window"] != d.state("同级/" + nearby)["window"])
+    d.send("close", "同级/" + nearby)
+    d.send("close", "data/" + nearby)
     activate("长地址")
     d.check("long URL remains inspectable", long_url in dismiss())
     assert d.send("clickLink", md, "好像是本地文件").get("activated")

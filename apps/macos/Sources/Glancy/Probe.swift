@@ -70,6 +70,7 @@ final class Probe {
     private weak var app: AppDelegate?
     private let dir: URL
     // Scope automated relaunches to one test run without creating extra plist files.
+    var linkSelection: URL?
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] access in
@@ -872,6 +873,9 @@ final class Probe {
                 if sheet === app.rejectedWindow { sheet.close() }
                 else { window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel) }
             }
+        case "linkSelection":
+            guard ["拒绝.md", "方案.md", ""].contains(arg) else { break }
+            linkSelection = arg.isEmpty ? nil : sampleHome.appendingPathComponent(arg)
         case "panelResult":
             guard arg == "cancel" || arg == "second.markdown" else { return }
             app.finishChoosing(arg == "cancel" ? [] : [sampleHome.appendingPathComponent(arg)])

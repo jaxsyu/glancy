@@ -11,7 +11,8 @@ private enum Snapshot {
     case pdf(PDFDocument)
 
     static func read(_ url: URL, fromLink: Bool, layout: ReadingPreferences.Layout,
-                     task: Operation, allowEmpty: Bool) throws -> Snapshot {
+                     task: Operation, allowEmpty: Bool) throws -> (Snapshot, FileMonitor.Stamp) {
+        if fromLink { try DocumentDirectory.checkMount(url.path) }
         let before = try FileMonitor.Stamp(at: url, noFollow: fromLink)
         let data: Data
         if fromLink {
@@ -39,7 +40,7 @@ private enum Snapshot {
         }
         // Parsing and styling can outlast another save.
         guard try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else { throw FileIssue.changed }
-        return snapshot
+        return (snapshot, before)
     }
 }
 
@@ -66,6 +67,7 @@ final class ReaderSession {
     var canMove: ((URL) -> Bool)?
     var didMove: ((URL) -> Void)?
     lazy var history = SessionHistory(self)
+    private(set) var displayedStamp: FileMonitor.Stamp?
     private var fromLink: Bool
     private var linkTask: BlockOperation?
     private(set) var markdown: MarkdownReader?
@@ -281,7 +283,8 @@ final class ReaderSession {
                 // finishes. Cancellation alone cannot retract a queued result.
                 guard let self, !self.closed, self.load === task else { return }
                 let snapshot: Snapshot
-                do { snapshot = try result.get() }
+                let stamp: FileMonitor.Stamp
+                do { (snapshot, stamp) = try result.get() }
                 catch {
                     self.load = nil
                     self.failed(error, attempt: attempt)
@@ -306,6 +309,7 @@ final class ReaderSession {
                             self.monitor = self.candidateMonitor
                             self.didMove?(previous)
                         }
+                        self.displayedStamp = stamp
                         self.revision += 1
                         self.history.displayed()
                         let empty = model?.blocks.isEmpty == true
@@ -346,6 +350,8 @@ final class ReaderSession {
             }
             if candidate == nil, case FileIssue.emptyUpdate = error { finish(.emptyUpdate); return }
             reason = pdf == nil ? .unreadable : .unknownPDF
+        case ImageFailure.missing: reason = .missing
+        case ImageFailure.unauthorized: reason = .permission
         case FileIssue.encoding: reason = .encoding
         case ReadError.locked: reason = .locked
         case ReadError.damaged: reason = .damaged
@@ -438,18 +444,29 @@ final class ReaderSession {
         linkTask = nil
     }
 
-    func resolveLink(_ relative: String, completion: @escaping (Result<URL, Error>) -> Void) {
+    func resolveLink(_ relative: String, open: [URL: FileMonitor.Stamp], selected: URL?,
+                     completion: @escaping (Result<URL, Error>) -> Void) {
         guard !closed else { return }
         let task = BlockOperation()
         linkTask = task
         task.addExecutionBlock { [weak self, weak task, url, revision] in
             guard let task else { return }
             let result = Result { () throws -> URL in
-                let directory = DocumentDirectory(url)
-                let path = try directory.resolve(relative)
-                guard directory.contains(path) else { throw ImageFailure.unauthorized }
+                let path = try DocumentDirectory(url).resolveDocument(relative)
                 let target = URL(fileURLWithPath: path, isDirectory: false)
                 guard target.isSupportedDocument else { throw ImageFailure.unsupported }
+                if let selected {
+                    guard selected.isFileURL, selected.standardizedFileURL.path == target.standardizedFileURL.path,
+                          try FileMonitor.Stamp(at: selected, noFollow: true) == FileMonitor.Stamp(at: target, noFollow: true)
+                    else { throw ImageFailure.mismatch }
+                }
+                // Only compare the clicked path with already displayed versions.
+                // No file access for unrelated windows or unactivated links.
+                let key = target.standardizedFileURL
+                if let stamp = try? FileMonitor.Stamp(at: target, noFollow: true),
+                   let existing = open.first(where: { $0.value == stamp && $0.key.path.caseInsensitiveCompare(key.path) == .orderedSame }) {
+                    return existing.key == key ? target : existing.key
+                }
                 let (_, handle) = try DocumentDirectory.openFile(path)
                 try handle.close()
                 return target

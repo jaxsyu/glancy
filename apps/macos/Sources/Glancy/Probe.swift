@@ -92,6 +92,8 @@ final class Probe {
     private var signalSource: DispatchSourceSignal?
     private var seq = 0
     private let closedObjects = NSHashTable<AnyObject>.weakObjects()
+    private let trackedLines = NSHashTable<NSView>.weakObjects()
+    private(set) var simulateContrast = false
     private let closedBlocks = NSHashTable<BlockAttachment>.weakObjects()
     private let pasteboard = NSPasteboard.withUniqueName()
     var htmlPasteboard: NSPasteboard { pasteboard }
@@ -589,6 +591,38 @@ final class Probe {
                 item.inspectSelection(arg, to: pasteboard)
                 result["copy"] = pasteboard.string(forType: .string)
             }
+        case "decorations":
+            // Capture WindowServer pixels before inspecting even the viewport range.
+            guard let text = md?.text, let window = r.window, let image = capture(window),
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let bitmap = CGContext(data: nil, width: image.width, height: image.height,
+                      bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let pixels = bitmap.data else { break }
+            if arg.contains("save") { save(image, name: "check-\(seq)") }
+            bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            withExtendedLifetime(bitmap) {
+                try? Data(bytes: pixels, count: bitmap.bytesPerRow * image.height)
+                    .write(to: dir.appendingPathComponent("window.rgba"))
+            }
+            result = text.embedInfo
+            result["pixels"] = [image.width, image.height]
+            result["tracked"] = trackedLines.allObjects.count
+            result["lines"] = text.lines.keys.sorted().compactMap { key -> [CGFloat]? in
+                guard let line = text.lines[key], line.superview === text else { return nil }
+                let rect = text.convert(line.frame, to: nil)
+                return [CGFloat(key), rect.minX, CGFloat(image.height) - rect.maxY, rect.width, rect.height]
+            }
+            if arg.contains("track") {
+                trackedLines.removeAllObjects()
+                text.lines.values.forEach { trackedLines.add($0) }
+            }
+            if let layout = text.textLayoutManager, let content = layout.textContentManager,
+               let range = layout.textViewportLayoutController.viewportRange {
+                result["range"] = [range.location, range.endLocation].map {
+                    text.mathMap.source(content.offset(from: content.documentRange.location, to: $0))
+                }
+            }
         case "embedInfo":
             // Sample the compositor first. Hit testing and range queries can repair a stale viewport.
             guard let md, let window = r.window, let image = capture(window) else { break }
@@ -624,6 +658,7 @@ final class Probe {
             }
         case "close":
             if arg == "attachments", let md, let model = md.text.model {
+                md.text.lines.values.forEach { closedObjects.add($0) }
                 closedObjects.add(md.math)
                 closedObjects.add(md.disclosures)
                 md.disclosures?.buttons.values.forEach { closedObjects.add($0) }
@@ -951,8 +986,11 @@ final class Probe {
             for value in values { md?.magnify(by: CGFloat(value), phase: .changed) }
             md?.magnify(by: 0, phase: .ended)
         case "material":
-            let contrast = arg == "contrast"
-            r.window?.appearance = contrast ? NSAppearance(named: .accessibilityHighContrastDarkAqua) : nil
+            let contrast = arg == "contrast" || arg == "contrastLight"
+            simulateContrast = contrast
+            r.window?.appearance = contrast ? NSAppearance(named: arg == "contrastLight"
+                ? .accessibilityHighContrastAqua : .accessibilityHighContrastDarkAqua) : nil
+            md?.text.updateColorContrast()
             let workspace = NSWorkspace.shared
             for provider in md?.text.mountedProviders ?? [] {
                 (provider.textAttachment as? BlockAttachment)?.inspectContrast(contrast || workspace.accessibilityDisplayShouldIncreaseContrast)

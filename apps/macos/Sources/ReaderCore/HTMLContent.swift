@@ -23,6 +23,7 @@ public final class HTMLLayout {
     public internal(set) var first = false
     public internal(set) var last = false
     public internal(set) var cells: [[Block.Alignment]] = []
+    public internal(set) var cellBackgrounds: [Int: [(column: Int, range: NSRange, color: Int)]] = [:]
     public internal(set) var header = false
 
     init(source: String?, fragments: [HTMLSource], heading: Int?) {
@@ -124,6 +125,7 @@ extension InlineText {
 
     mutating func append(_ node: HTMLNode) {
         let start = text.utf16.count
+        let firstSpan = spans.count
         if let value = node.inline {
             merge(value, offset: start)
         } else if let image = node.image {
@@ -149,7 +151,13 @@ extension InlineText {
         }
         let range = NSRange(location: start, length: text.utf16.count - start)
         if range.length > 0 {
-            for style in node.style.styles { spans.append((range, style)) }
+            for style in node.style.styles {
+                // Paint enclosing colours before child colours, marks and keycaps.
+                switch style {
+                case .background, .color, .link: spans.insert((range, style), at: firstSpan)
+                default: spans.append((range, style))
+                }
+            }
         }
     }
 }
@@ -281,6 +289,7 @@ extension Builder {
         let defaults = rows[0].content.map { $0.style.alignment ?? node.style.alignment ?? .left }
         var content = InlineText()
         var alignments: [[Block.Alignment]] = []
+        var backgrounds: [Int: [(column: Int, range: NSRange, color: Int)]] = [:]
         for (i, row) in rows.enumerated() {
             if i > 0 { content.text += "\n" }
             var align: [Block.Alignment] = []
@@ -291,14 +300,15 @@ extension Builder {
                 var value = InlineText()
                 value.append(cell)
                 content.merge(value, offset: start)
-                if cell.name == "th" {
-                    content.spans.append((NSRange(location: start, length: value.text.utf16.count), .bold))
-                }
+                let range = NSRange(location: start, length: value.text.utf16.count)
+                if let color = cell.style.background { backgrounds[i, default: []].append((j, range, color)) }
+                if cell.name == "th" { content.spans.append((range, .bold)) }
             }
             alignments.append(align)
         }
         add(.table, content, detail: .table(defaults))
         blocks[blocks.count - 1].html?.cells = alignments
+        blocks[blocks.count - 1].html?.cellBackgrounds = backgrounds
         blocks[blocks.count - 1].html?.header = rows[0].content.allSatisfy { $0.name == "th" }
     }
 }

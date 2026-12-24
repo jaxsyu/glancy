@@ -72,6 +72,14 @@ func checkHTMLFragments() {
     <tfoot><tr><td>结束</td><td>42</td></tr></tfoot></table>
     """)
     let block = table.blocks[0]
+    let colored = ReadingDocument(markdown: """
+    <table><tr><th style="background-color:#fee">首</th><th>列</th></tr>
+    <tr><td style="background-color:teal"></td><td style="background-color:#e0f2fe">🙂尾</td></tr></table>
+    """).blocks[0]
+    let fills = colored.html?.cellBackgrounds
+    check(fills?[0]?.first?.color == 0xffeeee && fills?[1]?.first?.range.length == 0
+          && fills?[1]?.last?.color == 0xe0f2fe && fills?[1]?.last?.range == NSRange(location: 5, length: 3),
+          "table backgrounds retain empty columns and UTF-16 ranges")
     check(block.kind == .table && block.alignments == [.left, .right] && block.html?.cells[1][1] == .right
           && block.spans.count == 5 && table.matches("末列").first?.local.location == 6
           && table.plainText(in: block.range) == "A\tB\n🙂\t末列\n结束\t42", "HTML table hit, cells, image link and copy")

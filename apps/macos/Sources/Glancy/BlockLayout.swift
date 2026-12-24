@@ -100,7 +100,7 @@ struct TableLayout {
             text.addAttributes([.attachment: attachment, .toolTip: image.label],
                                range: NSRange(location: offset, length: 1))
         }
-        if !block.spans.isEmpty {
+        if !block.spans.isEmpty || block.html?.cellBackgrounds.isEmpty == false || block.html?.box?.background != nil {
             var preferences = ReadingPreferences.Layout()
             preferences.size = Int(metrics.tableSize.rounded())
             MarkdownStyle(preferences).styleSpans(block, line: text, attrs: [.font: font])
@@ -124,6 +124,12 @@ struct TableLayout {
         }
         if !columns.isEmpty { columns[columns.count - 1] += 7 }
         naturalWidth = columns.reduce(0, +)
+    }
+
+    func cellRect(column: Int, row: CGRect) -> CGRect {
+        let extra = max(0, row.width - naturalWidth) / CGFloat(columns.count)
+        let x = columns.prefix(column).reduce(0, +) + CGFloat(column) * extra
+        return CGRect(x: x, y: row.minY, width: columns[column] + extra, height: row.height)
     }
 
     func place(in text: NSMutableAttributedString, width: CGFloat, alignments: [Block.Alignment]) {

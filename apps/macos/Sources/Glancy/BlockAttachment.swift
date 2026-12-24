@@ -37,6 +37,12 @@ final class BlockAttachment: NSTextAttachment {
     private var job: CodeSyntax.Job?
 
     private var scroll: HorizontalScroll? { content?.enclosingScrollView as? HorizontalScroll }
+
+    func updateTableContrast() {
+        guard block.kind == .table, let content else { return }
+        content.invalidateVisibleInk()
+        scroll?.edges.needsDisplay = true
+    }
     var pinnedWidth: CGFloat { scroll?.pinnedWidth ?? 0 }
     var copyTitle: String? { scroll?.button?.title }
 
@@ -564,13 +570,27 @@ private final class BlockText: LinkedText {
 
     private func paintRows(in rect: NSRect) {
         guard let rows = owner?.metrics.rowBottoms, let first = rows.first else { return }
-        if owner?.block.hasTableHeader == true {
+        if let background = owner?.block.html?.box?.background {
+            MarkdownStyle.htmlFill(background).setFill()
+            rect.fill(using: .sourceOver)
+        } else if owner?.block.hasTableHeader == true {
             MarkdownStyle.surface.setFill()
             NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
         }
-        MarkdownStyle.divider.setFill()
-        for y in rows where y >= rect.minY {
-            if y - 1 > rect.maxY { break }
+        let backgrounds = owner?.block.html?.cellBackgrounds
+        for (index, y) in rows.enumerated() where y >= rect.minY {
+            let top = index == 0 ? 0 : rows[index - 1]
+            if top > rect.maxY { break }
+            if let cells = backgrounds?[index], let table {
+                let row = CGRect(x: 0, y: top, width: bounds.width, height: y - top)
+                for cell in cells {
+                    let area = table.cellRect(column: cell.column, row: row)
+                    guard area.intersects(rect) else { continue }
+                    MarkdownStyle.htmlFill(cell.color).setFill()
+                    area.fill(using: .sourceOver)
+                }
+            }
+            MarkdownStyle.divider.setFill()
             NSRect(x: rect.minX, y: y - 1, width: rect.width, height: 1).fill(using: .sourceOver)
         }
     }

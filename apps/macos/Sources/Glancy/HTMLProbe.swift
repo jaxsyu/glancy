@@ -63,6 +63,13 @@ extension MarkdownReader {
                     result["indent"] = style?.headIndent
                     result["center"] = style?.alignment == .center
                     result["bold"] = font?.fontDescriptor.symbolicTraits.contains(.bold)
+                    result["underline"] = (attrs[.underlineStyle] as? NSNumber)?.intValue ?? 0
+                    target.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        if let color = (attrs[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) {
+                            result["ink"] = [color.redComponent, color.greenComponent, color.blueComponent]
+                                .map { Int(($0 * 255).rounded()) }
+                        }
+                    }
                     result["italic"] = attrs[.obliqueness] != nil || font?.fontDescriptor.symbolicTraits.contains(.italic) == true
                         || (font.map { CTFontGetMatrix($0).c != 0 } ?? false)
                     result["mono"] = font?.isFixedPitch

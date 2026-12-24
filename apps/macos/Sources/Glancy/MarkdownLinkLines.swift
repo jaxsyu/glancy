@@ -113,7 +113,8 @@ final class MarkdownLinkLines: NSObject {
         for segment in segments where segment.frame.insetBy(dx: 0, dy: -3).intersects(dirty) {
             let active = segment.link == hovered || segment.link == focused
             let height: CGFloat = active ? 1.5 : 1
-            MarkdownStyle.link.withAlphaComponent(active ? 1 : 0.58).setFill()
+            let color = storage.attribute(.foregroundColor, at: segment.link.location, effectiveRange: nil) as? NSColor
+            (color ?? MarkdownStyle.link).withAlphaComponent(active ? 1 : 0.58).setFill()
             NSRect(x: segment.frame.minX, y: segment.underline - height / 2,
                    width: segment.frame.width, height: height).fill(using: .sourceOver)
         }

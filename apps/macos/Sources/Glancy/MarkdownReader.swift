@@ -60,7 +60,28 @@ class LinkedText: NSTextView {
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged),
             name: NSTextView.didChangeSelectionNotification, object: self)
         configureSelection()
-        linkTextAttributes = [.foregroundColor: MarkdownStyle.link, .underlineStyle: 0, .cursor: NSCursor.pointingHand]
+        // Keep the stored link colour, which may be adjusted for an HTML fill.
+        linkTextAttributes = [.underlineStyle: 0, .cursor: NSCursor.pointingHand]
+    }
+
+    func invalidateVisibleInk() {
+        // A same-theme contrast change can reuse already coloured glyph fragments.
+        guard let storage = textStorage, let layout = textLayoutManager, let manager = layout.textContentManager,
+              let viewport = layout.textViewportLayoutController.viewportRange else { return }
+        let start = manager.offset(from: manager.documentRange.location, to: viewport.location)
+        let end = manager.offset(from: manager.documentRange.location, to: viewport.endLocation)
+        guard start >= 0, start < end, end <= storage.length else { return }
+        let span = NSRange(location: start, length: end - start)
+        var affected: NSRange?
+        storage.enumerateAttribute(MarkdownStyle.adaptiveInk, in: span) { value, run, _ in
+            if value != nil { affected = affected.map { NSUnionRange($0, run) } ?? run }
+        }
+        if let affected {
+            storage.edited(.editedAttributes, range: affected, changeInLength: 0)
+            // Background drawing also needs the newly materialized fragments.
+            layout.textViewportLayoutController.layoutViewport()
+            setNeedsDisplay(visibleRect)
+        }
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {
@@ -238,6 +259,13 @@ final class ReadingText: LinkedText {
         reader?.imageBatch?.viewportChanged()
     }
 
+    @objc func updateColorContrast() {
+        invalidateVisibleInk()
+        for provider in mounted.values {
+            (provider.textAttachment as? BlockAttachment)?.updateTableContrast()
+        }
+    }
+
     override func layout() {
         super.layout()
         syncAttachments()
@@ -411,6 +439,8 @@ final class MarkdownReader {
         view.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.viewportChanged),
             name: NSView.boundsDidChangeNotification, object: view.contentView)
+        NSWorkspace.shared.notificationCenter.addObserver(text, selector: #selector(ReadingText.updateColorContrast),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         search.maxConcurrentOperationCount = 1
         search.qualityOfService = .userInitiated
     }

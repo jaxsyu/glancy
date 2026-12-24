@@ -145,6 +145,7 @@ struct MarkdownStyle {
     }
 
     func styleSpans(_ block: Block, line: NSMutableAttributedString, attrs: Attributes) {
+        var hasColors = block.html?.box?.background != nil || block.html?.cellBackgrounds.isEmpty == false
         for (range, style) in block.spans {
             switch style {
             case .strikethrough:
@@ -154,8 +155,10 @@ struct MarkdownStyle {
             case .underline:
                 line.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             case .color(let rgb):
-                line.addAttribute(.foregroundColor, value: Self.htmlInk(rgb), range: range)
+                hasColors = true
+                line.addAttribute(.foregroundColor, value: Self.rgb(rgb), range: range)
             case .mark, .background:
+                if case .background = style { hasColors = true }
                 // Body fills are drawn below native selections, outside the
                 // glyph fragment reused by the highlighter.
                 if block.kind == .table {
@@ -186,7 +189,14 @@ struct MarkdownStyle {
                         let traits = font.fontDescriptor.symbolicTraits.union(.bold)
                         let bold = NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits), size: font.pointSize)
                             ?? NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)
-                        line.addAttribute(.font, value: bold, range: run)
+                        // Changing traits via NSFontDescriptor drops a fallback CJK slant.
+                        var matrix = CTFontGetMatrix(font)
+                        if matrix.c != 0 {
+                            let slanted = CTFontCreateCopyWithAttributes(bold, font.pointSize, &matrix, nil)
+                            line.addAttribute(.font, value: slanted, range: run)
+                        } else {
+                            line.addAttribute(.font, value: bold, range: run)
+                        }
                     }
                     continue
                 }
@@ -233,9 +243,49 @@ struct MarkdownStyle {
             case .image: break
             }
         }
+        if hasColors { adaptHTMLColors(block, line: line) }
         if let marker = block.list, case let (range, .listMarker)? = block.spans.first {
             format(marker, in: line, range: range)
         }
+    }
+
+    static let adaptiveInk = NSAttributedString.Key("GlancyHTMLInk")
+
+    // Resolve each foreground against the actual innermost fill, independent of
+    // CSS declaration order. Never put the body fill into the glyph fragment.
+    private func adaptHTMLColors(_ block: Block, line: NSMutableAttributedString) {
+        let backdrop = NSAttributedString.Key("GlancyHTMLBackdrop")
+        let body = NSRange(location: 0, length: block.text.utf16.count)
+        let base = block.html?.box?.background.map(Self.htmlFill) ?? Self.paper
+        if block.kind == .table, block.hasTableHeader, block.html?.box?.background == nil {
+            let header = (block.text as NSString).lineRange(for: NSRange(location: 0, length: 0))
+            line.addAttribute(backdrop, value: Self.surface, range: header)
+        }
+        if let html = block.html {
+            for row in html.cellBackgrounds.values {
+                for cell in row where cell.range.length > 0 {
+                    line.addAttribute(backdrop, value: Self.htmlFill(cell.color), range: cell.range)
+                }
+            }
+        }
+        for (range, style) in block.spans {
+            let fill: NSColor
+            switch style {
+            case .background(let rgb): fill = Self.htmlFill(rgb)
+            case .mark: fill = Self.mark
+            case .key where block.kind != .table: fill = Self.surface
+            case .mono where block.kind != .table: fill = Self.inlineCode
+            default: continue
+            }
+            line.addAttribute(backdrop, value: fill, range: range)
+        }
+        line.enumerateAttributes(in: body) { attributes, range, _ in
+            guard let ink = attributes[.foregroundColor] as? NSColor else { return }
+            let fill = attributes[backdrop] as? NSColor ?? base
+            line.addAttribute(.foregroundColor, value: Self.htmlInk(ink, on: fill), range: range)
+            if ink !== Self.ink { line.addAttribute(Self.adaptiveInk, value: true, range: range) }
+        }
+        line.removeAttribute(backdrop, range: body)
     }
 
     // Keep characters, attachment identity, links and image grants. Apply one edit
@@ -259,7 +309,7 @@ struct MarkdownStyle {
             start = min(storage.length, map.display(NSMaxRange(block.range)) + 1)
             let attrs = attributes(for: block, gap: gap)
             let range = NSRange(location: offset, length: start - offset)
-            if block.embedded || block.spans.isEmpty {
+            if block.embedded || (block.spans.isEmpty && block.html?.box?.background == nil) {
                 if let item = storage.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment {
                     item.rescale(to: settings.bodySize)
                 }

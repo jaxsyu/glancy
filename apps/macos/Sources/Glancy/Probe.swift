@@ -1373,8 +1373,11 @@ final class Probe {
                 scroll.contentView.scroll(to: NSPoint(x: CGFloat(x), y: 0))
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
-        case "pageDown": r.session.history.userAction(); md?.text.scrollPageDown(nil)
-        case "pageUp": r.session.history.userAction(); md?.text.scrollPageUp(nil)
+        case "pageDown", "pageUp":
+            md?.cancelHeading()
+            r.session.history.userAction()
+            if args[0] == "pageDown" { md?.text.scrollPageDown(nil) }
+            else { md?.text.scrollPageUp(nil) }
         case "layout":
             guard let md else { break }
             let started = ProcessInfo.processInfo.systemUptime
@@ -1442,6 +1445,9 @@ final class Probe {
             }
         case "anchor":
             if let md, let block = md.text.model?.blocks.first(where: { $0.text.hasPrefix(arg) }) {
+                // Direct jumps bypass DocumentWindow's input handling.
+                md.cancelHeading()
+                md.geometry = nil
                 r.session.history.userAction()
                 md.position(block)
             }

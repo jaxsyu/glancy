@@ -50,6 +50,7 @@ def scroll(d, name, actions, *, dock=False, idle=0):
         assert d.send("sidebar", name, "toggle")["open"]
     if idle:
         time.sleep(idle)
+    measured = None
     for action in actions:
         if action == "drag":
             assert d.send("scrollInput", name, "dragFar")["distance"] > 0
@@ -71,6 +72,11 @@ def scroll(d, name, actions, *, dock=False, idle=0):
             reached = end[1] < 1 if action == "up" else end[1] + end[3] >= end[2] - 1
             d.check(f"{action} reaches edge", reached, origin=end[1], height=end[2])
             d.check("body, table and canvas", {f[8] for f in events} == {0, 1, 2})
+            if measured is None:
+                measured = end[2]
+            else:
+                drift = max(abs(f[2] - measured) for f in frames)
+                d.check("stable height on return", drift <= 1, height=measured, drift=drift)
     d.stop()
 
 
@@ -99,6 +105,8 @@ def navigation(d, name, width=920, idle=0):
 
     click(title)
     initial = d.send("chapterTarget", name, title)
+    d.check("selected heading at first observation", initial["visible"] and initial.get("model") == title
+            and (name != ARCH or abs(initial["y"] - 26) <= 1), state=initial)
     if name == NAME:
         assert wait_diagram(d, name, 22)["visible"]
     time.sleep(.35)

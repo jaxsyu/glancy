@@ -279,6 +279,7 @@ final class ReadingText: LinkedText {
     // Cached scrolling can move the clip without drawing any text. Coalesce
     // bounds changes and use the fragments after TextKit lays out the viewport.
     @objc fileprivate func viewportChanged() {
+        if let target = reader?.diagramHeading, target.viewport != visibleRect { reader?.diagramHeading = nil }
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
         reader?.imageBatch?.viewportChanged()
@@ -555,9 +556,21 @@ final class MarkdownReader {
         return cachedOutline
     }
 
+    // At the end of a document the clip can stop well before the chosen
+    // heading. Its actual position takes priority over earlier placeholders.
+    fileprivate var diagramHeading: (index: Int, offset: CGFloat, viewport: NSRect)?
+
     func navigate(to entry: MarkdownOutline.Entry) {
         guard let model = text.model, model.blocks.indices.contains(entry.block) else { return }
-        position(model.blocks[entry.block])
+        diagramHeading = nil
+        let block = model.blocks[entry.block]
+        position(block)
+        let viewport = text.visibleRect
+        if !text.embedded.isEmpty, viewport.maxY >= text.frame.height - 1,
+           let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
+           viewport.intersects(line) {
+            diagramHeading = (entry.block, line.minY - viewport.minY, viewport)
+        }
     }
 
     var fraction: Double {
@@ -617,10 +630,14 @@ final class MarkdownReader {
             view.layoutSubtreeIfNeeded()
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
-        // Re-anchoring through a clipped attachment can reveal its entire
-        // first line (the preceding diagram). Only compensate for changes
-        // above the viewport. A manual toggle keeps its controls in place.
-        if manualSwitch || (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y {
+        if manualSwitch { diagramHeading = nil }
+        if let target = diagramHeading, target.viewport == text.visibleRect, item.diagram != nil,
+           let model = text.model, item.block.range.location < model.blocks[target.index].range.location {
+            layout()
+            position(model.blocks[target.index], viewportOffset: target.offset)
+            diagramHeading = (target.index, target.offset, text.visibleRect)
+        } else if manualSwitch || (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y {
+            // A manual toggle must not reveal a clipped preceding diagram.
             layout()
             if text.visibleRect.minY != y { scroll(y: y) }
         } else {
@@ -1121,6 +1138,7 @@ final class MarkdownReader {
     }
 
     private func cancelSearch() {
+        diagramHeading = nil
         generation += 1
         search.cancelAllOperations()
         pending = nil

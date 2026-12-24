@@ -274,6 +274,49 @@ def content(d, cases):
             and labels(22, "legend") == ["门店订单均值计划"])
 
 
+def last_heading(d):
+    # A cold jump to the last section can initially show *two* preceding
+    # placeholders. Both grow while their destination is clamped at EOF.
+    d.launch(NAME, True, foreground=True)
+    d.send("size", NAME, "920x790")
+    time.sleep(.5)
+    title = scenes(d)[22][0]
+    assert d.send("heading", NAME, title)["index"] > 0
+    wait_diagram(d, NAME, 22)
+    time.sleep(.2)
+    chart = d.send("diagram", NAME, "22:")
+    heading = d.send("measure", NAME, title)
+    d.check("cold jump to last XY heading", heading["visible"] and chart.get("chart") and chart["visible"],
+            headingY=heading["windowY"], state=chart)
+    d.stop()
+
+    name = "文末标题.md"
+    title = "归档记录"
+    (d.data / name).write_text("# 工作记录\n\n" + "前文段落。\n\n" * 45 + fence("mermaid", FLOW)
+                               + "## 归档记录\n\n阅读到这里。\n")
+    for scroll in (False, True):
+        d.launch(name, True, foreground=True)
+        d.send("size", name, "920x790")
+        time.sleep(.3)
+        d.send("holdDiagram", name)
+        assert d.send("heading", name, title)["index"] > 0
+        d.state(name, lambda s: s["held"])
+        if scroll:
+            d.send("mdScroll", name, -150)
+        before = d.send("measure", name, title)
+        old = d.send("diagram", name, "0:")
+        d.send("release", name)
+        after = wait_diagram(d, name, 0)
+        current = d.send("measure", name, title)
+        if scroll:
+            d.check("manual scroll cancels heading follow", abs(old["offset"] - after["offset"]) <= 1,
+                    offsets=[old["offset"], after["offset"]])
+        else:
+            d.check("last heading after delayed chart", before["visible"] and current["visible"]
+                    and abs(before["windowY"] - current["windowY"]) <= 1, y=[before["windowY"], current["windowY"]])
+        d.stop()
+
+
 def gallery(d):
     cases = scenes(d)
     arch = (ROOT.parents[1] / "docs/Glancy_架构设计.md").read_text()
@@ -451,6 +494,7 @@ def mermaid(d, resize, capture):
     child = subprocess.run(["pgrep", "-P", str(d.pid), "-x", "GlancyDiagram"], capture_output=True)
     d.check("plain Markdown has no diagram helper", state["started"] == 0 and child.returncode == 1 and not child.stderr)
     d.stop()
+    last_heading(d)
     gallery(d)
     name = "Mermaid 边界测试.md"
     path = d.data / name

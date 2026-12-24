@@ -278,6 +278,19 @@ func checkSyntax() {
           "list styling preserves hierarchy and read-only task state")
     let rule = ReadingDocument(markdown: "> ────────\n\n---").blocks
     check(!rule[0].isRule && rule[1].isRule && rule[0].text == rule[1].text, "distinguish a rule from quoted text")
+    let quotes = ReadingDocument(markdown: """
+    > first
+    >
+    > second
+
+    > separate
+
+    <blockquote><p>one</p><p>two</p></blockquote>
+    <blockquote>three</blockquote>
+    <hr>
+    """).blocks
+    check(quotes.map(\.startsQuote) == [true, false, true, true, false, true, false]
+          && quotes.last?.isRule == true, "preserve Markdown and HTML quote boundaries across adjacent paragraphs")
     func struck(_ block: Block) -> [String] {
         block.spans.compactMap { range, style in
             guard case .strikethrough = style else { return nil }

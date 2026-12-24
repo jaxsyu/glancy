@@ -254,7 +254,10 @@ extension Builder {
             case "hr": add(.quote, InlineText(text: "────────"), detail: .rule)
             case "pre": add(.code, InlineText(text: node.text), detail: .code(nil))
             case "table": renderTable(node)
-            default: renderHTML(node.children, quote: quote || node.name == "blockquote", depth: depth)
+            case "blockquote":
+                renderHTML(node.children, quote: true, depth: depth)
+                if !quote, first < blocks.count { blocks[first].startsQuote = true }
+            default: renderHTML(node.children, quote: quote, depth: depth)
             }
             let last = blocks.count - 1
             for index in first..<blocks.count {

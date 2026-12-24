@@ -297,7 +297,7 @@ struct MarkdownStyle {
             if new.depth > old.depth { return 4 }
             return new.depth == 0 ? 5 : 2
         }
-        if current.presentation == .quote && next.presentation == .quote { return settings.paragraphGap }
+        if current.presentation == .quote && next.presentation == .quote && !next.startsQuote { return settings.paragraphGap }
         let after: CGFloat
         switch current.presentation {
         case .heading(let level): after = Self.levels[level - 1].after

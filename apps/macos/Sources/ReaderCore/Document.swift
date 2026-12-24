@@ -33,6 +33,7 @@ public struct Block {
         if case .rule = detail { return true }
         return false
     }
+    public internal(set) var startsQuote = false
 
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
     public enum Style {
@@ -263,10 +264,12 @@ struct Builder {
         case is ThematicBreak:
             add(.quote, InlineText(text: "────────"), detail: .rule)
         default:
+            let first = blocks.count
             for (index, child) in node.children.enumerated() {
                 visit(child, prefix: index == 0 ? prefix : "", inQuote: inQuote || node is BlockQuote, depth: depth,
                       detail: index == 0 ? detail : .none)
             }
+            if node is BlockQuote, !inQuote, first < blocks.count { blocks[first].startsQuote = true }
         }
     }
 }

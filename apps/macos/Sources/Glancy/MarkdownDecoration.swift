@@ -5,6 +5,13 @@ private let rail = MarkdownStyle.color(0xC8CDD4, 0x686E78)
 private let taskOutline = MarkdownStyle.color(0x7B818A, 0x9199A3)
 
 private final class ReadingLine: NSView {
+    var fill = rail
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = fill.cgColor }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -17,22 +24,69 @@ extension ReadingText {
     }
 
     // Reuse laid-out fragments only. Never ask for layout outside the reading viewport.
-    private func visibleBlocks(_ visit: (Block, NSTextLayoutFragment, Bool) -> Void) {
-        guard let blocks = model?.blocks, let layout = textLayoutManager,
-              let viewport = layout.textViewportLayoutController.viewportRange,
-              let manager = layout.textContentManager else { return }
+    @discardableResult
+    private func visibleBlocks(linesOnly: Bool = false, _ visit: (Block, NSTextLayoutFragment, Bool) -> Void) -> Range<Int>? {
+        guard let model, let layout = textLayoutManager,
+              let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty,
+              let manager = layout.textContentManager else { return nil }
         let start = manager.documentRange.location
+        let lower = mathMap.source(manager.offset(from: start, to: viewport.location))
         let end = mathMap.source(manager.offset(from: start, to: viewport.endLocation))
-        guard let first = model?.index(at: mathMap.source(manager.offset(from: start, to: viewport.location))) else { return }
-        for index in first..<blocks.count {
+        guard lower >= 0, lower < end, let first = model.index(at: lower) else { return nil }
+        let blocks = model.blocks
+        var index = first
+        while index < blocks.count {
             let block = blocks[index]
-            if block.range.location >= end { break }
-            guard !mathMap.isHidden(block.range.location), block.html?.box != nil || (!block.embedded && (block.kind == .quote || !block.spans.isEmpty)),
-                  let location = manager.location(start, offsetBy: mathMap.display(block.range.location)),
+            let offset = block.range.location
+            if offset >= end { break }
+            if mathMap.isHidden(offset) {
+                // Jump past the whole fold, including any nested disclosures.
+                index = max(index + 1, model.index(at: mathMap.source(mathMap.display(offset))) ?? blocks.count)
+                continue
+            }
+            index += 1
+            guard linesOnly ? block.kind == .quote : block.html?.box != nil || (!block.embedded && !block.spans.isEmpty),
+                  let location = manager.location(start, offsetBy: mathMap.display(offset)),
                   let fragment = layout.textLayoutFragment(for: location),
                   fragment.state == .layoutAvailable else { continue }
-            let continues = index + 1 < blocks.count && blocks[index + 1].kind == .quote && !blocks[index + 1].isRule
+            let continues = linesOnly && index < blocks.count && blocks[index].kind == .quote
+                && !blocks[index].isRule && !blocks[index].startsQuote && !mathMap.isHidden(blocks[index].range.location)
             visit(block, fragment, continues)
+        }
+        return blocks[first].range.location..<end
+    }
+
+    // These narrow layers scroll independently of AppKit's cached text pixels.
+    // Missing layout is not evidence that a previously mounted line went away.
+    func syncLines() {
+        guard hasLines, let width = textContainer?.containerSize.width, width > 0, !visibleRect.isEmpty else { return }
+        let origin = textContainerOrigin
+        let visible = visibleRect
+        let range = visibleBlocks(linesOnly: true) { block, fragment, continues in
+            guard let last = fragment.textLineFragments.last else { return }
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            let height = continues ? frame.height : last.typographicBounds.maxY
+            let bar = block.isRule ? NSRect(x: origin.x, y: frame.minY, width: width, height: 1)
+                : NSRect(x: origin.x, y: frame.minY + leadingInset, width: 3, height: height)
+            let key = block.range.location
+            guard bar.intersects(visible) else {
+                lines.removeValue(forKey: key)?.removeFromSuperview()
+                return
+            }
+            if let line = lines[key] {
+                if line.frame != bar { line.frame = bar }
+            } else {
+                let line = ReadingLine(frame: bar)
+                line.fill = block.isRule ? MarkdownStyle.divider : rail
+                line.wantsLayer = true
+                addSubview(line)
+                lines[key] = line
+            }
+        }
+        guard let range else { return }
+        for (offset, line) in lines where !range.contains(offset) || mathMap.isHidden(offset) {
+            line.removeFromSuperview()
+            lines[offset] = nil
         }
     }
 
@@ -57,10 +111,7 @@ extension ReadingText {
         guard let layout = textLayoutManager, let manager = layout.textContentManager else { return }
         let origin = textContainerOrigin
         let width = textContainer?.containerSize.width ?? 0
-        // Let Core Animation composite the narrow rules. Drawing a single rail
-        // into a large NSTextView can otherwise allocate a full backing surface.
-        var remaining = Set(lines.keys)
-        visibleBlocks { block, fragment, continues in
+        visibleBlocks { block, fragment, _ in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
             if let html = block.html, let box = html.box, let line = fragment.textLineFragments.last {
                 let end = frame.minY + line.typographicBounds.maxY
@@ -71,21 +122,6 @@ extension ReadingText {
                 let rect = NSRect(x: origin.x + CGFloat(box.sideMargin), y: top,
                                   width: width - 2 * CGFloat(box.sideMargin), height: bottom - top)
                 if rect.intersects(dirty) { drawBox(box, in: rect, first: html.first, last: html.last) }
-            }
-            if block.kind == .quote, let last = fragment.textLineFragments.last {
-                let height = continues ? frame.height : last.typographicBounds.maxY
-                let bar = block.isRule ? NSRect(x: origin.x, y: frame.minY, width: width, height: 1)
-                    : NSRect(x: origin.x, y: frame.minY + leadingInset, width: 3, height: height)
-                let key = block.range.location
-                remaining.remove(key)
-                let line = lines[key] ?? ReadingLine()
-                if line.superview == nil {
-                    line.wantsLayer = true
-                    addSubview(line)
-                    lines[key] = line
-                }
-                if line.frame != bar { line.frame = bar }
-                line.layer?.backgroundColor = (block.isRule ? MarkdownStyle.divider : rail).cgColor
             }
             guard frame.minY < dirty.maxY, frame.maxY > dirty.minY else { return }
             if let marker = markerFrame(block, fragment) {
@@ -131,7 +167,6 @@ extension ReadingText {
                 }
             }
         }
-        for key in remaining { lines.removeValue(forKey: key)?.removeFromSuperview() }
     }
 
     // Join adjacent fragments with straight sides. A container need not have

@@ -118,6 +118,7 @@ final class ReadingText: LinkedText {
         focusedFormula = nil
         return super.resignFirstResponder()
     }
+    private(set) var hasLines = false
     var lines: [Int: NSView] = [:]
     var taskElements: [Int: NSAccessibilityElement] = [:]
 
@@ -129,6 +130,9 @@ final class ReadingText: LinkedText {
         didSet {
             lastReflow = nil
             taskElements.removeAll()
+            for line in lines.values { line.removeFromSuperview() }
+            lines.removeAll()
+            hasLines = model?.blocks.contains { $0.kind == .quote } ?? false
             resizeAnchor = nil
             for block in embedded where !block.spans.isEmpty && !mathMap.isHidden(block.range.location) {
                 let value = textStorage?.attribute(.attachment, at: mathMap.display(block.range.location), effectiveRange: nil)
@@ -229,7 +233,7 @@ final class ReadingText: LinkedText {
     // Cached scrolling can move the clip without drawing any text. Coalesce
     // bounds changes and use the fragments after TextKit lays out the viewport.
     @objc fileprivate func viewportChanged() {
-        if !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
+        if hasLines || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
         reader?.imageBatch?.viewportChanged()
     }
@@ -243,6 +247,7 @@ final class ReadingText: LinkedText {
     // AppKit reserves attachment space on macOS 15 but can leave a generic
     // file icon there. Host provider views for the current viewport explicitly.
     func syncAttachments() {
+        syncLines()
         reader?.math?.schedule()
         syncDisclosures()
         guard !embedded.isEmpty, let layout = textLayoutManager,

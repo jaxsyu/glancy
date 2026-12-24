@@ -43,6 +43,7 @@ final class BlockAttachment: NSTextAttachment {
         content.setNeedsDisplay(content.visibleRect)
         scroll?.edges.needsDisplay = true
     }
+    func syncTableViewport() { scroll?.placeEdges() }
     var pinnedWidth: CGFloat { scroll?.pinnedWidth ?? 0 }
     var copyTitle: String? { scroll?.button?.title }
 
@@ -391,9 +392,38 @@ private final class HorizontalScroll: NSScrollView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: item)
     }
 
+    // Avoid a table-height backing store. Keep drawing and hit testing in
+    // table coordinates and move the surface only near its prefetch boundary.
+    func placeEdges() {
+        let area = contentView.frame
+        var target = area
+        var top: CGFloat = 0
+        if owner?.block.kind == .table, let outer = superview {
+            let viewport = convert(outer.visibleRect, from: outer)
+            let margin = max(200, ceil(viewport.height / 2))
+            let height = ceil(viewport.height) + 2 * margin
+            if area.height > height {
+                target.size.height = height
+                let needed = viewport.insetBy(dx: 0, dy: -100)
+                if edges.frame.size == target.size && edges.frame.minX == area.minX &&
+                    edges.frame.minY <= max(area.minY, needed.minY) &&
+                    edges.frame.maxY >= min(area.maxY, needed.maxY) {
+                    target.origin.y = edges.frame.minY
+                } else {
+                    target.origin.y = max(area.minY, min(floor(viewport.minY) - margin, area.maxY - height))
+                }
+                top = isFlipped ? target.minY - area.minY : area.maxY - target.maxY
+            }
+        }
+        guard edges.frame != target || edges.bounds.minY != top else { return }
+        edges.frame = target
+        edges.bounds.origin.y = top
+        edges.needsDisplay = true
+    }
+
     override func layout() {
         super.layout()
-        edges.frame = contentView.frame
+        placeEdges()
         if let mathControls {
             let h = MathBlock.bar
             mathControls.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
@@ -451,10 +481,10 @@ private final class BlockEdges: NSView {
     // Keep the gradient a narrow compositor layer even for a multi-screen block.
     private func fade(_ strip: CAGradientLayer, show: Bool, code: Bool) {
         guard show else { strip.removeFromSuperlayer(); return }
-        let top = code ? BlockLayout.codeBar : 0
+        let top = code ? BlockLayout.codeBar : bounds.minY
         let color = code ? MarkdownStyle.surface : MarkdownStyle.paper
         let left = strip === leading
-        strip.frame = NSRect(x: left ? 0 : bounds.width - 19, y: top, width: 19, height: bounds.height - top)
+        strip.frame = NSRect(x: left ? 0 : bounds.width - 19, y: top, width: 19, height: bounds.maxY - top)
         strip.startPoint = CGPoint(x: left ? 0 : 1, y: 0.5)
         strip.endPoint = CGPoint(x: left ? 1 : 0, y: 0.5)
         strip.colors = [color.cgColor, color.withAlphaComponent(0).cgColor]
@@ -479,10 +509,10 @@ private final class BlockEdges: NSView {
             context.restoreGState()
         }
         if left && pin > 0 {
-            let column = NSRect(x: 0, y: 0, width: pin, height: bounds.height).intersection(dirtyRect)
+            let column = NSRect(x: 0, y: bounds.minY, width: pin, height: bounds.height).intersection(dirtyRect)
             if !column.isEmpty { inner.drawTable(in: column) }
             MarkdownStyle.divider.setFill()
-            NSRect(x: pin - 1, y: 0, width: 1, height: bounds.height).fill(using: .sourceOver)
+            NSRect(x: pin - 1, y: bounds.minY, width: 1, height: bounds.height).fill(using: .sourceOver)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

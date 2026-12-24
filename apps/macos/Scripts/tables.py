@@ -293,6 +293,7 @@ def continuity(d, resize, _capture):
     path.write_text(source)
     d.launch(name, True, foreground=True)
     d.enable_history(name)
+    d.send("theme", name, "浅色")
     d.send("size", name, "854x707")
     time.sleep(.2)
     marker = "岸线 025"
@@ -300,9 +301,18 @@ def continuity(d, resize, _capture):
     def inspect(action="row"):
         return d.send("table", name, action + "~" + marker)
 
+    def paint(label, word):
+        # Capture first. A geometry query must not repair a missing frame.
+        frame = Frame(d, name, label, save=label == "tail")
+        item = d.send("table", name, "row~" + word)
+        x, y, w, h = map(round, item["window"])
+        strokes = sum(max(frame.pixel(i, j)) < 120 for i in range(x, x + w) for j in range(y, y + h))
+        d.check(label + " visible ink", strokes > 30, strokes=strokes)
+        return item
+
     def verify(label, selected=True):
         time.sleep(.25)
-        item = inspect()
+        item = paint(label, marker)
         d.check(label, "screenY" in item and abs(item["screenY"] - before["screenY"]) <= 1
                 and (not selected or item["copy"] == marker), table=item)
         return item
@@ -330,6 +340,11 @@ def continuity(d, resize, _capture):
     pending.replace(path)
     d.wait("updated")
     verify("external save")
+    end = "岸线 076"
+    d.send("mdScroll", name, d.send("table", name, "row~" + end)["screenY"] - 120)
+    time.sleep(.25)
+    tail = paint("tail", end)
+    d.check("last rows", abs(tail["screenY"] - 120) <= 1)
     for _ in range(3):
         d.send("anchor", name, "返程")
         time.sleep(.15)

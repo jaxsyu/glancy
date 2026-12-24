@@ -354,6 +354,7 @@ final class ReadingText: LinkedText {
             if let view = mounted[offset]?.view as? NSScrollView, view.frame != rect {
                 attachment.resize(view, to: rect)
             }
+            if block.kind == .table { attachment.syncTableViewport() }
         }
         for (index, provider) in mounted where !visible.contains(index) {
             (provider.textAttachment as? BlockAttachment)?.unmount()

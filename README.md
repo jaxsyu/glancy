@@ -36,7 +36,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 - 文档窗口最窄 360 pt。文件名保留扩展名，长名称从中间省略，点按可展开文档位置，分行选择和复制文件名、所在目录。悬停浮层文字可查看完整实际路径，按 Esc 返回。文件名隐藏时用「更多 → 显示完整路径」。窄窗依次把外部打开、Aa 收进「更多」，还可从这里缩放和回到文档开头。查找时仍可从「显示 → 阅读偏好…」打开 Aa。浮层内按 Tab 或 ⇧Tab 切换控件。关闭浮层后可在原查找框继续输入。
 - 点放大镜或按 ⌘F 展开查找，重复按 ⌘F 选中上次查询。PDF 窄窗保留首行翻页，查找移至第二行。⌘G、⇧⌘G 前后跳转，查找框内也可按回车、⇧回车。⌘C 优先复制焦点内的选区。查找框没有选区时复制当前有效命中的原文，保留大小写。组词时由输入法处理回车与 Esc。
 - 用 ⌘+、⌘− 或双指捏合缩放当前窗口。Markdown 快捷键每次调整 1 pt，⌘0 恢复当前全局字号，关窗后不保留临时值。PDF 使用 PDFKit 原生捏合，⌘0 恢复适合宽度，重开仍遵循阅读位置记忆设置。
-- 表格和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 不执行脚本。保存后自动刷新，读取失败保留上一版。
+- Markdown 和 HTML 表格按内容调整列宽，长文本自动换行，单元格内可用 `<br>` 分行。复制仍保留分列。放不下的宽表和长代码可在块内横滚。宽表有足够空间时固定首列。点击代码右上角的「复制」可保留整块代码的缩进和换行。UTF-8 Markdown 不执行脚本。保存后自动刷新，读取失败保留上一版。
 - 给 Markdown 围栏标注语言即可离线高亮。[支持的 30 组语言](docs/prd/v1.0.md#42-markdown-阅读)及常用别名忽略大小写，例如 `ts`、`py`、`sh`、`objc`、`C++`、`C#`。只给阅读区域附近的代码着色。无标记、未知语言、`text`、超过 16 KiB 或单行超过 512 个 UTF-8 字节的代码保留等宽源码。分词过慢或过于复杂时也可完整阅读、查找和复制。行内代码保持原样。
 - [HTML 综合测试](docs/design/samples/HTML%20综合测试.md) 包含常用行内样式、边框容器、表格、居中多图和图片链接。点击详情摘要或用 Tab 聚焦后按空格、回车切换。查找可临时展开。右键「查看 HTML 源码」「复制 HTML 源码」保留原文，普通复制取可见文字。仅支持[有限样式](docs/design/02-markdown.md)，复杂表格、危险及损坏结构显示源码，不播放音视频。
 - [常用数学公式](docs/design/samples/数学公式综合测试.md)自动离线排版。行内用 `$…$` 或 `\(…\)`。独立段落用 `$$…$$`、`\[…\]` 或反引号、波浪线的 `math` 围栏。右键行内公式查看或复制源码，正文聚焦后可按 Tab 选择公式、回车查看。块级公式在悬停或聚焦时显示「源码」「复制」，长式可在块内横滚。查找原文会临时展开源码。普通复制保留数学定界符，专用复制只取内部 TeX，围栏沿用代码复制方式。表格、标题及无法排版的内容保留源码。具体语法和限制见 [M02](docs/prd/v1.0.md#42-markdown-阅读)。
@@ -82,6 +82,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py elements
+/usr/bin/python3 -B Scripts/followup.py tables
 /usr/bin/python3 -B Scripts/followup.py attachments
 /usr/bin/python3 -B Scripts/followup.py decorations
 /usr/bin/python3 -B Scripts/followup.py syntax
@@ -134,6 +135,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `typography` 组复制[设计样本](docs/design/README.md)，在真实窗口中测量 920、580、360 pt 可用阅读区的正文列与前两段基线。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
 
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
+
+`tables` 组使用[表格综合测试](docs/design/samples/表格综合测试.md)、[架构设计 §2.3](docs/Glancy_架构设计.md)和排版样本副本。测量两列、混合列、宽表与图文行，逐格校验字符和对齐，检查跨行查找、拖选复制、固定列、换版、重挂载及图片回填。窗口截图和原始计时保存在 `out/tests/tables/`。另用 100 张短表、单张 300 行长表和纯文字测量滚动、调窗、调字号与释放，标准启动计时仍用 `md-startup`。
 
 `attachments` 组用完整排版样本副本、临时位置库和组内随机密钥，检查慢滚、快速往返、静置、关窗重开和全屏切换。先采集测试窗口实际画面，再核对两张表、交接流程图及三种源码块的正文笔画、挂载范围与视图层级。滚动阶段不查找、不主动同步附件或强制重绘。截图和计数保存在 `out/tests/attachments/`。
 

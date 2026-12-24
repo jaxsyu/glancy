@@ -82,6 +82,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py history-input
 /usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py typography
+# 仅在空闲的主屏桌面执行。会用系统鼠标事件拖动前台 GlancyBench 窗口。
+GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize
 /usr/bin/python3 -B Scripts/followup.py elements
 /usr/bin/python3 -B Scripts/followup.py tables
 /usr/bin/python3 -B Scripts/followup.py attachments
@@ -135,6 +137,10 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `theme` 组用 GlancyBench 的临时偏好键验证三种主题、空窗口和文档窗口、重启恢复、查找与选区、图片色卡、PDF 页内位置及历史清除隔离。脚本不改变系统设置。手动复核时，在 macOS「外观」中切换浅色与深色，确认仅「跟随系统」随之变化，完成后恢复系统原设置。
 
 `typography` 组复制[设计样本](docs/design/README.md)，在真实窗口中测量 920、580、360 pt 可用阅读区的正文列与前两段基线。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
+
+`live-resize` 组需要主屏可用宽度至少 1188 pt、能放下 710 pt 高的窗口，以及已有的系统事件发送权限。测试不请求授权。运行期间请勿操作鼠标或切换应用。发送器核对前台进程、窗口编号与边缘命中后拖动左右两边，反向、停住再松手。只抓取该 Bench 窗口，先取合成画面再读取布局。
+
+根据每张图的实际宽度和静止时的笔画位置，核对标题、正文与行尾、代码与底色、链接与下划线、表格两边、引用线、任务框、分隔线和代码块。横向诊断时，`area` 是正文视图在窗口中的起点，`origin` 是文本容器的局部起点。两者相加后才能与附件、装饰和命中的窗口坐标比较。仅窗口和正文同时处于 `inLiveResize` 的采样计入拖动，另验松手位置。最后单独重放一次，不截图，记录居中和换行的同步耗时。未能完成拖动会报错。记录见 `out/tests/live-resize/`，普通版仍须按[验收清单](docs/design/05-acceptance.md)实测。
 
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
 

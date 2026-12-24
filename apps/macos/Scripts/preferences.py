@@ -9,7 +9,7 @@ from history import rows
 def preferences(d, resize, capture):
     notes, plan = "排版测试.md", "方案.md"
     key = ["org.glancy.reader.bench", d.tmp.name + ".theme.layout"]
-    defaults = dict(size=16, font="system", spacing="standard", width=630)
+    defaults = dict(size=17, font="system", spacing="standard", width=750)
 
     def change(commands="", name=notes):
         result = d.send("layout", name, commands)
@@ -96,7 +96,7 @@ def preferences(d, resize, capture):
         resize(notes, 980)
         d.launch(plan, foreground=True)
         for args, width, height in (("song 12 compact 420", 420, 18), ("georgia 32 loose 900", 900, 60.8),
-                                    ("reset", 630, 27.2)):
+                                    ("system 16 standard 630", 630, 27.2), ("reset", 750, 28.9)):
             value = change(args)
             other = change(name=plan)
             sample = d.send("typography", notes)
@@ -143,7 +143,7 @@ def preferences(d, resize, capture):
         marker = "20:30，第二轮"
         before = d.send("measure", notes, marker)
         copied = d.send("copy", notes, "20:30，第二轮~20:30，第二轮")["copy"]
-        change("17 21 32 12 16 421 530 900 630")
+        change("16 21 32 12 17 421 530 900 750")
         after = d.send("measure", notes, marker)
         d.check("continuous adjustment", before["visible"] and after["visible"]
                 and abs(before["y"] - after["y"]) <= 1 and copied.startswith(marker)
@@ -171,6 +171,12 @@ def preferences(d, resize, capture):
         d.check("reset only layout", change()["settings"] == defaults and d.send("theme", notes)["dark"])
         d.stop()
         d.check("passive reflow after clear", not rows(d))
+        for width in (630, 740):
+            subprocess.run(["defaults", "write", *key, "-dict", "size", "-int", "16", "width", "-int", str(width)],
+                           check=True)
+            d.launch(notes, True, foreground=True)
+            d.check(f"retain explicit 16 / {width}", change()["settings"] == dict(defaults, size=16, width=width))
+            d.stop()
         subprocess.run(["defaults", "write", *key, "-dict", "font", "bad", "size", "-int", "33",
                         "spacing", "bad", "width", "-int", "410"], check=True)
         code = "".join(f"line{i:03d} : " + "wx" * 80 + f"Token{i:03d}\n" for i in range(100))

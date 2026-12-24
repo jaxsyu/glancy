@@ -59,7 +59,7 @@ extension AppDelegate {
         let spacing = submenu("行距")
         for line in ReadingPreferences.Spacing.allCases { add(spacing, line.title, .spacing(line)) }
         let widths = submenu("正文宽度上限")
-        for width in [420, 530, 630, 740, 900] { add(widths, "\(width) pt", .width(width)) }
+        for width in [420, 530, 630, 750, 900] { add(widths, "\(width) pt", .width(width)) }
         widths.addItem(.separator())
         add(widths, "减小 1 pt", .step(-1))
         add(widths, "增加 1 pt", .step(1))

@@ -56,11 +56,11 @@ def typography(d, *, scenario=None):
     def measure(name, area, column):
         result = d.send("typography", name)
         first, second = result["baselines"]
-        d.check(f"{name} {area} pt", result["area"] == area and result["size"] == 16
+        d.check(f"{name} {area} pt", result["area"] == area and result["size"] == 17
                 and result["padding"] == 0 and abs(result["column"] - column) < .5
                 and abs(result["left"] - (area - column) / 2) < .5
-                and len(first) >= 2 and second and abs(second[0] - first[-1] - 40) < .5
-                and all(abs(y - x - 27.2) < .5 for lines in (first, second) for x, y in zip(lines, lines[1:])),
+                and len(first) >= 2 and second and abs(second[0] - first[-1] - 42.5) < .5
+                and all(abs(y - x - 28.9) < .5 for lines in (first, second) for x, y in zip(lines, lines[1:])),
                 metrics=result)
 
     def capture(name, theme, label):
@@ -80,7 +80,7 @@ def typography(d, *, scenario=None):
                 d.enable_history(name)
             resize(name, 920)
             capture(name, "浅色", name + "-light")
-            measure(name, 920, 630)
+            measure(name, 920, 750)
             resize(name, 580)
             capture(name, "深色", name + "-dark")
             measure(name, 580, 526)

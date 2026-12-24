@@ -43,9 +43,9 @@ enum ReadingPreferences {
         }
 
         var font: Typeface = .system
-        var size = 16
+        var size = 17
         var spacing: Spacing = .standard
-        var width = 630
+        var width = 750
         var bodySize: CGFloat { CGFloat(size) }
         var lineHeight: CGFloat { bodySize * spacing.multiple }
         var paragraphGap: CGFloat { bodySize * 0.8 }

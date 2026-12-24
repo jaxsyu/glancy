@@ -187,11 +187,11 @@ def exercise(d):
     type_text("nb-2049")
     check_count("1 / 1")
     key("+")
-    d.check("plus keeps last cell", size() == 17 and copy_hit() == "NB-2049"
+    d.check("plus keeps last cell", size() == 18 and copy_hit() == "NB-2049"
             and d.state(name)["fullyVisible"])
     key("=")
     key("-")
-    d.check("unshifted plus and minus", size() == 17 and editor()["editor"] == "find")
+    d.check("unshifted plus and minus", size() == 18 and editor()["editor"] == "find")
     d.send("panX", name, "83")
     key("+")
     d.check("manual pan", abs(d.state(name)["offset"] - 83) < 1)
@@ -200,11 +200,14 @@ def exercise(d):
     check_count("1 / 1")
     d.send("pinch", name, ".03 .03 .05")
     pinch_size, pinch_hit, pinch_state = size(), copy_hit(), d.state(name)
-    d.check("simulated pinch in code", pinch_size == 19 and pinch_hit == "NIGHT-ROW-END"
+    d.check("simulated pinch in code", pinch_size == 21 and pinch_hit == "NIGHT-ROW-END"
             and pinch_state["fullyVisible"], size=pinch_size, hit=pinch_hit, state=pinch_state)
+    # 19 pt × 0.11 crosses two whole steps. Repeat from the same base.
     key("-")
+    key("-")
+    d.check("same pinch base", size() == 19)
     d.send("pinch", name, ".11")
-    d.check("gesture event batching", size() == pinch_size == 19)
+    d.check("gesture event batching", size() == pinch_size == 21)
     d.send("pinch", name, "2")
     key("+")
     d.check("32 pt ceiling", size() == 32 and not editor()["menu"]["放大"])
@@ -212,7 +215,7 @@ def exercise(d):
     key("-")
     d.check("12 pt floor", size() == 12 and not editor()["menu"]["缩小"])
     key("0")
-    d.check("reset from pinch", size() == 16 and d.state(name)["attempts"] == 1)
+    d.check("reset from pinch", size() == 17 and d.state(name)["attempts"] == 1)
     d.send("hold", name, "北窗")
     held = d.state(name, lambda s: s["held"])
     d.check("no copy while pending", held["held"] and not copy_hit())
@@ -230,7 +233,7 @@ def exercise(d):
     key("+")
     d.send("close", name)
     d.launch(plan, foreground=True)
-    d.check("close forgets zoom", size() == size(notes) == 16)
+    d.check("close forgets zoom", size() == size(notes) == 17)
 
     name = report
     d.launch(name, folder=d.data / "资料", foreground=True)
@@ -297,7 +300,7 @@ def exercise(d):
     d.check("PDF zoom, reset and isolation", enlarged["zoom"] > reduced["zoom"]
             and enlarged["zoomMode"] == "manual" and width["zoomMode"] == "width"
             and all(s["focused"] and s["page"] == 42 and s.get("matchVisible") for s in (enlarged, reduced, width))
-            and size(plan) == 16, enlarged=enlarged, reduced=reduced, width=width)
+            and size(plan) == 17, enlarged=enlarged, reduced=reduced, width=width)
     key("esc")
     anchor = d.state(name)
     key("down")

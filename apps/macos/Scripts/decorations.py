@@ -1,5 +1,6 @@
 """Observe the composited window before any layout, search or hit testing."""
 import time
+import subprocess
 from collections import Counter
 
 from bench import MD
@@ -166,12 +167,12 @@ def excerpts(d):
     time.sleep(.35)
     for action, arg, label in [("size", "580x707", "narrow"), ("size", "854x707", "wide"),
                                ("layout", "20", "larger"), ("layout", "16 480", "column"),
-                               ("layout", "reset", "reset")]:
+                               ("layout", "16 630", "restore")]:
         d.send(action, name, arg)
         time.sleep(.35)
         f = rails(d, name, label, False, expected=8)
         d.check(label + " alignment", f.lines[0][1] == (f.width - f.lines[3][3]) / 2 and
-                (label != "reset" or f.lines == light.lines))
+                (label != "restore" or f.lines == light.lines))
     for label, full in (("full", True), ("restored", False)):
         d.send("fullscreen", name, "toggle")
         time.sleep(1.3)
@@ -385,6 +386,24 @@ def colors(d):
 
 def decorations(d, _resize, _capture):
     dense(d)
+    d.launch(NOTES, True, foreground=True)
+    d.send("size", NOTES, "854x707")
+    d.send("theme", NOTES, "浅色")
+    time.sleep(.4)
+    current = rails(d, NOTES, "default", False, save=True, expected=8)
+    d.check("new default quote and rule", current.lines[0][1] == 52 and current.lines[3][3] == 750,
+            lines=current.lines)
+    d.send("layout", NOTES, "16 480")
+    d.send("layout", NOTES, "reset")
+    time.sleep(.4)
+    restored = rails(d, NOTES, "reset", False, expected=8)
+    d.check("reset alignment", restored.lines == current.lines)
+    d.stop()
+    # Preserve the original system appearance and 16/630 pixel fixtures from
+    # launch. A forced light -> dark transition changes first-frame antialiasing.
+    subprocess.run(["defaults", "delete", "org.glancy.reader.bench", d.tmp.name + ".theme"], check=True)
+    subprocess.run(["defaults", "write", "org.glancy.reader.bench", d.tmp.name + ".theme.layout",
+                    "-dict", "size", "-int", "16", "width", "-int", "630"], check=True)
     excerpts(d)
     plain(d)
     markers(d)

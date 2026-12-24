@@ -83,9 +83,9 @@ def exercise(d):
     keys("return")
     invalid = ui()
     d.check("Reject and select invalid width", invalid["controls"]["invalid"] and invalid["length"] == 3
-            and send("layout")["global"]["width"] == 630, state=invalid)
+            and send("layout")["global"]["width"] == 750, state=invalid)
     keys("esc", "tab")
-    d.check("Esc reverts and stays in settings", ui()["input"] == "630")
+    d.check("Esc reverts and stays in settings", ui()["input"] == "750")
     send("type", " ７３１ ")
     keys("return", "left")
     d.check("Exact input then keyboard step", ui()["controls"]["width"] == send("panel")["width"] == "730")
@@ -93,8 +93,8 @@ def exercise(d):
     ui("默认字号增大 1 磅")
     ui("宽松")
     ui("适合页面")
-    layout = dict(size=17, font="song", spacing="loose", width=730)
-    d.check("Settings update Aa", send("layout")["settings"] == layout and send("panel")["amount"] == "17 pt"
+    layout = dict(size=18, font="song", spacing="loose", width=730)
+    d.check("Settings update Aa", send("layout")["settings"] == layout and send("panel")["amount"] == "18 pt"
             and send("panel")["mode"] == "宽松" and ui()["pdfPage"])
     send("panel", "紧凑")
     d.check("Aa updates settings", ui()["controls"]["mode"] == "紧凑")
@@ -137,7 +137,7 @@ def exercise(d):
     ui("阅读")
     ui("恢复默认排版")
     d.check("Reset only four Markdown values", send("layout")["settings"] == d.send("layout")["settings"]
-            == dict(font="system", size=16, spacing="standard", width=630) and ui()["pdfPage"] and ui()["theme"] == "深色")
+            == dict(font="system", size=17, spacing="standard", width=750) and ui()["pdfPage"] and ui()["theme"] == "深色")
     ui("通用")
     ui("missing")
     d.check("Missing preferred app remains removable", ui()["apps"][0] == "指定的应用不可用")

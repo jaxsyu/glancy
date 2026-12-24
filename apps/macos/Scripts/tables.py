@@ -32,7 +32,7 @@ def check_color(d, name, table, label):
 
 def scenes(d, resize, capture):
     shutil.copy(ROOT.parents[1] / "docs" / ARCH, d.data)
-    for name, views in [(ARCH, [("报告中的文件或目录", "mapping")]),
+    for name, views in [(ARCH, [("报告中的文件或目录", "default"), ("报告中的文件或目录", "mapping")]),
                         (SAMPLE, [("航线索引", "paths"), ("航线索引", "narrow"),
                                   ("观测底片", "pictures"), ("海况色卡", "color")]),
                         ("排版测试.md", [("当班明细", "shift")])]:
@@ -43,17 +43,28 @@ def scenes(d, resize, capture):
         for title, label in views:
             narrow = label == "narrow"
             resize(name, 460 if narrow else 854)
-            d.send("layout", name, "22" if narrow else "16")
+            layout = d.send("layout", name, "reset" if label == "default" else ("22 630" if narrow else "16 630"))
+            if label == "default":
+                d.check("default table preferences", layout["settings"]["size"] == 17 and layout["settings"]["width"] == 750)
             time.sleep(.2)
             d.send("anchor", name, title)
             time.sleep(.3)
+            if label == "default":
+                # At 17 pt the 630.75 pt table fits in 649 pt, but the anchor
+                # leaves 26 pt above it. Check both edges after a small scroll.
+                anchored = check_table(d, name, "Glancy/MarkdownReader.swift")
+                d.check("both columns at original anchor", anchored["width"] == anchored["clip"] == 750
+                        and anchored["pan"] == 0 and anchored["y"] == 26)
+                d.send("mdScroll", name, 16)
+                time.sleep(.25)
             capture(name, "浅色", label)
             d.record(label, metrics=d.send("tableMetrics", name), **d.send("embedInfo", name))
-            word = {"mapping": "Glancy/MarkdownReader.swift", "paths": "atlas/coast", "narrow": "atlas/coast",
+            word = {"default": "Glancy/MarkdownReader.swift", "mapping": "Glancy/MarkdownReader.swift", "paths": "atlas/coast", "narrow": "atlas/coast",
                     "pictures": "现场说明", "color": "潮水将涨", "shift": "NB-2049"}[label]
             table = check_table(d, name, word)
-            if label == "mapping":
-                d.check("two columns at default size", table["clip"] == table["width"] == 630
+            if label in ("mapping", "default"):
+                width = 630 if label == "mapping" else 750
+                d.check(f"two columns at {width}", table["clip"] == table["width"] == width
                         and table["pin"] == table["pan"] == 0 and len(table["edges"]) == 3
                         and len(table["rows"]) == 9 and table["counts"][0] >= 3 and table["counts"][1] >= 2
                         and table["height"] <= table["visible"] + 1, table=table)
@@ -157,7 +168,7 @@ def interaction(d, resize, capture):
     d.launch(name, True, foreground=True)
     d.send("size", name, "854x707")
     d.images_ready(name)
-    d.send("layout", name, "reset")
+    d.send("layout", name, "16 630")  # D11.12 wrap and drag coordinates
 
     def go(title):
         d.send("anchor", name, title)

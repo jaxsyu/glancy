@@ -10,7 +10,7 @@ def panel(d, resize, capture):
     name = plan
     word = "维护成本"
     path = d.data / plan
-    defaults = dict(font="system", size=16, spacing="standard", width=630)
+    defaults = dict(font="system", size=17, spacing="standard", width=750)
 
     def send(action, arg=""):
         return d.send(action, name, arg)
@@ -54,7 +54,7 @@ def panel(d, resize, capture):
         keys("shift-return")
         second = checked_hit("2 / 2")
         initial = aa("toolbar")
-        d.check("Open from find", initial.get("focused") == "正文字体" and initial["amount"] == "16 pt"
+        d.check("Open from find", initial.get("focused") == "正文字体" and initial["amount"] == "17 pt"
                 and initial["room"] == "当前 526 pt" and initial["mode"] == "标准" and not initial["reset"],
                 panel=initial)
         keys("tab", "tab", "return")
@@ -64,7 +64,7 @@ def panel(d, resize, capture):
         current = checked_hit("2 / 2")
         d.check("Reflow and theme keep the query and caret", current.get("fullyVisible") and current["attempts"] == 1
                 and current["local"] == second["local"] and send("keyboard").get("caret") == len(word)
-                and send("theme")["checked"] == ["深色"] and send("layout")["settings"]["size"] == 17,
+                and send("theme")["checked"] == ["深色"] and send("layout")["settings"]["size"] == 18,
                 state=current)
         save("3 / 3", False)
         checked_hit("3 / 3")
@@ -74,18 +74,18 @@ def panel(d, resize, capture):
         keys("return")
         invalid = aa()
         d.check("Reject and select all", invalid.get("invalid") and send("keyboard").get("length") == 3
-                and send("layout")["global"]["width"] == 630, panel=invalid)
+                and send("layout")["global"]["width"] == 750, panel=invalid)
         save("4 / 4", True)
         keys("esc")
         cancelled = aa()
-        d.check("Esc only cancels editing", cancelled.get("width") == "630" and not cancelled["invalid"]
+        d.check("Esc only cancels editing", cancelled.get("width") == "750" and not cancelled["invalid"]
                 and cancelled["open"] and d.state(name)["count"] == "4 / 4", panel=cancelled)
         keys("shift-tab")
         for value in ("419", "6.3", "-630", "abc"):
             send("type", value)
             keys("return")
             d.check("Reject " + value, aa()["invalid"] and send("keyboard").get("length") == len(value)
-                    and send("layout")["global"]["width"] == 630)
+                    and send("layout")["global"]["width"] == 750)
         send("type", " ４８０ ")
         keys("return")
         d.check("Commit precise value", aa()["width"] == "480" and send("layout")["column"] == 480)
@@ -104,7 +104,7 @@ def panel(d, resize, capture):
         d.check("Restore find selection", send("keyboard").get("length") == len(word) and not send("copyHit")["copy"])
         keys("esc", "+")
         local = aa("toolbar")
-        d.check("Local vs default", local["scope"] == "本窗口暂用 18 pt" and local["amount"] == "17 pt")
+        d.check("Local vs default", local["scope"] == "本窗口暂用 19 pt" and local["amount"] == "18 pt")
         for width in (420, 900):
             aa(str(width))
             d.check(f"Slider {width}", send("layout")["global"]["width"] == width and aa()["width"] == str(width))
@@ -114,7 +114,7 @@ def panel(d, resize, capture):
         d.launch(name, foreground=True)
         d.images_ready(name)
         d.check("Second window inherits only global values",
-                send("layout")["settings"] == dict(font="song", size=17, spacing="compact", width=900))
+                send("layout")["settings"] == dict(font="song", size=18, spacing="compact", width=900))
         resize(name, 920)
         aa("toolbar")
         for size, side in [(32, "plus"), (12, "minus")]:

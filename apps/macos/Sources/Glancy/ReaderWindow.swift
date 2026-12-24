@@ -5,6 +5,13 @@ import UniformTypeIdentifiers
 // Only direct input may start recording again after a clear. Bounds and
 // page notifications alone also fire during refresh and automatic layout.
 private final class DocumentWindow: NSWindow {
+    #if GLANCY_BENCH
+    override var mouseLocationOutsideOfEventStream: NSPoint {
+        if let probe = Probe.shared, probe.pointerWindow === self, let point = probe.pointer { return point }
+        return super.mouseLocationOutsideOfEventStream
+    }
+    #endif
+
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let result = super.makeFirstResponder(responder)
         (contentView as? ReaderSurface)?.updateFocus()
@@ -285,6 +292,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func windowDidBecomeKey(_ notification: Notification) {
         surface?.alignWindowButtons()
+        surface?.visibleSidebar?.scheduleHover()
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()
         session.monitor?.recheck()
@@ -292,6 +300,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        surface?.visibleSidebar?.clearHover()
         dismissLocation(restore: true)
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()

@@ -70,6 +70,8 @@ final class Probe {
     private weak var app: AppDelegate?
     private let dir: URL
     // Scope automated relaunches to one test run without creating extra plist files.
+    weak var pointerWindow: NSWindow?
+    var pointer: NSPoint?
     var linkSelection: URL?
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
@@ -768,6 +770,34 @@ final class Probe {
                 else { r.navigate(target) }
             }
             result["index"] = index
+        case "hoverRow":
+            guard let panel = r.surface?.visibleSidebar, let window = r.window else { break }
+            let list = panel.outline
+            if arg == "scroll" { list.scrollRowToVisible(list.numberOfRows - 1); break }
+            if arg == "top" { list.scrollRowToVisible(0); break }
+            if let index = Int(arg), let row = list.rowView(atRow: index, makeIfNecessary: false) {
+                pointer = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            } else if arg == "exit" { pointer = .zero }
+            if !arg.isEmpty, let pointer {
+                pointerWindow = window
+                let event = NSEvent.mouseEvent(with: .mouseMoved, location: pointer, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 0, pressure: 0)!
+                panel.mouseMoved(with: event)
+            }
+            if let pointer { result["under"] = list.row(at: list.convert(pointer, from: nil)) }
+            let rows = list.rows(in: list.visibleRect)
+            result["samples"] = (rows.location..<NSMaxRange(rows)).compactMap { index -> [Int]? in
+                let rect = list.convert(list.rect(ofRow: index), to: nil)
+                guard list.visibleRect.contains(list.rect(ofRow: index)) else { return nil }
+                return [index, Int(rect.minX + 8), Int(window.frame.height - rect.midY)]
+            }
+            if let divider = r.surface?.divider {
+                let rect = divider.convert(divider.bounds, to: nil)
+                result["divider"] = divider.toolTip == "拖动调整宽度，双击还原" && rect.width == 13 &&
+                    [-1, 0, 1].map { window.contentView?.hitTest(NSPoint(x: rect.midX + CGFloat($0 * 7), y: rect.midY)) === divider }
+                    == [false, true, false]
+            }
         case "sidebar":
             if arg == "toggle" { r.showOutline(nil) }
             if arg == "reveal" { r.surface?.visibleSidebar?.reveal() }

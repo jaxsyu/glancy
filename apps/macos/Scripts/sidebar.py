@@ -3,7 +3,8 @@ import shutil
 import subprocess
 import time
 
-from bench import ROOT
+from bench import ROOT, MD
+from decorations import Frame, near
 
 
 def sidebar(d):
@@ -41,6 +42,44 @@ def sidebar(d):
         opened = keys("shift-o")
         d.check("Menu shortcut opens tree", opened.get("focused") and opened["rows"] == 15
                 and opened["width"] == 222 and opened["top"] == 58, opened=opened)
+        def hover(label, expected=True):
+            time.sleep(.25)
+            info = d.send("hoverRow", name)
+            frame = Frame(d, name, label, save=True)
+            # Sample a blank strip on every visible row, excluding the blue current row.
+            grey = [i for i, x, y in info["samples"] if near(frame.pixel(x, y), (226, 228, 231), 3)]
+            d.check(label, len(info["samples"]) >= 4 and info["divider"]
+                    and grey == ([info["under"]] if expected else []), grey=grey, info=info)
+            return info["under"]
+
+        d.send("theme", name, "浅色")
+        keys("esc")
+        d.send("size", name, "920x414")
+        time.sleep(.3)
+        for index in (3, 4, 5, 1, 3, 4, 5):
+            d.send("hoverRow", name, index)
+        first_hover = hover("rapid")
+        d.send("hoverRow", name, "scroll")
+        d.check("stationary mouse after list scroll", hover("scrolled") != first_hover)
+        d.send("hoverRow", name, "top")
+        d.check("reused rows on return", hover("return") == first_hover)
+        d.send("lastHeading", name, "巡检记录")
+        d.send("lastHeading", name, d.send("outline", name)["titles"][-1])
+        moved = hover("automatic")
+        d.check("stationary mouse after follow", moved != first_hover)
+        panel(180)
+        hover("resized")
+        d.launch(MD, foreground=True)
+        hover("inactive", False)
+        d.send("activate", name)
+        hover("active")
+        d.send("close", MD)
+        d.send("hoverRow", name, "exit")
+        hover("left", False)
+        panel(222)
+        d.send("size", name, "920x710")
+        d.send("heading", name, d.send("outline", name)["titles"][0])
+        panel("reveal")
         cursor = keys("right", "down", "down")
         d.check("Arrow keys only move focus", cursor.get("selected") == 3 and d.state(name)["fraction"] == 0,
                 cursor=cursor)
@@ -152,5 +191,6 @@ def sidebar(d):
             {"ReaderSidebar", "NSOutlineView", "NavigationTree"}), retained=retained)
     finally:
         d.stop()
+        subprocess.run(["defaults", "delete", "org.glancy.reader.bench", d.tmp.name + ".theme"], capture_output=True)
         subprocess.run(["defaults", "delete", "org.glancy.reader.bench", d.tmp.name + ".theme.sidebar"],
                        capture_output=True)

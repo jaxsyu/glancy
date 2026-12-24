@@ -4,29 +4,13 @@ private final class ChapterRow: NSTableRowView {
     static let accent = MarkdownStyle.color(0x075FB5, 0xA3CCFF)
     var current = false
     var ancestor = false
-    private var hover = false
-    private var tracking: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { hover = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hover = false; needsDisplay = true }
-    override func viewDidHide() {
-        super.viewDidHide()
-        hover = false
-    }
+    var hover = false { didSet { if hover != oldValue { needsDisplay = true } } }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         hover = false
     }
+
     override func drawSelection(in dirtyRect: NSRect) {}
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -90,6 +74,8 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     private var browsing = false
     private var rebuilding = false
     private var pending = false
+    private weak var hovered: ChapterRow?
+    private var pendingHover = false
     private var titleWidths: [ObjectIdentifier: CGFloat] = [:]
     private static let dock = MarkdownStyle.color(0xF1F3F6, 0x2A2C30)
     private static let popover = MarkdownStyle.color(0xF8F8FA, 0x303135)
@@ -146,6 +132,11 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         scroll.autohidesScrollers = true
         scroll.frame = bounds.insetBy(dx: 7, dy: 26)
         scroll.documentView = outline
+        outline.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+            .mouseEnteredAndExited, .mouseMoved], owner: self, userInfo: nil))
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scheduleHover),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
         outline.delegate = self
         outline.dataSource = self
@@ -166,6 +157,44 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         shape.stroke()
     }
 
+    // One owner for the list. Scrolling can recycle a row without sending it
+    // an exit event, and AppKit may deliver enter and exit out of order.
+    override func mouseEntered(with event: NSEvent) { refreshHover() }
+    override func mouseMoved(with event: NSEvent) { refreshHover() }
+    override func mouseExited(with event: NSEvent) { refreshHover() }
+    override func viewDidHide() { super.viewDidHide(); clearHover() }
+
+    func clearHover() {
+        hovered?.hover = false
+        hovered = nil
+    }
+
+    private func refreshHover() {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { clearHover(); return }
+        let point = window.mouseLocationOutsideOfEventStream
+        let local = outline.convert(point, from: nil)
+        guard outline.visibleRect.contains(local), let hit = window.contentView?.hitTest(point),
+              hit === outline || hit.isDescendant(of: outline) else { clearHover(); return }
+        let index = outline.row(at: local)
+        guard index >= 0, let row = outline.rowView(atRow: index, makeIfNecessary: false) as? ChapterRow
+        else { clearHover(); return }
+        if hovered !== row { clearHover(); hovered = row }
+        row.hover = true
+    }
+
+    @objc func scheduleHover() {
+        guard !pendingHover else { return }
+        pendingHover = true
+        DispatchQueue.main.async { [weak self] in
+            self?.pendingHover = false
+            self?.refreshHover()
+        }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        scheduleHover()
+    }
+
     var naturalHeight: CGFloat {
         let last = outline.numberOfRows - 1
         return 52 + (last >= 0 ? outline.rect(ofRow: last).maxY : 0)
@@ -173,6 +202,7 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
 
     override func layout() {
         super.layout()
+        scheduleHover()
         heading.frame = NSRect(x: 17, y: bounds.height - 32, width: bounds.width - 65, height: 19)
         locate.frame = NSRect(x: bounds.width - 37, y: bounds.height - 35, width: 27, height: 27)
         let width = bounds.width - 14
@@ -304,6 +334,7 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     func outlineViewItemDidExpand(_ notification: Notification) { folded() }
     private func folded() {
         guard !rebuilding else { return }
+        scheduleHover()
         browsing = true
         updateCurrent(force: true)
         if floating { superview?.needsLayout = true }

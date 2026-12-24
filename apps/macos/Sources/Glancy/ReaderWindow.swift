@@ -71,8 +71,11 @@ private final class DocumentWindow: NSWindow {
             }
             switch event.type {
             case .scrollWheel, .magnify:
-                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)),
-                   event.type != .scrollWheel || event.momentumPhase.isEmpty {
+                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)) {
+                    if event.type == .magnify || event.scrollingDeltaY != 0 || event.phase == .began {
+                        reader.markdown?.cancelHeading()
+                    }
+                    if event.type == .scrollWheel && !event.momentumPhase.isEmpty { break }
                     if event.type == .magnify, let md = reader.markdown {
                         if let canvas = contentView?.hitTest(event.locationInWindow) as? DiagramCanvas {
                             canvas.magnify(with: event)
@@ -86,14 +89,17 @@ private final class DocumentWindow: NSWindow {
                     reader.session.history.userAction()
                 }
             case .keyDown:
-                if reader.handleKey(event) { return }
                 // Space, Home/End, Page Up/Down and the four arrows in the body.
-                if let view = firstResponder as? NSView, view === body || view.isDescendant(of: body),
-                   [49, 115, 116, 119, 121, 123, 124, 125, 126].contains(event.keyCode) {
-                    reader.session.history.userAction()
-                }
+                let scrolling = (firstResponder as? NSView).map { $0 === body || $0.isDescendant(of: body) } == true
+                    && [49, 115, 116, 119, 121, 123, 124, 125, 126].contains(event.keyCode)
+                if scrolling { reader.markdown?.cancelHeading() }
+                if reader.handleKey(event) { return }
+                if scrolling { reader.session.history.userAction() }
             case .leftMouseDown:
-                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)) { reader.pdf?.userMoved() }
+                if !insidePanel, body.bounds.contains(body.convert(event.locationInWindow, from: nil)) {
+                    reader.markdown?.cancelHeading()
+                    reader.pdf?.userMoved()
+                }
                 if !insidePanel, let scroller = contentView?.hitTest(event.locationInWindow) as? NSScroller {
                     if scroller === reader.markdown?.view.verticalScroller { reader.markdown?.geometry = nil }
                     reader.session.history.userAction()
@@ -246,6 +252,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     private func installControls(_ window: NSWindow) {
         guard let opener, let reader: NSView = markdown?.view ?? pdf?.view else { return }
         markdown?.changed = { [weak self] in self?.updateCount() }
+        markdown?.chapterChanged = { [weak self] in self?.surface?.visibleSidebar?.scheduleUpdate() }
         if let pdf {
             pdf.view.backgroundColor = MarkdownStyle.color(0xEFF0F2, 0x202123)
             pageChanged()
@@ -708,6 +715,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     @objc func focusSearch() {
         guard field.isEnabled, !searchEditor.hasMarkedText() else { return }
+        markdown?.cancelHeading()
         dismissPanel(restore: false)
         surface?.dismissOverlay()
         setSearching(true)

@@ -72,6 +72,7 @@ extension ReaderWindow {
     @objc func backToTop() {
         dismissPanel(restore: false)
         session.history.userAction()
+        markdown?.cancelHeading()
         markdown?.backToTop()
         pdf?.jump(1)
         window?.makeFirstResponder(markdown?.text ?? pdf?.view)

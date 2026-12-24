@@ -1344,6 +1344,7 @@ final class Probe {
             }
         case "mdScroll":
             if let md, let delta = Double(arg) {
+                md.cancelHeading()
                 r.session.history.userAction()
                 let clip = md.view.contentView
                 clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: delta)).origin)

@@ -66,7 +66,7 @@ final class NavigationTree {
 
     func current(in reader: ReaderWindow) -> Item? {
         guard revision == reader.session.revision else { return nil }
-        if let md = reader.markdown, let block = md.topBlock(),
+        if let md = reader.markdown, let block = md.chapterBlock,
            let entry = md.outline?.currentSection(atBlock: block) { return byBlock[entry.block] }
         guard let page = reader.pdf?.pageNumber else { return nil }
         var low = 0, high = pages.count

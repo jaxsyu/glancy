@@ -9,7 +9,8 @@ import time
 
 from bench import APP, ROOT, Driver, MD, workspace
 from clean import result_dir
-from mermaid import NAME, wait_diagram
+from mermaid import FLOW, NAME, wait_diagram
+from syntax import fence
 
 DOCS = ROOT.parents[1] / "docs"
 ARCH = "architecture.md"
@@ -118,13 +119,37 @@ def navigation(d, name, width=920, idle=0):
         check(LAST)
         if narrow:
             d.send("sidebar", name, "toggle")
-        d.send("mdScroll", name, -480)
+        assert d.send("key", name, "pgup")["delivered"]
         time.sleep(.12)
         if narrow:
             d.send("sidebar", name, "toggle")
         away = d.send("chapterTarget", name, title)
         d.check("scroll releases chapter", away["model"] != title and away["model"] == away["current"]
                 and not away["rowLit"], state=away)
+    d.stop()
+
+
+def delayed(d):
+    # Unlike a direct clip mutation, the key goes through DocumentWindow
+    # while the target is still on screen and the previous chart is pending.
+    name, title = "delayed.md", "归档记录"
+    (d.data / name).write_text("# 工作记录\n\n" + "前文段落。\n\n" * 45 + fence("mermaid", FLOW)
+                               + "## 归档记录\n\n阅读到这里。\n")
+    launch(d, name)
+    d.send("holdDiagram", name)
+    assert d.send("clickChapter", name, title)["row"] > 0
+    assert d.state(name, lambda state: state["held"])["held"]
+    chosen = d.send("chapterTarget", name, title)
+    d.check("bottom clamp selects visible row", chosen["rowLit"] and chosen["visible"]
+            and chosen["model"] == title and chosen["y"] > 26, state=chosen)
+    assert d.send("key", name, "up")["delivered"]
+    moved = d.send("chapterTarget", name, title)
+    d.send("release", name)
+    assert wait_diagram(d, name, 0)["chart"]
+    after = d.send("chapterTarget", name, title)
+    d.check("key cancels follow before delayed fill", moved["origin"] < chosen["origin"] and moved["visible"]
+            and abs(moved["origin"] - after["origin"]) <= 1 and after["current"] != title
+            and not after["rowLit"], moved=moved, after=after)
     d.stop()
 
 
@@ -139,6 +164,7 @@ def main():
             for width, delay in [(920, 0), (580, 0), (920, 3)]:
                 navigation(d, ARCH, width, delay)
             navigation(d, NAME)
+            delayed(d)
             for dock in (False, True):
                 scroll(d, ARCH, ["down", "up", "down"], dock=dock)
             scroll(d, ARCH, ["down"], idle=3)

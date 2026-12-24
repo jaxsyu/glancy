@@ -423,7 +423,6 @@ final class ReadingText: LinkedText {
 
     @objc fileprivate func viewportChanged() {
         schedulePointerUpdate()
-        if let target = reader?.diagramHeading, target.viewport != visibleRect { reader?.diagramHeading = nil }
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
         reader?.imageBatch?.viewportChanged()
@@ -700,6 +699,7 @@ final class MarkdownReader {
         let restyle = next.size != previous.size || next.font != previous.font || next.spacing != previous.spacing
         let wrap = width != container.containerSize.width
         guard restyle || wrap else { text.style = style; return }
+        cancelHeading()
 
         let now = ProcessInfo.processInfo.systemUptime
         let anchor: ReadingDocument.Anchor?
@@ -739,21 +739,39 @@ final class MarkdownReader {
         return cachedOutline
     }
 
-    // At the end of a document the clip can stop well before the chosen
-    // heading. Its actual position takes priority over earlier placeholders.
-    fileprivate var diagramHeading: (index: Int, offset: CGFloat, viewport: NSRect)?
+    // At EOF a visible heading need not be the block at the top of the
+    // viewport. Only a reading action supersedes it, not layout notifications.
+    var chapterChanged: (() -> Void)?
+    private var heading: (index: Int, offset: CGFloat)? {
+        didSet { chapterChanged?() }
+    }
+
+    func cancelHeading() {
+        guard heading != nil else { return }
+        heading = nil
+    }
+
+    var chapterBlock: Int? {
+        if let heading, let block = text.model?.blocks[heading.index],
+           let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
+           text.visibleRect.intersects(line) { return heading.index }
+        return topBlock()
+    }
+
+    private var headingInset: CGFloat { view.bounds.width < 460 ? 18 : text.textContainerOrigin.y }
 
     func navigate(to entry: MarkdownOutline.Entry) {
         geometry = nil
         guard let model = text.model, model.blocks.indices.contains(entry.block) else { return }
-        diagramHeading = nil
+        cancelHeading()
         let block = model.blocks[entry.block]
-        position(block)
+        // Entering the destination can extend the scroll range. Verify
+        // against that viewport before accepting a bottom-clamped offset.
+        position(block, viewportOffset: headingInset, verifyPosition: true)
         let viewport = text.visibleRect
-        if !text.embedded.isEmpty, viewport.maxY >= text.frame.height - 1,
-           let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
+        if let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
            viewport.intersects(line) {
-            diagramHeading = (entry.block, line.minY - viewport.minY, viewport)
+            heading = (entry.block, line.minY - viewport.minY)
         }
     }
 
@@ -815,20 +833,18 @@ final class MarkdownReader {
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
         if let geometry, let index = text.model?.index(at: item.block.range.location) { geometry.invalidate(index) }
-        let follow = !manualSwitch && matchIsVisible
+        let follow = !manualSwitch && heading == nil && matchIsVisible
         let y = text.visibleRect.minY
         func layout() {
             storage.edited(.editedAttributes, range: text.mathMap.display(item.block.range), changeInLength: 0)
             view.layoutSubtreeIfNeeded()
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
-        if manualSwitch { diagramHeading = nil }
-        if let target = diagramHeading, target.viewport == text.visibleRect, item.diagram != nil,
-           let model = text.model, item.block.range.location < model.blocks[target.index].range.location {
-            layout()
-            position(model.blocks[target.index], viewportOffset: target.offset)
-            diagramHeading = (target.index, target.offset, text.visibleRect)
-        } else if manualSwitch || (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y {
+        if manualSwitch { cancelHeading() }
+        let targetOffset = heading.flatMap { text.model?.blocks[$0.index].range.location }
+        let precedesHeading = item.block.range.location < (targetOffset ?? 0)
+        let belowTop = (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y
+        if manualSwitch || (belowTop && !precedesHeading) {
             // A manual toggle must not reveal a clipped preceding diagram.
             layout()
             if text.visibleRect.minY != y { scroll(y: y) }
@@ -897,6 +913,7 @@ final class MarkdownReader {
     }
 
     func resume(_ marker: ReadingDocument.Position, at destination: ReadingDocument.Destination) {
+        cancelHeading()
         geometry = nil
         restoration = destination
         place(destination, localOffset: marker.localOffset, viewportOffset: marker.viewportOffset, fraction: marker.fraction)
@@ -907,7 +924,7 @@ final class MarkdownReader {
         switch destination {
         case .block(let index):
             position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset,
-                     verifyAfterReplacement: !query.isEmpty)
+                     verifyPosition: !query.isEmpty)
         case .section(let index):
             position(model.blocks[index])
         case .fraction:
@@ -1055,7 +1072,7 @@ final class MarkdownReader {
             }
         }
         #endif
-        let follow = matchIsVisible
+        let follow = heading == nil && matchIsVisible
         preservePosition {
             // An editing transaction across distant references would invalidate
             // the entire intervening range. Edit just the affected characters.
@@ -1085,13 +1102,18 @@ final class MarkdownReader {
 
     // Images and warnings change geometry without changing the block mapping.
     func preservePosition(during layout: () -> Void) {
+        if let heading, let model = text.model {
+            layout()
+            position(model.blocks[heading.index], viewportOffset: heading.offset)
+            return
+        }
         guard let anchor = captureAnchor(), let model = text.model else { layout(); return }
         layout()
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
     func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil,
-                  verifyAfterReplacement: Bool = false) {
+                  verifyPosition: Bool = false) {
         if text.mathMap.isHidden(block.range.location), let model = text.model,
            let group = disclosures?.groups.first(where: {
                NSLocationInRange(block.range.location, $0.range) && disclosures?.expanded($0.summary) == false
@@ -1118,12 +1140,11 @@ final class MarkdownReader {
         if let y = anchorY() {
             // Keep a new destination below the fade and inside the topPosition
             // sample. Restoring a saved position always retains its exact offset.
-            let inset = view.bounds.width < 460 ? 18 : text.textContainerOrigin.y
-            scroll(y: y - (viewportOffset ?? inset))
+            scroll(y: y - (viewportOffset ?? headingInset))
         }
-        // A replacement can revise the estimated heights above a distant
-        // match. Correct once, before search resumes or the user can scroll.
-        if verifyAfterReplacement, let viewportOffset {
+        // A distant target may change the estimated height above or below it.
+        // Correct once before search resumes or the user can scroll.
+        if verifyPosition, let viewportOffset {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
             if let y = anchorY(), abs(y - text.visibleRect.minY - viewportOffset) > 0.5 {
                 scroll(y: y - viewportOffset)
@@ -1142,6 +1163,7 @@ final class MarkdownReader {
         temporarySource = nil
         closeDiagrams()
         changed = nil
+        chapterChanged = nil
         #if GLANCY_BENCH
         interceptResult = nil
         #endif
@@ -1277,6 +1299,7 @@ final class MarkdownReader {
     }
 
     func toggleDisclosure(_ index: Int) {
+        cancelHeading()
         guard let state = disclosures, let group = state.groups.first(where: { $0.summary == index }) else { return }
         changeDisclosure(group, open: !state.expanded(index), searching: false)
     }
@@ -1350,7 +1373,7 @@ final class MarkdownReader {
     }
 
     private func cancelSearch() {
-        diagramHeading = nil
+        cancelHeading()
         generation += 1
         search.cancelAllOperations()
         pending = nil
@@ -1432,6 +1455,7 @@ final class MarkdownReader {
     }
 
     func step(_ direction: Int) {
+        cancelHeading()
         geometry = nil
         guard let model = text.model, !hits.isEmpty else { return }
         highlighted?.setMatch(nil)

@@ -8,7 +8,7 @@ final class DiagramZoom {
 // The frame always stays inside the viewport. Scaling only changes the vector
 // drawing transform, never the size of a scroll document or a backing bitmap.
 final class DiagramCanvas: NSView {
-    let zoom: DiagramZoom
+    var zoom: DiagramZoom { didSet { drag = nil } }
     let standalone: Bool
     var drawing: DiagramSVG? { didSet { needsDisplay = true; needsLayout = true } }
     var changed: (() -> Void)?
@@ -19,6 +19,7 @@ final class DiagramCanvas: NSView {
     var strong = false { didSet { needsDisplay = true; changed?() } }
     private(set) var painted: UInt64 = 0
     private(set) var firstDraw: UInt64 = 0
+    func resetInspection() { painted = 0; firstDraw = 0; strong = false }
     #endif
 
     init(_ zoom: DiagramZoom, standalone: Bool) {
@@ -156,8 +157,8 @@ final class DiagramCanvas: NSView {
             return vector.draw()
         }
         guard paintedImage else {
-            DispatchQueue.main.async { [weak self, weak drawing] in
-                if let self, self.drawing === drawing { self.failed?() }
+            DispatchQueue.main.async { [weak self, weak drawing, failed] in
+                if let self, self.drawing === drawing { failed?() }
             }
             return
         }
@@ -244,6 +245,25 @@ final class DiagramView: NSView {
         needsLayout = true
         needsDisplay = true
         updateScale()
+    }
+
+    func detach() {
+        removeFromSuperview()
+        onCopy = nil
+        onMode = nil
+        onOpen = nil
+        canvas.drawing = nil
+        canvas.failed = nil
+        #if GLANCY_BENCH
+        canvas.resetInspection()
+        #endif
+        if let feedback {
+            feedback.cancel()
+            self.feedback = nil
+            copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+            copyButton.setAccessibilityLabel("复制 Mermaid 源码")
+        }
+        for button in [minus, percent, plus, copyButton, expand] { button.resetHover() }
     }
 
     @objc private func toggle() { onMode?(mode.selectedSegment == 1) }

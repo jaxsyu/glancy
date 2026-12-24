@@ -312,9 +312,9 @@ private final class HorizontalScroll: NSScrollView {
                                        viewport: contentView.bounds.width)
     }
 
-    func configure(_ attachment: BlockAttachment) {
+    func configure(_ attachment: BlockAttachment, panel: DiagramView?) {
         owner = attachment
-        hasHorizontalScroller = true
+        hasHorizontalScroller = attachment.diagram?.showingSource ?? true
         autohidesScrollers = true
         horizontalScrollElasticity = .none
         verticalScrollElasticity = .none
@@ -347,7 +347,8 @@ private final class HorizontalScroll: NSScrollView {
             return
         }
         if let diagram = attachment.diagram {
-            let panel = DiagramView(diagram.zoom)
+            panel?.canvas.zoom = diagram.zoom
+            let panel = panel ?? DiagramView(diagram.zoom)
             diagramView = panel
             addSubview(panel, positioned: .above, relativeTo: nil)
             layer?.cornerRadius = 13
@@ -805,10 +806,20 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
 }
 
 final class BlockProvider: NSTextAttachmentViewProvider {
+    var reusablePanel: DiagramView?
+
+    func detachPanel() -> DiagramView? {
+        guard let scroll = view as? HorizontalScroll, let panel = scroll.diagramView else { return nil }
+        scroll.diagramView = nil
+        panel.detach()
+        return panel
+    }
+
     override func loadView() {
         guard let attachment = textAttachment as? BlockAttachment else { return }
         let scroll = HorizontalScroll(frame: NSRect(x: 0, y: 0, width: 400, height: 60))
-        scroll.configure(attachment)
+        scroll.configure(attachment, panel: reusablePanel)
+        reusablePanel = nil
         let inner = BlockText(usingTextLayoutManager: true)
         inner.isEditable = false
         inner.isSelectable = true

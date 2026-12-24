@@ -16,6 +16,7 @@ final class ToolbarButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
+    func resetHover() { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
         if isEnabled, expanded || isHighlighted || (hovering && window?.isKeyWindow == true) {

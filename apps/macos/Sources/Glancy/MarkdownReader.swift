@@ -238,6 +238,7 @@ final class ReadingText: LinkedText {
                 item.view?.removeFromSuperview()
             }
             mounted.removeAll()
+            sparePanel = nil
             htmlPopover?.close()
             htmlPopover = nil
             mathPopover?.close()
@@ -259,6 +260,9 @@ final class ReadingText: LinkedText {
 
     fileprivate private(set) var embedded: [Block] = []
     private var mounted: [Int: BlockProvider] = [:]
+    // A single empty panel can be rebound to the next diagram. Never keep
+    // a detached drawing, text view, scroll view or source alive for reuse.
+    private(set) var sparePanel: DiagramView?
 
     var hasVisibleTable: Bool {
         mounted.values.contains { provider in
@@ -504,6 +508,10 @@ final class ReadingText: LinkedText {
                 let provider = BlockProvider(textAttachment: attachment, parentView: self,
                                              textLayoutManager: layout, location: location)
                 mounted[offset] = provider
+                if attachment.diagram != nil, let sparePanel {
+                    self.sparePanel = nil
+                    provider.reusablePanel = sparePanel
+                }
                 #if GLANCY_BENCH
                 ScrollProbe.active?.mount(offset)
                 #endif
@@ -520,6 +528,7 @@ final class ReadingText: LinkedText {
             if block.kind == .table { attachment.syncTableViewport() }
         }
         for (index, provider) in mounted where !visible.contains(index) {
+            if sparePanel == nil { sparePanel = provider.detachPanel() }
             (provider.textAttachment as? BlockAttachment)?.unmount()
             provider.view?.removeFromSuperview()
             mounted[index] = nil

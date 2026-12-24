@@ -317,6 +317,7 @@ final class Probe {
                 fields["target"] = target
                 fields["page"] = reader.pdf?.pageNumber
                 fields["topBlock"] = reader.markdown?.topBlock()
+                if let md = reader.markdown { ScrollProbe.active?.sample(md) }
                 if isUpdate, let md = reader.markdown {
                     fields["drawCalled"] = md.text.didPaint
                     if trace, image != nil { fields["image"] = name + ".png" }
@@ -442,7 +443,7 @@ final class Probe {
     private func scrollInput(_ input: String, in window: NSWindow, scroll: NSScrollView) -> [String: Any] {
         let clip = scroll.contentView
         let start = clip.bounds.minY
-        if input == "drag" {
+        if input == "drag" || input == "dragFar" {
             scroll.scrollerStyle = .legacy
             scroll.tile()
             guard let bar = scroll.verticalScroller else { return [:] }
@@ -453,8 +454,9 @@ final class Probe {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
             }
-            NSApp.postEvent(mouse(.leftMouseUp, 154), atStart: true)
-            NSApp.postEvent(mouse(.leftMouseDragged, 154), atStart: true)
+            let distance: CGFloat = input == "dragFar" ? bar.bounds.height * 0.65 : 154
+            NSApp.postEvent(mouse(.leftMouseUp, distance), atStart: true)
+            NSApp.postEvent(mouse(.leftMouseDragged, distance), atStart: true)
             window.sendEvent(mouse(.leftMouseDown, 0))
         } else {
             let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
@@ -624,6 +626,16 @@ final class Probe {
         let pdf = r.pdf
         var result: [String: Any] = [:]
         switch args[0] {
+        case "scrollSeries":
+            guard let trace = ScrollProbe.active else { break }
+            trace.run(arg, reader: r) { self.emit("scrollSeries", r) }
+            return
+        case "scrollLog":
+            if let md { result = ScrollProbe.active?.take(md) ?? [:] }
+        case "clickChapter":
+            result = ScrollProbe.active?.click(arg, in: r) ?? [:]
+        case "chapterTarget":
+            result = ScrollProbe.active?.target(arg, in: r) ?? [:]
         case "holdDiagram":
             DiagramRenderer.shared.intercept = { [weak self] deliver in
                 DiagramRenderer.shared.intercept = nil

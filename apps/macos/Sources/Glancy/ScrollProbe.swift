@@ -1,0 +1,153 @@
+#if GLANCY_BENCH
+import AppKit
+import ReaderCore
+
+// Opt in for a single foreground Bench window. Buffer timestamps in memory
+// until the driver asks for them. No display/layout calls in the sampler.
+final class ScrollProbe {
+    static let active = ProcessInfo.processInfo.environment["GLANCY_SCROLL"].map(ScrollProbe.init)
+    private let width: CGFloat
+    private var spans: [String: [[Double]]] = [:]
+    private var frames: [[Double]] = []
+    private var mounted = Set<Int>()
+    private var seen = Set<Int>()
+    private let zero = DispatchTime.now().uptimeNanoseconds
+    private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
+
+    private init(_ value: String) { width = CGFloat(Int(value) ?? 920) }
+
+    func configure(_ window: NSWindow) {
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: width, height: 790))
+    }
+
+    func start() -> Double { clock }
+
+    func note(_ name: String, _ start: Double? = nil, _ value: Double = 0) {
+        let t = clock
+        spans[name, default: []].append([t, start.map { t - $0 } ?? 0, value])
+    }
+
+    func mount(_ offset: Int) {
+        mounted.insert(offset)
+        note(seen.insert(offset).inserted ? "mount" : "remount", nil, Double(mounted.count))
+    }
+
+    func unmount(_ offset: Int) {
+        mounted.remove(offset)
+        note("unmount")
+    }
+
+    func sample(_ md: MarkdownReader, phase: Int = 0, delta: Double = 0, hit: Int = 0) {
+        let bar = md.view.verticalScroller
+        let clip = md.view.contentView.bounds
+        frames.append([clock, clip.minY, md.text.frame.height, clip.height,
+                       bar?.knobProportion ?? -1, bar?.doubleValue ?? -1,
+                       Double(phase), delta, Double(hit),
+                       Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6])
+    }
+
+    func take(_ md: MarkdownReader) -> [String: Any] {
+        sample(md)
+        defer { spans = [:]; frames = [] }
+        return ["spans": spans, "frames": frames, "column": md.text.textContainer?.containerSize.width ?? 0,
+                "blocks": md.text.model?.blocks.count ?? 0, "mounted": md.text.mountedProviders.count]
+    }
+
+    // Local pixel events, paced on the main queue. A late callback leaves a
+    // gap instead of sending a burst to catch up. No global event injection.
+    func run(_ command: String, reader: ReaderWindow, finish: @escaping () -> Void) {
+        guard let window = reader.window, let md = reader.markdown else { finish(); return }
+        let clip = md.view.contentView
+        let reverse = command == "reverse", flick = command == "flick"
+        var n = 0, lifted = false
+        let direction: Int32 = command == "up" ? 1 : -1
+        let tick: UInt64 = 16_667_000
+        func next() {
+            let time = DispatchTime.now()
+            let y = clip.bounds.minY
+            let edge = direction > 0 ? y < 1 : clip.bounds.maxY >= md.text.frame.height - 1
+            let phase, coast: Int64
+            let dy: Int32
+            if lifted {
+                guard flick, n <= 45 else { finish(); return }
+                phase = 0
+                coast = n == 0 ? 1 : n == 45 ? 3 : 2
+                dy = coast == 3 ? 0 : -Int32(240 * pow(0.91, Double(n)))
+            } else if n >= (flick ? 9 : reverse ? 42 : 550) || (n > 1 && edge && !reverse && !flick) {
+                (phase, coast, dy) = (4, 0, 0)
+                lifted = true
+                n = -1
+            } else {
+                phase = n == 0 ? 1 : 2
+                coast = 0
+                dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * 125
+            }
+            let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
+            guard let hit = window.contentView?.hitTest(point),
+                  let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                   wheel1: dy, wheel2: 0, wheel3: 0) else { finish(); return }
+            cg.timestamp = time.uptimeNanoseconds
+            cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
+            if phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
+            guard let event = NSEvent(cgEvent: cg) else { finish(); return }
+            note("input", nil, Double(dy))
+            let kind = hit is DiagramCanvas ? 2 : (hit as? LinkedText)?.table != nil ? 1 : 0
+            let code = Int(coast == 0 ? phase : 10 + coast)
+            sample(md, phase: code, delta: event.scrollingDeltaY, hit: kind)
+            let start = clock
+            // A local momentum event has no hardware target for the coasting deltas.
+            if coast == 2 { hit.scrollWheel(with: event) }
+            else { window.sendEvent(event) }
+            note("event", start, clip.bounds.minY - y)
+            n += 1
+            DispatchQueue.main.asyncAfter(deadline: time + .nanoseconds(Int(tick)), execute: next)
+        }
+        next()
+    }
+
+    func click(_ title: String, in reader: ReaderWindow) -> [String: Any] {
+        if reader.surface?.visibleSidebar == nil { reader.showOutline(nil) }
+        guard let window = reader.window, let panel = reader.surface?.visibleSidebar,
+              let item = panel.tree.items.first(where: { $0.title == title }) else { return [:] }
+        let list = panel.outline
+        let row = list.row(forItem: item)
+        guard row >= 0 else { return [:] }
+        list.scrollRowToVisible(row)
+        let rect = list.rect(ofRow: row)
+        let point = list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        let height = reader.markdown?.text.frame.height ?? 0
+        let start = clock
+        NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
+        window.sendEvent(mouse(.leftMouseDown))
+        return ["row": row, "floating": panel.floating, "before": height, "clickMs": clock - start,
+                "after": reader.markdown?.text.frame.height ?? 0]
+    }
+
+    func target(_ title: String, in reader: ReaderWindow) -> [String: Any] {
+        guard let md = reader.markdown, let panel = reader.surface?.sidebar,
+              let item = panel.tree.items.first(where: { $0.title == title }), let index = item.heading?.block,
+              let block = md.text.model?.blocks[index] else { return [:] }
+        let clip = md.view.contentView.bounds
+        let range = NSRange(location: md.text.mathMap.display(block.range.location), length: 1)
+        var result: [String: Any] = ["origin": clip.minY, "height": md.text.frame.height, "clip": clip.height,
+                                     "top": md.topBlock() ?? -1, "block": index, "rowLit": panel.highlighted(item),
+                                     "open": reader.surface?.visibleSidebar != nil]
+        result["current"] = panel.current?.title
+        result["marked"] = panel.marked?.title
+        result["model"] = panel.tree.current(in: reader)?.title
+        if let rect = md.rect(for: range) {
+            result["y"] = rect.minY - clip.minY
+            result["visible"] = !rect.isEmpty && clip.intersects(rect)
+        }
+        return result
+    }
+}
+#endif

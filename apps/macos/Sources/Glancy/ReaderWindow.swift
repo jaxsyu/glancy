@@ -229,6 +229,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         w.minSize = NSSize(width: 360, height: 320)
         w.isReleasedWhenClosed = false
         w.isRestorable = false
+        #if GLANCY_BENCH
+        ScrollProbe.active?.configure(w)
+        #endif
         w.delegate = self
         w.center()
         installControls(w)

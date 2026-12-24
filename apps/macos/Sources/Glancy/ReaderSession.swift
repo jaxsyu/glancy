@@ -12,6 +12,9 @@ private enum Snapshot {
 
     static func read(_ url: URL, fromLink: Bool, layout: ReadingPreferences.Layout,
                      task: Operation, allowEmpty: Bool) throws -> (Snapshot, FileMonitor.Stamp) {
+        #if GLANCY_BENCH
+        let reading = DispatchTime.now().uptimeNanoseconds
+        #endif
         if fromLink { try DocumentDirectory.checkMount(url.path) }
         let before = try FileMonitor.Stamp(at: url, noFollow: fromLink)
         let data: Data
@@ -33,10 +36,26 @@ private enum Snapshot {
             snapshot = .pdf(try PassivePDF.open(data, task: task))
         } else {
             guard let source = String(data: data, encoding: .utf8) else { throw FileIssue.encoding }
+            #if GLANCY_BENCH
+            let parsing = DispatchTime.now().uptimeNanoseconds
+            #endif
             let model = ReadingDocument(markdown: source)
+            #if GLANCY_BENCH
+            let styling = DispatchTime.now().uptimeNanoseconds
+            #endif
             if task.isCancelled { throw CancellationError() }
             guard allowEmpty || !model.blocks.isEmpty else { throw FileIssue.emptyUpdate }
             snapshot = .markdown(model, try MarkdownStyle(layout).render(model, task: task))
+            #if GLANCY_BENCH
+            if ScrollProbe.active != nil {
+                let end = DispatchTime.now().uptimeNanoseconds
+                DispatchQueue.main.async {
+                    ScrollProbe.active?.note("read", nil, Double(parsing - reading) / 1e6)
+                    ScrollProbe.active?.note("parse", nil, Double(styling - parsing) / 1e6)
+                    ScrollProbe.active?.note("style", nil, Double(end - styling) / 1e6)
+                }
+            }
+            #endif
         }
         // Parsing and styling can outlast another save.
         guard try FileMonitor.Stamp(at: url, noFollow: fromLink) == before else { throw FileIssue.changed }

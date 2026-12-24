@@ -237,6 +237,15 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
 
     @objc private func browse() { browsing = true }
 
+    #if GLANCY_BENCH
+    func highlighted(_ item: Item) -> Bool {
+        let row = outline.row(forItem: item)
+        guard row >= 0, outline.visibleRect.intersects(outline.rect(ofRow: row)),
+              let view = outline.rowView(atRow: row, makeIfNecessary: false) as? ChapterRow else { return false }
+        return view.current
+    }
+    #endif
+
     func scheduleUpdate() {
         guard !pending, !isHidden else { return }
         pending = true
@@ -247,6 +256,10 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     }
 
     func updateCurrent(force: Bool = false) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("sidebar", timing) }
+        #endif
         guard let reader, !rebuilding, tree.revision == reader.session.revision else { return }
         let item = tree.current(in: reader)
         guard force || current !== item else { return }

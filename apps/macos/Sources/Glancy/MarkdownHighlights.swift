@@ -40,6 +40,10 @@ final class MarkView: NSView {
 
 extension LinkedText {
     func syncHighlights() {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("highlights", timing) }
+        #endif
         if table != nil { setNeedsDisplay(visibleRect); return }
         guard !marks.isEmpty || (overlaysSelection && hasExplicitSelection) else {
             markView?.removeFromSuperview()

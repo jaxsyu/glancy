@@ -54,6 +54,10 @@ class LinkedText: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("decorations", timing) }
+        #endif
         let body = self as? ReadingText
         let drawing = body?.decorationRange(in: rect)
         body?.drawMarkdownDecorations(in: rect, drawing: drawing)
@@ -80,6 +84,10 @@ class LinkedText: NSTextView {
     override func mouseEntered(with event: NSEvent) { updatePointer(event) }
 
     private func updatePointer(_ event: NSEvent) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("pointerMove", timing) }
+        #endif
         let reader = window?.windowController as? ReaderWindow
         reader?.markdown?.text.updatePointer(at: event.locationInWindow)
     }
@@ -320,6 +328,9 @@ final class ReadingText: LinkedText {
 
     override func setFrameSize(_ newSize: NSSize) {
         guard newSize.width != frame.width, let container = textContainer, let reader else {
+            #if GLANCY_BENCH
+            if frame.height != newSize.height { ScrollProbe.active?.note("height", nil, newSize.height) }
+            #endif
             super.setFrameSize(newSize)
             return
         }
@@ -391,6 +402,10 @@ final class ReadingText: LinkedText {
     }
 
     func updatePointer(at point: NSPoint) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("pointer", timing) }
+        #endif
         guard let window, window.isKeyWindow, window.attachedSheet == nil,
               visibleRect.contains(convert(point, from: nil)), let hit = window.contentView?.hitTest(point),
               hit === self || hit.isDescendant(of: self) else { return }
@@ -415,7 +430,13 @@ final class ReadingText: LinkedText {
     }
 
     override func layout() {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        #endif
         super.layout()
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("layout", timing)
+        #endif
         syncAttachments()
         schedulePointerUpdate()
         if let markView, markView.frame != visibleRect { syncHighlights() }
@@ -425,12 +446,20 @@ final class ReadingText: LinkedText {
     // AppKit reserves attachment space on macOS 15 but can leave a generic
     // file icon there. Host provider views for the current viewport explicitly.
     func syncAttachments() {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("sync", timing) }
+        #endif
         syncLines()
         reader?.math?.schedule()
         syncDisclosures()
         guard !embedded.isEmpty, let layout = textLayoutManager,
               let manager = layout.textContentManager, let storage = textStorage else { return }
         var visible = Set<Int>()
+        #if GLANCY_BENCH
+        var scans = 0
+        defer { ScrollProbe.active?.note("scan", nil, Double(scans)) }
+        #endif
         let start = manager.documentRange.location
         let region = visibleRect.insetBy(dx: 0, dy: -100)
         #if GLANCY_BENCH
@@ -452,6 +481,9 @@ final class ReadingText: LinkedText {
         }
         for block in embedded[first...] {
             if block.range.location >= end { break }
+            #if GLANCY_BENCH
+            scans += 1
+            #endif
             let offset = block.range.location
             if mathMap.isHidden(offset) { continue }
             let display = mathMap.display(offset)
@@ -469,6 +501,9 @@ final class ReadingText: LinkedText {
                 let provider = BlockProvider(textAttachment: attachment, parentView: self,
                                              textLayoutManager: layout, location: location)
                 mounted[offset] = provider
+                #if GLANCY_BENCH
+                ScrollProbe.active?.mount(offset)
+                #endif
                 if let view = provider.view as? NSScrollView {
                     view.frame = rect
                     addSubview(view)
@@ -485,6 +520,9 @@ final class ReadingText: LinkedText {
             (provider.textAttachment as? BlockAttachment)?.unmount()
             provider.view?.removeFromSuperview()
             mounted[index] = nil
+            #if GLANCY_BENCH
+            ScrollProbe.active?.unmount(index)
+            #endif
             schedulePointerUpdate()
         }
     }
@@ -505,6 +543,10 @@ final class ReadingText: LinkedText {
     #endif
 
     override func draw(_ dirtyRect: NSRect) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("draw", timing) }
+        #endif
         super.draw(dirtyRect)
         if let item = focusedFormula, let frame = formulaFrame(item) {
             NSColor.keyboardFocusIndicatorColor.setStroke()
@@ -738,6 +780,9 @@ final class MarkdownReader {
     func backToTop() { scroll(y: 0) }
 
     fileprivate func scroll(y: CGFloat) {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("restore", nil, y - view.contentView.bounds.minY)
+        #endif
         view.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, text.frame.height - view.contentSize.height))))
         view.reflectScrolledClipView(view.contentView)
     }
@@ -747,6 +792,10 @@ final class MarkdownReader {
     private weak var temporarySource: BlockAttachment?
 
     func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("reflow", timing) }
+        #endif
         guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }

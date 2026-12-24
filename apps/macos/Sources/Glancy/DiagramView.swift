@@ -115,6 +115,10 @@ final class DiagramCanvas: NSView {
         scale(percent * (1 + event.magnification), around: convert(event.locationInWindow, from: nil))
     }
     override func scrollWheel(with event: NSEvent) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("canvas", timing) }
+        #endif
         let horizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
         let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
         if standalone || horizontal || percent > 100 {
@@ -130,7 +134,10 @@ final class DiagramCanvas: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         var contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         #if GLANCY_BENCH
-        if firstDraw == 0 { firstDraw = DispatchTime.now().uptimeNanoseconds }
+        if firstDraw == 0 {
+            firstDraw = DispatchTime.now().uptimeNanoseconds
+            ScrollProbe.active?.note("firstDrawing")
+        }
         contrast = contrast || strong
         #endif
         let paintedImage: Bool = autoreleasepool {

@@ -169,6 +169,10 @@ final class TableLayout {
 
     func fit(_ proposed: CGFloat, mounted: Bool) {
         guard viewport != proposed else { return }
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("wrap", timing) }
+        #endif
         viewport = proposed
         let widths = widths(proposed)
         var next: [CGFloat] = [0]

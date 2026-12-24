@@ -112,7 +112,14 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     func fitTable(_ width: CGFloat) {
+        #if GLANCY_BENCH
+        if block.kind == .table && metrics.table?.viewport == width { ScrollProbe.active?.note("tableHit") }
+        #endif
         guard block.kind == .table, metrics.table?.viewport != width else { return }
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("table", timing) }
+        #endif
         metrics.fitTable(block, images: images, width: width, mounted: content != nil)
     }
 
@@ -151,6 +158,10 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     func mount(in scroll: NSScrollView) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("mountTime", timing) }
+        #endif
         guard let inner = scroll.documentView as? BlockText else { return }
         content = inner
         if let diagram, let panel = diagramView, let reader = (scroll.superview as? ReadingText)?.reader {
@@ -465,6 +476,10 @@ private final class HorizontalScroll: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("nested", timing) }
+        #endif
         if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
             nextResponder?.scrollWheel(with: event)
         } else {

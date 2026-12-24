@@ -68,6 +68,9 @@ final class DiagramBlock {
             panel?.canvas.drawing = hit
             return
         }
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("request")
+        #endif
         ticket = DiagramRenderer.shared.submit(owner.block.text) { [weak self] result in
             self?.finish(result)
         }
@@ -78,6 +81,10 @@ final class DiagramBlock {
     }
 
     private func finish(_ result: DiagramRenderer.Output) {
+        #if GLANCY_BENCH
+        let oldHeight = height
+        defer { ScrollProbe.active?.note("diagram", nil, height - oldHeight) }
+        #endif
         ticket = nil
         guard let reader, let owner, panel != nil else { return }
         switch result {

@@ -17,9 +17,16 @@ extension MarkdownReader {
             let start = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80"><rect width="80" height="50"/>"#
             let attacks = ["<script/>", "<foreignObject/>", "<animate/>", "<image href='file:///local'/>",
                            "<g onload='run()'/>", "<path fill='url(https://example.invalid)'/>",
-                           "<style/>", "<a href='external'/>", "<path clip-path='url(../x)'/>"]
+                           "<style/>", "<a href='external'/>", "<path clip-path='url(../x)'/>",
+                           "<set/>", "<use href='#ok'/>", "<g onclick='x'/>", "<path fill='var(--x)'/>",
+                           "<path marker-end='url(file:///tmp/marker)'/>", "<rect width='-1'/>",
+                           "<path d='M0,0L2,99999'/>", "<path d='M0,0A1,1 0 2,0 3,4'/>",
+                           "<g transform='scale(99999,99999)'/>", "<circle r='NaN'/>",
+                           "<text dominant-baseline='url(x)'/>", "<text x='1..2'/>"]
             result["safe"] = attacks.allSatisfy { DiagramSVG(start + $0 + "</svg>") == nil }
                 && DiagramSVG("<!DOCTYPE svg>" + start + "</svg>") == nil
+                && DiagramSVG("<?x y?>" + start + "</svg>") == nil
+                && DiagramSVG("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///never'>]>" + start + "&x;</svg>") == nil
                 && DiagramSVG(start + "<path clip-path='url(#ok)'/></svg>") != nil
         }
         if let panel {

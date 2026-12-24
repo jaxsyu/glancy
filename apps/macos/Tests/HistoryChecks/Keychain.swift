@@ -113,6 +113,20 @@ func checkKeychain(_ action: String, id: UUID, directory: URL) async throws {
         try check(await history.ticket(for: url) == nil, "no ticket on denied access")
         try check(await history.ticket(for: plan) == nil, "no second ticket")
         try check(requests == 1, "one silent request across formats")
+        try check(await history.status.unavailable, "denial is visible")
+        if action == "locked" {
+            let result = password.withCString { SecKeychainUnlock(chain, UInt32(password.utf8.count), $0, true) }
+            try check(result == errSecSuccess, "unlock without restarting")
+        }
+        await history.retry()
+        let retried = await history.ticket(for: url)
+        try check(requests == 2, "one silent retry")
+        if action == "locked" {
+            let ticket = try require(retried)
+            try check(page(await history.load(ticket))?.page == 42, "retry after unlock restores the saved page")
+        } else {
+            try check(retried == nil, "retry cannot bypass a changed signature")
+        }
     case "delete":
         let result = SecItemDelete(scoped as CFDictionary)
         guard [errSecSuccess, errSecItemNotFound].contains(result), status() == errSecItemNotFound else {

@@ -9,6 +9,12 @@ enum HistoryWrites {
     #else
     static let store = ReadingHistory.shared
     #endif
+    // Main-thread snapshot only skips work. The actor still checks every ticket.
+    static var status: ReadingHistory.Status?
+    static var canAccess: Bool {
+        guard let status else { return true } // Startup preference read may still be in flight.
+        return status.enabled == true && !status.unavailable
+    }
     private(set) static var last: Task<Void, Never>?
 
     static func submit(_ operation: @escaping (ReadingHistory) async -> Void) {
@@ -54,7 +60,7 @@ final class SessionHistory {
     }
 
     func prepare(model: ReadingDocument?, display: @escaping (ResumePosition?) -> Void) {
-        guard let session, mayRestore, session.revision == 0, model?.blocks.isEmpty != true else {
+        guard HistoryWrites.canAccess, let session, mayRestore, session.revision == 0, model?.blocks.isEmpty != true else {
             display(nil)
             return
         }
@@ -127,25 +133,27 @@ final class SessionHistory {
     }
 
     func userAction() {
-        guard let session else { return }
+        guard session != nil else { return }
         mayRestore = false
         lookup?.cancel()
         present(nil)
-        active = true
-        if session.revision > 0, access == nil { _ = request(session.url) }
-        schedule()
+        guard HistoryWrites.canAccess else { return }
+        if active { schedule() }
+        else {
+            active = true
+            displayed()
+        }
     }
 
     func displayed() {
-        guard let session else { return }
+        guard active, let session, session.revision > 0 else { return }
         observe(session.markdown?.view.contentView ?? session.pdf?.view.documentView?.enclosingScrollView?.contentView)
-        guard active else { return }
         if access == nil { _ = request(session.url) }
         schedule()
     }
 
     private func schedule() {
-        guard active, access != nil else { return }
+        guard HistoryWrites.canAccess, active, access != nil else { return }
         sample?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.save(final: false) }
         sample = item
@@ -156,7 +164,7 @@ final class SessionHistory {
     func save(final: Bool) {
         sample?.cancel()
         sample = nil
-        guard active, let access, let session, session.revision > 0 else { return }
+        guard HistoryWrites.canAccess, active, let access, let session, session.revision > 0 else { return }
         let markdown = session.markdown?.captureAnchor()
         let pdf = session.pdf?.captureAnchor()
         // Project off the main thread, independently of the disk queue. Its
@@ -177,6 +185,7 @@ final class SessionHistory {
     }
 
     func forget() {
+        observe(nil)
         mayRestore = false
         active = false
         access = nil
@@ -188,7 +197,6 @@ final class SessionHistory {
 
     func close() {
         save(final: true)
-        observe(nil)
         cancelLookup()
         forget()
         session = nil

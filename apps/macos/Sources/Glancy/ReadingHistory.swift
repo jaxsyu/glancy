@@ -9,14 +9,30 @@ actor ReadingHistory {
     static let identifier = "org.glancy.reader"
     #endif
     static let namespace = identifier + ".positions"
-    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace),
-                                       loadKey: ReadingHistoryKey(service: namespace).load)
+    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace)) {
+        #if GLANCY_BENCH
+        return nil // Even without a driver, Bench never selects the default Keychain.
+        #else
+        return ReadingHistoryKey(service: namespace).load()
+        #endif
+    }
 
     private let identity = UUID()
     private let directory: URL
     private let loadKey: () -> SymmetricKey?
     private var key: SymmetricKey?
     private var keyUnavailable = false
+
+    // The stored choice and the ability to honour it are independent.
+    // A failed initial read must not be presented as an explicit opt-out.
+    struct Status: Equatable {
+        var enabled: Bool?
+        var unavailable = false
+    }
+    private var changed: ((Status) -> Void)?
+    private(set) var status = Status() {
+        didSet { if status != oldValue { changed?(status) } }
+    }
     private var database: ReadingHistoryDatabase?
     private var failedClear = false
     private var pending: [Data: (update: ReadingTicket.Update, timer: Task<Void, Never>)] = [:]
@@ -31,12 +47,54 @@ actor ReadingHistory {
         return database
     }
 
+    func observe(_ changed: @escaping (Status) -> Void) {
+        _ = settings()
+        self.changed = changed
+        changed(status)
+    }
+
+    private func settings() -> (enabled: Bool, generation: Int64)? {
+        guard let state = try? connection()?.settings() else {
+            status.unavailable = true
+            return nil
+        }
+        if status.enabled != state.enabled { status.enabled = state.enabled }
+        return state
+    }
+
     private var generation: Int64? {
-        guard !failedClear, let state = try? connection()?.settings(), state.enabled else { return nil }
+        guard !failedClear, !status.unavailable, let state = settings(), state.enabled else { return nil }
         return state.generation
     }
 
-    var isEnabled: Bool { generation != nil }
+    var isEnabled: Bool { settings()?.enabled == true }
+
+    private func requestKey() {
+        key = loadKey()
+        keyUnavailable = key == nil
+    }
+
+    // Visiting privacy can check an enabled service before the first open.
+    // Only explicit retry or re-enabling may repeat a failed silent request.
+    func checkAccess() {
+        if generation != nil, key == nil {
+            requestKey()
+            status.unavailable = keyUnavailable
+        }
+    }
+
+    func retry() {
+        guard !failedClear else { return }
+        database = nil
+        key = nil
+        guard let db = connection(), let state = try? db.settings(),
+              (try? db.checkWritable()) != nil else {
+            status.unavailable = true
+            return
+        }
+        if state.enabled { requestKey() }
+        status = Status(enabled: state.enabled, unavailable: state.enabled && keyUnavailable)
+    }
 
     func isCurrent(_ ticket: ReadingTicket) -> Bool {
         ticket.owner == identity && ticket.generation == generation
@@ -45,11 +103,10 @@ actor ReadingHistory {
     /// Request on authorized open or deliberate reading only. Never renew on
     /// passive layout, delayed save, refresh or window close.
     func ticket(for url: URL) -> ReadingTicket? {
-        guard !keyUnavailable, url.isFileURL, let generation else { return nil }
-        if key == nil { key = loadKey() }
+        guard url.isFileURL, let generation else { return nil }
+        if key == nil { requestKey() }
         guard let key else {
-            // Other windows share this store. Retry only on the next launch.
-            keyUnavailable = true
+            status.unavailable = true
             return nil
         }
         return ReadingTicket(path: url.standardizedFileURL.path, owner: identity, generation: generation, master: key)
@@ -60,8 +117,12 @@ actor ReadingHistory {
         if let item = pending[ticket.id], item.update.ticket.generation == ticket.generation {
             return item.update.position
         }
-        guard let data = try? connection()?.read(id: ticket.id, generation: ticket.generation) else { return nil }
-        return ticket.decode(data)
+        do {
+            return try connection()?.read(id: ticket.id, generation: ticket.generation).flatMap(ticket.decode)
+        } catch {
+            status.unavailable = true
+            return nil
+        }
     }
 
     /// A queued result means accepted. Pass immediately on close to commit the
@@ -96,12 +157,20 @@ actor ReadingHistory {
 
     private func write(_ update: ReadingTicket.Update) -> Bool {
         let ticket = update.ticket
-        return (try? connection()?.write(update.encoded(), id: ticket.id, generation: ticket.generation)) == true
+        guard !status.unavailable else { return false }
+        do {
+            return try connection()?.write(update.encoded(), id: ticket.id, generation: ticket.generation) == true
+        } catch {
+            status.unavailable = true
+            return false
+        }
     }
 
     var hasRecords: Bool? {
         if !pending.isEmpty { return true }
-        return try? connection()?.hasRecords()
+        let saved = try? connection()?.hasRecords()
+        if saved == nil { status.unavailable = true }
+        return saved
     }
 
     // No suspension between detecting a pending/durable record and disabling.
@@ -114,11 +183,14 @@ actor ReadingHistory {
 
     func setEnabled(_ enabled: Bool) -> Bool {
         if !enabled { return clear(disable: true) }
-        guard !failedClear, let db = connection() else { return false }
-        do {
-            try db.enable()
-            return true
-        } catch { return false }
+        guard !failedClear else { return false }
+        guard let db = connection(), (try? db.enable()) != nil else {
+            status.unavailable = true
+            return false
+        }
+        requestKey()
+        status = Status(enabled: true, unavailable: keyUnavailable)
+        return true
     }
 
     private func clear(disable: Bool) -> Bool {
@@ -126,11 +198,18 @@ actor ReadingHistory {
         pending.removeAll()
         key = nil
         failedClear = true
-        guard let db = connection() else { return false }
-        do {
-            try db.clear(disable: disable)
-            failedClear = false
-            return true
-        } catch { return false }
+        guard let db = connection(), (try? db.clear(disable: disable)) != nil else {
+            status.unavailable = true
+            return false
+        }
+        failedClear = false
+        if disable {
+            keyUnavailable = false
+            status = Status(enabled: false)
+        } else {
+            // Clearing is independent of key access and never initiates a retry.
+            status.unavailable = keyUnavailable
+        }
+        return true
     }
 }

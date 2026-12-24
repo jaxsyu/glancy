@@ -60,15 +60,26 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     try check(page(await history.load(book))?.page == 42, "unrelated record survives corruption")
     try check(await history.save(saved, immediately: true), "replace damaged row on a new save")
     var attempts = 0
+    var available = false
     let locked = ReadingHistory(directory: dir) {
         attempts += 1
-        return nil
+        return available ? key : nil
     }
     try check(await locked.ticket(for: url) == nil, "unavailable Keychain never falls back")
     try check(await locked.ticket(for: url.appendingPathExtension("pdf")) == nil, "another window gets no ticket")
     try check(await locked.ticket(for: url) == nil, "reopen without a key")
     try check(attempts == 1, "only one failed key request across windows and reopens (got \(attempts))")
     try check(await locked.isEnabled, "unavailable key preserves the preference")
+    try check(await locked.status.unavailable, "failure distinct from disabled")
+    await locked.checkAccess()
+    try check(attempts == 1, "opening privacy does not repeat a failed request")
+    await locked.retry()
+    try check(await locked.status.unavailable && attempts == 2, "one request per explicit retry")
+    available = true
+    await locked.retry()
+    let retried = try require(await locked.ticket(for: url))
+    try check(await !locked.status.unavailable && attempts == 3, "same-process recovery")
+    try check(await locked.load(retried) != nil, "retry reads original record")
     let retry = ReadingHistory(directory: dir) { key }
     let recovered = try require(await retry.ticket(for: url))
     try check(await retry.load(recovered) != nil, "next launch can restore the original record")
@@ -82,7 +93,17 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     defer { sqlite3_close(connection) }
     try check(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "hold independent write lock")
     try check(await !history.save(book.capture(pdf(7)), immediately: true), "write failure reported")
+    try check(await history.status.unavailable, "failed write reports unavailable")
+    await history.retry()
+    try check(await history.status.unavailable, "retry during lock cannot report success")
+    try check(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK, "release write lock for retry")
+    await history.retry()
+    try check(await !history.status.unavailable, "writer available again")
+    try check(page(await history.load(book))?.page == 42, "retry keeps existing page")
+    try check(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "lock before clear")
     try check(await !history.clear(), "failed clear reported")
+    await history.retry()
+    try check(await history.status.unavailable, "service retry cannot bypass a failed clear")
     try check(await history.load(plan) == nil, "failed clear blocks stale reads")
     try check(await !history.save(saved, immediately: true), "failed clear blocks stale writes")
     try check(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK, "release write lock")
@@ -158,5 +179,8 @@ func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) asy
     try bytes.write(to: file)
     let unavailable = ReadingHistory(directory: bad) { key }
     try check(await unavailable.ticket(for: url) == nil, "corrupt database disables persistence")
+    try check(await unavailable.status.enabled == nil, "unknown preference on unreadable database")
+    await unavailable.retry()
+    try check(await unavailable.status.unavailable, "storage corruption stays visible on retry")
     try check(try Data(contentsOf: file) == bytes, "do not overwrite unrecognized data")
 }

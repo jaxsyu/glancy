@@ -81,8 +81,11 @@ final class ReadingHistoryDatabase {
             SELECT record FROM positions, settings WHERE positions.id = ? AND enabled = 1 AND generation = ?
             """, id: id)
         defer { sqlite3_finalize(query) }
-        guard sqlite3_bind_int64(query, 2, generation) == SQLITE_OK, sqlite3_step(query) == SQLITE_ROW,
-              (1...4096).contains(sqlite3_column_bytes(query, 0)), let bytes = sqlite3_column_blob(query, 0)
+        guard sqlite3_bind_int64(query, 2, generation) == SQLITE_OK else { throw Failure.unavailable }
+        let step = sqlite3_step(query)
+        if step == SQLITE_DONE { return nil }
+        guard step == SQLITE_ROW else { throw Failure.unavailable }
+        guard (1...4096).contains(sqlite3_column_bytes(query, 0)), let bytes = sqlite3_column_blob(query, 0)
         else { return nil }
         return Data(bytes: bytes, count: Int(sqlite3_column_bytes(query, 0)))
     }
@@ -93,8 +96,9 @@ final class ReadingHistoryDatabase {
             INSERT OR REPLACE INTO positions SELECT ?, ? FROM settings WHERE enabled = 1 AND generation = ?
             """, id: id, record: record)
         defer { sqlite3_finalize(query) }
-        return sqlite3_bind_int64(query, 3, generation) == SQLITE_OK && sqlite3_step(query) == SQLITE_DONE
-            && sqlite3_changes(db) == 1
+        guard sqlite3_bind_int64(query, 3, generation) == SQLITE_OK,
+              sqlite3_step(query) == SQLITE_DONE else { throw Failure.unavailable }
+        return sqlite3_changes(db) == 1
     }
 
     func clear(disable: Bool) throws {
@@ -109,6 +113,10 @@ final class ReadingHistoryDatabase {
             try? execute("ROLLBACK")
             throw error
         }
+    }
+
+    func checkWritable() throws {
+        try execute("BEGIN IMMEDIATE; ROLLBACK;")
     }
 
     func enable() throws {

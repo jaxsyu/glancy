@@ -3,77 +3,108 @@ import Foundation
 import LocalAuthentication
 import Security
 
-/// The ad hoc build has no provisioned keychain access group. Use a local
-/// generic password in the default macOS keychain, without authentication UI.
+/// The ad hoc build uses a local generic password in the default macOS keychain.
 struct ReadingHistoryKey {
+    enum Access { case silent, requestExisting }
+    enum Failure: Error, Equatable {
+        case locked
+        case permission
+        case unavailable(OSStatus)
+    }
+
     let service: String
     private static let interactionLock = NSLock()
+
+    private var attributes: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "reading-positions"]
+    }
 
     var query: [CFString: Any]? {
         let context = LAContext()
         context.interactionNotAllowed = true
         guard context.interactionNotAllowed else { return nil }
-        return [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
-                kSecAttrAccount: "reading-positions", kSecUseAuthenticationContext: context]
+        var query = attributes
+        query[kSecUseAuthenticationContext] = context
+        return query
     }
 
-    func load() -> SymmetricKey? {
-        load(from: {
+    func load(_ access: Access) throws -> SymmetricKey {
+        try load(access, from: {
             var chain: SecKeychain?
-            guard SecKeychainCopyDefault(&chain) == errSecSuccess else { return nil }
+            let result = SecKeychainCopyDefault(&chain)
+            guard result == errSecSuccess else { throw Failure.unavailable(result) }
             return chain
         })
     }
 
-    func load(from select: () -> SecKeychain?) -> SymmetricKey? {
-        // Resolve once inside the no-UI scope. A previously opened keychain
-        // may still try to prompt for unlock, so check before each operation.
-        lazy var chain = select()
-        func unlocked() -> SecKeychain? {
+    func load(_ access: Access = .silent, from select: () throws -> SecKeychain?) throws -> SymmetricKey {
+        // Resolve once inside the scoped query and check the lock before each operation.
+        var selected: SecKeychain?
+        func unlocked() throws -> SecKeychain {
+            if selected == nil { selected = try select() }
+            guard let chain = selected else { throw Failure.unavailable(errSecNoDefaultKeychain) }
             var status: SecKeychainStatus = 0
-            guard let chain, SecKeychainGetStatus(chain, &status) == errSecSuccess,
-                  status & UInt32(kSecUnlockStateStatus) != 0 else { return nil }
+            let result = SecKeychainGetStatus(chain, &status)
+            guard result == errSecSuccess else { throw Failure.unavailable(result) }
+            guard status & UInt32(kSecUnlockStateStatus) != 0 else { throw Failure.locked }
             return chain
         }
-        return load(copy: { query, value in
-            guard let chain = unlocked() else { return errSecInteractionNotAllowed }
+        return try load(access, copy: { query, value in
             var lookup = query
-            lookup[kSecMatchSearchList] = [chain]
+            lookup[kSecMatchSearchList] = [try unlocked()]
             return SecItemCopyMatching(lookup as CFDictionary, &value)
         }, add: { query in
-            guard let chain = unlocked() else { return errSecInteractionNotAllowed }
             var item = query
-            item[kSecUseKeychain] = chain
+            item[kSecUseKeychain] = try unlocked()
             return SecItemAdd(item as CFDictionary, nil)
         })
     }
 
-    func load(copy: ([CFString: Any], inout CFTypeRef?) -> OSStatus,
-              add: ([CFString: Any]) -> OSStatus) -> SymmetricKey? {
-        guard let attributes = query else { return nil }
+    func load(_ access: Access = .silent, copy: ([CFString: Any], inout CFTypeRef?) throws -> OSStatus,
+              add: ([CFString: Any]) throws -> OSStatus) throws -> SymmetricKey {
         // LAContext alone doesn't cover file-based Keychain ACL prompts.
-        // The legacy switch is process-wide. Keep this scope synchronous.
+        // The legacy switch is process-wide. Never turn it on for an explicit request.
         Self.interactionLock.lock()
         defer { Self.interactionLock.unlock() }
+        let fields: [CFString: Any]
         var allowed: DarwinBoolean = false
-        guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess,
-              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { return nil }
-        defer { SecKeychainSetUserInteractionAllowed(allowed.boolValue) }
+        guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess else {
+            throw Failure.unavailable(errSecNotAvailable)
+        }
+        switch access {
+        case .silent:
+            guard let query, SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+                throw Failure.unavailable(errSecNotAvailable)
+            }
+            fields = query
+        case .requestExisting:
+            guard allowed.boolValue else { throw Failure.permission }
+            fields = attributes
+        }
+        defer { if access == .silent { SecKeychainSetUserInteractionAllowed(allowed.boolValue) } }
 
-        var lookup = attributes
+        var lookup = fields
         lookup[kSecReturnData] = true
         var value: CFTypeRef?
-        var status = copy(lookup, &value)
-        if status == errSecItemNotFound {
+        var status = try copy(lookup, &value)
+        // The confirmed access request is exactly one read. It cannot add a key.
+        if access == .silent && status == errSecItemNotFound {
             let key = SymmetricKey(size: .bits256)
-            var item = attributes
+            var item = fields
             item[kSecValueData] = key.withUnsafeBytes { Data($0) }
-            status = add(item)
+            status = try add(item)
             if status == errSecSuccess { return key }
-            guard status == errSecDuplicateItem else { return nil }
-            status = copy(lookup, &value)
+            guard status == errSecDuplicateItem else { throw Failure.unavailable(status) }
+            status = try copy(lookup, &value)
         }
-        guard status == errSecSuccess, let bytes = value as? Data, bytes.count == 32 else { return nil }
-        return SymmetricKey(data: bytes)
+        switch status {
+        case errSecAuthFailed, errSecInteractionNotAllowed, errSecInteractionRequired, errSecUserCanceled:
+            throw Failure.permission
+        case errSecSuccess:
+            guard let bytes = value as? Data, bytes.count == 32 else { throw Failure.unavailable(errSecDecode) }
+            return SymmetricKey(data: bytes)
+        default:
+            throw Failure.unavailable(status)
+        }
     }
 }

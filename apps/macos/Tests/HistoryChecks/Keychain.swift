@@ -17,10 +17,28 @@ func checkSilentAccess() throws {
     for allowed in [true, false] {
         try check(SecKeychainSetUserInteractionAllowed(allowed) == errSecSuccess, "set initial process UI flag")
         var calls: [String] = []
+        // Simulate the system response. No interactive call ever reaches a real Keychain.
+        for response in [errSecSuccess, errSecUserCanceled, errSecAuthFailed, errSecItemNotFound] {
+            var reads = 0
+            var adds = 0
+            var scoped = false
+            let result = try? key.load(.requestExisting, copy: { query, value in
+                reads += 1
+                scoped = interactionAllowed() == true && query[kSecUseAuthenticationContext] == nil
+                          && query[kSecAttrService] as? String == key.service
+                          && query[kSecAttrAccount] as? String == "reading-positions"
+                          && query[kSecReturnData] as? Bool == true
+                if response == errSecSuccess { value = Data(repeating: 7, count: 32) as CFData }
+                return response
+            }, add: { _ in adds += 1; return errSecParam })
+            try check(scoped == allowed && reads == (allowed ? 1 : 0) && adds == 0 && interactionAllowed() == allowed
+                      && (result != nil) == (allowed && response == errSecSuccess),
+                      "user request never forces interaction, retries or replaces an item (\(response))")
+        }
         let context = LAContext()
         context.interactionNotAllowed = true
         if !context.interactionNotAllowed {
-            let result = key.load(from: {
+            let result = try? key.load(from: {
                 calls.append("unexpected keychain access")
                 return nil
             })
@@ -33,7 +51,7 @@ func checkSilentAccess() throws {
             let silent = interactionAllowed() == false && context?.interactionNotAllowed == true
             calls.append(silent ? operation : "interactive")
         }
-        let value = key.load(copy: { query, _ in
+        let value = try? key.load(copy: { query, _ in
             observe("read", query)
             return calls.count == 1 ? errSecItemNotFound : errSecAuthFailed
         }, add: { query in
@@ -43,7 +61,7 @@ func checkSilentAccess() throws {
         try check(value == nil && calls == ["read", "add", "read"] && interactionAllowed() == allowed,
                   "silent lookup, add and duplicate retry restore the process UI flag")
         calls.removeAll()
-        let denied = key.load(copy: { query, _ in
+        let denied = try? key.load(copy: { query, _ in
             observe("read", query)
             return errSecInteractionNotAllowed
         }, add: { _ in
@@ -77,8 +95,9 @@ func checkKeychain(_ action: String, id: UUID, directory: URL) async throws {
     let keychain = ReadingHistoryKey(service: "org.glancy.history-check.\(id.uuidString)")
     let original = try require(interactionAllowed())
     var requests = 0
-    let history = ReadingHistory(directory: directory.appendingPathComponent("relaunch")) {
-        keychain.load(from: {
+    let history = ReadingHistory(directory: directory.appendingPathComponent("relaunch")) { access in
+        guard access == .silent else { throw CheckFailure("unexpected interactive access") }
+        return try keychain.load(from: {
             guard interactionAllowed() == false else { return nil }
             requests += 1
             return chain
@@ -116,6 +135,9 @@ func checkKeychain(_ action: String, id: UUID, directory: URL) async throws {
         try check(await history.ticket(for: plan) == nil, "no second ticket")
         try check(requests == 1, "one silent request across formats")
         try check(await history.status.unavailable, "denial is visible")
+        let failure = await history.status.failure
+        try check(failure == .key(action == "locked" ? .locked : .permission),
+                  "status distinguishes lock from signature denial (\(String(describing: failure)))")
         if action == "locked" {
             let result = password.withCString { SecKeychainUnlock(chain, UInt32(password.utf8.count), $0, true) }
             try check(result == errSecSuccess, "unlock without restarting")

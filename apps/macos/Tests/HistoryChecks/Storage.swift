@@ -61,9 +61,10 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     try check(await history.save(saved, immediately: true), "replace damaged row on a new save")
     var attempts = 0
     var available = false
-    let locked = ReadingHistory(directory: dir) {
+    let locked = ReadingHistory(directory: dir) { _ in
         attempts += 1
-        return available ? key : nil
+        guard available else { throw ReadingHistoryKey.Failure.locked }
+        return key
     }
     try check(await locked.ticket(for: url) == nil, "unavailable Keychain never falls back")
     try check(await locked.ticket(for: url.appendingPathExtension("pdf")) == nil, "another window gets no ticket")
@@ -71,6 +72,8 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     try check(attempts == 1, "only one failed key request across windows and reopens (got \(attempts))")
     try check(await locked.isEnabled, "unavailable key preserves the preference")
     try check(await locked.status.unavailable, "failure distinct from disabled")
+    await locked.retry(.requestExisting)
+    try check(await locked.status.failure == .key(.locked) && attempts == 1, "locked chain never prompts")
     await locked.checkAccess()
     try check(attempts == 1, "opening privacy does not repeat a failed request")
     await locked.retry()
@@ -80,10 +83,10 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     let retried = try require(await locked.ticket(for: url))
     try check(await !locked.status.unavailable && attempts == 3, "same-process recovery")
     try check(await locked.load(retried) != nil, "retry reads original record")
-    let retry = ReadingHistory(directory: dir) { key }
+    let retry = ReadingHistory(directory: dir) { _ in key }
     let recovered = try require(await retry.ticket(for: url))
     try check(await retry.load(recovered) != nil, "next launch can restore the original record")
-    let wrong = ReadingHistory(directory: dir) { SymmetricKey(size: .bits256) }
+    let wrong = ReadingHistory(directory: dir) { _ in SymmetricKey(size: .bits256) }
     let unknown = try require(await wrong.ticket(for: url))
     try check(await wrong.load(unknown) == nil, "replacement key cannot restore old record")
 
@@ -94,6 +97,8 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     try check(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "hold independent write lock")
     try check(await !history.save(book.capture(pdf(7)), immediately: true), "write failure reported")
     try check(await history.status.unavailable, "failed write reports unavailable")
+    await history.retry(.requestExisting)
+    try check(await history.status.failure == .storage, "write failures cannot request Keychain access")
     await history.retry()
     try check(await history.status.unavailable, "retry during lock cannot report success")
     try check(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK, "release write lock for retry")
@@ -148,10 +153,10 @@ func clearing(_ directory: URL, _ history: ReadingHistory, _ second: ReadingHist
     try check(await history.flush(active), "new sample still pending")
     try check(page(await history.load(active))?.page == 4, "new sample retained")
     try check(await history.save(active.capture(pdf(5))), "pending before disable")
-    let noKey = ReadingHistory(directory: directory) { nil }
+    let noKey = ReadingHistory(directory: directory) { _ in throw ReadingHistoryKey.Failure.locked }
     try check(await noKey.setEnabled(false), "disable and purge without Keychain")
     try check(try Data(contentsOf: database).range(of: active.id) == nil, "disable removed saved ID")
-    let next = ReadingHistory(directory: directory) { key }
+    let next = ReadingHistory(directory: directory) { _ in key }
     try check(await !next.isEnabled, "disabled across restart")
     try check(await next.ticket(for: url) == nil, "disabled does not issue tickets")
     try check(await !history.save(active.capture(pdf(6)), immediately: true), "disabled rejects writes")
@@ -169,9 +174,10 @@ func clearing(_ directory: URL, _ history: ReadingHistory, _ second: ReadingHist
 func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) async throws {
     let files = FileManager.default
     var count = 0
-    let transient = ReadingHistory(directory: root.appendingPathComponent("reenable")) {
+    let transient = ReadingHistory(directory: root.appendingPathComponent("reenable")) { _ in
         count += 1
-        return count == 1 ? nil : key
+        if count == 1 { throw ReadingHistoryKey.Failure.permission }
+        return key
     }
     try check(await transient.setEnabled(true), "store preference while key is unavailable")
     try check(await transient.status.unavailable && count == 1, "cannot silently save after denied enable")
@@ -181,14 +187,14 @@ func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) asy
 
     let link = root.appendingPathComponent("linked-directory")
     try files.createSymbolicLink(at: link, withDestinationURL: docs)
-    let redirected = ReadingHistory(directory: link) { key }
+    let redirected = ReadingHistory(directory: link) { _ in key }
     try check(await redirected.ticket(for: url) == nil, "refuse redirected storage directory")
     let bad = root.appendingPathComponent("broken-database")
     try files.createDirectory(at: bad, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     let file = bad.appendingPathComponent("positions.sqlite")
     let bytes = Data(repeating: 0xFA, count: 512)
     try bytes.write(to: file)
-    let unavailable = ReadingHistory(directory: bad) { key }
+    let unavailable = ReadingHistory(directory: bad) { _ in key }
     try check(await unavailable.ticket(for: url) == nil, "corrupt database disables persistence")
     try check(await unavailable.status.enabled == nil, "unknown preference on unreadable database")
     await unavailable.retry()
@@ -208,7 +214,7 @@ func legacySettings(_ root: URL, _ url: URL, _ key: SymmetricKey) async throws {
             try check(try original.write(record, id: ticket.id, generation: 0), "legacy generation zero record")
         }
         var requests = 0
-        let upgraded = ReadingHistory(directory: directory) {
+        let upgraded = ReadingHistory(directory: directory) { _ in
             requests += 1
             return key
         }

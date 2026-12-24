@@ -27,6 +27,8 @@ def exercise(d):
     original = fingerprint(d.data)
     requests = d.tmp / "key-requests"
     requests.write_text("0")
+    prompts = d.tmp / "access-requests"
+    prompts.write_text("0")
 
     def key(name, *keys):
         for value in keys:
@@ -105,7 +107,8 @@ def exercise(d):
     d.launch(PDF, foreground=True)
     page(42)
     d.stop()
-    d.check("No key access or position before opt-in", requests.read_text() == "0" and not rows(d))
+    d.check("No key access or position before opt-in", requests.read_text() == prompts.read_text() == "0"
+            and not initial["access"] and not rows(d))
     d.launch(PDF, True, foreground=True)
     d.launch(MD, foreground=True)
     d.check("Off opens at beginning", d.state(PDF)["page"] == 1 and d.state()["topBlock"] == 0)
@@ -211,6 +214,7 @@ def exercise(d):
         d.check("Denied key, readable windows and one attempt " + str(trial),
                 status["memory"] and status["retry"] and status["canToggle"] and status["recent"]
                 and status["remote"] and not status["sheet"] and "暂时无法保存或恢复阅读位置" in status["failure"]
+                and status["access"] and "未获准读取" in status["failure"] and prompts.read_text() == "0"
                 and d.state()["topBlock"] == 0 and d.state(PDF)["page"] == 1 and rows(d) == saved
                 and int(requests.read_text()) == attempts + 1)
         if trial == 0:
@@ -238,6 +242,66 @@ def exercise(d):
     verify_md("Retry replaces cached nil Markdown access", after_retry)
     verify_pdf("Retry replaces cached nil PDF access", after_page)
 
+    d.stop()
+    saved = rows(d)
+    denied.touch()
+    d.launch(PDF, True, foreground=True)
+    d.launch(MD, foreground=True)
+    panel = privacy()
+    d.check("Silent retry never requests system consent", panel["access"] and prompts.read_text() == "0")
+    attempts = requests.read_text()
+
+    def request(action):
+        ui("请求访问…")
+        sheet = wait(sheet=True)
+        assert "请求读取阅读位置密钥？" in sheet["labels"] and "请求访问" in sheet["labels"]
+        ui(action)
+        return wait(sheet=False, ready=True)
+
+    cancelled = request("dismiss")
+    d.check("Cancel before system access leaves the key alone", cancelled["access"] and prompts.read_text() == "0"
+            and requests.read_text() == attempts and rows(d) == saved)
+    refused = request("confirm")
+    d.check("System denial stops without another request", refused["access"] and refused["error"]
+            and prompts.read_text() == "1" and requests.read_text() == attempts and rows(d) == saved)
+    (d.tmp / "allow-existing").touch()
+    granted = request("confirm")
+    d.check("Confirmed access reads the existing key once without moving either window",
+            granted["memory"] and not granted["access"] and not granted["error"] and not granted["retry"]
+            and prompts.read_text() == "2" and requests.read_text() == attempts and rows(d) == saved
+            and d.state()["topBlock"] == 0 and d.state(PDF)["page"] == 1)
+    key(MD, "esc")
+    fast_reopen(PDF)
+    fast_reopen(MD)
+    verify_md("Granted access recovers old paragraph", after_retry)
+    verify_pdf("Granted access recovers old page and zoom", after_page)
+    key(MD, "pgdn")
+    authorized = paragraph()
+    d.send("activate", PDF)
+    scroll(PDF, "wheel")
+    authorized_pdf = report()
+    d.stop(shortcut=PDF)
+    assert requests.read_text() == attempts and prompts.read_text() == "2"
+    assert authorized != after_retry and authorized_pdf != after_page
+    denied.unlink()
+    (d.tmp / "allow-existing").unlink()
+    blocked = d.tmp / "key-locked"
+    blocked.touch()
+    d.launch(MD, True, foreground=True)
+    locked_key = privacy()
+    d.check("Keychain lock only allows silent retry", locked_key["error"] and "钥匙串已锁定" in locked_key["failure"]
+            and locked_key["retry"] and not locked_key["access"])
+    snapshot("locked")
+    blocked.unlink()
+    ui("重试")
+    wait(ready=True, error=False, memory=True)
+    key(MD, "esc")
+    d.stop()
+    d.launch(PDF, True, foreground=True)
+    d.launch(MD, foreground=True)
+    verify_md("Post-grant paragraph persists across restart", authorized)
+    verify_pdf("Post-grant page persists across restart", authorized_pdf)
+
     before = rows(d)
     with sqlite3.connect(d.tmp / "history/positions.sqlite") as lock:
         lock.execute("BEGIN IMMEDIATE")
@@ -248,7 +312,9 @@ def exercise(d):
         ui("重试")
         waiting = wait(ready=True, error=True)
         d.check("Write lock visible, retry still denied", waiting["memory"] and status["retry"]
+                and "无法读写本机记录" in waiting["failure"] and not waiting["access"]
                 and rows(d) == before and not waiting["sheet"])
+        snapshot("storage")
     ui("重试")
     wait(ready=True, error=False)
     key(MD, "esc")
@@ -305,4 +371,5 @@ def exercise(d):
     time.sleep(.65)
     d.stop()
     d.check("Late image fill, reflow and quit cannot resurrect cleared positions", not rows(d))
+    d.check("No implicit request after consent, clearing or restart", prompts.read_text() == "2")
     d.check("File names, bytes, timestamps and hashes preserved", original == fingerprint(d.data))

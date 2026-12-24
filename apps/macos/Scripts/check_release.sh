@@ -35,6 +35,7 @@ for symbol in BenchImageProtocol Glancy5Probe CGWindowListCreateImage CGEventCre
     [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
 done
 [[ $symbols != *SecKeychainCopyDefault* ]] || fail "default Keychain access in Bench"
+[[ $symbols != *SecItemCopyMatching* && $symbols != *SecItemAdd* ]] || fail "Keychain item access in Bench"
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
 [[ $markers != *noteNewRecentDocumentURL:* && $markers != *clearRecentDocuments:* ]] || fail "system recents in Bench"
 symbols=$(nm "$release")
@@ -42,6 +43,8 @@ markers=$(strings "$release")
 [[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
 [[ $symbols != *CGEventCreateScrollWheelEvent2* ]] || fail "synthetic scroll input in Release"
 [[ $symbols == *SecKeychainCopyDefault* ]] || fail "missing reading position Keychain access"
+[[ $symbols == *SecItemCopyMatching* && $symbols == *SecItemAdd* ]] || fail "missing reading position Keychain operations"
+[[ $symbols != *SecItemUpdate* && $symbols != *SecItemDelete* ]] || fail "unexpected Keychain item change"
 [[ $symbols != *diagramInspection* ]] || fail "diagram test probe"
 [[ $symbols != *htmlInspection* ]] || fail "HTML test probe"
 [[ $symbols != *mathInspection* ]] || fail "math test probe"

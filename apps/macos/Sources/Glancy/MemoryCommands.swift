@@ -17,16 +17,22 @@ extension AppDelegate {
         }
     }
 
-    func retryMemory() {
+    func retryMemory(_ access: ReadingHistoryKey.Access = .silent) {
         guard !memoryBusy else { return }
+        if access == .requestExisting {
+            guard failedMemoryAction == nil, HistoryWrites.status?.canRequestAccess == true else { return }
+        }
         if let failedMemoryAction { changeMemory(failedMemoryAction); return }
         guard HistoryWrites.status?.unavailable == true else { return }
         setMemoryBusy(true)
         // Discard completed nil ticket tasks in every window. No late restore
         // or save until the next open or deliberate movement.
         invalidateHistory()
-        HistoryWrites.submit { store in
-            await store.retry()
+        // Wait for earlier writes, but never make quitting wait for a user
+        // responding to the system Keychain dialog. Saves are already paused.
+        Task.detached { [last = HistoryWrites.last] in
+            await last?.value
+            await HistoryWrites.store.retry(access)
             DispatchQueue.main.async { self.setMemoryBusy(false) }
         }
     }

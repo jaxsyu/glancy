@@ -72,14 +72,18 @@ final class Probe {
     // Scope automated relaunches to one test run without creating extra plist files.
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
-    lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
-        let requests = dir.appendingPathComponent("key-requests")
+    lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] access in
+        let requests = dir.appendingPathComponent(access == .silent ? "key-requests" : "access-requests")
         if let count = (try? String(contentsOf: requests)).flatMap(Int.init) {
             try? String(count + 1).write(to: requests, atomically: true, encoding: .utf8)
         }
-        guard !FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path),
-              let data = try? Data(contentsOf: dir.appendingPathComponent("memory-key")),
-              data.count == 32 else { return nil }
+        func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) }
+        if exists("key-locked") { throw ReadingHistoryKey.Failure.locked }
+        if access == .requestExisting ? !exists("allow-existing") : exists("no-key") {
+            throw ReadingHistoryKey.Failure.permission
+        }
+        let data = try Data(contentsOf: dir.appendingPathComponent("memory-key"))
+        guard data.count == 32 else { throw ReadingHistoryKey.Failure.unavailable(errSecDecode) }
         return SymmetricKey(data: data)
     }
     private let trace: Bool

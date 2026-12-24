@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 
 /// One writer per application. No reader, document URL or anchor is kept in the queue.
 actor ReadingHistory {
@@ -9,25 +10,32 @@ actor ReadingHistory {
     static let identifier = "org.glancy.reader"
     #endif
     static let namespace = identifier + ".positions"
-    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace)) {
+    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace)) { access in
         #if GLANCY_BENCH
-        return nil // Even without a driver, Bench never selects the default Keychain.
+        throw ReadingHistoryKey.Failure.unavailable(errSecNotAvailable) // No default Keychain in Bench.
         #else
-        return ReadingHistoryKey(service: namespace).load()
+        return try ReadingHistoryKey(service: namespace).load(access)
         #endif
     }
 
     private let identity = UUID()
     private let directory: URL
-    private let loadKey: () -> SymmetricKey?
+    private let loadKey: (ReadingHistoryKey.Access) throws -> SymmetricKey
     private var key: SymmetricKey?
-    private var keyUnavailable = false
+    private var keyFailure: Failure?
+
+    enum Failure: Equatable {
+        case storage
+        case key(ReadingHistoryKey.Failure)
+    }
 
     // The stored choice and the ability to honour it are independent.
     // A failed initial read must not be presented as an explicit opt-out.
     struct Status: Equatable {
         var enabled: Bool?
-        var unavailable = false
+        var failure: Failure?
+        var unavailable: Bool { failure != nil }
+        var canRequestAccess: Bool { enabled == true && failure == .key(.permission) }
     }
     private var changed: ((Status) -> Void)?
     private(set) var status = Status() {
@@ -37,7 +45,7 @@ actor ReadingHistory {
     private var failedClear = false
     private var pending: [Data: (update: ReadingTicket.Update, timer: Task<Void, Never>)] = [:]
 
-    init(directory: URL, loadKey: @escaping () -> SymmetricKey?) {
+    init(directory: URL, loadKey: @escaping (ReadingHistoryKey.Access) throws -> SymmetricKey) {
         self.directory = directory
         self.loadKey = loadKey
     }
@@ -55,7 +63,7 @@ actor ReadingHistory {
 
     private func settings() -> (enabled: Bool, generation: Int64)? {
         guard let state = try? connection()?.settings() else {
-            status.unavailable = true
+            status.failure = .storage
             return nil
         }
         if status.enabled != state.enabled { status.enabled = state.enabled }
@@ -69,9 +77,14 @@ actor ReadingHistory {
 
     var isEnabled: Bool { settings()?.enabled == true }
 
-    private func requestKey() {
-        key = loadKey()
-        keyUnavailable = key == nil
+    private func requestKey(_ access: ReadingHistoryKey.Access = .silent) {
+        do {
+            key = try loadKey(access)
+            keyFailure = nil
+        } catch {
+            key = nil
+            keyFailure = .key(error as? ReadingHistoryKey.Failure ?? .unavailable(errSecNotAvailable))
+        }
     }
 
     // Visiting privacy can check an enabled service before the first open.
@@ -79,21 +92,21 @@ actor ReadingHistory {
     func checkAccess() {
         if generation != nil, key == nil {
             requestKey()
-            status.unavailable = keyUnavailable
+            status.failure = keyFailure
         }
     }
 
-    func retry() {
-        guard !failedClear else { return }
+    func retry(_ access: ReadingHistoryKey.Access = .silent) {
+        guard !failedClear, access == .silent || status.canRequestAccess else { return }
         database = nil
         key = nil
         guard let db = connection(), let state = try? db.settings(),
               (try? db.checkWritable()) != nil else {
-            status.unavailable = true
+            status.failure = .storage
             return
         }
-        if state.enabled { requestKey() }
-        status = Status(enabled: state.enabled, unavailable: state.enabled && keyUnavailable)
+        if state.enabled { requestKey(access) }
+        status = Status(enabled: state.enabled, failure: state.enabled ? keyFailure : nil)
     }
 
     func isCurrent(_ ticket: ReadingTicket) -> Bool {
@@ -104,11 +117,11 @@ actor ReadingHistory {
     /// passive layout, delayed save, refresh or window close.
     func ticket(for url: URL) -> ReadingTicket? {
         guard url.isFileURL, let generation else { return nil }
-        if key == nil { requestKey() }
-        guard let key else {
-            status.unavailable = true
-            return nil
+        if key == nil {
+            requestKey()
+            status.failure = keyFailure
         }
+        guard let key else { return nil }
         return ReadingTicket(path: url.standardizedFileURL.path, owner: identity, generation: generation, master: key)
     }
 
@@ -120,7 +133,7 @@ actor ReadingHistory {
         do {
             return try connection()?.read(id: ticket.id, generation: ticket.generation).flatMap(ticket.decode)
         } catch {
-            status.unavailable = true
+            status.failure = .storage
             return nil
         }
     }
@@ -161,7 +174,7 @@ actor ReadingHistory {
         do {
             return try connection()?.write(update.encoded(), id: ticket.id, generation: ticket.generation) == true
         } catch {
-            status.unavailable = true
+            status.failure = .storage
             return false
         }
     }
@@ -169,7 +182,7 @@ actor ReadingHistory {
     var hasRecords: Bool? {
         if !pending.isEmpty { return true }
         let saved = try? connection()?.hasRecords()
-        if saved == nil { status.unavailable = true }
+        if saved == nil { status.failure = .storage }
         return saved
     }
 
@@ -185,11 +198,11 @@ actor ReadingHistory {
         if !enabled { return clear(disable: true) }
         guard !failedClear else { return false }
         guard let db = connection(), (try? db.enable()) != nil else {
-            status.unavailable = true
+            status.failure = .storage
             return false
         }
         requestKey()
-        status = Status(enabled: true, unavailable: keyUnavailable)
+        status = Status(enabled: true, failure: keyFailure)
         return true
     }
 
@@ -199,16 +212,16 @@ actor ReadingHistory {
         key = nil
         failedClear = true
         guard let db = connection(), (try? db.clear(disable: disable)) != nil else {
-            status.unavailable = true
+            status.failure = .storage
             return false
         }
         failedClear = false
         if disable {
-            keyUnavailable = false
+            keyFailure = nil
             status = Status(enabled: false)
         } else {
             // Clearing is independent of key access and never initiates a retry.
-            status.unavailable = keyUnavailable
+            status.failure = keyFailure
         }
         return true
     }

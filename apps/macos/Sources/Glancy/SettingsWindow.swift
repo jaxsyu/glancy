@@ -58,6 +58,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private weak var memoryStatus: NSTextField?
     private weak var clearButton: NSButton?
     private weak var retryButton: NSButton?
+    private weak var accessButton: NSButton?
     private weak var memoryError: NSTextField?
     private var footnotes: [(NSView, CGFloat)] = []
     private weak var updateStatus: NSTextField?
@@ -387,6 +388,7 @@ extension SettingsController {
         memoryError?.cell?.wraps = true
         memoryError?.frame.size.height = 40
         retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 358, width: 68, height: 29), link: true)
+        accessButton = button("请求访问…", #selector(requestAccess), NSRect(x: 429, y: 358, width: 93, height: 29), link: true)
         let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 343,
                          x: 27, width: 506, size: 12, note: true)
         let start = form.subviews.count
@@ -429,12 +431,29 @@ extension SettingsController {
 
     @objc private func retry() { app.retryMemory() }
 
+    @objc private func requestAccess() {
+        guard showingPrivacy, let window, window.attachedSheet == nil,
+              accessButton?.isEnabled == true, HistoryWrites.status?.canRequestAccess == true else { return }
+        let alert = NSAlert()
+        alert.icon = GlancyMark.image()
+        alert.messageText = "请求读取阅读位置密钥？"
+        alert.informativeText = "macOS 可能提示你授权 Glancy 访问钥匙串。只会请求读取已有密钥。取消会保留原有记录，不影响阅读。"
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "请求访问")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertSecondButtonReturn, let self, self.page == .privacy,
+                  self.window?.isVisible == true else { return }
+            self.app.retryMemory(.requestExisting)
+        }
+    }
+
     func refreshPrivacy() {
         guard page == .privacy else { return }
         let failure = app.failedMemoryAction
         let ready = !app.memoryBusy
         let unavailable = HistoryWrites.status?.unavailable == true
         let failed = failure != nil || unavailable
+        let canRequest = failure == nil && HistoryWrites.status?.canRequestAccess == true
         remoteSwitch?.state = ReadingPreferences.loadsRemoteImages ? .on : .off
         recentSwitch?.state = app.recent.enabled ? .on : .off
         memorySwitch?.state = app.remember.state
@@ -442,6 +461,10 @@ extension SettingsController {
         clearButton?.isEnabled = app.clearMemory.isEnabled && failure == nil
         retryButton?.isHidden = !failed
         retryButton?.isEnabled = ready && failed
+        retryButton?.frame.origin.x = canRequest ? 359 : 454
+        accessButton?.isHidden = !canRequest
+        accessButton?.isEnabled = ready && canRequest
+        memoryError?.frame.size.width = canRequest ? 315 : 400
         memoryError?.isHidden = !failed
         let offset: CGFloat = failed ? 68 : 0
         form.frame.size.height = 550 + offset
@@ -462,8 +485,15 @@ extension SettingsController {
             memoryStatus?.stringValue = ready ? "暂时无法读取阅读位置设置" : "正在检查…"
             memoryError?.stringValue = "请检查本机存储空间和访问权限后重试。"
         } else if ready {
-            if unavailable {
-                memoryError?.stringValue = "暂时无法保存或恢复阅读位置。\n确认钥匙串和本机存储可用后，请重试。"
+            if let reason = HistoryWrites.status?.failure {
+                let detail: String
+                switch reason {
+                case .storage: detail = "无法读写本机记录，请检查存储空间和权限。"
+                case .key(.locked): detail = "钥匙串已锁定，请解锁后重试。"
+                case .key(.permission): detail = "未获准读取钥匙串中的阅读位置密钥。"
+                case .key(.unavailable(let code)): detail = "无法使用钥匙串中的密钥（\(code)）。"
+                }
+                memoryError?.stringValue = "暂时无法保存或恢复阅读位置。\n" + detail
             }
             Task { @MainActor [weak self] in
                 await HistoryWrites.store.checkAccess()
@@ -630,6 +660,7 @@ extension SettingsController {
             "ready": !app.memoryBusy, "sheet": window.attachedSheet != nil,
             "failure": memoryError?.isHidden == false ? memoryError?.stringValue ?? "" : "",
             "retry": retryButton?.isEnabled == true, "canToggle": memorySwitch?.isEnabled == true,
+            "access": accessButton?.isEnabled == true && accessButton?.isHidden == false,
             "update": updateStatus?.stringValue ?? "", "apps": pickers.map { $0.titleOfSelectedItem ?? "" },
             "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy { ExternalApplication($0) != nil }]
         if let reading { result["controls"] = reading.inspect(action) }

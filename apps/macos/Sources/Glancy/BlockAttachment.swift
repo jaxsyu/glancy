@@ -424,6 +424,7 @@ private final class HorizontalScroll: NSScrollView {
     override func layout() {
         super.layout()
         placeEdges()
+        (superview as? ReadingText)?.schedulePointerUpdate()
         if let mathControls {
             let h = MathBlock.bar
             mathControls.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
@@ -444,6 +445,7 @@ private final class HorizontalScroll: NSScrollView {
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
         edges.needsDisplay = true
+        (superview as? ReadingText)?.schedulePointerUpdate()
     }
 
     // AppKit may shift an unselected text view during a live window drag.

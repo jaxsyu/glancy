@@ -301,6 +301,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func windowDidBecomeKey(_ notification: Notification) {
         surface?.alignWindowButtons()
         surface?.visibleSidebar?.scheduleHover()
+        markdown?.text.schedulePointerUpdate()
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()
         session.monitor?.recheck()

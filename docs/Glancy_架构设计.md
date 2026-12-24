@@ -199,6 +199,8 @@ ReaderSidebar 使用 NSOutlineView。NavigationTree 按需为当前会话版本�
 
 Markdown 捏合以本次手势开始时的字号换算增量，未满 1 pt 的部分在手势内累积。跨过整点时复用临时字号和原有重排路径。PDF 的捏合只交给 PDFKit，由现有比例通知更新模式。按钮与键盘缩放时，按页内锚点保持当前位置。
 
+**macOS 指针与焦点（D11.14）。** ReaderSidebar 按可见目录的实际命中维护一行悬停状态，与章节跟随分开。DocumentWindow 仅在派发当前输入时区分鼠标和键盘。ReaderWindow 统一归还文件名与阅读偏好浮层的焦点，优先恢复查找编辑状态。ReadingText 用可见区跟踪和窗口命中测试区分正文、子控件和画布，复用选字、固定列与图片点击的几何。滚动和附件变更合并到下一次主队列更新，无全局鼠标监听。
+
 ### 4.2 Markdown 的一份内容，多种用途
 
 ```mermaid

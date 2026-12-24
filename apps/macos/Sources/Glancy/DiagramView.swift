@@ -81,12 +81,17 @@ final class DiagramCanvas: NSView {
     override func layout() {
         super.layout()
         move(dx: 0, dy: 0)
+        window?.invalidateCursorRects(for: self)
         changed?()
     }
 
-    override func resetCursorRects() {
-        if overflow != .zero { addCursorRect(bounds, cursor: .openHand) }
+    var canvasCursor: NSCursor {
+        if drag != nil { return .closedHand }
+        return overflow == .zero ? .arrow : .openHand
     }
+
+    override func resetCursorRects() { addCursorRect(visibleRect, cursor: canvasCursor) }
+    override func cursorUpdate(with event: NSEvent) { canvasCursor.set() }
 
     override func mouseDown(with event: NSEvent) {
         guard overflow != .zero else { return }
@@ -100,7 +105,10 @@ final class DiagramCanvas: NSView {
         drag = point
     }
     override func mouseUp(with event: NSEvent) {
-        if drag != nil { drag = nil; window?.invalidateCursorRects(for: self) }
+        guard drag != nil else { return }
+        drag = nil
+        window?.invalidateCursorRects(for: self)
+        if visibleRect.contains(convert(event.locationInWindow, from: nil)) { canvasCursor.set() }
     }
     override func magnify(with event: NSEvent) {
         guard event.magnification.isFinite else { return }

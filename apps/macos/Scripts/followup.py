@@ -16,6 +16,7 @@ from workflow import workflow
 from recent import recent
 from settings import settings
 from keyboard import keyboard
+from pointer import pointer
 from find import find
 from feedback import feedback
 from sidebar import sidebar
@@ -2114,6 +2115,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
+              "pointer": lambda d: typography(d, scenario=pointer),
               "attachments": lambda d: typography(d, scenario=attachments),
               "tables": lambda d: typography(d, scenario=tables),
               "decorations": lambda d: typography(d, scenario=decorations),

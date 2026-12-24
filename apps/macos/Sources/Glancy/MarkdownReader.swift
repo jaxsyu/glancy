@@ -65,7 +65,59 @@ class LinkedText: NSTextView {
             name: NSTextView.didChangeSelectionNotification, object: self)
         configureSelection()
         // Keep the stored link colour, which may be adjusted for an HTML fill.
-        linkTextAttributes = [.underlineStyle: 0, .cursor: NSCursor.pointingHand]
+        linkTextAttributes = [.underlineStyle: 0]
+        if self is ReadingText {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+                .cursorUpdate, .mouseMoved, .mouseEnteredAndExited], owner: self, userInfo: nil))
+        }
+    }
+
+    // NSTextView normally installs an I-beam for the entire view, including
+    // its margins and descendants. Use the visible reader's single hit test.
+    override func resetCursorRects() {}
+    override func cursorUpdate(with event: NSEvent) { updatePointer(event) }
+    override func mouseMoved(with event: NSEvent) { updatePointer(event) }
+    override func mouseEntered(with event: NSEvent) { updatePointer(event) }
+
+    private func updatePointer(_ event: NSEvent) {
+        let reader = window?.windowController as? ReaderWindow
+        reader?.markdown?.text.updatePointer(at: event.locationInWindow)
+    }
+
+    fileprivate func cursorForText(at point: NSPoint) -> NSCursor {
+        guard let storage = textStorage, let window else { return .arrow }
+        var local = convert(point, from: nil)
+        if let (overlay, width) = linkLines.pinnedColumn?(), width > 0 {
+            let pinned = overlay.convert(point, from: nil)
+            if pinned.x < width { local = pinned }
+        }
+        if let text = self as? ReadingText,
+           text.reader?.disclosures?.buttons.values.contains(where: { $0.summaryFrame.contains(local) }) == true {
+            return .arrow
+        }
+        let index = characterIndexForInsertion(at: local)
+        if let action = imageAction(at: local, caret: index) {
+            if case .link = action { return .pointingHand }
+            return .arrow
+        }
+        // The insertion point alone also snaps to nearby blank space. Check
+        // both sides against their actual grapheme rects (including pinned cells).
+        let source = storage.string as NSString
+        for i in [index, index - 1] where i >= 0 && i < source.length {
+            guard storage.attribute(.attachment, at: i, effectiveRange: nil) == nil,
+                  source.character(at: i) != 10 else { continue }
+            let range = source.rangeOfComposedCharacterSequence(at: i)
+            if let table {
+                guard let line = table.line(at: local), line.frame.contains(local),
+                      NSIntersectionRange(line.range, range).length > 0,
+                      line.rect(for: range, glyphs: line.shape(in: table.text)).contains(local) else { continue }
+            } else {
+                let rect = firstRect(forCharacterRange: range, actualRange: nil)
+                guard window.convertFromScreen(rect).contains(point) else { continue }
+            }
+            return storage.attribute(.link, at: i, effectiveRange: nil) == nil ? .iBeam : .pointingHand
+        }
+        return .arrow
     }
 
     func invalidateVisibleInk() {
@@ -278,7 +330,30 @@ final class ReadingText: LinkedText {
 
     // Cached scrolling can move the clip without drawing any text. Coalesce
     // bounds changes and use the fragments after TextKit lays out the viewport.
+    private var pointerUpdatePending = false
+
+    func schedulePointerUpdate() {
+        guard !pointerUpdatePending, window?.isKeyWindow == true else { return }
+        pointerUpdatePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pointerUpdatePending = false
+            guard let window = self.window, NSEvent.pressedMouseButtons == 0 else { return }
+            self.updatePointer(at: window.mouseLocationOutsideOfEventStream)
+        }
+    }
+
+    func updatePointer(at point: NSPoint) {
+        guard let window, window.isKeyWindow, window.attachedSheet == nil,
+              visibleRect.contains(convert(point, from: nil)), let hit = window.contentView?.hitTest(point),
+              hit === self || hit.isDescendant(of: self) else { return }
+        if let canvas = hit as? DiagramCanvas { canvas.canvasCursor.set() }
+        else if let text = hit as? LinkedText { text.cursorForText(at: point).set() }
+        else { NSCursor.arrow.set() }
+    }
+
     @objc fileprivate func viewportChanged() {
+        schedulePointerUpdate()
         if let target = reader?.diagramHeading, target.viewport != visibleRect { reader?.diagramHeading = nil }
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
@@ -295,6 +370,7 @@ final class ReadingText: LinkedText {
     override func layout() {
         super.layout()
         syncAttachments()
+        schedulePointerUpdate()
         if let markView, markView.frame != visibleRect { syncHighlights() }
         reader?.imageBatch?.viewportChanged()
     }
@@ -350,6 +426,7 @@ final class ReadingText: LinkedText {
                     view.frame = rect
                     addSubview(view)
                     attachment.mount(in: view)
+                    schedulePointerUpdate()
                 }
             }
             if let view = mounted[offset]?.view as? NSScrollView, view.frame != rect {
@@ -361,6 +438,7 @@ final class ReadingText: LinkedText {
             (provider.textAttachment as? BlockAttachment)?.unmount()
             provider.view?.removeFromSuperview()
             mounted[index] = nil
+            schedulePointerUpdate()
         }
     }
     #if GLANCY_BENCH

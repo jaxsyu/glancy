@@ -206,11 +206,25 @@ extension LinkedText {
         handleImageChoice(at: convert(event.locationInWindow, from: nil))
     }
 
+    enum ImageAction {
+        case button(Illustration.Access?)
+        case link(Any, Int)
+    }
+
     func handleImageChoice(at point: NSPoint) -> Bool {
         guard let reader = window?.windowController as? ReaderWindow, reader.session.state != .loading,
-              let layout = textLayoutManager, let manager = layout.textContentManager,
-              let storage = textStorage else { return false }
-        let caret = characterIndexForInsertion(at: point)
+              let action = imageAction(at: point, caret: characterIndexForInsertion(at: point)) else { return false }
+        switch action {
+        case .button(.retry(let name)): reader.session.images?.retry(name)
+        case .button: reader.chooseImage()
+        case .link(let link, let index): clicked(onLink: link, at: index)
+        }
+        return true
+    }
+
+    func imageAction(at point: NSPoint, caret: Int) -> ImageAction? {
+        guard let layout = textLayoutManager, let manager = layout.textContentManager,
+              let storage = textStorage else { return nil }
         for index in [caret, caret - 1] where index >= 0 && index < storage.length {
             guard let item = storage.attribute(.attachment, at: index, effectiveRange: nil) as? PictureAttachment,
                   item.card?.choose == true || storage.attribute(.link, at: index, effectiveRange: nil) != nil,
@@ -234,15 +248,12 @@ extension LinkedText {
                 frame = rect
             }
             if let card = item.card, card.choose, card.buttonFrame(in: frame).contains(point) {
-                if case .retry(let name) = card.access { reader.session.images?.retry(name) }
-                else { reader.chooseImage() }
-                return true
+                return .button(card.access)
             }
             if frame.contains(point), let link = storage.attribute(.link, at: index, effectiveRange: nil) {
-                clicked(onLink: link, at: index)
-                return true
+                return .link(link, index)
             }
         }
-        return false
+        return nil
     }
 }

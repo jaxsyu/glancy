@@ -497,6 +497,75 @@ final class Probe {
         return ["distance": abs(clip.bounds.minY - start)]
     }
 
+    // Local events only. Capture the actual hit view and AppKit cursor without
+    // moving the system pointer or asking for Accessibility privileges.
+    private func inspectPointer(_ arg: String, in reader: MarkdownReader) -> [String: Any] {
+        let text = reader.text
+        let items = text.mountedProviders.compactMap { $0.textAttachment as? BlockAttachment }
+        let standalone = arg.hasPrefix("window-")
+        let panel = standalone ? reader.diagramWindows.last?.panel : items.compactMap(\.diagramView).first
+        let arg = standalone ? String(arg.dropFirst(7)) : arg
+        let math = items.compactMap(\.mathControls).first
+        var point: NSPoint?
+        var view: NSView?
+        switch arg {
+        case "current": point = pointer
+        case "margin": point = text.convert(NSPoint(x: 6, y: text.visibleRect.midY), to: nil)
+        case "canvas", "drag": view = panel?.canvas
+        case "picture":
+            if let storage = text.textStorage, let window = text.window {
+                let offset = (storage.string as NSString).range(of: "\u{fffc}")
+                if offset.location != NSNotFound {
+                    let rect = window.convertFromScreen(text.firstRect(forCharacterRange: offset, actualRange: nil))
+                    point = NSPoint(x: rect.midX, y: rect.midY)
+                }
+            }
+        case "copy": view = items.first { $0.copyTitle != nil }?.content?.enclosingScrollView?.subviews.first { $0 is NSButton }
+        case "math":
+            math?.hover(true)
+            view = math?.copyButton
+        case "disclosure": view = reader.disclosures?.buttons.values.first
+        default:
+            if arg.hasPrefix("button"), let index = Int(arg.dropFirst(6)), let panel, panel.tabOrder.indices.contains(index) { view = panel.tabOrder[index] }
+            else {
+                for target in items.compactMap(\.content) + [text] {
+                    let range = (target.string as NSString).range(of: arg)
+                    guard range.location != NSNotFound, let window = target.window else { continue }
+                    let rect = window.convertFromScreen(target.firstRect(forCharacterRange: range, actualRange: nil))
+                    point = NSPoint(x: rect.midX, y: rect.midY)
+                    break
+                }
+            }
+        }
+        if let view, !view.isHiddenOrHasHiddenAncestor, !view.visibleRect.isEmpty {
+            point = view.convert(NSPoint(x: view.visibleRect.midX, y: view.visibleRect.midY), to: nil)
+        }
+        guard let point, let window = view?.window ?? text.window, let hit = window.contentView?.hitTest(point) else { return [:] }
+        pointerWindow = window
+        pointer = point
+        func event(_ type: NSEvent.EventType, dx: CGFloat = 0) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: point.x + dx, y: point.y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        if arg != "current" {
+            NSCursor.crosshair.set()
+            window.sendEvent(event(.mouseMoved))
+            if standalone { hit.cursorUpdate(with: event(.mouseMoved)) }
+            else { text.mouseMoved(with: event(.mouseMoved)) }
+        }
+        if arg == "drag", hit is DiagramCanvas {
+            window.sendEvent(event(.leftMouseDown))
+            window.sendEvent(event(.leftMouseDragged, dx: 6))
+        }
+        let cursors: [(NSCursor, String)] = [(.iBeam, "text"), (.arrow, "arrow"), (.pointingHand, "link"),
+            (.openHand, "open"), (.closedHand, "closed"), (.resizeLeftRight, "resize")]
+        let value = cursors.first { $0.0 == NSCursor.current }?.1 ?? "unknown"
+        if arg == "drag", hit is DiagramCanvas { window.sendEvent(event(.leftMouseUp, dx: 6)) }
+        return ["cursor": value, "hit": String(describing: type(of: hit)), "target": hit === view,
+                "point": [point.x, window.frame.height - point.y]]
+    }
+
     private func command() {
         guard let cmd = try? String(contentsOf: dir.appendingPathComponent("command"), encoding: .utf8),
               let app else { return }
@@ -570,6 +639,8 @@ final class Probe {
                 md?.math?.intercept = nil
                 self?.heldResult = deliver
             }
+        case "pointer":
+            if let md { result = inspectPointer(arg, in: md) }
         case "diagram":
             guard let md else { break }
             result = md.diagramInspection(arg, pasteboard: pasteboard)

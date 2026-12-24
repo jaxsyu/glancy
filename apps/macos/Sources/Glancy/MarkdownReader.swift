@@ -363,8 +363,11 @@ final class ReadingText: LinkedText {
         let inset = NSSize(width: margin - offset, height: windowWidth < 460 ? 17 : 26)
         // Across 460 pt the top inset can change even at the same wrap width.
         let reposition = wrap || inset.height != textContainerInset.height
-        let anchor = reposition ? resizeAnchor ?? anchorForResize() : nil
-        let follow = reposition && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
+        // Toggling the dock rewraps the text. A selected heading may be
+        // well below the ordinary top-line anchor at the end of a document.
+        let heading = reposition ? reader.headingIndex : nil
+        let anchor = reposition && heading == nil ? resizeAnchor ?? anchorForResize() : nil
+        let follow = reposition && heading == nil && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
         super.setFrameSize(newSize)
         if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
         let insetChanged = inset != textContainerInset
@@ -372,7 +375,9 @@ final class ReadingText: LinkedText {
         if wrap { container.containerSize.width = width }
         if reposition {
             reader.prepareGeometry()
-            if let anchor, let model {
+            if let heading, let model {
+                reader.position(model.blocks[heading], verifyPosition: true)
+            } else if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else {
                     reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
@@ -750,19 +755,19 @@ final class MarkdownReader {
     // At EOF a visible heading need not be the block at the top of the
     // viewport. Only a reading action supersedes it, not layout notifications.
     var chapterChanged: (() -> Void)?
-    private var heading: (index: Int, offset: CGFloat)? {
+    fileprivate private(set) var headingIndex: Int? {
         didSet { chapterChanged?() }
     }
 
     func cancelHeading() {
-        guard heading != nil else { return }
-        heading = nil
+        guard headingIndex != nil else { return }
+        headingIndex = nil
     }
 
     var chapterBlock: Int? {
-        if let heading, let block = text.model?.blocks[heading.index],
+        if let headingIndex, let block = text.model?.blocks[headingIndex],
            let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
-           text.visibleRect.intersects(line) { return heading.index }
+           text.visibleRect.intersects(line) { return headingIndex }
         return topBlock()
     }
 
@@ -775,11 +780,11 @@ final class MarkdownReader {
         let block = model.blocks[entry.block]
         // Entering the destination can extend the scroll range. Verify
         // against that viewport before accepting a bottom-clamped offset.
-        position(block, viewportOffset: headingInset, verifyPosition: true)
+        position(block, verifyPosition: true)
         let viewport = text.visibleRect
         if let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
            viewport.intersects(line) {
-            heading = (entry.block, line.minY - viewport.minY)
+            headingIndex = entry.block
         }
     }
 
@@ -841,7 +846,7 @@ final class MarkdownReader {
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
         if let geometry, let index = text.model?.index(at: item.block.range.location) { geometry.invalidate(index) }
-        let follow = !manualSwitch && heading == nil && matchIsVisible
+        let follow = !manualSwitch && headingIndex == nil && matchIsVisible
         let y = text.visibleRect.minY
         func layout() {
             storage.edited(.editedAttributes, range: text.mathMap.display(item.block.range), changeInLength: 0)
@@ -849,10 +854,8 @@ final class MarkdownReader {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
         if manualSwitch { cancelHeading() }
-        let targetOffset = heading.flatMap { text.model?.blocks[$0.index].range.location }
-        let precedesHeading = item.block.range.location < (targetOffset ?? 0)
         let belowTop = (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y
-        if manualSwitch || (belowTop && !precedesHeading) {
+        if manualSwitch || (belowTop && headingIndex == nil) {
             // A manual toggle must not reveal a clipped preceding diagram.
             layout()
             if text.visibleRect.minY != y { scroll(y: y) }
@@ -1080,7 +1083,7 @@ final class MarkdownReader {
             }
         }
         #endif
-        let follow = heading == nil && matchIsVisible
+        let follow = headingIndex == nil && matchIsVisible
         preservePosition {
             // An editing transaction across distant references would invalidate
             // the entire intervening range. Edit just the affected characters.
@@ -1110,9 +1113,11 @@ final class MarkdownReader {
 
     // Images and warnings change geometry without changing the block mapping.
     func preservePosition(during layout: () -> Void) {
-        if let heading, let model = text.model {
+        if let headingIndex, let model = text.model {
             layout()
-            position(model.blocks[heading.index], viewportOffset: heading.offset)
+            // Reapply the preferred inset against the new scroll limit. The
+            // selected chart itself can grow after a bottom-clamped jump.
+            position(model.blocks[headingIndex], verifyPosition: true)
             return
         }
         guard let anchor = captureAnchor(), let model = text.model else { layout(); return }
@@ -1145,17 +1150,18 @@ final class MarkdownReader {
             guard let bounds = rect(for: range), bounds.height > 0 else { return nil }
             return bounds.minY
         }
+        let target = viewportOffset ?? headingInset
         if let y = anchorY() {
             // Keep a new destination below the fade and inside the topPosition
             // sample. Restoring a saved position always retains its exact offset.
-            scroll(y: y - (viewportOffset ?? headingInset))
+            scroll(y: y - target)
         }
         // A distant target may change the estimated height above or below it.
         // Correct once before search resumes or the user can scroll.
-        if verifyPosition, let viewportOffset {
+        if verifyPosition {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-            if let y = anchorY(), abs(y - text.visibleRect.minY - viewportOffset) > 0.5 {
-                scroll(y: y - viewportOffset)
+            if let y = anchorY(), abs(y - text.visibleRect.minY - target) > 0.5 {
+                scroll(y: y - target)
             }
         }
     }

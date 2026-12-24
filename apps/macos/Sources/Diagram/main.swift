@@ -16,6 +16,10 @@ func deadline(_ milliseconds: Int32) {
 }
 
 deadline(2000)
+// Mermaid schedules civil days through JavaScript Date. Keep their widths
+// independent of DST and the reader's time zone inside this process only.
+guard setenv("TZ", "UTC", 1) == 0 else { exit(1) }
+tzset()
 guard let context = JSContext() else { exit(1) }
 context.evaluateScript(mermaidSource)
 guard context.exception == nil, let render = context.objectForKeyedSubscript("renderDiagram"),

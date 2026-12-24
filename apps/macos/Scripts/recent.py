@@ -8,7 +8,6 @@ from history import rows
 
 
 def recent(d):
-    d.isolate_launch()
     try:
         exercise(d)
     finally:

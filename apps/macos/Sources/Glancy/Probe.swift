@@ -73,13 +73,14 @@ final class Probe {
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] in
-        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path) { return nil }
-        let memory = dir.appendingPathComponent("memory-key")
-        if FileManager.default.fileExists(atPath: memory.path) {
-            if let data = try? Data(contentsOf: memory), data.count == 32 { return SymmetricKey(data: data) }
-            return SymmetricKey(size: .bits256)
+        let requests = dir.appendingPathComponent("key-requests")
+        if let count = (try? String(contentsOf: requests)).flatMap(Int.init) {
+            try? String(count + 1).write(to: requests, atomically: true, encoding: .utf8)
         }
-        return ReadingHistoryKey(service: ReadingHistory.namespace + "." + dir.lastPathComponent).load()
+        guard !FileManager.default.fileExists(atPath: dir.appendingPathComponent("no-key").path),
+              let data = try? Data(contentsOf: dir.appendingPathComponent("memory-key")),
+              data.count == 32 else { return nil }
+        return SymmetricKey(data: data)
     }
     private let trace: Bool
     let skipRelief = ProcessInfo.processInfo.environment["GLANCY_BENCH_NO_RELIEF"] == "1"
@@ -426,6 +427,57 @@ final class Probe {
             reader?.session.interceptLoad = nil
             self?.heldResult = commit
         }
+    }
+
+    // Local events only. AppKit routes them through DocumentWindow and the native scroll view.
+    private func scrollInput(_ input: String, in window: NSWindow, scroll: NSScrollView) -> [String: Any] {
+        let clip = scroll.contentView
+        let start = clip.bounds.minY
+        if input == "drag" {
+            scroll.scrollerStyle = .legacy
+            scroll.tile()
+            guard let bar = scroll.verticalScroller else { return [:] }
+            let knob = bar.rect(for: .knob)
+            func mouse(_ type: NSEvent.EventType, _ offset: CGFloat) -> NSEvent {
+                let point = bar.convert(NSPoint(x: knob.midX, y: knob.midY + offset), to: nil)
+                return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            }
+            NSApp.postEvent(mouse(.leftMouseUp, 154), atStart: true)
+            NSApp.postEvent(mouse(.leftMouseDragged, 154), atStart: true)
+            window.sendEvent(mouse(.leftMouseDown, 0))
+        } else {
+            let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
+            let screen = window.convertPoint(toScreen: point)
+            let wheel = input == "wheel"
+            // CGScrollPhase and CGMomentumScrollPhase have different end values.
+            let phase, momentum: Int64
+            let delta: Int32
+            switch input {
+            case "wheel": (phase, momentum, delta) = (0, 0, -8)
+            case "trackpad": (phase, momentum, delta) = (1, 0, -137)
+            case "move": (phase, momentum, delta) = (2, 0, -125)
+            case "lift": (phase, momentum, delta) = (4, 0, 0)
+            case "momentum": (phase, momentum, delta) = (0, 1, -111)
+            case "coast": (phase, momentum, delta) = (0, 2, -92)
+            case "stop": (phase, momentum, delta) = (0, 3, 0)
+            default: return [:]
+            }
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: wheel ? .line : .pixel,
+                                   wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else { return [:] }
+            cg.timestamp = DispatchTime.now().uptimeNanoseconds
+            cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - screen.y)
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            guard let event = NSEvent(cgEvent: cg),
+                  event.momentumPhase.isEmpty == (momentum == 0),
+                  event.phase.isEmpty == (phase == 0) else { return [:] }
+            window.sendEvent(event)
+        }
+        return ["distance": abs(clip.bounds.minY - start)]
     }
 
     private func command() {
@@ -815,7 +867,7 @@ final class Probe {
                 }
             }
             let keys: [String: (UInt16, String)] = [
-                ",": (43, ","), "c": (8, "c"), "w": (13, "w"),
+                ",": (43, ","), "c": (8, "c"), "w": (13, "w"), "q": (12, "q"),
                 "o": (31, "o"), "f": (3, "f"), "l": (37, "l"), "g": (5, "g"), "=": (24, "="), "+": (24, "+"),
                 "-": (27, "-"), "0": (29, "0"), "return": (36, "\r"), "esc": (53, "\u{1b}"),
                 "space": (49, " "), "tab": (48, "\t"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
@@ -835,6 +887,7 @@ final class Probe {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
                     keyCode: code) {
+                    if name == "q" { pasteboard.releaseGlobally() }
                     NSApp.sendEvent(key)
                     result["delivered"] = true
                 }
@@ -1052,6 +1105,10 @@ final class Probe {
                 let area = clip.convert(clip.bounds, to: nil)
                 result["xy"] = [local.x - area.minX, area.maxY - local.y]
                 result["windowY"] = (r.surface?.bounds.height ?? 0) - local.y
+            }
+        case "scrollInput":
+            if let window = r.window, let scroll = md?.view ?? pdf?.view.documentView?.enclosingScrollView {
+                result = scrollInput(arg, in: window, scroll: scroll)
             }
         case "mdScroll":
             if let md, let delta = Double(arg) {

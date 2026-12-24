@@ -47,7 +47,6 @@ def compatibility(d):
 def remote_images(d):
     import subprocess
 
-    d.isolate_launch()
     try:
         exercise(d)
     finally:

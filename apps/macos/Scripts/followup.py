@@ -29,6 +29,7 @@ import time
 
 from bench import APP, ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
 from history import history, history_startup, rows
+from history_input import history_input
 from followup_fixtures import create, create_text_pdfs, sizes
 
 
@@ -2024,24 +2025,18 @@ if __name__ == "__main__":
               "html": lambda d: typography(d, scenario=html_checks),
               "mermaid": lambda d: typography(d, scenario=mermaid),
               "syntax": lambda d: typography(d, scenario=syntax),
-              "theme": theme, "history": history, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
+              "theme": theme, "history": history, "history-input": history_input, "history-startup": history_startup, "files": files, "navigation": navigation, "links": links, "images": images, "hot": hot, "saves": saves, "continuity": continuity,
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
     args = parser.parse_args()
-    markdown = ("html", "math", "mermaid", "syntax", "elements", "attachments", "typography", "preferences", "find")
-    isolated = args.group in markdown or args.group in ("session", "remote-images", "images", "slow-images", "anchors", "recent", "workflow", "keyboard", "panel", "feedback", "pdf", "links", "settings")
-    with result_dir(args.group) as output, workspace(output, memory_key=isolated) as tmp:
-        if args.group in ("settings", "recent"):  # Share a disposable test key across process restarts.
-            (tmp / "memory-key").write_bytes(os.urandom(32))
+    with result_dir(args.group) as output, workspace(output) as tmp:
         driver = Driver(Path(tmp), output)
         driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
                       modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
                       executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
         try:
-            if args.group in markdown or args.group in ("keyboard", "session", "images", "remote-images", "slow-images", "links", "anchors"):
-                driver.isolate_launch()
             groups[args.group](driver)
         except Exception as exc:
             driver.record("failure", error=str(exc))

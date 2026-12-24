@@ -58,27 +58,22 @@ def action_pdf():
 
 
 @contextmanager
-def workspace(output, *, memory_key=False):
+def workspace(output):
     with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent) as temp:
         folder = Path(temp)
-        if memory_key:
-            (folder / "memory-key").touch()
-        try:
-            yield folder
-        finally:
-            if not memory_key and (folder / "history").is_dir():
-                service = "org.glancy.reader.bench.positions." + folder.name
-                proc = sp.run(["/usr/bin/security", "delete-generic-password", "-s", service,
-                               "-a", "reading-positions"], capture_output=True)
-                if proc.returncode not in (0, 44):  # errSecItemNotFound if no authorized document opened
-                    raise RuntimeError("Cannot remove temporary Keychain item: " + service)
+        # One disposable key per group, shared across its launches only.
+        with open(folder / "memory-key", "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as key:
+            key.write(os.urandom(32))
+        yield folder
 
 
 class Driver:
     def __init__(self, tmp, output):
         self.tmp, self.output = tmp, output
         self.pid = None
-        self.sender = None
+        self.sender = self.tmp / "BenchOpen"
+        sp.run(["swiftc", "-module-cache-path", ROOT / ".build/modules", ROOT / "Scripts/BenchOpen.swift",
+                "-o", self.sender], check=True)
         self.data = tmp / "data"
         shutil.copytree(ROOT / "fixtures", self.data)
         self.trace = False
@@ -116,22 +111,16 @@ class Driver:
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
-    def isolate_launch(self):
-        self.sender = self.tmp / "BenchOpen"
-        sp.run(["swiftc", "-module-cache-path", ROOT / ".build/modules", ROOT / "Scripts/BenchOpen.swift",
-                "-o", self.sender], check=True)
-
     def launch(self, name, cold=False, event="ready", folder=None, *, foreground=False):
-        if self.sender:
-            assert not cold or not self.pid
-            cmd = [self.sender, APP, "cold" if cold else "warm", "front" if foreground else "back"]
-            if name:
-                cmd.append((folder or self.data) / name)
-            env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp))
-            sent = now()
-            sp.run(cmd, env=env, check=True, timeout=30)
-        else:
-            sent = self._open(name, cold, folder, foreground)
+        assert not cold or not self.pid
+        cmd = [self.sender, APP, "cold" if cold else "warm", "front" if foreground else "back"]
+        if name:
+            cmd.append((folder or self.data) / name)
+        env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp))
+        if self.trace:
+            env["GLANCY_TRACE"] = "1"
+        sent = now()
+        sp.run(cmd, env=env, check=True, timeout=30)
         reply = self.wait(event, 30)
         assert reply["file"] == name, reply
         if event == "ready":
@@ -140,34 +129,19 @@ class Driver:
             assert 0 < reply["ms"] < 30000
         return reply
 
-    def _open(self, name, cold, folder, foreground):
-        cmd = ["/usr/bin/open"]
-        if not foreground:
-            cmd.append("-g")
-        cmd += ["-a", str(APP)]
-        if cold:
-            assert not self.pid
-            cmd += ["-n", "--env", f"GLANCY_BENCH_DIR={self.tmp}", "--stderr", str(self.tmp / "app.log")]
-            if self.trace:
-                cmd += ["--env", "GLANCY_TRACE=1"]
-            if os.getenv("GLANCY_BENCH_NO_RELIEF") == "1":
-                cmd += ["--env", "GLANCY_BENCH_NO_RELIEF=1"]
-        if name:
-            cmd.append(str((folder or self.data) / name))
-        sent = now()
-        sp.run(cmd, check=True, capture_output=True)
-        return sent
-
     def send(self, action, name=MD, value=""):
         (self.tmp / "command").write_text("|".join([action, name, str(value)]))
         os.kill(self.pid, signal.SIGUSR1)
-        if action != "quit":
+        if action != "quit" and (action, value) != ("key", "q"):
             return self.wait(action)
 
-    def stop(self):
+    def stop(self, *, shortcut=None):
         if self.pid:
             try:
-                self.send("quit")
+                if shortcut:
+                    self.send("key", shortcut, "q")
+                else:
+                    self.send("quit")
                 for _ in range(300):
                     time.sleep(.01)
                     os.kill(self.pid, 0)
@@ -438,7 +412,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.checkpoints and (args.group != "stability" or not args.rounds or args.rounds < 20 or args.rounds % 20):
         parser.error("--checkpoints requires stability and --rounds in multiples of 20")
-    with result_dir(args.group) as output, workspace(output, memory_key=args.group == "md-startup") as temp:
+    with result_dir(args.group) as output, workspace(output) as temp:
         driver = Driver(Path(temp), output)
         driver.record("environment", build=APP.name, checkpoints=args.checkpoints,
                       skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
@@ -449,7 +423,6 @@ if __name__ == "__main__":
             if args.group in ["functional", "all"]:
                 driver.functional()
             if args.group == "md-startup":
-                driver.isolate_launch()
                 driver.startup(args.rounds or 30, markdown_only=True)
             if args.group in ["startup", "all"]:
                 driver.startup(args.rounds or 30)

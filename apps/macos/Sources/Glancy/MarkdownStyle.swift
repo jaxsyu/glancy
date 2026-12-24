@@ -5,8 +5,10 @@ import ReaderCore
 struct MarkdownStyle {
     typealias Attributes = [NSAttributedString.Key: Any]
 
+    func sideMargin(windowWidth: CGFloat) -> CGFloat { windowWidth < 460 ? 21 : 27 }
+
     func columnWidth(available: CGFloat, windowWidth: CGFloat) -> CGFloat {
-        let margin: CGFloat = windowWidth < 460 ? 21 : 27
+        let margin = sideMargin(windowWidth: windowWidth)
         return min(CGFloat(settings.width), max(0, available - 2 * margin))
     }
 

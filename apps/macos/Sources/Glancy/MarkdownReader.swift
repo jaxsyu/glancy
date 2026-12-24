@@ -152,6 +152,16 @@ class LinkedText: NSTextView {
     }
 }
 
+// A live horizontal offset belongs to the page. Don't let the clip follow
+// the document view and cancel that offset. Nested tables scroll separately.
+private final class ReadingClip: NSClipView {
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposed)
+        rect.origin.x = 0
+        return rect
+    }
+}
+
 final class ReadingText: LinkedText {
     weak var reader: MarkdownReader?
     var style = MarkdownStyle(ReadingPreferences.layout) {
@@ -283,7 +293,19 @@ final class ReadingText: LinkedText {
     }
 
     override func viewDidEndLiveResize() {
+        // NSTextView can snap to a line on mouse-up. Preserve the actual
+        // scroll position. Full-screen animation can crop visibleRect.
+        let y = reader?.view.contentView.bounds.minY
+        let offset = frame.minX
+        if offset != 0 {
+            // Restore the full-width hit area without moving the column.
+            setFrameOrigin(.zero)
+            textContainerInset.width += offset
+        }
         super.viewDidEndLiveResize()
+        if let reader, let y, abs(reader.view.contentView.bounds.minY - y) > 0.5 {
+            reader.scroll(y: y)
+        }
         endResize()
     }
 
@@ -316,13 +338,22 @@ final class ReadingText: LinkedText {
             }
         }
         #endif
-        let anchor = wrap ? resizeAnchor ?? anchorForResize() : nil
-        let follow = wrap && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
+        // During live resize, moving only the inset can leave the cached
+        // glyphs behind or clip their trailing edge at the old view width.
+        // Keep all ink and subviews in one coordinate space and move it.
+        let margin = (newSize.width - width) / 2
+        let offset = inLiveResize ? max(0, margin - style.sideMargin(windowWidth: windowWidth)) : 0
+        let inset = NSSize(width: margin - offset, height: windowWidth < 460 ? 17 : 26)
+        // Across 460 pt the top inset can change even at the same wrap width.
+        let reposition = wrap || inset.height != textContainerInset.height
+        let anchor = reposition ? resizeAnchor ?? anchorForResize() : nil
+        let follow = reposition && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
         super.setFrameSize(newSize)
-        // Together with the 58 pt toolbar, the first block starts at 84 / 75 pt.
-        textContainerInset = NSSize(width: (newSize.width - width) / 2, height: windowWidth < 460 ? 17 : 26)
-        if wrap {
-            container.containerSize.width = width
+        if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
+        let insetChanged = inset != textContainerInset
+        if insetChanged { textContainerInset = inset }
+        if wrap { container.containerSize.width = width }
+        if reposition {
             if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else {
@@ -335,6 +366,12 @@ final class ReadingText: LinkedText {
             else if let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
                 lastReflow = (anchor, frame.width, visibleRect.minY)
             }
+        }
+        // Reuse fragments when entering the fixed inset. After reflow TextKit
+        // occasionally leaves an empty viewport at a scrolled anchor.
+        if inLiveResize, let viewport = textLayoutManager?.textViewportLayoutController,
+           wrap ? viewport.viewportRange?.isEmpty != false : insetChanged {
+            viewport.layoutViewport()
         }
     }
 
@@ -533,6 +570,7 @@ final class MarkdownReader {
         #if GLANCY_BENCH
         initialTextKit2 = text.textLayoutManager != nil
         #endif
+        view.contentView = ReadingClip()
         view.hasVerticalScroller = true
         view.hasHorizontalScroller = false
         view.horizontalScrollElasticity = .none
@@ -699,7 +737,7 @@ final class MarkdownReader {
 
     func backToTop() { scroll(y: 0) }
 
-    private func scroll(y: CGFloat) {
+    fileprivate func scroll(y: CGFloat) {
         view.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, text.frame.height - view.contentSize.height))))
         view.reflectScrolledClipView(view.contentView)
     }
@@ -740,21 +778,23 @@ final class MarkdownReader {
     weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
 
-    // AppKit can move the clip during the full-screen animation even
-    // when the capped reading width is unchanged.
-    private var tableTransition: (anchor: ReadingDocument.Anchor, follow: Bool)?
+    // AppKit can move the clip again after live resize ends, removing
+    // the top inset or shifting the first visible row of a table.
+    private var fullScreenTransition: (anchor: ReadingDocument.Anchor, follow: Bool)?
 
-    func beginTableTransition() {
-        guard text.hasVisibleTable, let anchor = captureAnchor() else { return }
-        tableTransition = (anchor, matchIsVisible)
+    func beginFullScreenTransition() {
+        guard view.contentView.bounds.minY == 0 || text.hasVisibleTable,
+              let anchor = captureAnchor() else { return }
+        fullScreenTransition = (anchor, matchIsVisible)
     }
 
-    func cancelTableTransition() { tableTransition = nil }
+    func cancelFullScreenTransition() { fullScreenTransition = nil }
 
-    func finishTableTransition() {
-        guard let saved = tableTransition else { return }
-        tableTransition = nil
-        _ = restoreAnchor(saved.anchor)
+    func finishFullScreenTransition() {
+        guard let saved = fullScreenTransition else { return }
+        fullScreenTransition = nil
+        if saved.anchor.fraction == 0 { backToTop() }
+        else { _ = restoreAnchor(saved.anchor) }
         text.syncAttachments()
         if saved.follow { revealMatch() }
     }
@@ -805,7 +845,7 @@ final class MarkdownReader {
 
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content, relocating: Bool) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
-        cancelTableTransition()
+        cancelFullScreenTransition()
         let anchor = captureAnchor()
         var target = pending ?? .countOnly
         if let old = text.model, hits.indices.contains(current) {
@@ -1016,7 +1056,7 @@ final class MarkdownReader {
     }
 
     func unload() {
-        cancelTableTransition()
+        cancelFullScreenTransition()
         temporarySource = nil
         closeDiagrams()
         changed = nil

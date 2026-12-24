@@ -66,7 +66,7 @@ private final class DocumentWindow: NSWindow {
                     || bar.outline.bounds.contains(bar.outline.convert(point, from: nil)) { return }
             }
             switch event.type {
-            case .scrollWheel, .magnify, .keyDown, .leftMouseDown: reader.markdown?.cancelTableTransition()
+            case .scrollWheel, .magnify, .keyDown, .leftMouseDown: reader.markdown?.cancelFullScreenTransition()
             default: break
             }
             switch event.type {
@@ -289,13 +289,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func windowDidResize(_ notification: Notification) { surface?.alignWindowButtons() }
 
-    func windowWillEnterFullScreen(_ notification: Notification) { markdown?.beginTableTransition() }
-    func windowWillExitFullScreen(_ notification: Notification) { markdown?.beginTableTransition() }
-    func windowDidEnterFullScreen(_ notification: Notification) { markdown?.finishTableTransition() }
+    func windowWillEnterFullScreen(_ notification: Notification) { markdown?.beginFullScreenTransition() }
+    func windowWillExitFullScreen(_ notification: Notification) { markdown?.beginFullScreenTransition() }
+    func windowDidEnterFullScreen(_ notification: Notification) { markdown?.finishFullScreenTransition() }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         surface?.alignWindowButtons()
-        markdown?.finishTableTransition()
+        markdown?.finishFullScreenTransition()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

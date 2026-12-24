@@ -3,6 +3,7 @@ import argparse
 import base64
 from clean import result_dir
 from attachments import attachments
+from decorations import decorations
 from syntax import syntax
 from mermaid import mermaid
 from math_checks import math_checks
@@ -2024,6 +2025,7 @@ if __name__ == "__main__":
     groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "attachments": lambda d: typography(d, scenario=attachments),
+              "decorations": lambda d: typography(d, scenario=decorations),
               "math": lambda d: typography(d, scenario=math_checks),
               "html": lambda d: typography(d, scenario=html_checks),
               "mermaid": lambda d: typography(d, scenario=mermaid),
@@ -2046,6 +2048,9 @@ if __name__ == "__main__":
             raise
         finally:
             driver.stop()
+            if args.group == "decorations":
+                subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.layout"],
+                               capture_output=True)
             if args.group == "links":
                 subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.markdownApp"],
                                capture_output=True)

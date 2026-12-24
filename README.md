@@ -54,7 +54,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -83,6 +83,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/followup.py elements
 /usr/bin/python3 -B Scripts/followup.py attachments
+/usr/bin/python3 -B Scripts/followup.py decorations
 /usr/bin/python3 -B Scripts/followup.py syntax
 /usr/bin/python3 -B Scripts/followup.py mermaid
 /usr/bin/python3 -B Scripts/followup.py math
@@ -135,6 +136,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `elements` 组使用同一对样本副本检查重名标题、只读任务状态、表格首列固定条件、横移后查找、代码整块复制与反馈、图片和跨块复制。对比命中前后基线，验证用户主动滚离与改稿后的查找定位。920 和 580 pt 窗口的同场景浅深对照保存在 `out/tests/elements/`。
 
 `attachments` 组用完整排版样本副本、临时位置库和组内随机密钥，检查慢滚、快速往返、静置、关窗重开和全屏切换。先采集测试窗口实际画面，再核对两张表、交接流程图及三种源码块的正文笔画、挂载范围与视图层级。滚动阶段不查找、不主动同步附件或强制重绘。截图和计数保存在 `out/tests/attachments/`。
+
+`decorations` 组在前台打开隔离的 GlancyBench。先采集窗口像素，再核对引用和分隔线的视图、位置、宽度与连续性，覆盖缓存滚动、调窗、全屏、折叠、公式、选区、改稿与关窗。短列表覆盖任务框、列表标记、行内装饰、链接下划线、查找与选区的缓存往返。检查 [HTML 综合测试](docs/design/samples/HTML%20综合测试.md) 和[颜色样本](docs/design/samples/HTML%20颜色.md)的浅深色、模拟增强对比度与查找层级。300 组密集引用的滚动、调窗各计时 24 次。截图和逐次数据见 `out/tests/decorations/`。
 
 `syntax` 组在 GlancyBench 前台窗口核验实际 UTF-16 着色范围、源码和排版属性，覆盖 30 组语言及别名、混合语法、超限、查找和选区、横向定位、改稿、重新挂载与关窗。可直接打开 `out/tests/syntax/语法高亮.md` 实机复核，浅深色和交互截图在同一目录。改稿请使用另存的副本，避免改变结果校验清单。该组与 `elements`、`attachments`、`typography`、`preferences`、`find` 均使用 BenchOpen、隔离样本和临时密钥。
 

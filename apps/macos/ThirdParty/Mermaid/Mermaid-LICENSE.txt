@@ -1,3 +1,20 @@
+Mermaid 13.0.0 · MIT
+
+@mermaid-js/core
+@mermaid-js/diagram-class
+@mermaid-js/diagram-er
+@mermaid-js/diagram-flowchart
+@mermaid-js/diagram-gantt
+@mermaid-js/diagram-gitgraph
+@mermaid-js/diagram-mindmap
+@mermaid-js/diagram-pie
+@mermaid-js/diagram-sequence
+@mermaid-js/diagram-state
+@mermaid-js/diagram-timeline
+@mermaid-js/diagram-xychart
+@mermaid-js/mermaid-base
+@mermaid-js/shared
+
 The MIT License (MIT)
 
 Copyright (c) 2014 - 2026 Knut Sveidqvist

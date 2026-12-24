@@ -52,8 +52,10 @@ class LinkedText: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        (self as? ReadingText)?.drawMarkdownDecorations(in: rect)
-        linkLines.draw(in: rect)
+        let body = self as? ReadingText
+        let drawing = body?.decorationRange(in: rect)
+        body?.drawMarkdownDecorations(in: rect, drawing: drawing)
+        linkLines.draw(in: rect, drawing: drawing)
     }
 
     func configureReadingText() {
@@ -254,7 +256,7 @@ final class ReadingText: LinkedText {
     // Cached scrolling can move the clip without drawing any text. Coalesce
     // bounds changes and use the fragments after TextKit lays out the viewport.
     @objc fileprivate func viewportChanged() {
-        if hasLines || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
+        if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
         reader?.imageBatch?.viewportChanged()
     }
@@ -269,6 +271,7 @@ final class ReadingText: LinkedText {
     override func layout() {
         super.layout()
         syncAttachments()
+        if let markView, markView.frame != visibleRect { syncHighlights() }
         reader?.imageBatch?.viewportChanged()
     }
 

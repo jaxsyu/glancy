@@ -23,11 +23,39 @@ extension ReadingText {
         return max(0, style.settings.lineHeight - font.ascender + font.descender) / 2
     }
 
+    // AppKit can refresh the backing store beyond the viewport. A cached
+    // return will reuse those pixels without invoking drawBackground again.
+    // Extend only through existing layout intersecting the requested band.
+    func decorationRange(in dirty: NSRect) -> NSTextRange? {
+        guard let layout = textLayoutManager,
+              let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty else { return nil }
+        let visible = visibleRect
+        guard dirty.minY < visible.minY || dirty.maxY > visible.maxY else { return viewport }
+        let origin = textContainerOrigin.y
+        var start = viewport.location, end = viewport.endLocation
+        if dirty.minY < visible.minY {
+            layout.enumerateTextLayoutFragments(from: start, options: .reverse) { fragment in
+                guard fragment.state == .layoutAvailable else { return false }
+                start = fragment.rangeInElement.location
+                return fragment.layoutFragmentFrame.minY + origin > dirty.minY
+            }
+        }
+        if dirty.maxY > visible.maxY {
+            layout.enumerateTextLayoutFragments(from: end, options: []) { fragment in
+                guard fragment.state == .layoutAvailable else { return false }
+                end = fragment.rangeInElement.endLocation
+                return fragment.layoutFragmentFrame.maxY + origin < dirty.maxY
+            }
+        }
+        return NSTextRange(location: start, end: end)
+    }
+
     // Reuse laid-out fragments only. Never ask for layout outside the reading viewport.
     @discardableResult
-    private func visibleBlocks(linesOnly: Bool = false, _ visit: (Block, NSTextLayoutFragment, Bool) -> Void) -> Range<Int>? {
+    private func visibleBlocks(linesOnly: Bool = false, drawing: NSTextRange? = nil,
+                               _ visit: (Block, NSTextLayoutFragment, Bool) -> Void) -> Range<Int>? {
         guard let model, let layout = textLayoutManager,
-              let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty,
+              let viewport = drawing ?? layout.textViewportLayoutController.viewportRange, !viewport.isEmpty,
               let manager = layout.textContentManager else { return nil }
         let start = manager.documentRange.location
         let lower = mathMap.source(manager.offset(from: start, to: viewport.location))
@@ -107,11 +135,11 @@ extension ReadingText {
         return NSRect(x: x - 0.8 * size, y: y + line.glyphOrigin.y - 0.5 * size, width: side, height: side)
     }
 
-    func drawMarkdownDecorations(in dirty: NSRect) {
+    func drawMarkdownDecorations(in dirty: NSRect, drawing: NSTextRange?) {
         guard let layout = textLayoutManager, let manager = layout.textContentManager else { return }
         let origin = textContainerOrigin
         let width = textContainer?.containerSize.width ?? 0
-        visibleBlocks { block, fragment, _ in
+        visibleBlocks(drawing: drawing) { block, fragment, _ in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
             if let html = block.html, let box = html.box, let line = fragment.textLineFragments.last {
                 let end = frame.minY + line.typographicBounds.maxY

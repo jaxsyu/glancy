@@ -65,9 +65,9 @@ final class MarkdownLinkLines: NSObject {
         hovered = target
     }
 
-    func draw(in dirty: NSRect) {
+    func draw(in dirty: NSRect, drawing: NSTextRange? = nil) {
         guard let text, let storage = text.textStorage, let layout = text.textLayoutManager,
-              let content = layout.textContentManager, let viewport = layout.textViewportLayoutController.viewportRange
+              let content = layout.textContentManager, let viewport = drawing ?? layout.textViewportLayoutController.viewportRange
         else { return }
         let start = content.documentRange.location
         let lower = content.offset(from: start, to: viewport.location)
@@ -75,7 +75,7 @@ final class MarkdownLinkLines: NSObject {
         guard lower >= 0, lower <= upper, upper <= storage.length else { return }
         let span = NSRange(location: lower, length: upper - lower)
         let origin = text.textContainerOrigin
-        let visible = text.visibleRect
+        let visible = text.visibleRect.union(dirty)
         segments.removeAll(keepingCapacity: true)
         storage.enumerateAttribute(.link, in: span) { value, range, _ in
             guard value != nil, storage.attribute(.attachment, at: range.location, effectiveRange: nil) == nil,

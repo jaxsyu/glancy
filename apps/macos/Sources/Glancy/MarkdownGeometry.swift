@@ -32,7 +32,10 @@ final class MarkdownGeometry {
     // resolve a small number of unknown heights where the thumb is still
     // close to the top. Keep the controls on the shorter viewport horizon.
     func scrolled(in reader: MarkdownReader) {
-        if estimateOnly { reader.text.needsLayout = true; return }
+        if estimateOnly {
+            if provisionalHeight != nil { reader.text.needsLayout = true }
+            return
+        }
         let clip = reader.view.contentView.bounds
         let delta = clip.minY - previousY
         previousY = clip.minY
@@ -224,18 +227,21 @@ final class MarkdownGeometry {
             if manager.offset(from: range.endLocation, to: document.endLocation) > 0 { return }
         }
         guard estimateOnly else { return }
-        reader.geometry = nil
         let body = layout.usageBoundsForTextContainer.height
-        guard body > 0, body.isFinite else { return }
+        guard body > 0, body.isFinite else { reader.geometry = nil; return }
         // Neither a jump to the end nor an empty viewport proves a full read.
         if viewport?.isEmpty == false, coveredThrough == reader.text.textStorage?.length,
            let width = reader.text.textContainer?.containerSize.width {
             reader.rememberHeight(body, for: width)
+            reader.geometry = nil
             #if GLANCY_BENCH
             ScrollProbe.active?.note("readHeight", nil, body)
             #endif
         }
-        apply(body, in: reader)
+        // Release the floor even if an earlier image edit left a gap. In
+        // that case observe ordinary layouts on a later read, without a
+        // display link, extra layout requests or further frame changes.
+        if provisionalHeight != nil { apply(body, in: reader) }
     }
 
     func invalidate(_ index: Int, in reader: MarkdownReader) {

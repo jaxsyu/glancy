@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import signal
 import statistics
@@ -16,6 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "out/GlancyBench.app"
+BENCH_ID = "org.glancy.reader.bench"
 MD, PDF, HOT = "sample.md", "sample.pdf", "second.markdown"
 
 # Python 3.9 on Darwin may subtract its own process start from monotonic_ns.
@@ -57,9 +59,23 @@ def action_pdf():
     return body + f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
 
 
+def private_temp():
+    # TMPDIR can be overridden by a shell, including to point at the Desktop.
+    system = sp.check_output(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], text=True, env={}).strip()
+    if not system.startswith("/"):
+        raise RuntimeError("Missing system temporary directory")
+    root = Path(system).resolve(strict=True)
+    if root.stat().st_uid != os.getuid() or any(
+            root.is_relative_to((Path.home() / name).resolve())
+            for name in ("Desktop", "Documents", "Downloads")):
+        raise RuntimeError("Unsafe Bench temporary directory")
+    return root
+
+
 @contextmanager
 def workspace(output):
-    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=output.parent) as temp:
+    # Only the driver writes the archive. The app never needs its path.
+    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=private_temp()) as temp:
         folder = Path(temp)
         # One disposable key per group, shared across its launches only.
         with open(folder / "memory-key", "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as key:
@@ -67,10 +83,29 @@ def workspace(output):
         yield folder
 
 
+def bench_copy(tmp):
+    if (tmp.parent != private_temp() or not tmp.name.startswith("glancy-bench-")
+            or tmp.resolve(strict=True) != tmp or tmp.stat().st_uid != os.getuid()
+            or tmp.stat().st_mode & 0o077):
+        raise RuntimeError("Invalid Bench workspace")
+    target = tmp / "GlancyBench.app"
+    if APP.is_symlink() or any(f.is_symlink() for f in APP.rglob("*")):
+        raise RuntimeError("Unexpected link in Bench bundle")
+    if plistlib.loads((APP / "Contents/Info.plist").read_bytes())["CFBundleIdentifier"] != BENCH_ID:
+        raise RuntimeError("Not GlancyBench")
+    shutil.copytree(APP, target)
+    sp.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", target], check=True)
+    for source in APP.rglob("*"):
+        if source.is_file() and source.read_bytes() != (target / source.relative_to(APP)).read_bytes():
+            raise RuntimeError("Bench bundle changed during staging")
+    return target
+
+
 class Driver:
     def __init__(self, tmp, output):
         self.tmp, self.output = tmp, output
         self.pid = None
+        self.app = bench_copy(tmp)
         self.sender = self.tmp / "BenchOpen"
         sp.run(["swiftc", "-module-cache-path", ROOT / ".build/modules", ROOT / "Scripts/BenchOpen.swift",
                 "-o", self.sender], check=True)
@@ -99,8 +134,6 @@ class Driver:
             for f in sorted(self.tmp.glob("*.json"), key=lambda p: (len(p.name), p.name)):
                 message = json.loads(f.read_text())
                 f.unlink()
-                if self.pid is None:
-                    self.pid = message["pid"]
                 if message["pid"] != self.pid:
                     raise RuntimeError("Unexpected process " + str(message))
                 if message["event"] in expected:
@@ -111,16 +144,30 @@ class Driver:
             time.sleep(.004)
         raise TimeoutError(f"Waiting for {event}, pid {self.pid}")
 
+    def verify_process(self, pid):
+        path = ctypes.create_string_buffer(4096)
+        if not pid or pid <= 0 or lib.proc_pidpath(pid, path, len(path)) <= 0:
+            raise ProcessLookupError("No Bench process")
+        if Path(os.fsdecode(path.value)) != self.app / "Contents/MacOS/Glancy":
+            raise RuntimeError("Unexpected executable for Bench PID")
+
     def launch(self, name, cold=False, event="ready", folder=None, *, foreground=False):
         assert not cold or not self.pid
-        cmd = [self.sender, APP, "cold" if cold else "warm", "front" if foreground else "back"]
+        cmd = [self.sender, self.app, "cold" if cold else "warm", "front" if foreground else "back"]
         if name:
-            cmd.append((folder or self.data) / name)
-        env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp))
+            path = (folder or self.data) / name
+            if not path.resolve().is_relative_to(self.tmp):
+                raise ValueError("Document outside the Bench workspace")
+            cmd.append(path)
+        env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp), TMPDIR=str(self.tmp.parent))
         if self.trace:
             env["GLANCY_TRACE"] = "1"
         sent = now()
-        sp.run(cmd, env=env, check=True, timeout=30)
+        pid = int(sp.check_output(cmd, cwd=self.tmp, env=env, timeout=30))
+        self.verify_process(pid)
+        if self.pid is not None and self.pid != pid:
+            raise RuntimeError("Unexpected Bench relaunch")
+        self.pid = pid
         reply = self.wait(event, 30)
         assert reply["file"] == name, reply
         if event == "ready":
@@ -130,6 +177,7 @@ class Driver:
         return reply
 
     def send(self, action, name=MD, value=""):
+        self.verify_process(self.pid)
         (self.tmp / "command").write_text("|".join([action, name, str(value)]))
         os.kill(self.pid, signal.SIGUSR1)
         if action != "quit" and (action, value) != ("key", "q"):

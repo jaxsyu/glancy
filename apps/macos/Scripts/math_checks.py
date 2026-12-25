@@ -313,14 +313,14 @@ def helper_limits(d):
     import base64
     import json
     import subprocess
-    from bench import APP, now
-    tool = APP / "Contents/Helpers/GlancyMath"
+    from bench import now
+    tool = d.app / "Contents/Helpers/GlancyMath"
     valid = [r"E = mc^2", r"\frac{19}{24} \times 100\% \approx 79.2\%", r"\frac{1}{3}",
              r"\vec{x}+\overline{AB}+\underline{pq}", r"\sqrt{x}", r"\text{中文}"]
     bad = ["x" * 4097, r"\sqrt{" * 25 + "x" + "}" * 25, r"\begin{matrix}" + "1&" * 18 + r"0\end{matrix}",
            r"\frac{x}", r"\sqrt{", r"\rule{1000000em}{20000em}", r"\input{no-file}",
            r"\includegraphics{https://example.invalid}", r"\def\x{1}", r"\foo", "x" * 2000]
-    with subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    with subprocess.Popen([tool], cwd=d.tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True) as proc:
         times, rss, bars, rendered = [], [], [], []
         for tex in valid + bad + valid[:1]:

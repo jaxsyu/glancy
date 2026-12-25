@@ -2,8 +2,14 @@
 import AppKit
 
 let args = CommandLine.arguments
-let app = URL(fileURLWithPath: args[1], isDirectory: true)
-guard Bundle(url: app)?.bundleIdentifier == "org.glancy.reader.bench" else { exit(2) }
+guard (4...5).contains(args.count),
+      let path = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"] else { exit(2) }
+let root = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+let app = URL(fileURLWithPath: args[1], isDirectory: true).resolvingSymlinksInPath()
+guard root.lastPathComponent.hasPrefix("glancy-bench-"),
+      root.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
+      app.path == root.appendingPathComponent("GlancyBench.app").path,
+      Bundle(url: app)?.bundleIdentifier == "org.glancy.reader.bench" else { exit(2) }
 let options = NSWorkspace.OpenConfiguration()
 options.addsToRecentItems = false
 options.promptsUserIfNeeded = false
@@ -12,10 +18,16 @@ options.createsNewApplicationInstance = args[2] == "cold"
 options.activates = args[3] == "front"
 options.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("GLANCY_") }
 let done: (NSRunningApplication?, Error?) -> Void = { running, error in
-    exit(error == nil && running?.bundleIdentifier == "org.glancy.reader.bench" ? 0 : 1)
+    guard error == nil, let running, running.bundleIdentifier == "org.glancy.reader.bench",
+          running.bundleURL?.resolvingSymlinksInPath().path == app.path,
+          running.processIdentifier > 0 else { exit(1) }
+    print(running.processIdentifier)
+    exit(0)
 }
 if args.count == 5 {
-    NSWorkspace.shared.open([URL(fileURLWithPath: args[4])], withApplicationAt: app,
+    let document = URL(fileURLWithPath: args[4])
+    guard document.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents) else { exit(2) }
+    NSWorkspace.shared.open([document], withApplicationAt: app,
                             configuration: options, completionHandler: done)
 } else {
     NSWorkspace.shared.openApplication(at: app, configuration: options, completionHandler: done)

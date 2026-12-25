@@ -1,5 +1,7 @@
 """Exercise the test output lifecycle entirely in a temporary project."""
 from pathlib import Path
+import os
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -7,6 +9,43 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
 import clean
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS Bench workspace")
+class WorkspaceTests(unittest.TestCase):
+    def test_private_even_if_tmpdir_points_to_archive(self):
+        import bench
+        with tempfile.TemporaryDirectory() as parent:
+            archive = Path(parent).resolve() / "out"
+            archive.mkdir()
+            with patch.dict(os.environ, TMPDIR=str(archive)), self.assertRaisesRegex(RuntimeError, "interrupted"):
+                with bench.workspace(archive) as run:
+                    self.assertEqual(run.resolve(), run)
+                    self.assertEqual(run.parent, bench.private_temp())
+                    self.assertFalse(run.is_relative_to(archive.parent))
+                    self.assertTrue(run.name.startswith("glancy-bench-"))
+                    self.assertEqual(run.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual((run / "memory-key").stat().st_mode & 0o777, 0o600)
+                    self.assertEqual((run / "memory-key").stat().st_size, 32)
+                    (run / "command").touch()
+                    raise RuntimeError("interrupted")
+            self.assertFalse(run.exists())
+            self.assertFalse(list(archive.iterdir()))
+
+    def test_reject_other_app_and_linked_workspace(self):
+        import bench
+        with bench.workspace(None) as run:
+            app = run / "other.app"
+            (app / "Contents").mkdir(parents=True)
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "other"}))
+            with patch.object(bench, "APP", app), self.assertRaisesRegex(RuntimeError, "Not GlancyBench"):
+                bench.bench_copy(run)
+            with bench.workspace(None) as other:
+                link = run / "glancy-bench-link"
+                link.symlink_to(other)
+                with self.assertRaisesRegex(RuntimeError, "Invalid Bench workspace"):
+                    bench.bench_copy(link)
+                self.assertFalse((other / "GlancyBench.app").exists())
 
 
 class OutputTests(unittest.TestCase):

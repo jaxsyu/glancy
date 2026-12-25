@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var cascadePoint = NSPoint.zero
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        #if GLANCY_BENCH
+        if ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"] != nil && Probe.shared == nil { exit(2) }
+        #endif
         let theme = ReadingPreferences.theme
         NSApp.appearance = theme.appearance
         makeMenu(theme: theme)

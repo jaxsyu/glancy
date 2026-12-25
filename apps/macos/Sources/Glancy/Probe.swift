@@ -200,8 +200,12 @@ final class Probe {
     private(set) var deniedImage: String?
 
     private init?(_ path: String) {
-        dir = URL(fileURLWithPath: path, isDirectory: true)
-        guard dir.lastPathComponent.hasPrefix("glancy-bench-") else { return nil }
+        dir = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+        guard dir.lastPathComponent.hasPrefix("glancy-bench-"),
+              dir.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
+              Bundle.main.bundleIdentifier == "org.glancy.reader.bench",
+              Bundle.main.bundleURL.resolvingSymlinksInPath().path == dir.appendingPathComponent("GlancyBench.app").path
+        else { return nil }
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("deny-image").path) {
             deniedImage = DocumentDirectory.canonical(dir.appendingPathComponent("more/outside.png"))
         }

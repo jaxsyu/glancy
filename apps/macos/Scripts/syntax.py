@@ -3,7 +3,6 @@ import json
 import subprocess
 import time
 
-from bench import APP
 
 TS = """interface Book { title: string; pages: number }
 const book: Book = { title: "夜航", pages: 42 };
@@ -284,10 +283,10 @@ def syntax(d, resize, capture):
 
     # Independently exercise the signed helper with data-only stdin. Extra
     # punctuation must discard even the first number's valid colour range.
-    helper = APP / "Contents/Helpers/GlancySyntax"
+    helper = d.app / "Contents/Helpers/GlancySyntax"
     messages = [["json", "1," + "[]" * 2500], ["csv", "a," * 1537],
                 ["javascript", "throw new Error('not executed')"], ["swift", "let n = 1"]]
-    result = subprocess.run([helper], input="".join(json.dumps(pair) + "\n" for pair in messages),
+    result = subprocess.run([helper], cwd=d.tmp, input="".join(json.dumps(pair) + "\n" for pair in messages),
                             text=True, capture_output=True, timeout=5, check=True)
     values = [json.loads(line) for line in result.stdout.splitlines()]
     d.check("token and run limits, inert script, next request", values[:2] == [[], []] and

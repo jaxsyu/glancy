@@ -10,7 +10,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 
-from bench import APP, ROOT, MD, now
+from bench import ROOT, MD, now
 from syntax import fence
 from decorations import Frame, near
 
@@ -81,7 +81,6 @@ GALLERY = {
     "flow": 0, "sequence": 1, "state": 4, "class": 7, "er": 9, "git": 11,
     "pie": 13, "mindmap": 15, "gantt": 17, "timeline": 19, "xy": 22,
 }
-HELPER = APP / "Contents/Helpers/GlancyDiagram"
 
 
 def scenes(d):
@@ -150,7 +149,7 @@ def helper_performance(d):
     samples = scenes(d)
     for trial in range(1, 6):
         launch = now()
-        with subprocess.Popen([HELPER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        with subprocess.Popen([d.app / "Contents/Helpers/GlancyDiagram"], cwd=d.tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as proc:
             rows = {}
             for key, source in [("init", "journey")] + [(k, samples[i][1]) for k, i in GALLERY.items()]:
@@ -168,10 +167,10 @@ def helper_performance(d):
                     and all(rows[k]["result"] == "svg" for k in GALLERY), rows=rows)
 
 
-def render(sources, zone="UTC"):
+def render(d, sources, zone="UTC"):
     data = "".join(json.dumps(s) + "\n" for s in sources)
-    run = subprocess.run([HELPER], input=data, text=True, capture_output=True, check=True, timeout=10,
-                         env=dict(os.environ, TZ=zone))
+    run = subprocess.run([d.app / "Contents/Helpers/GlancyDiagram"], input=data, text=True, capture_output=True, check=True, timeout=10,
+                         cwd=d.tmp, env=dict(os.environ, TZ=zone))
     assert not run.stderr
     return [json.loads(line) for line in run.stdout.splitlines()]
 
@@ -179,7 +178,7 @@ def render(sources, zone="UTC"):
 def content(d, cases):
     # Only inspect the known, locally authored fixtures. Separately verify
     # their decoded geometry and colours in the composited windows below.
-    drawings = render(s for _, s in cases)
+    drawings = render(d, (s for _, s in cases))
     roots = [ET.fromstring(svg) for svg in drawings]
 
     def nodes(i, kind):
@@ -236,7 +235,7 @@ def content(d, cases):
             "n:root n:技术 n:a n:b n:文学 n:c n:d n:科学 n:e".split()
             and [len(nodes(15, k)) for k in ("edge-depth-1", "edge-depth-3", "section-0", "section-1", "section-2")]
             == [3, 5, 3, 3, 2] and "旅行笔记北海道与九州的两种风景" in labels(15, "mindmap-node-label"))
-    d.check("civil days across DST", all(render([cases[16][1]], z) == [drawings[16]]
+    d.check("civil days across DST", all(render(d, [cases[16][1]], z) == [drawings[16]]
                                           for z in ("America/Los_Angeles", "Asia/Shanghai"))
             and [e.get("width") for e in nodes(16, "task")] == ["238", "357"]
             and labels(16, "tick") == [f"03-{i:02d}" for i in range(7, 13)])
@@ -479,7 +478,7 @@ def boundaries(d):
     for reason, sources in [("limit", limits), ("unsafe", unsafe),
                             ("syntax", ["gantt\n    测试 :bad, none, 2d", "xychart\n bar [1,"]),
                             ("unsupported", ["journey", "C4Context", "kanban"])]:
-        results = render(sources + [SEQUENCE])
+        results = render(d, sources + [SEQUENCE])
         d.check("new diagrams " + reason, results[:-1] == [reason] * len(sources) and results[-1].startswith("<svg"),
                 codes=[v[:16] for v in results])
 
@@ -824,7 +823,7 @@ def helper_limits(d):
              "graph LR\nclick A \"https://example.invalid\"", "graph TD\nA[<script>x</script>]",
              "graph TD\n" + ("subgraph S\n" * 10) + "A --> B\n" + "end\n" * 10,
              "graph TD\n" + "A-->B\n" * 165, "graph TD\n" + "A" * 17000, FLOW]
-    with subprocess.Popen([HELPER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    with subprocess.Popen([d.app / "Contents/Helpers/GlancyDiagram"], cwd=d.tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True) as proc:
         values, times, memory = [], [], []
         for source in cases:

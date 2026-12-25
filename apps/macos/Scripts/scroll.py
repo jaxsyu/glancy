@@ -141,10 +141,16 @@ def navigation(d, name, width=920, idle=0, *, height=790):
         d.check("no off-screen diagram requested",
                 not any(log["spans"].get(key) for key in ("request", "sizeRequest", "aheadRequest")))
     if not narrow:
-        for shown in (False, True):
-            assert d.send("sidebar", name, "toggle")["open"] == shown
-            time.sleep(.15)
-            check(title, sidebar_open=shown)
+        # Once the initial column has been measured, returning to it and
+        # leaving it again can take a different path from a cold jump.
+        for cycle in range(3 if idle and name == ARCH else 1):
+            for shown in (False, True):
+                assert d.send("sidebar", name, "toggle")["open"] == shown
+                time.sleep(.15)
+                state = check(title, sidebar_open=shown)
+                if idle and name == ARCH:
+                    d.record("chapterRewrap", cycle=cycle, shown=shown, state=state,
+                             **d.send("scrollLog", name))
     if name == ARCH:
         click("Glancy 架构设计")
         time.sleep(.1)

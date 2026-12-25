@@ -129,6 +129,16 @@ final class ReaderSurface: FileDropView {
     }
 
     func toggleSidebar() {
+        #if GLANCY_BENCH
+        let probe = ScrollProbe.active
+        let started = probe?.start()
+        defer {
+            if let live = probe?.live {
+                probe?.note("toggle", started, visibleSidebar == nil ? 0 : 1)
+                live.snapshot((window?.windowController as? ReaderWindow)?.markdown)
+            }
+        }
+        #endif
         waitingForDisplay = false
         if narrow { overlay.toggle() }
         else {

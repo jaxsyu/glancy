@@ -545,6 +545,10 @@ private final class BlockEdges: NSView {
         let pin = scroll.pinnedWidth
         let left = clip.minX > 0.5
         let right = inner.frame.width - clip.maxX > 0.5
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("edgeDraw", began, inner.table == nil ? 0 : 1) }
+        #endif
         if inner.table != nil, let context = NSGraphicsContext.current?.cgContext {
             // The normal and pinned cells share this foreground surface.
             // It also covers AppKit's inactive selection at unwrapped coordinates.
@@ -613,6 +617,10 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
 
     override func draw(_ rect: NSRect) {
         guard table == nil else { return }
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("sourceDraw", began, Double(owner?.block.range.location ?? -1)) }
+        #endif
         super.draw(rect)
         #if GLANCY_BENCH
         if coloredAt == 0, overlaysSelection {

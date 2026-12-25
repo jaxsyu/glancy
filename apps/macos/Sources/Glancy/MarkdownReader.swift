@@ -462,6 +462,9 @@ final class ReadingText: LinkedText {
     }
 
     @objc fileprivate func viewportChanged() {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.live?.snapshot(reader)
+        #endif
         schedulePointerUpdate()
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
@@ -551,6 +554,10 @@ final class ReadingText: LinkedText {
                 .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
             guard rect.intersects(region) else { continue }
             visible.insert(offset)
+            #if GLANCY_BENCH
+            let type: Double = attachment.diagram != nil ? 3 : attachment.math != nil ? 4 : block.kind == .table ? 1 : 2
+            ScrollProbe.active?.live?.block(offset, type: type, rect: rect, visible: region.insetBy(dx: 0, dy: 100))
+            #endif
             if mounted[offset] == nil {
                 let provider = BlockProvider(textAttachment: attachment, parentView: self,
                                              textLayoutManager: layout, location: location)
@@ -562,7 +569,6 @@ final class ReadingText: LinkedText {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.mount(offset)
                 let loading = ScrollProbe.active?.start()
-                let type: Double = attachment.diagram != nil ? 3 : attachment.math != nil ? 4 : block.kind == .table ? 1 : 2
                 defer { ScrollProbe.active?.note("provider", loading, type) }
                 #endif
                 if let view = provider.view as? NSScrollView {
@@ -623,7 +629,10 @@ final class ReadingText: LinkedText {
         if let reader { reader.geometry?.schedule(in: reader) }
         #if GLANCY_BENCH
         draws += 1
-        if model != nil && dirtyRect.intersects(visibleRect) { didPaint = true }
+        if !didPaint && model != nil && dirtyRect.intersects(visibleRect) {
+            didPaint = true
+            ScrollProbe.active?.live?.painted(self)
+        }
         #endif
     }
 

@@ -113,6 +113,10 @@ enum ImageDecoder {
         let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         let intrinsic = (5...8).contains(orientation) ? h : w
         let edge = min(1800, max(w, h) * 2 * width / intrinsic)
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("thumbnail", began, Double(edge)) }
+        #endif
         guard let cg = CGImageSourceCreateThumbnailAtIndex(input, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

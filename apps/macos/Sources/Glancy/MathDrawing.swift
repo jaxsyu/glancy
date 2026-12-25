@@ -5,6 +5,7 @@ final class MathDrawing {
     private let descent: CGFloat
     var bytes: Int { mask.width * mask.height }
     #if GLANCY_BENCH
+    private let inkID = ScrollProbe.active?.live?.identifier() ?? 0
     private(set) var painted: UInt64 = 0
     #endif
 
@@ -27,6 +28,10 @@ final class MathDrawing {
     }
 
     func draw(in rect: CGRect, flipped: Bool, color: NSColor = MarkdownStyle.ink) {
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("mathDraw", began, inkID) }
+        #endif
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }

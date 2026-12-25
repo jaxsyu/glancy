@@ -62,12 +62,19 @@ private final class PictureAttachment: NSTextAttachment {
         let height = options.height.map { CGFloat($0) / bitmap.size.height }
         let scale = min(maxWidth / bitmap.size.width, width ?? height ?? 1, height ?? width ?? 1)
         let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
+        #if GLANCY_BENCH
+        let pictureID = ScrollProbe.active?.live?.identifier() ?? 0
+        #endif
         let picture = NSImage(size: size, flipped: false) { rect in
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
             if !inTable && min(rect.width, rect.height) >= 32 {
                 NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
             }
+            #if GLANCY_BENCH
+            let live = ScrollProbe.active?.live, began = live?.start()
+            defer { live?.finish("pictureDraw", began, pictureID) }
+            #endif
             bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             return true
         }

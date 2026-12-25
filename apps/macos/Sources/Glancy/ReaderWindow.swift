@@ -30,6 +30,12 @@ private final class DocumentWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        #if GLANCY_BENCH
+        let recording = ScrollProbe.active?.live
+        if recording?.mark(event, in: self) == true { return }
+        let input = recording?.begin(event, in: self)
+        defer { if let input { recording?.end(input, event) } }
+        #endif
         if let reader = windowController as? ReaderWindow,
            let body: NSView = reader.markdown?.view ?? reader.pdf?.view {
             let previous = reader.handlingMouseDown
@@ -313,6 +319,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func windowDidBecomeKey(_ notification: Notification) {
         surface?.alignWindowButtons()
+        #if GLANCY_BENCH
+        if ScrollProbe.active?.live != nil { ScrollProbe.active?.note("focus") }
+        #endif
         surface?.visibleSidebar?.scheduleHover()
         markdown?.text.schedulePointerUpdate()
         bar.updateFocus()
@@ -322,6 +331,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        #if GLANCY_BENCH
+        if ScrollProbe.active?.live != nil { ScrollProbe.active?.note("resign") }
+        #endif
         surface?.visibleSidebar?.clearHover()
         dismissLocation(restore: true)
         bar.updateFocus()

@@ -14,10 +14,12 @@ final class ScrollProbe {
     private var mounted = Set<Int>()
     private var seen = Set<Int>()
     private let points = OSLog(subsystem: "org.glancy.reader.bench", category: .pointsOfInterest)
-    private let zero = DispatchTime.now().uptimeNanoseconds
+    let live: TrackpadProbe?
+    let zero = DispatchTime.now().uptimeNanoseconds
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
 
     private init(_ value: String) {
+        live = ProcessInfo.processInfo.environment["GLANCY_BENCH_TRACKPAD"] == "1" ? TrackpadProbe(zero) : nil
         let dimensions = value.split(separator: "x").compactMap { Int($0) }
         width = CGFloat(dimensions.first ?? 920)
         height = CGFloat(dimensions.dropFirst().first ?? 790)
@@ -32,6 +34,7 @@ final class ScrollProbe {
 
     func note(_ name: String, _ start: Double? = nil, _ value: Double = 0) {
         let t = clock
+        if let live { live.note(name, t, start, value); return }
         spans[name, default: []].append([t, start.map { t - $0 } ?? 0, value])
     }
 
@@ -41,6 +44,7 @@ final class ScrollProbe {
     }
 
     func unmount(_ offset: Int) {
+        live?.remove(offset)
         mounted.remove(offset)
         note("unmount")
     }

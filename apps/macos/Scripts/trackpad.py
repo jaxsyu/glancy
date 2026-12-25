@@ -1,0 +1,198 @@
+"""One foreground GlancyBench, one uninterrupted human trial. No event synthesis."""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import sys
+import time
+
+from bench import ROOT, Driver, workspace
+from clean import locked
+from image_compatibility import strip
+from mixed_scroll import preferences
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def stage(driver, sample, package=None):
+    strip(driver.data / "sample.png", 4, 640, 240)
+    if sample == "compat":
+        if not package or not package.is_dir() or package.is_symlink():
+            raise ValueError("Expected a package directory")
+        source = package.resolve()
+        if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in source.rglob("*")):
+            raise ValueError("Unexpected package entry")
+        target = driver.data / "package"
+        shutil.copytree(source, target, symlinks=True)
+        for f in source.rglob("*"):
+            copy = target / f.relative_to(source)
+            if copy.is_symlink() or (f.is_file() and digest(f) != digest(copy)):
+                raise ValueError("Package copy failed verification")
+        return target / "docs/Markdown_Compatibility_Test.md"
+    if sample == "architecture":
+        path = ROOT.parents[1] / "docs/Glancy_架构设计.md"
+        return Path(shutil.copyfile(path, driver.data / path.name))
+    if sample != "check":
+        raise ValueError("Unknown sample")
+    # Short original fixture for transport checks, with attachments in the first viewport.
+    strip(driver.data / "dock.png", 0, 480, 64)
+    path = driver.data / "check.md"
+    path.write_text("# 港口\n\n水位 $x_0$\n\n![岸](dock.png)\n\n|潮|时|\n|---|---|\n|高|早|\n\n"
+                    "```swift\nlet x = 2\n```\n\n![风](https://images.glancy.dev/weather)\n\n"
+                    "```mermaid\nflowchart LR\n A --> B\n```\n\n" + "测量记录。\n\n" * 80)
+    return path
+
+
+def configure():
+    os.environ.update(GLANCY_BENCH_TRACKPAD="1", GLANCY_SCROLL="854x700",
+                      GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal")
+    os.environ.pop("GLANCY_TRACE", None)
+
+
+def begin(driver, doc):
+    reply = driver.launch(doc.name, cold=driver.pid is None, event="liveReady",
+                          folder=doc.parent, foreground=True)
+    if reply.get("memory") is not False or not reply.get("front"):
+        raise RuntimeError("Unexpected history or foreground state, discard trial")
+    return reply["originNS"]
+
+
+def end(driver):
+    reply = driver.send("stopLive", "")
+    trace = reply["trace"]
+    if (not trace or trace["overflow"] or trace["paint"] < 0 or not trace["viewport"]
+            or not trace["light"] or trace["network"]["unsafe"]
+            or trace["layout"] != dict(size=17, width=750, font="system", spacing="standard")
+            or any((driver.tmp / f).exists() for f in ("key-requests", "access-requests"))
+            or any(driver.tmp.glob("*.png"))):
+        raise RuntimeError("Incomplete or non-isolated trial")
+    return trace
+
+
+def stats(values):
+    v = sorted(values)
+    return [round(v[math.ceil(p * len(v)) - 1], 3) for p in (.95, .99, 1)] if v else []
+
+
+def summarize(trace):
+    """Intervals within each phase. No inference of display frames from input timing."""
+    rows = trace["inputs"]
+    events = [e for e in rows if e[9] and e[6]]
+    result = {"marks": [], "toggles": trace["spans"].get("toggle", [])}
+    for name, momentum in (("direct", False), ("momentum", True)):
+        chosen = [e for e in events if bool(e[5]) == momentum]
+        # NSEvent.Phase: began 1, stationary 2, changed 4, ended 8, cancelled 16.
+        pairs = [(a, b) for a, b in zip(rows, rows[1:])
+                 if a[9] and b[9] and a[6] and b[6]
+                 and bool(a[5]) == bool(b[5]) == momentum and (a[5] or a[4]) in (1, 2, 4)
+                 and (b[5] or b[4]) in (2, 4, 8)]
+        result[name] = dict(count=len(chosen), native=stats(b[0]-a[0] for a, b in pairs),
+                            delivery=stats(b[1]-a[1] for a, b in pairs),
+                            age=stats(e[1]-e[0] for e in chosen), handling=stats(e[2]-e[1] for e in chosen),
+                            cpu=stats(e[3] for e in chosen))
+    for t, arrival in trace["markers"]:
+        # Include the lead-up to the physical key press, even if delivery itself stalled.
+        low, high = t-1500, t+300
+        overlaps = [(duration, name, at, value, main) for name, rows in trace["spans"].items()
+                    for at, duration, value, main in rows if at >= low and at-duration <= high and duration > 0]
+        recent = [e for e in events if low <= e[1] <= high]
+        visible = {}
+        for block in trace["blocks"]:
+            if block[0] > t:
+                break
+            if block[3] == 1:
+                visible[block[1]] = block
+            else:
+                visible.pop(block[1], None)
+        last = next((v for v in reversed(trace["viewport"]) if v[0] <= t), None)
+        result["marks"].append(dict(key=t, received=arrival, interval=[low, high],
+                                    hot=sorted(overlaps, reverse=True)[:8], inputs=len(recent),
+                                    handling=stats(e[2]-e[1] for e in recent),
+                                    viewport=last, visible=list(visible.values()),
+                                    blocks=[b for b in trace["blocks"] if low <= b[0] <= high]))
+    return result
+
+
+def command(seconds):
+    # Blocking console input, never a loop polling the application.
+    if select.select([sys.stdin], [], [], seconds)[0]:
+        return sys.stdin.readline().strip()
+    return "cancel"
+
+
+def run(d, sample, doc):
+    configure()
+    if sample != "check":
+        print("STAGED. start to open, cancel to discard.", flush=True)
+        if command(900) != "start":
+            return
+    begin(d, doc)
+    if sample == "check":
+        time.sleep(1.5)  # allow asynchronous callbacks in the transport check only
+    else:
+        print("RECORDING. save to stop, cancel to discard.", flush=True)
+        if command(240) != "save":
+            return
+    trace = end(d)
+    if sample == "check":
+        if trace["inputs"] or trace["markers"] or not trace["spans"].get("pictureDraw"):
+            raise RuntimeError("Transport check interrupted or no visible image")
+    elif not any(e[6] and e[9] for e in trace["inputs"]):
+        raise RuntimeError("No precise body input, discard trial")
+    return trace
+
+
+def interrupt(*_):
+    raise KeyboardInterrupt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sample", choices=("compat", "architecture", "check"))
+    parser.add_argument("--package", type=Path)
+    parser.add_argument("--trial", type=int, default=1)
+    args = parser.parse_args()
+    if not 1 <= args.trial <= 999:
+        parser.error("Invalid trial number")
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    with locked() as root, workspace(root) as tmp:
+        # Keep launch replies (including errors and the absolute clock origin) private.
+        d = Driver(tmp, tmp)
+        out = root / "trackpad"
+        if out.is_symlink():
+            raise RuntimeError("Invalid output path")
+        out.mkdir(mode=0o700, exist_ok=True)
+        path = out / f"{args.sample}-{args.trial}.json"
+        if path.is_symlink() or path.exists():
+            raise FileExistsError("Use a fresh trial number")
+        doc = stage(d, args.sample, args.package)
+        binary, source = digest(d.app / "Contents/MacOS/Glancy"), digest(doc)
+        try:
+            trace = run(d, args.sample, doc)
+        finally:
+            try:
+                d.stop()
+            finally:
+                preferences(d)
+        if trace is None:
+            print("DISCARDED")
+            return
+        if digest(doc) != source:
+            raise RuntimeError("Document changed, discard trial")
+        summary = summarize(trace)
+        payload = dict(sample=args.sample, source=source, binary=binary, trace=trace, summary=summary)
+        with path.open("x") as f:
+            json.dump(payload, f, allow_nan=False, separators=(",", ":"))
+        print("SAVED", path.name, "inputs", len(trace["inputs"]), "marks", len(trace["markers"]))
+
+
+if __name__ == "__main__":
+    main()

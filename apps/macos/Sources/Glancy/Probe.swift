@@ -272,6 +272,14 @@ final class Probe {
             emit("unrecognized", nil)
             return
         }
+        if let probe = ScrollProbe.active, let live = probe.live {
+            live.attach(reader) { [weak self, weak reader] in
+                guard let self, let reader else { return }
+                self.emit("liveReady", reader, ["originNS": probe.zero, "memory": self.app?.remember.state == .on,
+                                               "front": reader.window?.isKeyWindow == true])
+            }
+            return
+        }
         let version = reader.version
         let isUpdate = version > 1
         let applied = DispatchTime.now().uptimeNanoseconds
@@ -579,6 +587,11 @@ final class Probe {
         if args[0] == "quit" {
             pasteboard.releaseGlobally()
             NSApp.terminate(nil)
+            return
+        }
+        if let live = ScrollProbe.active?.live {
+            // All synthetic input, capture and layout inspection commands are disabled.
+            if args[0] == "stopLive" { emit("stopLive", nil, ["trace": live.finish()]) }
             return
         }
         guard args.count >= 2 else { return }

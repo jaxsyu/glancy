@@ -132,6 +132,10 @@ final class DiagramCanvas: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let drawing else { return }
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("chartDraw", began, 0) }
+        #endif
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         var contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         #if GLANCY_BENCH

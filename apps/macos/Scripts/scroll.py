@@ -121,6 +121,35 @@ def geometry_boundaries(d):
         d.stop()
 
 
+def drag_during_measurement(d):
+    # Drag beyond TextKit's initial extent, while table heights are estimates.
+    name, last = "tides.md", "本次观测归档完毕。"
+    table = ("| 东侧 | 西侧 | 南侧 | 北侧 | 涨潮 | 落潮 |\n"
+             "| --- | --- | --- | --- | --- | --- |\n"
+             "| 平缓 | 平缓 | 稳定 | 稳定 | 轻微 | 轻微 |\n"
+             "| 观测 | 对比 | 观测 | 对比 | 完毕 | 完毕 |")
+    entries = [f"第 {i} 次测量。\n\n{table}" for i in range(52)]
+    (d.data / name).write_text("\n\n".join(["观测手册起页。", *entries, last]) + "\n")
+    launch(d, name, "854x700")
+    assert d.send("scrollInput", name, "dragFar")["distance"] > 0
+    time.sleep(.22)
+    log = d.send("scrollLog", name)
+    tables = d.send("tableMetrics", name)["tables"]
+    d.record("dragTables", tables=tables, **log)
+    _, origin, _, clip = log["frames"][-1][:4]
+    d.check("Far drag reveals tables", origin > 2 * clip
+            and any(t["y"] < clip and t["y"] + t["height"] > 0 for t in tables))
+    d.send("scrollSeries", name, "down")
+    time.sleep(.22)
+    log = d.send("scrollLog", name)
+    d.record("afterDrag", **log)
+    end = log["frames"][-1]
+    line = d.send("measure", name, last)
+    d.check("Last line reachable after drag", abs(end[1] + end[3] - end[2]) <= 1
+            and line.get("visible") and 0 <= line["y"] < end[3], point=line)
+    d.stop()
+
+
 def rewrapped_charts(d):
     # More distinct drawings than the cache holds. Returning to a measured
     # width must survive new draws and a trip through another column.
@@ -355,6 +384,7 @@ def main():
         try:
             samples(d)
             geometry_boundaries(d)
+            drag_during_measurement(d)
             rewrapped_charts(d)
             first_tables(d)
             first_diagrams(d)

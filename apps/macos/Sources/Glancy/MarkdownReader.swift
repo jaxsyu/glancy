@@ -191,6 +191,7 @@ final class ReadingText: LinkedText {
         didSet { lastReflow = nil }
     }
     private var resizeAnchor: ReadingDocument.Anchor?
+    fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
     private var lastReflow: (anchor: ReadingDocument.Anchor, width: CGFloat, y: CGFloat)?
     var mathMap = MathProjection()
@@ -358,6 +359,23 @@ final class ReadingText: LinkedText {
             reader?.backToTop()
         }
         resizeAnchor = nil
+        if reader?.headingIndex != nil { checkHeadingAfterResize() }
+    }
+
+    // TextKit can revise preceding fragment heights during the next layout.
+    // Finish that pass before rechecking the target, outside layout() itself.
+    private func checkHeadingAfterResize() {
+        guard headingCheck == nil else { return }
+        let check = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.headingCheck = nil
+            guard let reader = self.reader, self.window != nil,
+                  self.resizeAnchor == nil, !self.inLiveResize else { return }
+            reader.view.layoutSubtreeIfNeeded()
+            reader.checkRewrappedHeading()
+        }
+        headingCheck = check
+        DispatchQueue.main.async(execute: check)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -428,6 +446,7 @@ final class ReadingText: LinkedText {
             }
             if let heading, let model {
                 reader.position(model.blocks[heading], verifyPosition: true)
+                if resizeAnchor == nil, !inLiveResize { checkHeadingAfterResize() }
             } else if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else {
@@ -487,6 +506,11 @@ final class ReadingText: LinkedText {
         else { cursor = .arrow }
         cursor.set()
         if pointerUpdatePending { trackedPoint = (point, cursor) }
+    }
+
+    // AppKit may scroll the clip directly without a wheel event in sendEvent.
+    @objc fileprivate func beginLiveScroll() {
+        reader?.cancelHeading()
     }
 
     @objc fileprivate func viewportChanged() {
@@ -765,6 +789,8 @@ final class MarkdownReader {
         view.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.viewportChanged),
             name: NSView.boundsDidChangeNotification, object: view.contentView)
+        NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.beginLiveScroll),
+            name: NSScrollView.willStartLiveScrollNotification, object: view)
         NSWorkspace.shared.notificationCenter.addObserver(text, selector: #selector(ReadingText.updateColorContrast),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         search.maxConcurrentOperationCount = 1
@@ -871,13 +897,34 @@ final class MarkdownReader {
     func cancelHeading() {
         imageFallback = nil
         guard headingIndex != nil else { return }
+        text.headingCheck?.cancel()
+        text.headingCheck = nil
         headingIndex = nil
+    }
+
+    private func visibleHeadingLine(_ block: Block) -> NSRect? {
+        let range = NSRange(location: text.mathMap.display(block.range.location), length: 1)
+        guard let line = rect(for: range), text.visibleRect.intersects(line) else { return nil }
+        return line
+    }
+
+    fileprivate func checkRewrappedHeading() {
+        guard let headingIndex, let model = text.model else { return }
+        let block = model.blocks[headingIndex]
+        if let line = visibleHeadingLine(block) {
+            let bottom = max(0, text.frame.height - view.contentSize.height)
+            let destination = min(bottom, max(0, line.minY - headingInset))
+            if abs(destination - text.visibleRect.minY) <= 0.5 { return }
+        }
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("headingCorrection")
+        #endif
+        position(block, verifyPosition: true)
     }
 
     var chapterBlock: Int? {
         if let headingIndex, let block = text.model?.blocks[headingIndex],
-           let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
-           text.visibleRect.intersects(line) { return headingIndex }
+           visibleHeadingLine(block) != nil { return headingIndex }
         return topBlock()
     }
 
@@ -891,11 +938,7 @@ final class MarkdownReader {
         // Entering the destination can extend the scroll range. Verify
         // against that viewport before accepting a bottom-clamped offset.
         position(block, verifyPosition: true)
-        let viewport = text.visibleRect
-        if let line = rect(for: NSRange(location: text.mathMap.display(block.range.location), length: 1)),
-           viewport.intersects(line) {
-            headingIndex = entry.block
-        }
+        if visibleHeadingLine(block) != nil { headingIndex = entry.block }
     }
 
     var fraction: Double {

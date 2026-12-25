@@ -81,6 +81,47 @@ def stats(values):
     return [round(v[math.ceil(p * len(v)) - 1], 3) for p in (.95, .99, 1)] if v else []
 
 
+def visible_at(trace, time_ms):
+    visible = {}
+    for row in trace["blocks"]:
+        if row[0] > time_ms:
+            break
+        if row[3] == 1:
+            visible[row[1]] = row
+        else:
+            visible.pop(row[1], None)
+    return list(visible.values())
+
+
+def approach(trace, key):
+    """Separate the original traversal from a possible look back before M."""
+    runs = []
+    for wheel in trace.get("quartz", []):
+        if len(wheel) < 7 or not wheel[4]:
+            continue
+        at, delta = wheel[1], wheel[6]
+        if not key - 3500 <= at <= key or not delta:
+            continue
+        if not runs or delta * runs[-1][2] < 0 or at - runs[-1][1] > 200:
+            runs.append([at, at, 0])
+        runs[-1][1] = at
+        runs[-1][2] += delta
+    for start, end, delta in runs:
+        # Filter finger jitter only in this summary. Use the observed
+        # viewport for direction; wheel sign alone can be misleading.
+        if abs(delta) < 20:
+            continue
+        views = [v for v in trace["viewport"] if start - 10 <= v[0] <= min(key, end + 25)]
+        if len(views) < 2:
+            continue
+        y = [views[0][1], views[-1][1]]
+        yield dict(interval=[start, end], y=y, delta=delta,
+                   visible=[b[1:3] for b in visible_at(trace, start)],
+                   entered=[b[:3] for b in trace["blocks"] if start < b[0] <= views[-1][0] and b[3] == 1],
+                   heights=[[b[0], b[2] - a[2]] for a, b in zip(views, views[1:])
+                            if min(len(a), len(b)) > 2 and a[2] != b[2]])
+
+
 def summarize(trace):
     """Intervals within each phase. No inference of display frames from input timing."""
     rows = trace["inputs"]
@@ -113,20 +154,13 @@ def summarize(trace):
                     for at, duration, value, main in rows if at >= low and at-duration <= high and duration > 0]
         recent = [e for e in events if low <= e[1] <= high]
         scrolls = [w for w in wheels if w[4] and low <= w[0] <= high]
-        visible = {}
-        for block in trace["blocks"]:
-            if block[0] > t:
-                break
-            if block[3] == 1:
-                visible[block[1]] = block
-            else:
-                visible.pop(block[1], None)
         last = next((v for v in reversed(trace["viewport"]) if v[0] <= t), None)
         result["marks"].append(dict(key=t, received=arrival, interval=[low, high],
+                                    approach=list(approach(trace, t)),
                                     hot=sorted(overlaps, reverse=True)[:8], inputs=len(recent),
                                     quartz=len(scrolls), callbackAge=stats(w[1]-w[0] for w in scrolls),
                                     handling=stats(e[2]-e[1] for e in recent),
-                                    viewport=last, visible=list(visible.values()),
+                                    viewport=last, visible=visible_at(trace, t),
                                     blocks=[b for b in trace["blocks"] if low <= b[0] <= high]))
     return result
 

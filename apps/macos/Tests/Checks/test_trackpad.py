@@ -52,6 +52,21 @@ class TrackpadTests(unittest.TestCase):
         self.assertEqual(mark["viewport"], [300, 0])
         self.assertEqual(mark["visible"], [trace["blocks"][1]])
 
+    def test_return_before_marker_preserves_original_traversal(self):
+        times = [(100, -40), (1900, -90), (1950, -60), (1970, 2), (3100, 60), (3150, 30), (4100, -60)]
+        trace = dict(inputs=[], markers=[[4000, 4250]], spans={},
+                     quartz=[[t, t + 1, 2, 0, 1, 0, dy] for t, dy in times],
+                     viewport=[[1900, 60, 900], [1958, 210, 1222], [3100, 210, 1222], [3160, 120, 1222]],
+                     blocks=[[1790, 1, 1, 1, 0, 10], [1940, 2, 3, 1, 80, 60], [3000, 1, 0, 0, 0, 0]])
+        mark, = trackpad.summarize(trace)["marks"]
+        down, back = mark["approach"]
+        self.assertEqual(down["y"], [60, 210])
+        self.assertEqual(down["entered"], [[1940, 2, 3]])
+        self.assertEqual(down["heights"], [[1958, 322]])
+        self.assertEqual(back["visible"], [[2, 3]])
+        self.assertEqual(back["y"], [210, 120])
+        self.assertEqual(back["heights"], [])
+
     def test_preparation_and_cancel_do_not_launch(self):
         d = Mock()
         with patch.object(trackpad, "configure"), patch.object(trackpad, "command", return_value="cancel"):

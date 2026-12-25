@@ -114,6 +114,7 @@ final class DiagramRenderer {
 
 // LRU scoped to the reading session. Eviction never retains a document or view.
 final class DiagramCache {
+    static let capacity = 32
     private var entries: [(Data, DiagramSVG)] = []
     private(set) var bytes = 0
 
@@ -130,7 +131,7 @@ final class DiagramCache {
         let key = Data(source.utf8)
         entries.append((key, drawing))
         bytes += key.count + drawing.cost
-        while bytes > 8 * 1024 * 1024 || entries.count > 32 {
+        while bytes > 8 * 1024 * 1024 || entries.count > Self.capacity {
             let old = entries.removeFirst()
             bytes -= old.0.count + old.1.cost
         }

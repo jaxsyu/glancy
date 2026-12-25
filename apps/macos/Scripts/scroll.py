@@ -115,6 +115,29 @@ def first_tables(d):
     d.stop()
 
 
+def first_diagrams(d):
+    # A 125 pt input can mask a backwards thumb correction. Keep that
+    # workload and separately cross the entire sample in smaller steps.
+    os.environ["GLANCY_SCROLL_READING"] = "1"
+    try:
+        launch(d, NAME, "854x700")
+    finally:
+        os.environ.pop("GLANCY_SCROLL_READING")
+    d.send("scrollSeries", NAME, "down")
+    log = d.send("scrollLog", NAME)
+    d.record("diagrams", **log)
+    events = [f for f in log["frames"] if f[6]]
+    end = log["frames"][-1]
+    assert events[0][6] == 1 and events[-1][6] == 4 and log["spans"]["input"][1][2] == -32
+    d.check("First descent reaches all diagrams",
+            len(log["spans"]["mount"]) == 23 and abs(end[1] + end[3] - end[2]) <= 1)
+    travel = metrics(log)
+    tail = [abs(f[2] - end[2]) for f in events if f[1] >= 2 * end[2] / 3]
+    d.check("Stable scroll range through the last third of the charts",
+            travel["back"] <= 1 and bool(tail) and max(tail) <= 1, metrics=travel)
+    d.stop()
+
+
 def navigation(d, name, width=920, idle=0, *, height=790):
     launch(d, name, width)
     if height != 790:
@@ -255,6 +278,7 @@ def main():
         try:
             samples(d)
             first_tables(d)
+            first_diagrams(d)
             for width, delay in [(920, 0), (580, 0), (920, 3)]:
                 navigation(d, ARCH, width, delay)
             navigation(d, NAME)

@@ -948,6 +948,9 @@ final class MarkdownReader {
         text.sparePanel?.prepareSymbols()
         let previous = diagram.chartHeight
         diagram.reserve(drawing)
+        #if GLANCY_BENCH
+        ScrollProbe.active?.stages?.record("chartReserved", item.block.range.location, diagram.chartHeight)
+        #endif
         reserveHeight(item, previous: previous)
     }
 

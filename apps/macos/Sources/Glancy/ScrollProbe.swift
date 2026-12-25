@@ -45,6 +45,7 @@ final class ScrollProbe {
     let live: TrackpadProbe?
     let stages: ScrollStages?
     private let marginInput: Bool
+    private let step: Int32
     let zero = DispatchTime.now().uptimeNanoseconds
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
 
@@ -53,6 +54,7 @@ final class ScrollProbe {
         let env = ProcessInfo.processInfo.environment
         stages = live == nil && env["GLANCY_SCROLL_DETAIL"] == "1" ? ScrollStages(zero) : nil
         marginInput = live == nil && env["GLANCY_SCROLL_MARGIN"] == "1"
+        step = live == nil && env["GLANCY_SCROLL_READING"] == "1" ? 32 : 125
         let dimensions = value.split(separator: "x").compactMap { Int($0) }
         width = CGFloat(dimensions.first ?? 920)
         height = CGFloat(dimensions.dropFirst().first ?? 790)
@@ -133,7 +135,7 @@ final class ScrollProbe {
             } else {
                 phase = n == 0 ? 1 : 2
                 coast = 0
-                dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * 125
+                dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * step
             }
             let x = marginInput ? clip.bounds.minX + 8 : clip.bounds.midX
             let point = clip.convert(NSPoint(x: x, y: clip.bounds.midY), to: nil)

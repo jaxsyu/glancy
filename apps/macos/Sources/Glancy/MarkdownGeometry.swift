@@ -35,11 +35,24 @@ final class MarkdownGeometry {
               !graphics.isEmpty, !reader.text.inLiveResize, reader.headingIndex == nil,
               reader.query.isEmpty, let model = reader.text.model else { return }
         let limit = clip.maxY + min(2 * clip.height, max(clip.height, 10 * delta))
+        // In a continuous run of diagrams, resolving each height only a
+        // screen ahead repeatedly lengthens the scroll range near its end.
+        // Extend the early sizing window once per diagram reached, up to
+        // half the cache. Never carry this lead over a gap in the run.
+        var previous: CGFloat?
+        var lead = 0
         for (order, entry) in graphics.enumerated() {
             let (index, y, equation) = entry
             let close = y <= limit
-            if !close && (!readingFirstScreens || order >= Self.earlyLimit) { break }
-            guard !equation, y > clip.maxY + 100 else { continue }
+            guard !equation else { continue }
+            if let previous, y - previous > 2 * clip.height { lead = 0 }
+            previous = y
+            if y <= clip.maxY + 100 {
+                lead = min(lead + Self.earlyLimit, DiagramCache.capacity / 2)
+                continue
+            }
+            if !close && (!readingFirstScreens || order >= Self.earlyLimit) && lead == 0 { break }
+            lead = max(0, lead - 1)
             let panel = close && !nearby.contains(index)
             guard panel || !attempted.contains(index) else { continue }
             let block = model.blocks[index]

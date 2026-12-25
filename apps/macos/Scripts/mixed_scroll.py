@@ -214,6 +214,46 @@ def check(d, logs, width):
             if width == 854 else not changes, widths=changes)
 
 
+def distant_heights(d, trial=1):
+    doc = d.data / "observation.md"
+    notes = "\n\n".join(f"观测台 {i}。夜间的云量与风速按小时记录，日出时复核。" * 4 for i in range(42))
+    doc.write_text("# 天文台\n\n" + notes + r"""
+
+## 镜头与日照
+
+```mermaid
+flowchart TD
+ A[开机] --> B[取景] --> C[记录] --> D[归档]
+```
+
+$$
+\frac{1}{2} + \sqrt{3}
+$$
+
+```mermaid
+sequenceDiagram
+ 镜头->>记录仪: 图像
+ 记录仪-->>镜头: 时间
+```
+
+$$
+\sum_{i=1}^{n} i^2
+$$
+
+""" + "记录保存到次年。\n\n" * 22)
+    logs = exercise(d, doc, "distant", plan="twice", trial=trial)
+    first, second = logs["first"], logs["second"]
+    settled = second["frames"][-1][2]
+    for step, log in (("first", first), ("second", second)):
+        tail = [f for f in log["frames"] if f[1] >= settled / 2]
+        drift = max((abs(f[2] - settled) for f in tail), default=None)
+        d.check(step + " keeps the measured scroll range through distant graphs and equations",
+                drift is not None and drift <= 1 and abs(tail[-1][1] + tail[-1][3] - settled) <= 1,
+                drift=drift, height=settled)
+    providers = [int(event[2]) for event in first["spans"]["provider"]]
+    d.check("both diagrams and both display formulas mount", providers.count(3) == providers.count(4) == 2)
+
+
 def chart_source(d):
     name = "route.md"
     source = "flowchart LR\n" + " --> ".join(f"Stop{i}" for i in range(18)) + "\n"
@@ -332,6 +372,7 @@ def main():
             logs = exercise(d, doc, "synthetic", plan="flick")
             flick = metrics(logs["quick"])
             d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
+            distant_heights(d)
             chart_source(d)
             inside_picture(d)
             late_picture(d)

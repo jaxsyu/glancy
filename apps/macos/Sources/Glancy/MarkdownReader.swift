@@ -12,6 +12,21 @@ extension NSMutableAttributedString {
 }
 
 class LinkedText: NSTextView {
+    // AppKit also schedules substitutions in read-only text. Do not start
+    // the spell checker for edits that cannot be applied. Preserve explicit
+    // spelling, grammar, links and all other checks.
+    override func checkText(in range: NSRange, types checkingTypes: NSTextCheckingTypes,
+                            options: [NSSpellChecker.OptionKey: Any] = [:]) {
+        let editing: NSTextCheckingResult.CheckingType = [.quote, .dash, .replacement, .correction]
+        if !isEditable, checkingTypes != 0, checkingTypes & ~editing.rawValue == 0 {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("readOnlyCheck", -1, Double(checkingTypes))
+            #endif
+            return
+        }
+        super.checkText(in: range, types: checkingTypes, options: options)
+    }
+
     lazy var linkLines = MarkdownLinkLines(self)
     var table: TableLayout?
     var marks: [NSRange] = []

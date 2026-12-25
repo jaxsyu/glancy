@@ -425,14 +425,23 @@ final class ReadingText: LinkedText {
     // bounds changes and use the fragments after TextKit lays out the viewport.
     private var pointerUpdatePending = false
 
+    // Tracking can answer the pending clip notification in the same turn.
+    // Any intervening geometry change requires a new hit test.
+    private var trackedPoint: (location: NSPoint, cursor: NSCursor)?
+
     func schedulePointerUpdate() {
+        trackedPoint = nil
         guard !pointerUpdatePending, window?.isKeyWindow == true else { return }
         pointerUpdatePending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            let tracked = self.trackedPoint
+            self.trackedPoint = nil
             self.pointerUpdatePending = false
             guard let window = self.window, NSEvent.pressedMouseButtons == 0 else { return }
-            self.updatePointer(at: window.mouseLocationOutsideOfEventStream)
+            let point = window.mouseLocationOutsideOfEventStream
+            if let tracked, tracked.location == point, tracked.cursor == NSCursor.current { return }
+            self.updatePointer(at: point)
         }
     }
 
@@ -444,9 +453,12 @@ final class ReadingText: LinkedText {
         guard let window, window.isKeyWindow, window.attachedSheet == nil,
               visibleRect.contains(convert(point, from: nil)), let hit = window.contentView?.hitTest(point),
               hit === self || hit.isDescendant(of: self) else { return }
-        if let canvas = hit as? DiagramCanvas { canvas.canvasCursor.set() }
-        else if let text = hit as? LinkedText { text.cursorForText(at: point).set() }
-        else { NSCursor.arrow.set() }
+        let cursor: NSCursor
+        if let canvas = hit as? DiagramCanvas { cursor = canvas.canvasCursor }
+        else if let text = hit as? LinkedText { cursor = text.cursorForText(at: point) }
+        else { cursor = .arrow }
+        cursor.set()
+        if pointerUpdatePending { trackedPoint = (point, cursor) }
     }
 
     @objc fileprivate func viewportChanged() {

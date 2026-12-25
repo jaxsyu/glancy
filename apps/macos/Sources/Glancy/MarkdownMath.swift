@@ -147,6 +147,21 @@ final class MarkdownMath {
             reader.replaceMath(removing: Array(remove), adding: add)
             schedule()
         }
+        // Give the visible runs first choice of the existing serial worker.
+        // Only the scalar height survives eviction of the cached drawing.
+        if next == nil, add.isEmpty, let geometry = reader.geometry {
+            for block in geometry.earlyEquations(in: reader) {
+                guard let item = reader.attachment(model.blocks[block]), item.content == nil,
+                      let math = item.math, !math.measured, !math.source, !math.temporary,
+                      let index = runs.firstIndex(where: { $0.block == block && $0.request.display }),
+                      !failed.contains(index) else { continue }
+                guard let drawing = cache[runs[index].request] else { next = index; break }
+                let previous = item.blockHeight
+                math.measure(drawing)
+                reader.reserveHeight(item, previous: previous)
+                break
+            }
+        }
         guard let index = next else { return }
         let key = runs[index].request
         active = index

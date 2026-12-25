@@ -138,7 +138,8 @@ def navigation(d, name, width=920, idle=0, *, height=790):
         d.check("repeated click keeps the settled XY heading", abs(repeated["y"] - settled["y"]) <= 1,
                 before=settled, after=repeated)
     else:
-        d.check("no off-screen diagram requested", "request" not in log["spans"])
+        d.check("no off-screen diagram requested",
+                not any(log["spans"].get(key) for key in ("request", "sizeRequest", "aheadRequest")))
     if not narrow:
         for shown in (False, True):
             assert d.send("sidebar", name, "toggle")["open"] == shown

@@ -18,6 +18,7 @@ final class DiagramBlock {
     private weak var panel: DiagramView?
     private var ticket: DiagramRenderer.Ticket?
     private var height: CGFloat = 212
+    private(set) var measured = false
     private var source = false
     private var temporary = false
     private(set) var error: DiagramFailure?
@@ -28,6 +29,7 @@ final class DiagramBlock {
     func restoreView(from other: DiagramBlock) {
         source = other.source
         height = other.height
+        measured = other.measured
         zoom.percent = other.zoom.percent
         zoom.pan = other.zoom.pan
     }
@@ -67,8 +69,7 @@ final class DiagramBlock {
     private func request() {
         guard ticket == nil, let owner, let reader, panel != nil else { return }
         if let hit = drawing ?? reader.diagramCache.drawing(owner.block.text) {
-            drawing = hit
-            height = Self.height(for: hit)
+            reserve(hit)
             panel?.canvas.drawing = hit
             return
         }
@@ -85,6 +86,7 @@ final class DiagramBlock {
     }
 
     func reserve(_ svg: DiagramSVG) {
+        measured = true
         drawing = svg
         height = Self.height(for: svg)
     }

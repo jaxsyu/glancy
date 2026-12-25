@@ -175,12 +175,17 @@ def check(d, logs, width):
             and abs(end[1] + end[3] - end[2]) <= 1, metrics=initial)
     work = first["spans"]
     ahead = work.get("aheadRequest", [])
+    drawings = work.get("sizeRequest", [])
+    d.check("single drawing request during forward reading before mount",
+            len(drawings) == 1 and work.get("chartBind") and drawings[0][2] > 100
+            and work["input"][0][0] < drawings[0][0] < work["chartBind"][0][0])
     d.check("single nearby chart request after first input and before mount",
             len(ahead) == 1 and 100 < ahead[0][2] <= 2 * end[3] and work.get("chartBind")
             and work["input"][0][0] < ahead[0][0] < work["chartBind"][0][0],
             distance=[event[2] for event in ahead])
     d.check("rereading and switching reuse the drawing without another speculative request",
-            not any(logs[step]["spans"].get("aheadRequest") for step in ("second", "top", "resume", "repeat")))
+            not any(logs[step]["spans"].get(key) for step in ("second", "top", "resume", "repeat")
+                    for key in ("aheadRequest", "sizeRequest")))
     panels = work.get("panelAhead", [])
     d.check("prepare a single unbound panel and reuse it at first mount",
             len(panels) == 1 and work.get("panelReuse") and not work.get("panelInit")
@@ -252,6 +257,12 @@ $$
                 drift=drift, height=settled)
     providers = [int(event[2]) for event in first["spans"]["provider"]]
     d.check("both diagrams and both display formulas mount", providers.count(3) == providers.count(4) == 2)
+    work = first["spans"]
+    sized = work.get("diagramAhead", []) + work.get("mathAhead", [])
+    d.check("resolve sizes before any provider and reuse on the second pass",
+            len(work.get("diagramAhead", [])) == len(work.get("mathAhead", [])) == 2
+            and max(row[0] for row in sized) < work["provider"][0][0]
+            and not any(second["spans"].get(k) for k in ("sizeRequest", "diagramAhead", "mathAhead")))
 
 
 def chart_source(d):

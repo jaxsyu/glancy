@@ -5,9 +5,11 @@ import AppKit
 final class MathBlock {
     static let bar: CGFloat = 26
     var drawing: MathDrawing? {
-        didSet { if let drawing { estimate = drawing.bounds(1).height } }
+        didSet { if let drawing { measure(drawing) } }
     }
     private var estimate: CGFloat?
+    var measured: Bool { estimate != nil }
+    func measure(_ drawing: MathDrawing) { estimate = drawing.bounds(1).height }
     var source = false
     var temporary = false
     var showingSource: Bool { source || temporary || drawing == nil }

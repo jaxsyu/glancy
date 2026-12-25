@@ -6,6 +6,7 @@ import ReaderCore
 // own fragments. Measuring a range never mounts views or requests resources.
 final class MarkdownGeometry {
     private static let budget: TimeInterval = 0.060
+    private static let earlyLimit = 4
     private var next = 0
     private var spent: TimeInterval = 0
     private var scheduled = false
@@ -14,56 +15,96 @@ final class MarkdownGeometry {
     private(set) var provisionalHeight: CGFloat?
 
     private var clock: CVDisplayLink?
-    private var diagrams: [(index: Int, y: CGFloat)] = []
+    private var graphics: [(index: Int, y: CGFloat, equation: Bool)] = []
     private var previousY: CGFloat = 0
     private var attempted = Set<Int>()
+    private var nearby = Set<Int>()
     private var ahead: DiagramRenderer.Ticket?
+    private var readingFirstScreens = false
 
-    // Use only positions from a completed pass. Look down at most two screens
-    // during forward reading. Visible requests have priority on the serial worker.
+    // Only start on forward motion. While reading the first two screens,
+    // resolve a small number of unknown heights where the thumb is still
+    // close to the top. Keep the controls on the shorter viewport horizon.
     func scrolled(in reader: MarkdownReader) {
         let clip = reader.view.contentView.bounds
         let delta = clip.minY - previousY
         previousY = clip.minY
-        guard finished, delta > 0, delta < clip.height, clip.minY > 0,
-              ahead == nil, !diagrams.isEmpty, !reader.text.inLiveResize,
-              reader.headingIndex == nil, reader.query.isEmpty, let model = reader.text.model,
-              DiagramRenderer.shared.idle else { return }
+        let forward = delta > 0 && delta < clip.height && clip.minY > 0
+        readingFirstScreens = forward && clip.minY < 2 * clip.height
+        guard finished, forward,
+              !graphics.isEmpty, !reader.text.inLiveResize, reader.headingIndex == nil,
+              reader.query.isEmpty, let model = reader.text.model else { return }
         let limit = clip.maxY + min(2 * clip.height, max(clip.height, 10 * delta))
-        for (index, y) in diagrams where y > clip.maxY + 100 && !attempted.contains(index) {
-            guard y <= limit else { break }
-            attempted.insert(index)
+        for (order, entry) in graphics.enumerated() {
+            let (index, y, equation) = entry
+            let close = y <= limit
+            if !close && (!readingFirstScreens || order >= Self.earlyLimit) { break }
+            guard !equation, y > clip.maxY + 100 else { continue }
+            let panel = close && !nearby.contains(index)
+            guard panel || !attempted.contains(index) else { continue }
             let block = model.blocks[index]
             guard let item = reader.attachment(block), item.content == nil,
-                  let diagram = item.diagram, !diagram.showingSource,
-                  reader.diagramCache.drawing(block.text) == nil else { continue }
-            #if GLANCY_BENCH
-            ScrollProbe.active?.note("aheadRequest", nil, y - clip.maxY)
-            #endif
-            // Get out of the scroll/layout callback. Resolve the other icons
-            // separately, only if a drawing arrives before the provider.
-            DispatchQueue.main.async { [weak self, weak reader, weak item] in
-                guard let self, let reader, let item, reader.geometry === self,
-                      reader.text.window?.isVisible == true, !reader.text.inLiveResize,
-                      item.content == nil, reader.headingIndex == nil, reader.query.isEmpty,
-                      reader.view.contentView.bounds.maxY + 100 < y else { return }
-                reader.text.preparePanel()
+                  let diagram = item.diagram, !diagram.showingSource else { continue }
+            if panel {
+                nearby.insert(index)
+                preparePanel(in: reader, for: item, at: y)
             }
-            ahead = DiagramRenderer.shared.submit(block.text) { [weak self, weak reader, weak item] result in
-                guard let self else { return }
-                self.ahead = nil
-                guard case let .success(svg) = result, let reader, let item, reader.geometry === self,
+            guard ahead == nil, !attempted.contains(index), DiagramRenderer.shared.idle else { continue }
+            attempted.insert(index)
+            let receive: (DiagramRenderer.Output) -> Void = { [weak self, weak reader, weak item] result in
+                guard case let .success(svg) = result, let self, let reader, let item, reader.geometry === self,
                       reader.attachment(block) === item, item.content == nil,
                       !reader.text.mathMap.isHidden(block.range.location) else { return }
                 reader.diagramCache.insert(svg, for: block.text)
                 guard self.finished, reader.headingIndex == nil, reader.query.isEmpty,
-                      !reader.text.inLiveResize, self.diagrams.contains(where: {
+                      !reader.text.inLiveResize, self.graphics.contains(where: {
                           $0.index == index && $0.y > reader.view.contentView.bounds.maxY + 100
-                      }) else { return }
+                      }) else {
+                    self.attempted.remove(index)
+                    return
+                }
                 reader.reserveDiagram(item, drawing: svg)
+            }
+            if let drawing = reader.diagramCache.drawing(block.text) {
+                guard !diagram.measured else { continue }
+                // An identical block may already be cached. Avoid editing
+                // text storage from within a viewport change notification.
+                DispatchQueue.main.async { receive(.success(drawing)) }
+            } else {
+                #if GLANCY_BENCH
+                ScrollProbe.active?.note("sizeRequest", nil, y - clip.maxY)
+                #endif
+                ahead = DiagramRenderer.shared.submit(block.text) { [weak self] result in
+                    self?.ahead = nil
+                    receive(result)
+                }
             }
             break
         }
+    }
+
+    private func preparePanel(in reader: MarkdownReader, for item: BlockAttachment, at y: CGFloat) {
+        guard reader.text.sparePanel == nil else { return }
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("aheadRequest", nil, y - reader.view.contentView.bounds.maxY)
+        #endif
+        DispatchQueue.main.async { [weak self, weak reader, weak item] in
+            guard let self, let reader, let item, reader.geometry === self,
+                  reader.text.window?.isVisible == true, !reader.text.inLiveResize,
+                  item.content == nil, reader.headingIndex == nil, reader.query.isEmpty,
+                  reader.view.contentView.bounds.maxY + 100 < y else { return }
+            reader.text.preparePanel()
+            if item.diagram?.measured == true, let panel = reader.text.sparePanel {
+                RunLoop.main.perform { [weak panel] in panel?.prepareSymbols() }
+            }
+        }
+    }
+
+    func earlyEquations(in reader: MarkdownReader) -> [Int] {
+        guard finished, readingFirstScreens, !reader.text.inLiveResize, reader.headingIndex == nil,
+              reader.query.isEmpty else { return [] }
+        let edge = reader.view.contentView.bounds.maxY + 100
+        return graphics.prefix(Self.earlyLimit).compactMap { $0.equation && $0.y > edge ? $0.index : nil }
     }
 
     // Rewrapping a scrolled view needs the actual origin of its anchor
@@ -88,7 +129,7 @@ final class MarkdownGeometry {
         // The last fragment and any diagram below the changed image may have
         // new origins. Drop stale distances before the next scroll callback.
         reader.measured.removeAll()
-        let following = diagrams.first { blocks[$0.index].range.location > offset }
+        let following = graphics.first { blocks[$0.index].range.location > offset }
         invalidate(following?.index ?? last, in: reader)
         return true
     }
@@ -143,7 +184,7 @@ final class MarkdownGeometry {
         #if GLANCY_BENCH
         ScrollProbe.active?.note("invalidate", nil, Double(index))
         #endif
-        diagrams.removeAll { $0.index >= index }
+        graphics.removeAll { $0.index >= index }
         next = min(next, index)
         finished = false
         // The first paint schedules the initial pass. A resource that
@@ -281,9 +322,9 @@ final class MarkdownGeometry {
                   let to = manager.location(from, offsetBy: end - begin),
                   let span = NSTextRange(location: from, end: to) else { reader.geometry = nil; return false }
             layout.ensureLayout(for: span)
-            if block.embedded, block.isMermaid, !map.isHidden(block.range.location),
+            if block.embedded, block.isMermaid || block.displayMath != nil, !map.isHidden(block.range.location),
                let fragment = layout.textLayoutFragment(for: from), fragment.state == .layoutAvailable {
-                diagrams.append((first, fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y))
+                graphics.append((first, fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y, block.displayMath != nil))
             }
             let elapsed = ProcessInfo.processInfo.systemUptime - start
             if next == blocks.count { break }

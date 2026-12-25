@@ -910,14 +910,19 @@ final class MarkdownReader {
     // The diagram is still below the viewport. Let the bounded geometry pass
     // remeasure it without synchronously laying out or moving the visible text.
     func reserveDiagram(_ item: BlockAttachment, drawing: DiagramSVG) {
-        guard let diagram = item.diagram, !diagram.showingSource, let storage = text.textStorage else { return }
+        guard let diagram = item.diagram, !diagram.showingSource else { return }
         text.sparePanel?.prepareSymbols()
         let previous = diagram.chartHeight
         diagram.reserve(drawing)
+        reserveHeight(item, previous: previous)
+    }
+
+    func reserveHeight(_ item: BlockAttachment, previous: CGFloat) {
+        let delta = item.blockHeight - previous
         #if GLANCY_BENCH
-        ScrollProbe.active?.note("diagramAhead", nil, diagram.chartHeight - previous)
+        ScrollProbe.active?.note(item.math == nil ? "diagramAhead" : "mathAhead", nil, delta)
         #endif
-        guard diagram.chartHeight != previous else { return }
+        guard delta != 0, let storage = text.textStorage else { return }
         invalidateGeometry(at: item.block.range.location)
         storage.edited(.editedAttributes, range: text.mathMap.display(item.block.range), changeInLength: 0)
     }

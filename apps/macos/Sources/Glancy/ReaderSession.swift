@@ -139,6 +139,9 @@ final class ReaderSession {
     }
 
     func start(received: UInt64?) {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.stages?.record("monitor")
+        #endif
         monitor = watch(url, noFollow: fromLink)
         // Overlap file preparation with construction of the native views.
         beginLoading()

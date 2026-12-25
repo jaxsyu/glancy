@@ -33,6 +33,12 @@ final class MarkdownImages {
     private var retryable: [String: [MarkdownStyle.Target]] = [:]
     private(set) var choices: [String: [MarkdownStyle.Target]] = [:]
     private(set) var grants: [String: ImageGrant]
+    #if GLANCY_BENCH
+    var firstRemoteOffset: Int? {
+        guard let first = remoteOrder.first, first.1.cell == nil else { return nil }
+        return first.1.offset
+    }
+    #endif
 
     init(_ content: MarkdownStyle.Content, file: URL, reader: MarkdownReader, grants: [String: ImageGrant]) {
         self.reader = reader
@@ -187,6 +193,9 @@ final class MarkdownImages {
                 guard let group = remote[name], downloads[name] == nil, intersects(target, region) else { continue }
                 let job = RemoteImage()
                 downloads[name] = job
+                #if GLANCY_BENCH
+                ScrollProbe.active?.stages?.record("networkQueue", target.offset, Double(downloads.count))
+                #endif
                 let width = group.map(\.width).max() ?? 630
                 job.start(name, width: width) { [weak self, weak job] downloaded in
                     guard let self, let job, self.downloads[name] === job,
@@ -199,6 +208,9 @@ final class MarkdownImages {
                         access = .retry(name)
                     }
                     self.reader?.displayImage(result, at: targets, access: access)
+                    #if GLANCY_BENCH
+                    ScrollProbe.active?.stages?.record("networkFill", target.offset)
+                    #endif
                     self.viewportChanged()
                 }
             }
@@ -220,7 +232,10 @@ final class MarkdownImages {
         while jobs.count < Self.queue.maxConcurrentOperationCount, let relative = next() {
             resolving.insert(relative)
             submit({ [file] in
-                Result { try DocumentDirectory(file).resolveImage(relative) }
+                #if GLANCY_BENCH
+                ScrollProbe.active?.stages?.record("localResolve")
+                #endif
+                return Result { try DocumentDirectory(file).resolveImage(relative) }
             }) { batch, result in
                 switch result {
                 case .failure(let error):
@@ -248,7 +263,10 @@ final class MarkdownImages {
         guard aliases[path]?.count == 1 else { return }
         let width = pending[relative]?.map(\.width).max() ?? 630
         submit({
-            Result { try ImageGrant.read(path, width: width, previous: grant).1 }
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("localOpen")
+            #endif
+            return Result { try ImageGrant.read(path, width: width, previous: grant).1 }
                 .mapError { $0 as? ImageFailure ?? .unreadable }
         }) { batch, decoded in
             let result = batch.admitted(decoded)

@@ -133,7 +133,10 @@ final class BlockAttachment: NSTextAttachment {
         guard block.kind == .table, metrics.table?.viewport != width else { return }
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
-        defer { ScrollProbe.active?.note("table", timing) }
+        defer {
+            ScrollProbe.active?.note("table", timing)
+            ScrollProbe.active?.stages?.record("tableFit", block.range.location, metrics.height, since: timing)
+        }
         #endif
         metrics.fitTable(block, images: images, width: width, mounted: content != nil)
     }
@@ -749,6 +752,10 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
     }
 
     func drawTable(in rect: NSRect) {
+        #if GLANCY_BENCH
+        let begin = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.stages?.record("tableDraw", owner?.block.range.location ?? -1, since: begin) }
+        #endif
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }

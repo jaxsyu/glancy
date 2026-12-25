@@ -101,6 +101,11 @@ final class DiagramRenderer {
             drawing.requested = requested
             drawing.returned = returned
             drawing.decoded = DispatchTime.now().uptimeNanoseconds
+            if let trace = ScrollProbe.active?.stages {
+                trace.record("workerStart", at: requested)
+                trace.record("workerReturn", at: returned)
+                trace.record("workerDecode", at: drawing.decoded)
+            }
             #endif
             return .success(drawing)
         } catch { return .failure(.failed) }

@@ -73,6 +73,7 @@ final class MarkdownGeometry {
             } else {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("sizeRequest", nil, y - clip.maxY)
+                ScrollProbe.active?.stages?.record("chartAhead", block.range.location, y - clip.maxY)
                 #endif
                 ahead = DiagramRenderer.shared.submit(block.text) { [weak self] result in
                     self?.ahead = nil

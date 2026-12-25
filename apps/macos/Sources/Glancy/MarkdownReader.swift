@@ -571,6 +571,9 @@ final class ReadingText: LinkedText {
             #if GLANCY_BENCH
             let type: Double = attachment.diagram != nil ? 3 : attachment.math != nil ? 4 : block.kind == .table ? 1 : 2
             ScrollProbe.active?.live?.block(offset, type: type, rect: rect, visible: region.insetBy(dx: 0, dy: 100))
+            if let stages = ScrollProbe.active?.stages {
+                stages.record(rect.intersects(visibleRect) ? "visible" : "nearby", offset, rect.height)
+            }
             #endif
             if mounted[offset] == nil {
                 let provider = BlockProvider(textAttachment: attachment, parentView: self,
@@ -583,7 +586,10 @@ final class ReadingText: LinkedText {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.mount(offset)
                 let loading = ScrollProbe.active?.start()
-                defer { ScrollProbe.active?.note("provider", loading, type) }
+                defer {
+                    ScrollProbe.active?.note("provider", loading, type)
+                    ScrollProbe.active?.stages?.record("mount", offset, type, since: loading)
+                }
                 #endif
                 if let view = provider.view as? NSScrollView {
                     view.frame = rect
@@ -643,6 +649,25 @@ final class ReadingText: LinkedText {
         if let reader { reader.geometry?.schedule(in: reader) }
         #if GLANCY_BENCH
         draws += 1
+        // Observe a draw of the first network image's laid-out area. No
+        // ensureLayout, forced paint or viewport change on this path.
+        if let stages = ScrollProbe.active?.stages, let reader,
+           let offset = reader.imageBatch?.firstRemoteOffset, !mathMap.isHidden(offset),
+           let picture = reader.inlineImages[offset], let layout = textLayoutManager,
+           let manager = layout.textContentManager, let viewport = layout.textViewportLayoutController.viewportRange,
+           let pos = manager.location(manager.documentRange.location, offsetBy: mathMap.display(offset)),
+           pos.compare(viewport.location) != .orderedAscending, pos.compare(viewport.endLocation) == .orderedAscending,
+           let fragment = layout.textLayoutFragment(for: pos), fragment.state == .layoutAvailable {
+            let origin = fragment.layoutFragmentFrame.origin
+            let frame = fragment.frameForTextAttachment(at: pos)
+                .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
+            if frame.intersects(visibleRect) {
+                stages.record("imageVisible", offset, frame.minY)
+                if frame.intersects(dirtyRect), !picture.loading, picture.failure == nil {
+                    stages.record("imagePaint", offset, frame.height)
+                }
+            }
+        }
         if !didPaint && model != nil && dirtyRect.intersects(visibleRect) {
             didPaint = true
             ScrollProbe.active?.live?.painted(self)

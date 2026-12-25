@@ -37,6 +37,7 @@ done
 [[ $symbols != *SecKeychainCopyDefault* ]] || fail "default Keychain access in Bench"
 [[ $symbols != *SecItemCopyMatching* && $symbols != *SecItemAdd* ]] || fail "Keychain item access in Bench"
 [[ $markers == *GLANCY_BENCH_DIR* ]] || fail "Bench missing GLANCY_BENCH_DIR"
+[[ $markers == *GLANCY_SCROLL_DETAIL* && $markers == *GLANCY_SCROLL_MARGIN* ]] || fail "Bench missing scroll diagnostics"
 [[ $symbols == *trackedLines* && $symbols == *simulateContrast* ]] || fail "Bench missing decoration test probe"
 [[ $symbols == *resizeSamples* ]] || fail "Bench missing live resize timing"
 [[ $markers != *noteNewRecentDocumentURL:* && $markers != *clearRecentDocuments:* ]] || fail "system recents in Bench"

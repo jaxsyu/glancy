@@ -38,6 +38,8 @@ final class DiagramBlock {
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
         defer { ScrollProbe.active?.note("chartBind", timing) }
+        panel.canvas.traceOffset = owner.block.range.location
+        ScrollProbe.active?.stages?.record("chartHeight", owner.block.range.location, height)
         #endif
         self.owner = owner
         self.reader = reader
@@ -69,12 +71,16 @@ final class DiagramBlock {
     private func request() {
         guard ticket == nil, let owner, let reader, panel != nil else { return }
         if let hit = drawing ?? reader.diagramCache.drawing(owner.block.text) {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("chartHit", owner.block.range.location)
+            #endif
             reserve(hit)
             panel?.canvas.drawing = hit
             return
         }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("request")
+        ScrollProbe.active?.stages?.record("chartRequest", owner.block.range.location, Double(DiagramRenderer.shared.jobs))
         #endif
         ticket = DiagramRenderer.shared.submit(owner.block.text) { [weak self] result in
             self?.finish(result)
@@ -89,6 +95,9 @@ final class DiagramBlock {
         measured = true
         drawing = svg
         height = Self.height(for: svg)
+        #if GLANCY_BENCH
+        if let owner { ScrollProbe.active?.stages?.record("chartSize", owner.block.range.location, height) }
+        #endif
     }
 
     private func finish(_ result: DiagramRenderer.Output) {

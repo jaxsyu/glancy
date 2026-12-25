@@ -3,6 +3,34 @@ import AppKit
 import ReaderCore
 import os.signpost
 
+// A separate opt-in pass for correlating simulated input with individual
+// attachments. Workers share only timestamps and numeric metadata.
+final class ScrollStages {
+    private let zero: UInt64
+    private let lock = NSLock()
+    private var events: [String: [[Double]]] = [:]
+    private var count = 0
+    init(_ zero: UInt64) { self.zero = zero }
+
+    func record(_ name: String, _ offset: Int = -1, _ value: Double = 0,
+                since: Double? = nil, at: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        let end = (Double(at) - Double(zero)) / 1e6
+        lock.withLock {
+            count += 1
+            guard count <= 32000 else { return }
+            events[name, default: []].append([end, since.map { end - $0 } ?? 0, Double(offset), value])
+        }
+    }
+
+    func drain() -> [String: [[Double]]] {
+        lock.withLock {
+            if count > 32000 { events["overflow"] = [[Double(count)]] }
+            defer { events = [:]; count = 0 }
+            return events
+        }
+    }
+}
+
 // Opt in for a single foreground Bench window. Buffer timestamps in memory
 // until the driver asks for them. No display/layout calls in the sampler.
 final class ScrollProbe {
@@ -15,11 +43,16 @@ final class ScrollProbe {
     private var seen = Set<Int>()
     private let points = OSLog(subsystem: "org.glancy.reader.bench", category: .pointsOfInterest)
     let live: TrackpadProbe?
+    let stages: ScrollStages?
+    private let marginInput: Bool
     let zero = DispatchTime.now().uptimeNanoseconds
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
 
     private init(_ value: String) {
         live = ProcessInfo.processInfo.environment["GLANCY_BENCH_TRACKPAD"] == "1" ? TrackpadProbe(zero) : nil
+        let env = ProcessInfo.processInfo.environment
+        stages = live == nil && env["GLANCY_SCROLL_DETAIL"] == "1" ? ScrollStages(zero) : nil
+        marginInput = live == nil && env["GLANCY_SCROLL_MARGIN"] == "1"
         let dimensions = value.split(separator: "x").compactMap { Int($0) }
         width = CGFloat(dimensions.first ?? 920)
         height = CGFloat(dimensions.dropFirst().first ?? 790)
@@ -61,7 +94,7 @@ final class ScrollProbe {
     func take(_ md: MarkdownReader) -> [String: Any] {
         sample(md)
         defer { spans = [:]; frames = [] }
-        return ["spans": spans, "frames": frames, "layout": md.settings.values,
+        return ["spans": spans, "frames": frames, "layout": md.settings.values, "stages": stages?.drain() ?? [:],
                 "originNS": zero, "maxHz": md.view.window?.screen?.maximumFramesPerSecond ?? 0,
                 "light": md.text.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua, "column": md.text.textContainer?.containerSize.width ?? 0,
                 "blocks": md.text.model?.blocks.count ?? 0, "mounted": md.text.mountedProviders.count]
@@ -102,7 +135,8 @@ final class ScrollProbe {
                 coast = 0
                 dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * 125
             }
-            let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
+            let x = marginInput ? clip.bounds.minX + 8 : clip.bounds.midX
+            let point = clip.convert(NSPoint(x: x, y: clip.bounds.midY), to: nil)
             guard let hit = window.contentView?.hitTest(point),
                   let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                    wheel1: dy, wheel2: 0, wheel3: 0) else { done(); return }

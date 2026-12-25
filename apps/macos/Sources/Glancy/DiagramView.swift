@@ -19,6 +19,7 @@ final class DiagramCanvas: NSView {
     var strong = false { didSet { needsDisplay = true; changed?() } }
     private(set) var painted: UInt64 = 0
     private(set) var firstDraw: UInt64 = 0
+    var traceOffset = -1
     func resetInspection() { painted = 0; firstDraw = 0; strong = false }
     #endif
 
@@ -135,6 +136,8 @@ final class DiagramCanvas: NSView {
         #if GLANCY_BENCH
         let live = ScrollProbe.active?.live, began = live?.start()
         defer { live?.finish("chartDraw", began, 0) }
+        let start = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.stages?.record("chartDraw", traceOffset, since: start) }
         #endif
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         var contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast

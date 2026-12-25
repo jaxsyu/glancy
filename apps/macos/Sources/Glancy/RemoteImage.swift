@@ -39,7 +39,13 @@ final class RemoteImage {
         let deadline = DispatchTime.now() + .seconds(20)
         for hop in 0...4 {
             guard !cancelled else { throw CancellationError() }
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("addressStart")
+            #endif
             let endpoint = try ImageEndpoint(url)
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("addressEnd")
+            #endif
             guard DispatchTime.now() < deadline else { throw ImageFailure.timeout }
             let transfer = ImageTransfer(endpoint, owner: self)
             let config = URLSessionConfiguration.ephemeral
@@ -66,6 +72,9 @@ final class RemoteImage {
             try lock.withLock {
                 guard !stopped else { throw CancellationError() }
                 task = current
+                #if GLANCY_BENCH
+                ScrollProbe.active?.stages?.record("transferStart")
+                #endif
                 current.resume()
             }
             guard transfer.finished.wait(timeout: deadline) == .success else { throw ImageFailure.timeout }
@@ -78,6 +87,10 @@ final class RemoteImage {
                 continue
             }
             guard let provider = CGDataProvider(data: transfer.data as CFData) else { throw ImageFailure.decode }
+            #if GLANCY_BENCH
+            let start = ScrollProbe.active?.start()
+            defer { ScrollProbe.active?.stages?.record("decode", since: start) }
+            #endif
             return try ImageDecoder.decode(provider, width: width)
         }
         throw ImageFailure.limit
@@ -155,6 +168,9 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
             dataTask.cancel()
             return
         }
+        #if GLANCY_BENCH
+        if data.isEmpty { ScrollProbe.active?.stages?.record("firstBytes") }
+        #endif
         data.append(bytes)
     }
 
@@ -180,6 +196,7 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
             failure = .response
         }
         #if GLANCY_BENCH
+        ScrollProbe.active?.stages?.record("transferEnd")
         let peer = BenchImageProtocol.peer(endpoint.host)
         verified = endpoint.acceptsPeer(peer.address, isProxy: peer.isProxy)
         #endif

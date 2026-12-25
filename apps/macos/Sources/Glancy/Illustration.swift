@@ -66,7 +66,11 @@ private final class PictureAttachment: NSTextAttachment {
         let height = options.height.map { CGFloat($0) / bitmap.size.height }
         let scale = min(maxWidth / bitmap.size.width, width ?? height ?? 1, height ?? width ?? 1)
         let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
-        if !inTable, size == bitmap.size, let raster = decoded.rounded {
+        // Cells draw the full, square-cornered bitmap. A drawing-handler
+        // image would make AppKit snapshot it again for each clipped row.
+        let raster = inTable ? bitmap.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                             : (size == bitmap.size ? decoded.rounded : nil)
+        if let raster {
             #if GLANCY_BENCH
             rasterID = ScrollProbe.active?.live?.identifier()
             if let rasterID { ScrollProbe.active?.note("nativePicture", nil, rasterID) }

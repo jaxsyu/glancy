@@ -10,7 +10,9 @@ import time
 from bench import APP, ROOT, Driver, MD, workspace
 from clean import result_dir
 from mermaid import FLOW, NAME, wait_diagram
+from mixed_scroll import metrics
 from syntax import fence
+from tables import SAMPLE as TABLES
 
 DOCS = ROOT.parents[1] / "docs"
 ARCH = "architecture.md"
@@ -82,6 +84,35 @@ def scroll(d, name, actions, *, dock=False, idle=0):
 
 def at_end(state):
     return abs(state["height"] - state["origin"] - state["clip"]) <= 1
+
+
+def first_tables(d):
+    # The initial TextKit estimate can fit in two screens even with several
+    # more tables to come. Do not wait for pictures or ask for layout first.
+    samples = DOCS / "design/samples"
+    shutil.copyfile(samples / TABLES, d.data / TABLES)
+    picture = "图件 样本/座位分布.png"
+    (d.data / picture).parent.mkdir(exist_ok=True)
+    shutil.copyfile(samples / picture, d.data / picture)
+    launch(d, TABLES, "854x700")
+    for step, action in enumerate(("down", "up", "down")):
+        d.send("scrollSeries", TABLES, action)
+        log = d.send("scrollLog", TABLES)
+        d.record("coast", step=step, **log)
+        events = [f for f in log["frames"] if f[6]]
+        end = log["frames"][-1]
+        assert events[0][6] == 1 and any(f[6] == 4 for f in events)
+        assert end[1] < 1 if action == "up" else abs(end[1] + end[3] - end[2]) <= 1
+        if not step:
+            measured = log["spans"].get("measured", [])
+            d.check("Prepare offscreen tables on first read",
+                    bool(measured) and measured[-1][0] < events[-1][0] and end[2] > 2 * end[3]
+                    and abs(measured[-1][2] - end[2]) <= 1, measured=measured, height=end[2])
+            travel = metrics(log)
+            d.check("No table thumb reversal during first descent", travel["back"] <= 1, metrics=travel)
+        else:
+            d.check("Stable table heights on return", max(abs(f[2] - end[2]) for f in events) <= 1)
+    d.stop()
 
 
 def navigation(d, name, width=920, idle=0, *, height=790):
@@ -223,6 +254,7 @@ def main():
         d = Driver(tmp, output)
         try:
             samples(d)
+            first_tables(d)
             for width, delay in [(920, 0), (580, 0), (920, 3)]:
                 navigation(d, ARCH, width, delay)
             navigation(d, NAME)

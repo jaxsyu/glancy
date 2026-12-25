@@ -1014,12 +1014,22 @@ final class MarkdownReader {
             if !query.isEmpty { trace.note("skipFind") }
             if text.inLiveResize { trace.note("skipResize") }
             if headingIndex != nil && measured.isEmpty { trace.note("skipHeading") }
-            if text.frame.height <= 2 * view.contentSize.height { trace.note("skipShort") }
         }
         #endif
         guard let count = text.model?.blocks.count, count <= 512, count > 0,
-              query.isEmpty, !text.inLiveResize, headingIndex == nil || !measured.isEmpty,
-              text.frame.height > 2 * view.contentSize.height else { return }
+              query.isEmpty, !text.inLiveResize, headingIndex == nil || !measured.isEmpty else { return }
+        // An offscreen table is a single character until its rows are
+        // measured. A short initial frame is then no bound on document size.
+        // Leave the actual cell layout to the budgeted pass after first paint.
+        guard text.frame.height > 2 * view.contentSize.height || text.embedded.contains(where: {
+            $0.kind == .table && !text.mathMap.isHidden($0.range.location) &&
+                attachment($0)?.metrics.table?.viewport != text.textContainer?.containerSize.width
+        }) else {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("skipShort")
+            #endif
+            return
+        }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("prepareStart", nil, Double(count))
         #endif

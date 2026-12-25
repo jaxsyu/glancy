@@ -175,7 +175,7 @@ private final class DiagramPill: ReaderMaterial {
 
 final class DiagramView: NSView {
     let canvas: DiagramCanvas
-    let mode = NSSegmentedControl(labels: ["图表", "源码"], trackingMode: .selectOne, target: nil, action: nil)
+    let mode = NSSegmentedControl(frame: .zero)
     private let zoomBar = DiagramPill()
     private let actions = DiagramPill()
     let minus = ToolbarButton(), plus = ToolbarButton(), percent = ToolbarButton()
@@ -194,37 +194,37 @@ final class DiagramView: NSView {
         addSubview(canvas)
         addSubview(zoomBar)
         addSubview(actions)
-        addSubview(mode)
-        addSubview(hint)
         mode.isHidden = standalone
         mode.segmentStyle = .rounded
         mode.controlSize = .regular
+        mode.trackingMode = .selectOne
+        mode.segmentCount = 2
+        mode.setLabel("图表", forSegment: 0)
+        mode.setLabel("源码", forSegment: 1)
         mode.target = self
         mode.action = #selector(toggle)
         mode.setAccessibilityLabel("图表或源码")
+        addSubview(mode)
+        addSubview(hint)
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = MarkdownStyle.secondary
         hint.lineBreakMode = .byTruncatingTail
         hint.alignment = .center
-        func configure(_ b: ToolbarButton, _ icon: String?, _ label: String, _ action: Selector, in group: NSView) {
+        func configure(_ b: ToolbarButton, _ label: String, _ action: Selector, in group: NSView) {
             b.target = self
             b.action = action
             b.isBordered = false
             b.contentTintColor = .labelColor
             b.setAccessibilityLabel(label)
             b.toolTip = label
-            if let icon {
-                b.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)?
-                    .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-                b.imagePosition = .imageOnly
-            }
             group.addSubview(b)
         }
-        configure(minus, "minus", "缩小图表", #selector(scale), in: zoomBar)
-        configure(percent, nil, "恢复至 100%", #selector(scale), in: zoomBar)
-        configure(plus, "plus", "放大图表", #selector(scale), in: zoomBar)
-        configure(copyButton, "doc.on.doc", "复制 Mermaid 源码", #selector(copySourceButton), in: actions)
-        configure(expand, "arrow.up.left.and.arrow.down.right", "在窗口中打开", #selector(open), in: actions)
+        configure(minus, "缩小图表", #selector(scale), in: zoomBar)
+        configure(percent, "恢复至 100%", #selector(scale), in: zoomBar)
+        configure(plus, "放大图表", #selector(scale), in: zoomBar)
+        configure(copyButton, "复制 Mermaid 源码", #selector(copySourceButton), in: actions)
+        configure(expand, "在窗口中打开", #selector(open), in: actions)
+        icon("doc.on.doc", on: copyButton)
         expand.isHidden = standalone
         percent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         canvas.changed = { [weak self] in self?.updateScale() }
@@ -232,11 +232,28 @@ final class DiagramView: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
+    private func icon(_ name: String, on button: ToolbarButton) {
+        button.image = NSImage(systemSymbolName: name, accessibilityDescription: button.accessibilityLabel())?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
+        button.imagePosition = .imageOnly
+    }
+
     func present(_ drawing: DiagramSVG?, source: Bool = false, message: String = "") {
         canvas.drawing = drawing
         canvas.isHidden = source || drawing == nil
         zoomBar.isHidden = canvas.isHidden
         expand.isHidden = canvas.standalone || canvas.isHidden
+        // A pending or failed diagram only exposes copy and mode. Resolve
+        // the remaining symbols once, when the drawing is actually shown.
+        if !canvas.isHidden && minus.image == nil {
+            #if GLANCY_BENCH
+            let timing = ScrollProbe.active?.start()
+            defer { ScrollProbe.active?.note("symbols", timing) }
+            #endif
+            icon("minus", on: minus)
+            icon("plus", on: plus)
+            if !canvas.standalone { icon("arrow.up.left.and.arrow.down.right", on: expand) }
+        }
         mode.selectedSegment = source ? 1 : 0
         mode.setToolTip(source && drawing == nil ? "重试加载图表" : "显示图表", forSegment: 0)
         hint.stringValue = message

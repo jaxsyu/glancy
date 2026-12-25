@@ -28,6 +28,7 @@ final class BlockAttachment: NSTextAttachment {
     private(set) var images: [Int: Illustration]
     private(set) var metrics: BlockLayout
     private(set) weak var content: LinkedText?
+    private var measuredSourceWidth: CGFloat?
     private var match: NSRange?
     private var savedOffset: CGFloat?
     private var savedSelection: NSRange?
@@ -37,6 +38,20 @@ final class BlockAttachment: NSTextAttachment {
     private var job: CodeSyntax.Job?
 
     private var scroll: HorizontalScroll? { content?.enclosingScrollView as? HorizontalScroll }
+
+    // The immutable source keeps the same font across remounts. Its width
+    // matters only for horizontal scrolling, never for the chart's height.
+    fileprivate func sourceWidth(_ text: NSAttributedString) -> CGFloat {
+        if let measuredSourceWidth { return measuredSourceWidth }
+        guard diagram?.showingSource != false else { return 0 }
+        #if GLANCY_BENCH
+        let measuring = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note(diagram == nil ? "sourceWidth" : "chartSourceWidth", measuring) }
+        #endif
+        let width = ceil(text.size().width) + 16 + 20
+        measuredSourceWidth = width
+        return width
+    }
 
     func updateTableContrast() {
         guard block.kind == .table, let content else { return }
@@ -137,6 +152,7 @@ final class BlockAttachment: NSTextAttachment {
 
     private func updateMetrics(_ size: CGFloat) {
         let pan = match == nil ? scroll?.contentView.bounds.minX : manualOffset
+        measuredSourceWidth = nil
         metrics = BlockLayout(block, size: size)
         if let scroll, let inner = content as? BlockText {
             let selection = inner.selectedRange()
@@ -393,6 +409,7 @@ private final class HorizontalScroll: NSScrollView {
     func updateDiagram() {
         guard let diagram = owner?.diagram else { return }
         let source = diagram.showingSource
+        if source { (documentView as? BlockText)?.revealSource(in: self) }
         contentView.isHidden = !source
         edges.isHidden = !source
         hasHorizontalScroller = source
@@ -641,13 +658,7 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
         let text: NSAttributedString
         if block.kind == .code || attachment.math != nil {
             text = attachment.metrics.code(block.text)
-            #if GLANCY_BENCH
-            let measuring = ScrollProbe.active?.start()
-            #endif
-            naturalWidth = ceil(text.size().width) + 16 + 20
-            #if GLANCY_BENCH
-            ScrollProbe.active?.note(attachment.diagram == nil ? "sourceWidth" : "chartSourceWidth", measuring)
-            #endif
+            naturalWidth = attachment.sourceWidth(text)
             textContainerInset = NSSize(width: 16, height: attachment.metrics.barHeight + 2)
         } else {
             attachment.fitTable(width)
@@ -664,6 +675,15 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
         textStorage?.setAttributedString(text)
         if attachment.math != nil { fit(attachment, width: width) }
         colorCode()
+    }
+
+    fileprivate func revealSource(in scroll: NSScrollView) {
+        // Initial binding can precede populate. In that case populate will
+        // already see source mode (including a failed render or a find hit).
+        guard naturalWidth == 0, let owner, let textStorage else { return }
+        naturalWidth = owner.sourceWidth(textStorage)
+        textContainer?.containerSize.width = max(1_000_000, naturalWidth)
+        frame.size.width = max(scroll.frame.width, naturalWidth)
     }
 
     func fit(_ attachment: BlockAttachment, width: CGFloat) {

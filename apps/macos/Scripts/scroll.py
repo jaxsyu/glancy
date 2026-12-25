@@ -86,6 +86,34 @@ def at_end(state):
     return abs(state["height"] - state["origin"] - state["clip"]) <= 1
 
 
+def geometry_boundaries(d):
+    # Keep the offscreen listing below a short first estimate. A paragraph
+    # over the per-batch byte cap must not stop work on the following text.
+    notes = [f"观测点 {i} 的气温和风向已核对。" for i in range(520)]
+    code = fence("swift", "\n".join(f"let sample{i} = {i}" for i in range(24)))
+    for name, blocks in [
+        ("listing.md", notes[:20] + [code] + notes[20:23]),
+        ("long-run.md", notes[:12] + ["wind " * 823] + notes[12:46]),
+        ("paragraphs.md", notes)
+    ]:
+        (d.data / name).write_text("\n\n".join(blocks))
+        launch(d, name, "854x700")
+        d.send("scrollSeries", name, "down")
+        time.sleep(.22)
+        log = d.send("scrollLog", name)
+        d.record("boundary", sample=name, **log)
+        travel = metrics(log)
+        end = log["frames"][-1]
+        d.check("First descent has a stable scroll range", travel["back"] <= 1
+                and abs(end[1] + end[3] - end[2]) <= 1, sample=name, metrics=travel)
+        spans = log["spans"]
+        if name == "long-run.md":
+            d.check("Only oversized paragraph skipped", len(spans.get("skipBlock", [])) == 1
+                    and not spans.get("measured") and spans.get("partial", [[0, 0, 0]])[-1][2] == log["blocks"],
+                    blocks=log["blocks"])
+        d.stop()
+
+
 def first_tables(d):
     # The initial TextKit estimate can fit in two screens even with several
     # more tables to come. Do not wait for pictures or ask for layout first.
@@ -277,6 +305,7 @@ def main():
         d = Driver(tmp, output)
         try:
             samples(d)
+            geometry_boundaries(d)
             first_tables(d)
             first_diagrams(d)
             for width, delay in [(920, 0), (580, 0), (920, 3)]:

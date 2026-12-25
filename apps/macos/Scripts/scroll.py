@@ -114,6 +114,48 @@ def geometry_boundaries(d):
         d.stop()
 
 
+def rewrapped_charts(d):
+    # More distinct drawings than the cache holds. Returning to a measured
+    # width must survive new draws and a trip through another column.
+    name, title = "observations.md", "风力复核"
+    sections = [f"## 观测点 {i}\n\n" + fence("mermaid", f"graph LR\n A[Station {i}] --> B[Review {i}]")
+                for i in range(38)]
+    sections.insert(16, f"## {title}\n\n" + "本次风向与原记录一致。\n\n" * 36)
+    (d.data / name).write_text("\n\n".join(sections))
+    launch(d, name, "854x700")
+
+    def travel(action):
+        d.send("scrollSeries", name, action)
+        time.sleep(.22)
+        log = d.send("scrollLog", name)
+        d.record("chartTravel", action=action, **log)
+        end = log["frames"][-1]
+        assert end[1] < 1 if action == "up" else abs(end[1] + end[3] - end[2]) <= 1
+        return log
+
+    travel("down")
+    travel("up")
+    full = travel("down")["frames"][-1][2]
+    assert d.send("clickChapter", name, title)["row"] >= 0
+    assert not d.send("sidebar", name, "toggle")["open"]
+    for size in ("640x700", "854x700"):
+        d.send("size", name, size)
+        time.sleep(.24)
+        state = d.send("chapterTarget", name, title)
+        d.check("Rewrapped heading stays aligned", state["visible"] and state["model"] == title
+                and state["block"] == state["top"] and abs(state["y"] - 26) <= 1, state=state)
+    d.record("chartResize", **d.send("scrollLog", name))
+    resumed = travel("down")
+    travel("up")
+    reread = travel("down")
+    spans = reread["spans"]
+    d.check("Remounted drawings do not reflow at the same height", bool(spans.get("diagram"))
+            and all(h == 0 for _, _, h in spans["diagram"]) and not spans.get("reflow"))
+    drift = max(abs(f[2] - full) for log in (resumed, reread) for f in log["frames"] if f[6])
+    d.check("Restored column keeps measured height through rereading", drift <= 1, full=full, drift=drift)
+    d.stop()
+
+
 def first_tables(d):
     # The initial TextKit estimate can fit in two screens even with several
     # more tables to come. Do not wait for pictures or ask for layout first.
@@ -306,6 +348,7 @@ def main():
         try:
             samples(d)
             geometry_boundaries(d)
+            rewrapped_charts(d)
             first_tables(d)
             first_diagrams(d)
             for width, delay in [(920, 0), (580, 0), (920, 3)]:

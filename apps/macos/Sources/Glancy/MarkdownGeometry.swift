@@ -371,6 +371,11 @@ final class MarkdownGeometry {
         let measured = max(reader.view.contentSize.height, ceil(height * scale) / scale)
         guard measured.isFinite else { return }
         provisionalHeight = provisional ? measured : nil
+        // The opening viewport may already contain an entire long paragraph.
+        // Shrinking it to a coarse estimate can put the last lines beyond
+        // the scroll limit, with no new fragment to trigger a correction.
+        if provisional, measured < text.frame.height, let width = text.textContainer?.containerSize.width,
+           reader.height(for: width) == nil { return }
         if measured != text.frame.height {
             text.setFrameSize(NSSize(width: text.frame.width, height: measured))
         }

@@ -341,6 +341,33 @@ def late_picture(d):
         d.stop()
 
 
+def image_below_picture(d):
+    # Releasing the lower picture must not scroll a partially clipped upper
+    # picture into full view and immediately undo that scroll.
+    name, helper = "panorama.md", "harbour-office.md"
+    (d.data / name).write_text("# 风景\n\n![岸边](pier.png)\n\n![船](slow.png)\n\n" + "航行记录。\n\n" * 60)
+    preferences(d)
+    d.launch(helper, True, foreground=True)
+    d.send("imageRead", helper, "arm")
+    d.launch(name, foreground=True)
+    assert d.state(name, lambda r: r["picture"][0])["picture"] == [True, False]
+    assert d.send("imageRead", name)["held"]
+    d.send("mdScroll", name, 290)
+    before = d.send("scrollLog", name)["frames"][-1]
+    d.send("imageRead", name, "release")
+    loaded = d.state(name, lambda r: all(r["picture"]))
+    log = d.send("scrollLog", name)
+    after = log["frames"][-1]
+    corrections = [row[2] for row in log["spans"].get("restore", [])]
+    d.record("below-picture", before=before, **log)
+    d.check("lower image never displaces an already aligned clipped picture",
+            loaded["picture"] == [True, True] and loaded["topBlock"] == 1
+            and abs(before[1] - 290) <= 1 and abs(after[1] - before[1]) <= 1
+            and all(abs(delta) <= 1 for delta in corrections),
+            before=before[1], after=after[1], corrections=corrections)
+    d.stop()
+
+
 def scroll_after_deletion(d):
     # A save removes both the current paragraph and its chapter. Once the
     # reader scrolls away, releasing the image must not restore that fraction.
@@ -387,6 +414,7 @@ def main():
             chart_source(d)
             inside_picture(d)
             late_picture(d)
+            image_below_picture(d)
             scroll_after_deletion(d)
             if d.failures:
                 raise SystemExit(1)

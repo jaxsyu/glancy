@@ -1286,6 +1286,12 @@ final class MarkdownReader {
         }
         guard let anchor = captureAnchor(), let model = text.model else { layout(); return }
         layout()
+        // scrollRangeToVisible would first reveal the whole upper attachment
+        // and then scroll back to its clipped edge, even for an edit below it.
+        if let current = captureAnchor(), current.index == anchor.index,
+           current.localOffset == anchor.localOffset, abs(current.viewportOffset - anchor.viewportOffset) <= 0.5 {
+            return
+        }
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 

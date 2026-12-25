@@ -217,6 +217,42 @@ def inside_picture(d):
     d.stop()
 
 
+def late_picture(d):
+    # Release a single image above or below the viewport, after rewrapping
+    # a measured document. The test controls the read, not the scroll clock.
+    strip(d.data / "slow.png", 3, 640, 240)
+    name, helper = "bay.md", "harbour-office.md"
+    (d.data / helper).write_text("# 码头\n\n" + "码头记录。\n\n" * 26)
+    (d.data / name).write_text("# 海湾\n\n" + "靠岸前。\n\n" * 15 + "![航标](slow.png)\n\n"
+                               + "".join(f"记录 {n}。\n\n" for n in range(84)))
+    for below in (False, True):
+        preferences(d)
+        d.launch(helper, True, foreground=True)
+        d.send("imageRead", helper, "arm")
+        d.launch(name, foreground=True)
+        d.send("scrollSeries", name, "down")
+        d.send("scrollSeries", name, "up")
+        assert d.send("sidebar", name, "toggle")["open"]
+        assert not d.send("sidebar", name, "toggle")["open"]
+        d.send("scrollSeries", name, "middle")
+        if not below:
+            d.send("scrollSeries", name, "up")
+        assert d.send("imageRead", name)["held"]
+        block = d.state(name)["topBlock"]
+        before = d.send("scrollLog", name)["frames"][-1]
+        d.send("imageRead", name, "release")
+        loaded = d.state(name, lambda x: x.get("picture") == [True])
+        log = d.send("scrollLog", name)
+        after = log["frames"][-1]
+        d.record("arrival", below=below, before=before, **log)
+        # A 240 pt image replaces a 212 pt reservation in this column.
+        d.check("late image keeps paragraph and adjusts only its own height",
+                (block > 16 if below else block == 0) and loaded["topBlock"] == block
+                and abs(after[1] - before[1] - (28 if below else 0)) <= 1
+                and abs(after[2] - before[2] - 28) <= 1, below=below, before=before, after=after)
+        d.stop()
+
+
 def main():
     with result_dir("mixed-scroll") as output, workspace(output) as tmp:
         d = Driver(tmp, output)
@@ -231,6 +267,7 @@ def main():
             flick = metrics(logs["quick"])
             d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
             inside_picture(d)
+            late_picture(d)
             if d.failures:
                 raise SystemExit(1)
         finally:

@@ -149,12 +149,17 @@ def exercise(d, doc, case, *, width=854, mode="normal", trial=1, plan="full", ch
                 d.send("size", name, "740x700")
                 series("resize", "down")
     # Never inspect text or wait for resources before the input series.
-    d.record("network", **group, **d.send("networkImages", name))
+    network = d.send("networkImages", name)
+    d.record("network", **group, **network)
+    assert not network["unsafe"]
     if plan not in ("flick", "first"):
         state = d.state(name)
         assert not state["memory"]
         d.record("settled", **group, **{k: state.get(k) for k in (
             "picture", "pendingImages", "imageSizes", "footprint", "peakFootprint", "memory")})
+        if case == "synthetic" and mode == "normal":
+            d.check("all three images loaded with one isolated request", network["requests"] == 1
+                    and state["picture"] == [True] * 3 and not state["pendingImages"])
     d.stop()
     return results
 
@@ -190,6 +195,28 @@ def check(d, logs, width):
             if width == 854 else not changes, widths=changes)
 
 
+def inside_picture(d):
+    # A cropped firstRect would report zero instead of the part already read.
+    os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal")
+    name = "photo.md"
+    (d.data / name).write_text("# 路线图\n\n![全景](pier.png)\n\n" + "沿着海岸走。\n\n" * 80)
+    preferences(d)
+    d.launch(name, True, foreground=True)
+    d.send("scrollSeries", name, "down")
+    d.send("scrollSeries", name, "up")
+    d.send("mdScroll", name, 210)
+    before = d.send("scrollLog", name)["frames"][-1]
+    assert d.send("sidebar", name, "toggle")["open"]
+    assert not d.send("sidebar", name, "toggle")["open"]
+    d.send("scrollSeries", name, "down")
+    log = d.send("scrollLog", name)
+    d.record("picture", **log)
+    after = log["frames"][0]
+    d.check("return to same point inside a tall picture", 209 <= before[1] <= 211
+            and abs(after[1] - before[1]) <= 1 and abs(after[2] - before[2]) <= 1, before=before, after=after)
+    d.stop()
+
+
 def main():
     with result_dir("mixed-scroll") as output, workspace(output) as tmp:
         d = Driver(tmp, output)
@@ -203,6 +230,7 @@ def main():
             logs = exercise(d, doc, "synthetic", plan="flick")
             flick = metrics(logs["quick"])
             d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
+            inside_picture(d)
             if d.failures:
                 raise SystemExit(1)
         finally:

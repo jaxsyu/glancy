@@ -7,6 +7,7 @@ import subprocess
 from bench import APP, Driver, workspace
 from clean import result_dir
 from image_compatibility import strip
+from mermaid import wait_diagram
 
 MIX = "harbour.md"
 CHAPTER = "换班"
@@ -86,6 +87,7 @@ def metrics(log):
     return dict(start=heights[0], end=heights[-1], changes=sum(x > 0 for x in steps), jump=max(steps),
                 length=100 * (max(f[4] for f in trail) - min(f[4] for f in trail)),
                 back=100 * max([0] + back), gaps=[percentile(gaps, p) for p in (.95, .99, 1)],
+                earlyLate=sum(b[0] - a[0] > 25 and a[0] - events[0][0] < 250 for a, b in pairs),
                 late=sum(x > 25 for x in gaps), cpu=[percentile(cpu, p) for p in (.95, .99, 1)])
 
 
@@ -171,6 +173,10 @@ def check(d, logs, width):
     d.check("first pass measures through collapsed content and math",
             bool(first["spans"].get("measured")) and bool(first["spans"].get("inlineMath"))
             and abs(end[1] + end[3] - end[2]) <= 1, metrics=initial)
+    for steps in (("first",), ("second",), ("top",), ("middle", "resume")):
+        spans = [logs[step]["spans"] for step in steps]
+        d.check(steps[-1] + " mounts the chart without measuring hidden source",
+                any(s.get("chartBind") for s in spans) and not any(s.get("chartSourceWidth") for s in spans))
     # The generated document includes two local references, a remote image,
     # a chart and formulas. Real size changes are included in these bounds.
     d.check("first pass scroll range", initial["jump"] <= end[2] * .10 and initial["changes"] <= 6
@@ -193,6 +199,24 @@ def check(d, logs, width):
     d.check("three switches with corresponding column changes",
             (len(changes) == 6 and changes[0][2] < first["column"] == changes[-1][2])
             if width == 854 else not changes, widths=changes)
+
+
+def chart_source(d):
+    name = "route.md"
+    source = "flowchart LR\n" + " --> ".join(f"Stop{i}" for i in range(18)) + "\n"
+    (d.data / name).write_text("# 航线\n\n```mermaid\n" + source + "```\n\n" + "每日航线。\n\n" * 40)
+    preferences(d)
+    d.launch(name, True, foreground=True)
+    chart = wait_diagram(d, name, 0)
+    before = d.send("scrollLog", name)
+    shown = d.send("diagram", name, "source")
+    after = d.send("scrollLog", name)
+    d.check("wide source fits on first reveal and copies intact",
+            chart["chart"] and chart["intact"] and not before["spans"].get("chartSourceWidth")
+            and shown["source"] and shown["intact"] and shown["sourceWidth"] > after["column"]
+            and len(after["spans"].get("chartSourceWidth", [])) == 1
+            and d.send("diagram", name, "copy")["copy"] == source)
+    d.stop()
 
 
 def inside_picture(d):
@@ -295,6 +319,7 @@ def main():
             logs = exercise(d, doc, "synthetic", plan="flick")
             flick = metrics(logs["quick"])
             d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
+            chart_source(d)
             inside_picture(d)
             late_picture(d)
             scroll_after_deletion(d)

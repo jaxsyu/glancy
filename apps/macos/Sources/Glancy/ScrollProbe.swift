@@ -1,6 +1,7 @@
 #if GLANCY_BENCH
 import AppKit
 import ReaderCore
+import os.signpost
 
 // Opt in for a single foreground Bench window. Buffer timestamps in memory
 // until the driver asks for them. No display/layout calls in the sampler.
@@ -12,6 +13,7 @@ final class ScrollProbe {
     private var frames: [[Double]] = []
     private var mounted = Set<Int>()
     private var seen = Set<Int>()
+    private let points = OSLog(subsystem: "org.glancy.reader.bench", category: .pointsOfInterest)
     private let zero = DispatchTime.now().uptimeNanoseconds
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
 
@@ -56,6 +58,7 @@ final class ScrollProbe {
         sample(md)
         defer { spans = [:]; frames = [] }
         return ["spans": spans, "frames": frames, "layout": md.settings.values,
+                "originNS": zero, "maxHz": md.view.window?.screen?.maximumFramesPerSecond ?? 0,
                 "light": md.text.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua, "column": md.text.textContainer?.containerSize.width ?? 0,
                 "blocks": md.text.model?.blocks.count ?? 0, "mounted": md.text.mountedProviders.count]
     }
@@ -70,6 +73,11 @@ final class ScrollProbe {
         var n = 0, lifted = false
         let direction: Int32 = command == "up" ? 1 : -1
         let tick: UInt64 = 16_667_000
+        let id = OSSignpostID(log: points)
+        func done() {
+            os_signpost(.end, log: points, name: "Scroll", signpostID: id)
+            finish()
+        }
         func next() {
             let time = DispatchTime.now()
             let y = clip.bounds.minY
@@ -77,7 +85,7 @@ final class ScrollProbe {
             let phase, coast: Int64
             let dy: Int32
             if lifted {
-                guard flick, n <= 45 else { finish(); return }
+                guard flick, n <= 45 else { done(); return }
                 phase = 0
                 coast = n == 0 ? 1 : n == 45 ? 3 : 2
                 dy = coast == 3 ? 0 : -Int32(240 * pow(0.91, Double(n)))
@@ -93,13 +101,13 @@ final class ScrollProbe {
             let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: nil)
             guard let hit = window.contentView?.hitTest(point),
                   let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                   wheel1: dy, wheel2: 0, wheel3: 0) else { finish(); return }
+                                   wheel1: dy, wheel2: 0, wheel3: 0) else { done(); return }
             cg.timestamp = time.uptimeNanoseconds
             cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
             if phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
-            guard let event = NSEvent(cgEvent: cg) else { finish(); return }
+            guard let event = NSEvent(cgEvent: cg) else { done(); return }
             note("input", nil, Double(dy))
             let kind = hit is DiagramCanvas ? 2 : (hit as? LinkedText)?.table != nil ? 1 : 0
             let code = Int(coast == 0 ? phase : 10 + coast)
@@ -112,6 +120,7 @@ final class ScrollProbe {
             n += 1
             DispatchQueue.main.asyncAfter(deadline: time + .nanoseconds(Int(tick)), execute: next)
         }
+        os_signpost(.begin, log: points, name: "Scroll", signpostID: id)
         next()
     }
 

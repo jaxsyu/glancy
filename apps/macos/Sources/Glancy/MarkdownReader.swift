@@ -550,7 +550,8 @@ final class ReadingText: LinkedText {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.mount(offset)
                 let loading = ScrollProbe.active?.start()
-                defer { ScrollProbe.active?.note("provider", loading) }
+                let type: Double = attachment.diagram != nil ? 3 : attachment.math != nil ? 4 : block.kind == .table ? 1 : 2
+                defer { ScrollProbe.active?.note("provider", loading, type) }
                 #endif
                 if let view = provider.view as? NSScrollView {
                     view.frame = rect

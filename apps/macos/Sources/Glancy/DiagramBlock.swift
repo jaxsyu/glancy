@@ -33,6 +33,10 @@ final class DiagramBlock {
     }
 
     func mount(_ owner: BlockAttachment, reader: MarkdownReader, panel: DiagramView) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("chartBind", timing) }
+        #endif
         self.owner = owner
         self.reader = reader
         self.panel = panel

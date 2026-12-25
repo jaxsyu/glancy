@@ -351,7 +351,14 @@ private final class HorizontalScroll: NSScrollView {
         }
         if let diagram = attachment.diagram {
             panel?.canvas.zoom = diagram.zoom
+            #if GLANCY_BENCH
+            let timing = ScrollProbe.active?.start()
+            let reused = panel != nil
+            #endif
             let panel = panel ?? DiagramView(diagram.zoom)
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note(reused ? "panelReuse" : "panelInit", timing)
+            #endif
             diagramView = panel
             addSubview(panel, positioned: .above, relativeTo: nil)
             layer?.cornerRadius = 13
@@ -625,12 +632,22 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
     }
 
     func populate(_ attachment: BlockAttachment, width: CGFloat) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("populate", timing) }
+        #endif
         owner = attachment
         let block = attachment.block
         let text: NSAttributedString
         if block.kind == .code || attachment.math != nil {
             text = attachment.metrics.code(block.text)
+            #if GLANCY_BENCH
+            let measuring = ScrollProbe.active?.start()
+            #endif
             naturalWidth = ceil(text.size().width) + 16 + 20
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note(attachment.diagram == nil ? "sourceWidth" : "chartSourceWidth", measuring)
+            #endif
             textContainerInset = NSSize(width: 16, height: attachment.metrics.barHeight + 2)
         } else {
             attachment.fitTable(width)
@@ -824,9 +841,21 @@ final class BlockProvider: NSTextAttachmentViewProvider {
 
     override func loadView() {
         guard let attachment = textAttachment as? BlockAttachment else { return }
+        #if GLANCY_BENCH
+        let creating = ScrollProbe.active?.start()
+        #endif
         let scroll = HorizontalScroll(frame: NSRect(x: 0, y: 0, width: 400, height: 60))
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("scrollInit", creating)
+        let configuring = ScrollProbe.active?.start()
+        #endif
         scroll.configure(attachment, panel: reusablePanel)
         reusablePanel = nil
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("scrollConfigure", configuring)
+        let innerStart = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("textInit", innerStart) }
+        #endif
         let inner = BlockText(usingTextLayoutManager: true)
         inner.isEditable = false
         inner.isSelectable = true

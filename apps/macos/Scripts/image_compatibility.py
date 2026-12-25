@@ -169,6 +169,41 @@ def exercise(d):
     state = d.images_ready()
     d.check("Fit both dimensions and cap table width", state["picture"] == [True, True]
             and state["imageSizes"][0] == [280, 36] and state["imageSizes"][1][0] == 288, state=state)
+    # Only the first remote reference may be fetched outside the viewport.
+    # Do not advance to a later one on completion or skip a hidden/table first.
+    distant = "# 文首\n\n" + tail + "## 图像目标\n\n"
+    before = stats()
+    replace(distant + f"![远图]({REMOTE})")
+    state = d.state(condition=lambda s: s["picture"] == [True])
+    count = stats()
+    d.check("First remote body image starts before scrolling",
+            state["topBlock"] == 0 and state["picture"] == [True] and not count["unsafe"]
+            and all(count[k] == before[k] + 1 for k in ("queries", "dynamic", "requests")),
+            state=state, before=before, after=count)
+    d.send("heading", MD, "图像目标")
+    state = d.images_ready()
+    d.check("Reading the prefetched image does not redownload",
+            state["picture"] == [True] and stats()["requests"] == count["requests"], state=state)
+
+    before = stats()
+    replace(distant + f"![远甲]({base}/first)\n\n![远乙]({base}/second)")
+    d.state(condition=lambda s: s["picture"][0])
+    time.sleep(.3)
+    state = d.state()
+    d.check("Finishing the first remote image never walks the document",
+            state["topBlock"] == 0 and state["picture"] == [True, False]
+            and stats()["requests"] == before["requests"] + 1, state=state)
+    for kind, first in [
+        ("table", f"| 图 |\n| --- |\n| ![表图]({base}/row) |"),
+        ("hidden", f'<details><summary>收起</summary><p><img src="{base}/closed"></p></details>'),
+    ]:
+        before = stats()
+        replace(distant + first + f"\n\n![远乙]({base}/second)")
+        time.sleep(.3)
+        count = stats()
+        d.check(f"No substitution for a {kind} first remote image",
+                all(count[k] == before[k] for k in ("queries", "requests")), before=before, after=count)
+
     before = stats()
     replace(f"![近]({base}/near)\n\n" + tail + f"## 目标\n\n![远]({base}/far)")
     state = d.state(condition=lambda s: s["picture"][0])

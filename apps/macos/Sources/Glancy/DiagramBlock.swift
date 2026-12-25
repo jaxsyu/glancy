@@ -101,21 +101,27 @@ final class DiagramBlock {
     }
 
     private func finish(_ result: DiagramRenderer.Output) {
-        #if GLANCY_BENCH
         let oldHeight = height
+        #if GLANCY_BENCH
         defer { ScrollProbe.active?.note("diagram", nil, height - oldHeight) }
         #endif
         ticket = nil
         guard let reader, let owner, panel != nil else { return }
+        let needsReflow: Bool
         switch result {
         case .success(let svg):
+            // A remounted chart can outlive its cached SVG. Restoring the
+            // drawing at its measured height must keep prior column measurements.
+            let wasMeasured = measured
             reader.diagramCache.insert(svg, for: owner.block.text)
             reserve(svg)
+            needsReflow = !wasMeasured || height != oldHeight
         case .failure(let reason):
             error = reason
+            needsReflow = true
         }
         update()
-        reader.reflowBlock(owner)
+        if needsReflow { reader.reflowBlock(owner) }
     }
 
     func choose(_ showSource: Bool) {

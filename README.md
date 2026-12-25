@@ -10,6 +10,8 @@
 
 安装 Apple Command Line Tools。已验证 Apple Silicon、Swift 5.8.1 和 macOS 13.3 SDK。首次构建用 Git 从 GitHub 获取固定版本的 Swift Markdown、swift-cmark 和 [SwiftMath 1.8.1](apps/macos/ThirdParty/SwiftMath/README.md)，之后可复用缓存。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
 
+同时安装 Xcode 时，可在当前终端用 `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` 选择已安装的独立工具链。用 `swiftc --version` 和 `xcrun --show-sdk-version` 核对版本。比较不同 Swift 或 SDK 时要隔离 `.build`、测试发送器和应用输出。D11.16 的 Xcode 26.3 对照见 [MD-16](docs/TECH_DEBT.md#md-16--markdown-首次滚动的高度修正与停顿)。
+
 ```sh
 cd apps/macos
 ./Scripts/build.sh
@@ -163,11 +165,13 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 
 `scroll.py` 在前台 GlancyBench 里打开[架构设计](docs/Glancy_架构设计.md)和 [Mermaid 综合测试](docs/design/samples/Mermaid%20综合测试.md)的临时副本。实点目录行，核对收起、重新展开时的目标位置和可见标记。检查末章图表能否完整显示，分别延迟前图和目标图，比较原地等待与主动滚走。另起进程测立即阅读、静置 3 秒、往返、快速滑动、惯性、反向和拖动滑块。省略 `--controls` 可跳过纯文字、去表、去图、密集表格与图表、100 KiB 标准样本和四倍长文对照。
 
-`mixed_scroll.py` 用自制的港口记录、图片和本地模拟网络检查混排首滚。首屏可读后立即投递输入，先读到底再回读，随后在文首、中段、跳转后及连续三轮收放目录后重新滚动。另测快滑与模拟惯性、宽窗同列宽、窄窗浮层、普通调窗和长图内部的位置。断言首读的高度变化、滑块占比与倒退幅度、稳定后的全程高度、位置和图片回填。输出在 `out/tests/mixed-scroll/raw.jsonl`。
+`mixed_scroll.py` 用自制的港口记录、图片和本地模拟网络检查混排首滚。首屏可读后立即投递输入，先读到底再回读，随后在文首、中段、跳转后及连续三轮收放目录后重新滚动。另测快滑与模拟惯性、宽窗同列宽、窄窗浮层、普通调窗和长图内部的位置。断言首读的高度变化、滑块占比与倒退幅度、稳定后的全程高度、位置和图片回填。图表首次挂载、重挂及目录开合后应跳过隐藏源码测宽。首次切换至宽行源码时检查宽度与完整复制。输出在 `out/tests/mixed-scroll/raw.jsonl`。
 
 `scroll.py` 记录在 `out/tests/scroll/raw.jsonl`。比较时先核对 `input` 的文档与构建哈希。`trace.frames` 依次为相对毫秒、视口纵坐标、正文高度、视口高度、滑块占比、滑块位置、输入阶段、事件纵向增量、指针所在区域和主线程累计 CPU 毫秒。阶段 0 为非输入采样，1/2/4 为开始、移动和抬手，11/12/13 为模拟惯性。区域 1 为表格、2 为画布、0 为其他。`spans` 按结束时刻、耗时和附加值记录，读取、解析和样式耗时在第三列。嵌套耗时不能相加。
 
 连续事件在应用内按约 16.7 ms 的目标间距投递，主线程繁忙时不补发。惯性移动直接交给命中视图。事件间隔、同步处理耗时和位移均不能推算屏幕帧率。真实触控板与弹性滚动按[普通版清单](docs/design/05-acceptance.md)另验。
+
+仅启用滚动探针时，GlancyBench 用 `Scroll` 标记每段输入。用 `originNS` 加相对时间对齐开机时钟，`maxHz` 是屏幕上限。`provider` 第三列的 1–4 依次代表表格、代码、图表、公式。`panelInit`、`panelReuse`、`chartBind`、`chartSourceWidth` 和 `symbols` 区分图表面板创建、复用、绑定、源码测宽与可见图标加载。采集首滚时，先核对隔离 Bench 的路径、标识和 PID，在空进程收到 xctrace 开录通知后再打开首篇文档。单独保留无采样对照。
 
 `md-startup` 组仅测标准无图表、无公式 Markdown 冷开和热开。与 `mermaid`、`keyboard` 和 `session` 一样使用 BenchOpen、临时位置库及测试密钥。统计从发送打开请求开始，至首屏清晰可滚动。原始记录见 `out/tests/md-startup/raw.jsonl`。
 

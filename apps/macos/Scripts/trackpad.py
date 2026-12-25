@@ -39,7 +39,7 @@ def stage(driver, sample, package=None):
     if sample == "architecture":
         path = ROOT.parents[1] / "docs/Glancy_架构设计.md"
         return Path(shutil.copyfile(path, driver.data / path.name))
-    if sample != "check":
+    if sample not in ("check", "calibrate"):
         raise ValueError("Unknown sample")
     # Short original fixture for transport checks, with attachments in the first viewport.
     strip(driver.data / "dock.png", 0, 480, 64)
@@ -97,6 +97,15 @@ def summarize(trace):
                             delivery=stats(b[1]-a[1] for a, b in pairs),
                             age=stats(e[1]-e[0] for e in chosen), handling=stats(e[2]-e[1] for e in chosen),
                             cpu=stats(e[3] for e in chosen))
+    # Quartz and NSEvent phase values are different. The listen-only callback
+    # cannot measure dispatch duration, or establish display timing.
+    wheels = trace.get("quartz", [])
+    for name, momentum in (("quartzDirect", False), ("quartzMomentum", True)):
+        chosen = [w for w in wheels if w[4] and bool(w[3]) == momentum]
+        intervals = [b[0]-a[0] for a, b in zip(wheels, wheels[1:])
+                     if a[4] and b[4] and bool(a[3]) == bool(b[3]) == momentum
+                     and (a[3] or a[2]) in (1, 2) and (b[3] or b[2]) == 2]
+        result[name] = dict(count=len(chosen), native=stats(intervals))
     for t, arrival in trace["markers"]:
         # Include the lead-up to the physical key press, even if delivery itself stalled.
         low, high = t-1500, t+300
@@ -142,9 +151,10 @@ def run(d, sample, doc):
             return
     trace = end(d)
     if sample == "check":
-        if trace["inputs"] or trace["markers"] or not trace["spans"].get("pictureDraw"):
+        if trace["inputs"] or trace["quartz"] or trace["markers"] or not trace["spans"].get("pictureDraw"):
             raise RuntimeError("Transport check interrupted or no visible image")
-    elif not any(e[6] and e[9] for e in trace["inputs"]):
+    elif sample != "calibrate" and not (any(e[6] and e[9] for e in trace["inputs"])
+                                       or any(e[4] for e in trace["quartz"])):
         raise RuntimeError("No precise body input, discard trial")
     return trace
 
@@ -155,7 +165,7 @@ def interrupt(*_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sample", choices=("compat", "architecture", "check"))
+    parser.add_argument("sample", choices=("compat", "architecture", "check", "calibrate"))
     parser.add_argument("--package", type=Path)
     parser.add_argument("--trial", type=int, default=1)
     args = parser.parse_args()
@@ -191,7 +201,9 @@ def main():
         payload = dict(sample=args.sample, source=source, binary=binary, trace=trace, summary=summary)
         with path.open("x") as f:
             json.dump(payload, f, allow_nan=False, separators=(",", ":"))
-        print("SAVED", path.name, "inputs", len(trace["inputs"]), "marks", len(trace["markers"]))
+        print("SAVED", path.name, "window", len(trace["inputs"]), "marks", len(trace["markers"]),
+              "listening", trace["observing"], "direct", summary["quartzDirect"]["count"],
+              "momentum", summary["quartzMomentum"]["count"])
 
 
 if __name__ == "__main__":

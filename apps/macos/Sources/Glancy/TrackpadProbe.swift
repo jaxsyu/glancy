@@ -17,6 +17,12 @@ final class TrackpadProbe {
     private var ready: (() -> Void)?
     private var inputs: [[Double]] = []
     private var viewport: [[Double]] = []
+    private var monitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private var wheelTap: CFMachPort?
+    private var wheelSource: CFRunLoopSource?
+    private var quartz: [[Double]] = []
+    private var markDown = false
     private var markers: [[Double]] = []
     private var blocks: [[Double]] = []
     private var band: [Int: Int] = [:]
@@ -62,6 +68,7 @@ final class TrackpadProbe {
         guard self.reader == nil, let md = reader.markdown else { return }
         self.reader = reader
         self.ready = ready
+        observe(md.view)
         if md.text.didPaint { painted(md.text) }
     }
 
@@ -105,15 +112,72 @@ final class TrackpadProbe {
                        input.body ? 1 : 0])
     }
 
+    // Responsive scrolling continues after NSWindow stops receiving wheel
+    // events. Observe only wheel events routed to this PID, never the session.
+    // A missing tap leaves the AppKit measurements usable. Never request access.
+    private func observe(_ scroll: NSScrollView) {
+        let mask = CGEventMask(1) << CGEventType.scrollWheel.rawValue
+        wheelTap = CGEvent.tapCreateForPid(pid: getpid(), place: .tailAppendEventTap, options: .listenOnly,
+            eventsOfInterest: mask, callback: { _, type, event, _ in
+                if type == .scrollWheel { ScrollProbe.active?.live?.wheel(event) }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: nil)
+        if let wheelTap, let source = CFMachPortCreateRunLoopSource(nil, wheelTap, 0) {
+            wheelSource = source
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self, let w = self.reader?.window, w.isKeyWindow,
+                  event.window == nil || event.window === w else { return event }
+            return self.mark(event, in: w) ? nil : event
+        }
+        for (name, tag) in [(NSScrollView.willStartLiveScrollNotification, "liveStart"),
+                            (NSScrollView.didLiveScrollNotification, "liveStep"),
+                            (NSScrollView.didEndLiveScrollNotification, "liveEnd")] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: scroll, queue: nil) {
+                [weak self, weak scroll] _ in
+                guard let self, let scroll, scroll.window?.isKeyWindow == true else { return }
+                self.note(tag, self.time, nil, scroll.contentView.bounds.minY)
+            })
+        }
+    }
+
+    private func wheel(_ event: CGEvent) {
+        guard !stopped, let window = reader?.window, window.isKeyWindow, window.attachedSheet == nil else { return }
+        guard quartz.count < 48_000 else { overflow = true; return }
+        let stamp = (Double(event.timestamp) - Double(origin)) / 1e6
+        func value(_ field: CGEventField) -> Double { Double(event.getIntegerValueField(field)) }
+        quartz.append([stamp, time, value(.scrollWheelEventScrollPhase), value(.scrollWheelEventMomentumPhase),
+                       value(.scrollWheelEventIsContinuous), value(.scrollWheelEventPointDeltaAxis2),
+                       value(.scrollWheelEventPointDeltaAxis1)])
+    }
+
     func mark(_ event: NSEvent, in window: NSWindow) -> Bool {
-        guard event.type == .keyDown, event.keyCode == 46, !stopped, reader?.window === window,
-              window.isKeyWindow, window.attachedSheet == nil, (window.firstResponder as? NSTextView)?.isFieldEditor != true,
-              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        guard event.type == .keyDown || event.type == .keyUp, !stopped, reader?.window === window,
+              window.isKeyWindow, window.attachedSheet == nil,
+              (window.firstResponder as? NSTextView)?.isFieldEditor != true,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              event.keyCode == 46 || event.charactersIgnoringModifiers?.lowercased() == "m" else { return false }
         if event.isARepeat { return true }
+        let down = event.type == .keyDown
+        defer { markDown = down }
+        if !down && markDown { return true }
         guard markers.count < 256 else { overflow = true; return true }
         markers.append([timestamp(event), time])
+        if !down { note("markOnRelease", time, nil, 0) }
         os_signpost(.event, log: points, name: "ReadingMark")
         return true
+    }
+
+    func detach() {
+        if let wheelSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), wheelSource, .commonModes) }
+        if let wheelTap { CFMachPortInvalidate(wheelTap) }
+        wheelSource = nil
+        wheelTap = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
     }
 
     // Only use frames already computed by syncAttachments. No fragment lookup.
@@ -134,13 +198,15 @@ final class TrackpadProbe {
     func finish() -> [String: Any] {
         guard !stopped, let md = reader?.markdown else { return [:] }
         snapshot(md)
+        let observing = wheelSource != nil && wheelTap.map { CGEvent.tapIsEnabled(tap: $0) } == true
         stopped = true
+        detach()
         let end = time
         let (work, full) = lock.withLock { () -> ([String: [[Double]]], Bool) in
             defer { spans = [:] }
             return (spans, spanCount > 120_000)
         }
-        return ["inputs": inputs, "markers": markers, "viewport": viewport, "blocks": blocks, "spans": work,
+        return ["inputs": inputs, "quartz": quartz, "observing": observing, "markers": markers, "viewport": viewport, "blocks": blocks, "spans": work,
                 "paint": firstPaint ?? -1, "end": end, "overflow": overflow || full,
                 "maxHz": reader?.window?.screen?.maximumFramesPerSecond ?? 0,
                 "layout": md.settings.values, "light": md.text.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua,

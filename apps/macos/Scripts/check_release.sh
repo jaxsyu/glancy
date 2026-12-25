@@ -31,7 +31,7 @@ codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc' || fail "expected ad hoc s
 # Require positive matches in Bench so a broken detector cannot silently pass.
 symbols=$(nm "$bench")
 markers=$(strings "$bench")
-for symbol in ScrollProbe TrackpadProbe BenchImageProtocol Glancy5Probe CGWindowListCreateImage CGEventCreateScrollWheelEvent2 ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection htmlInspection tableInspection; do
+for symbol in ScrollProbe TrackpadProbe CGEventTapCreateForPid BenchImageProtocol Glancy5Probe CGWindowListCreateImage CGEventCreateScrollWheelEvent2 ImageReadGate BenchRecentDocuments syntaxInspection diagramInspection mathInspection htmlInspection tableInspection; do
     [[ $symbols == *"$symbol"* ]] || fail "Bench missing $symbol"
 done
 [[ $symbols != *SecKeychainCopyDefault* ]] || fail "default Keychain access in Bench"
@@ -42,7 +42,7 @@ done
 [[ $markers != *noteNewRecentDocumentURL:* && $markers != *clearRecentDocuments:* ]] || fail "system recents in Bench"
 symbols=$(nm "$release")
 markers=$(strings "$release")
-[[ $symbols != *TrackpadProbe* && $markers != *GLANCY_BENCH_TRACKPAD* ]] || fail "trackpad measurement"
+[[ $symbols != *CGEventTapCreateForPid* && $symbols != *TrackpadProbe* && $markers != *GLANCY_BENCH_TRACKPAD* ]] || fail "trackpad measurement"
 [[ $symbols != *ScrollProbe* && $markers != *GLANCY_SCROLL* ]] || fail "scroll timings or chapter click probe"
 [[ $symbols != *Glancy5Probe* && $symbols != *CGWindowListCreateImage* ]] || fail "probe or screenshot symbol"
 [[ $symbols != *CGEventCreateScrollWheelEvent2* ]] || fail "synthetic scroll input in Release"

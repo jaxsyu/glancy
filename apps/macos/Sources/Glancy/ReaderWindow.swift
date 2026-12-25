@@ -532,6 +532,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func windowWillClose(_ notification: Notification) {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.live?.detach()
+        #endif
         applicationMenu?.cancelTracking()
         preferencesPanel?.controls.cancelEditing()
         dismissPanel(restore: false)

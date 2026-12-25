@@ -29,6 +29,14 @@ class TrackpadTests(unittest.TestCase):
         self.assertEqual(result["direct"]["handling"][-1], 4)
         self.assertEqual(result["momentum"]["delivery"][-1], 16)
 
+    def test_process_and_window_intervals_are_separate(self):
+        wheels = [[2, 3, 1, 0, 1, 0, -1], [4, 7, 2, 0, 1, 0, -8],
+                  [19, 20, 0, 1, 1, 0, -10], [26, 31, 0, 2, 1, 0, -7]]
+        result = trackpad.summarize(dict(inputs=[row(2, 1)], markers=[], spans={}, quartz=wheels))
+        self.assertEqual(result["quartzDirect"], dict(count=2, native=[2, 2, 2]))
+        self.assertEqual(result["quartzMomentum"], dict(count=2, native=[7, 7, 7]))
+        self.assertEqual(result["momentum"]["handling"], [])
+
     def test_marker_uses_key_timestamp_and_overlapping_spans(self):
         trace = dict(inputs=[row(1510)], markers=[[2000, 2600]], viewport=[[300, 0], [2200, 70]],
                      blocks=[[100, 2, 1, 1, 0, 10], [1900, 1, 3, 1, 0, 70], [1950, 2, 0, 0, 0, 0]],

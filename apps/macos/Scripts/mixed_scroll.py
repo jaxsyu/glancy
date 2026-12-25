@@ -173,6 +173,19 @@ def check(d, logs, width):
     d.check("first pass measures through collapsed content and math",
             bool(first["spans"].get("measured")) and bool(first["spans"].get("inlineMath"))
             and abs(end[1] + end[3] - end[2]) <= 1, metrics=initial)
+    work = first["spans"]
+    ahead = work.get("aheadRequest", [])
+    d.check("single nearby chart request after first input and before mount",
+            len(ahead) == 1 and 100 < ahead[0][2] <= 2 * end[3] and work.get("chartBind")
+            and work["input"][0][0] < ahead[0][0] < work["chartBind"][0][0],
+            distance=[event[2] for event in ahead])
+    d.check("rereading and switching reuse the drawing without another speculative request",
+            not any(logs[step]["spans"].get("aheadRequest") for step in ("second", "top", "resume", "repeat")))
+    panels = work.get("panelAhead", [])
+    d.check("prepare a single unbound panel and reuse it at first mount",
+            len(panels) == 1 and work.get("panelReuse") and not work.get("panelInit")
+            and ahead[0][0] <= panels[0][0] < work["panelReuse"][0][0]
+            and not any(logs[step]["spans"].get("panelAhead") for step in ("second", "top", "resume", "repeat")))
     for steps in (("first",), ("second",), ("top",), ("middle", "resume")):
         spans = [logs[step]["spans"] for step in steps]
         d.check(steps[-1] + " mounts the chart without measuring hidden source",

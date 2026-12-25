@@ -242,22 +242,23 @@ final class DiagramView: NSView {
         button.imagePosition = .imageOnly
     }
 
+    func prepareSymbols() {
+        guard minus.image == nil else { return }
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("symbols", timing) }
+        #endif
+        icon("minus", on: minus)
+        icon("plus", on: plus)
+        if !canvas.standalone { icon("arrow.up.left.and.arrow.down.right", on: expand) }
+    }
+
     func present(_ drawing: DiagramSVG?, source: Bool = false, message: String = "") {
         canvas.drawing = drawing
         canvas.isHidden = source || drawing == nil
         zoomBar.isHidden = canvas.isHidden
         expand.isHidden = canvas.standalone || canvas.isHidden
-        // A pending or failed diagram only exposes copy and mode. Resolve
-        // the remaining symbols once, when the drawing is actually shown.
-        if !canvas.isHidden && minus.image == nil {
-            #if GLANCY_BENCH
-            let timing = ScrollProbe.active?.start()
-            defer { ScrollProbe.active?.note("symbols", timing) }
-            #endif
-            icon("minus", on: minus)
-            icon("plus", on: plus)
-            if !canvas.standalone { icon("arrow.up.left.and.arrow.down.right", on: expand) }
-        }
+        if !canvas.isHidden { prepareSymbols() }
         mode.selectedSegment = source ? 1 : 0
         mode.setToolTip(source && drawing == nil ? "重试加载图表" : "显示图表", forSegment: 0)
         hint.stringValue = message

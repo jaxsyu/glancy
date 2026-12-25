@@ -3,7 +3,7 @@ import CoreVideo
 import ReaderCore
 
 // A pass belongs to one reader, projection and column. TextKit retains its
-// own fragments. No attachment views or resource requests are made here.
+// own fragments. Measuring a range never mounts views or requests resources.
 final class MarkdownGeometry {
     private static let budget: TimeInterval = 0.060
     private var next = 0
@@ -14,6 +14,57 @@ final class MarkdownGeometry {
     private(set) var provisionalHeight: CGFloat?
 
     private var clock: CVDisplayLink?
+    private var diagrams: [(index: Int, y: CGFloat)] = []
+    private var previousY: CGFloat = 0
+    private var attempted = Set<Int>()
+    private var ahead: DiagramRenderer.Ticket?
+
+    // Use only positions from a completed pass. Look down at most two screens
+    // during forward reading. Visible requests have priority on the serial worker.
+    func scrolled(in reader: MarkdownReader) {
+        let clip = reader.view.contentView.bounds
+        let delta = clip.minY - previousY
+        previousY = clip.minY
+        guard finished, delta > 0, delta < clip.height, clip.minY > 0,
+              ahead == nil, !diagrams.isEmpty, !reader.text.inLiveResize,
+              reader.headingIndex == nil, reader.query.isEmpty, let model = reader.text.model,
+              DiagramRenderer.shared.idle else { return }
+        let limit = clip.maxY + min(2 * clip.height, max(clip.height, 10 * delta))
+        for (index, y) in diagrams where y > clip.maxY + 100 && !attempted.contains(index) {
+            guard y <= limit else { break }
+            attempted.insert(index)
+            let block = model.blocks[index]
+            guard let item = reader.attachment(block), item.content == nil,
+                  let diagram = item.diagram, !diagram.showingSource,
+                  reader.diagramCache.drawing(block.text) == nil else { continue }
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("aheadRequest", nil, y - clip.maxY)
+            #endif
+            // Get out of the scroll/layout callback. Resolve the other icons
+            // separately, only if a drawing arrives before the provider.
+            DispatchQueue.main.async { [weak self, weak reader, weak item] in
+                guard let self, let reader, let item, reader.geometry === self,
+                      reader.text.window?.isVisible == true, !reader.text.inLiveResize,
+                      item.content == nil, reader.headingIndex == nil, reader.query.isEmpty,
+                      reader.view.contentView.bounds.maxY + 100 < y else { return }
+                reader.text.preparePanel()
+            }
+            ahead = DiagramRenderer.shared.submit(block.text) { [weak self, weak reader, weak item] result in
+                guard let self else { return }
+                self.ahead = nil
+                guard case let .success(svg) = result, let reader, let item, reader.geometry === self,
+                      reader.attachment(block) === item, item.content == nil,
+                      !reader.text.mathMap.isHidden(block.range.location) else { return }
+                reader.diagramCache.insert(svg, for: block.text)
+                guard self.finished, reader.headingIndex == nil, reader.query.isEmpty,
+                      !reader.text.inLiveResize, self.diagrams.contains(where: {
+                          $0.index == index && $0.y > reader.view.contentView.bounds.maxY + 100
+                      }) else { return }
+                reader.reserveDiagram(item, drawing: svg)
+            }
+            break
+        }
+    }
 
     // Rewrapping a scrolled view needs the actual origin of its anchor
     // before NSTextView places it. This is never called by a scroll event.
@@ -30,18 +81,22 @@ final class MarkdownGeometry {
               let layout = text.textLayoutManager, let manager = layout.textContentManager,
               let from = manager.location(manager.documentRange.location, offsetBy: text.mathMap.display(offset)),
               let to = manager.location(from, offsetBy: 1), let range = NSTextRange(location: from, end: to),
-              let last = text.model?.blocks.indices.last else { return false }
+              let blocks = text.model?.blocks, let last = blocks.indices.last else { return false }
         let start = ProcessInfo.processInfo.systemUptime
         layout.ensureLayout(for: range)
         spent += ProcessInfo.processInfo.systemUptime - start
-        // The container usage bounds still describe the old last fragment
-        // during this edit. Verify its new origin after viewport layout.
+        // The last fragment and any diagram below the changed image may have
+        // new origins. Drop stale distances before the next scroll callback.
         reader.measured.removeAll()
-        invalidate(last, in: reader)
+        let following = diagrams.first { blocks[$0.index].range.location > offset }
+        invalidate(following?.index ?? last, in: reader)
         return true
     }
 
-    deinit { stop() }
+    deinit {
+        ahead?.receive = nil
+        stop()
+    }
 
     private func stop() {
         if let clock { CVDisplayLinkStop(clock) }
@@ -88,6 +143,7 @@ final class MarkdownGeometry {
         #if GLANCY_BENCH
         ScrollProbe.active?.note("invalidate", nil, Double(index))
         #endif
+        diagrams.removeAll { $0.index >= index }
         next = min(next, index)
         finished = false
         // The first paint schedules the initial pass. A resource that
@@ -225,6 +281,10 @@ final class MarkdownGeometry {
                   let to = manager.location(from, offsetBy: end - begin),
                   let span = NSTextRange(location: from, end: to) else { reader.geometry = nil; return false }
             layout.ensureLayout(for: span)
+            if block.embedded, block.isMermaid, !map.isHidden(block.range.location),
+               let fragment = layout.textLayoutFragment(for: from), fragment.state == .layoutAvailable {
+                diagrams.append((first, fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y))
+            }
             let elapsed = ProcessInfo.processInfo.systemUptime - start
             if next == blocks.count { break }
             if let index {

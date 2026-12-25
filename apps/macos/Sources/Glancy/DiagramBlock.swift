@@ -84,6 +84,11 @@ final class DiagramBlock {
         min(620, max(152, ceil(drawing.size.height) + 66))
     }
 
+    func reserve(_ svg: DiagramSVG) {
+        drawing = svg
+        height = Self.height(for: svg)
+    }
+
     private func finish(_ result: DiagramRenderer.Output) {
         #if GLANCY_BENCH
         let oldHeight = height
@@ -94,8 +99,7 @@ final class DiagramBlock {
         switch result {
         case .success(let svg):
             reader.diagramCache.insert(svg, for: owner.block.text)
-            drawing = svg
-            height = Self.height(for: svg)
+            reserve(svg)
         case .failure(let reason):
             error = reason
         }

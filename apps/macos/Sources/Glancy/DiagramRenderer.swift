@@ -14,7 +14,7 @@ enum DiagramFailure: String, Error {
 }
 
 // A single serial helper across documents. Subscribers and the queue live on
-// the main thread. Only mounted views and detached windows subscribe.
+// the main thread. A reader may prepare one nearby drawing while idle.
 final class DiagramRenderer {
     typealias Output = Result<DiagramSVG, DiagramFailure>
     final class Ticket {
@@ -29,6 +29,7 @@ final class DiagramRenderer {
     private let worker = ScriptWorker("GlancyDiagram")
     private var pending: [Job] = []
     private var active: Job?
+    var idle: Bool { active == nil && pending.isEmpty }
     #if GLANCY_BENCH
     var intercept: ((@escaping () -> Void) -> Void)?
     private(set) var started = 0

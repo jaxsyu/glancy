@@ -264,6 +264,19 @@ final class ReadingText: LinkedText {
     // a detached drawing, text view, scroll view or source alive for reuse.
     private(set) var sparePanel: DiagramView?
 
+    // Use the existing spare slot. Leave the canvas unbound and outside
+    // the view hierarchy until an actual provider requests it.
+    func preparePanel() {
+        guard sparePanel == nil, !mounted.values.contains(where: {
+            ($0.textAttachment as? BlockAttachment)?.diagram != nil
+        }) else { return }
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("panelAhead", timing) }
+        #endif
+        sparePanel = DiagramView(DiagramZoom())
+    }
+
     var hasVisibleTable: Bool {
         mounted.values.contains { provider in
             (provider.textAttachment as? BlockAttachment)?.block.kind == .table &&
@@ -465,6 +478,7 @@ final class ReadingText: LinkedText {
         #if GLANCY_BENCH
         ScrollProbe.active?.live?.snapshot(reader)
         #endif
+        if let reader { reader.geometry?.scrolled(in: reader) }
         schedulePointerUpdate()
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
@@ -809,7 +823,7 @@ final class MarkdownReader {
     // At EOF a visible heading need not be the block at the top of the
     // viewport. Only a reading action supersedes it, not layout notifications.
     var chapterChanged: (() -> Void)?
-    fileprivate private(set) var headingIndex: Int? {
+    private(set) var headingIndex: Int? {
         didSet { chapterChanged?() }
     }
     private var imageFallback: (fraction: Double, viewport: CGRect)?
@@ -892,6 +906,21 @@ final class MarkdownReader {
     var diagramWindows: [DiagramWindow] = []
     lazy var diagramCache = DiagramCache()
     private weak var temporarySource: BlockAttachment?
+
+    // The diagram is still below the viewport. Let the bounded geometry pass
+    // remeasure it without synchronously laying out or moving the visible text.
+    func reserveDiagram(_ item: BlockAttachment, drawing: DiagramSVG) {
+        guard let diagram = item.diagram, !diagram.showingSource, let storage = text.textStorage else { return }
+        text.sparePanel?.prepareSymbols()
+        let previous = diagram.chartHeight
+        diagram.reserve(drawing)
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("diagramAhead", nil, diagram.chartHeight - previous)
+        #endif
+        guard diagram.chartHeight != previous else { return }
+        invalidateGeometry(at: item.block.range.location)
+        storage.edited(.editedAttributes, range: text.mathMap.display(item.block.range), changeInLength: 0)
+    }
 
     func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false) {
         #if GLANCY_BENCH

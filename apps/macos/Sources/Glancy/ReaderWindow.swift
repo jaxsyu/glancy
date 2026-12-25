@@ -107,7 +107,11 @@ private final class DocumentWindow: NSWindow {
                     reader.pdf?.userMoved()
                 }
                 if !insidePanel, let scroller = contentView?.hitTest(event.locationInWindow) as? NSScroller {
-                    if scroller === reader.markdown?.view.verticalScroller { reader.markdown?.geometry = nil }
+                    // With a temporary floor the thumb can land beyond the
+                    // current TextKit extent. Let the bounded pass yield to
+                    // the new viewport once it has a real text range.
+                    if let markdown = reader.markdown, scroller === markdown.view.verticalScroller,
+                       markdown.geometry?.provisionalHeight == nil { markdown.geometry = nil }
                     reader.session.history.userAction()
                 }
             default: break

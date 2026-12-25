@@ -379,6 +379,12 @@ final class MarkdownGeometry {
         if measured != text.frame.height {
             text.setFrameSize(NSSize(width: text.frame.width, height: measured))
         }
+        // Dragging the native thumb can exceed TextKit's current extent.
+        // Once the floor is gone, lay out only the now reachable viewport.
+        if !provisional, let viewport = text.textLayoutManager?.textViewportLayoutController,
+           viewport.viewportRange?.isEmpty != false {
+            viewport.layoutViewport()
+        }
     }
 
     private func advance(in reader: MarkdownReader, through index: Int? = nil) -> Bool {
@@ -426,8 +432,8 @@ final class MarkdownGeometry {
             stopMeasuring(in: reader)
             return false
         }
-        if index == nil, pendingPrefix == nil, let top = layout.textViewportLayoutController.viewportRange?.location,
-           manager.offset(from: document.location, to: top) > map.display(blocks[next].range.location) {
+        if index == nil, pendingPrefix == nil, let visible = layout.textViewportLayoutController.viewportRange,
+           !visible.isEmpty, manager.offset(from: document.location, to: visible.location) > map.display(blocks[next].range.location) {
             #if GLANCY_BENCH
             ScrollProbe.active?.note("overtaken", nil, Double(next))
             #endif

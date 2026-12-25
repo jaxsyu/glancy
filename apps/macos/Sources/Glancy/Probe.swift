@@ -200,11 +200,16 @@ final class Probe {
     private(set) var deniedImage: String?
 
     private init?(_ path: String) {
-        dir = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
-        guard dir.lastPathComponent.hasPrefix("glancy-bench-"),
-              dir.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
+        // Foundation can shorten /private/var to /var. Keep the driver's
+        // physical path for SQLite, which refuses links in any component.
+        guard let physical = realpath(path, nil) else { return nil }
+        defer { free(physical) }
+        dir = URL(fileURLWithPath: path, isDirectory: true)
+        let resolved = dir.resolvingSymlinksInPath()
+        guard String(cString: physical) == path, dir.lastPathComponent.hasPrefix("glancy-bench-"),
+              resolved.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
               Bundle.main.bundleIdentifier == "org.glancy.reader.bench",
-              Bundle.main.bundleURL.resolvingSymlinksInPath().path == dir.appendingPathComponent("GlancyBench.app").path
+              Bundle.main.bundleURL.resolvingSymlinksInPath().path == resolved.appendingPathComponent("GlancyBench.app").path
         else { return nil }
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("deny-image").path) {
             deniedImage = DocumentDirectory.canonical(dir.appendingPathComponent("more/outside.png"))
@@ -591,7 +596,9 @@ final class Probe {
         }
         if let live = ScrollProbe.active?.live {
             // All synthetic input, capture and layout inspection commands are disabled.
-            if args[0] == "stopLive" { emit("stopLive", nil, ["trace": live.finish()]) }
+            if args[0] == "stopLive" {
+                emit("stopLive", nil, ["trace": live.finish(), "historyOff": HistoryWrites.status?.enabled == false])
+            }
             return
         }
         guard args.count >= 2 else { return }

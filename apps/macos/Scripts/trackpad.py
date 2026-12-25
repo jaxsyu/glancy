@@ -67,7 +67,7 @@ def begin(driver, doc):
 def end(driver):
     reply = driver.send("stopLive", "")
     trace = reply["trace"]
-    if (not trace or trace["overflow"] or trace["paint"] < 0 or not trace["viewport"]
+    if (reply.get("historyOff") is not True or not trace or trace["overflow"] or trace["paint"] < 0 or not trace["viewport"]
             or not trace["light"] or trace["network"]["unsafe"]
             or trace["layout"] != dict(size=17, width=750, font="system", spacing="standard")
             or any((driver.tmp / f).exists() for f in ("key-requests", "access-requests"))
@@ -112,6 +112,7 @@ def summarize(trace):
         overlaps = [(duration, name, at, value, main) for name, rows in trace["spans"].items()
                     for at, duration, value, main in rows if at >= low and at-duration <= high and duration > 0]
         recent = [e for e in events if low <= e[1] <= high]
+        scrolls = [w for w in wheels if w[4] and low <= w[0] <= high]
         visible = {}
         for block in trace["blocks"]:
             if block[0] > t:
@@ -123,6 +124,7 @@ def summarize(trace):
         last = next((v for v in reversed(trace["viewport"]) if v[0] <= t), None)
         result["marks"].append(dict(key=t, received=arrival, interval=[low, high],
                                     hot=sorted(overlaps, reverse=True)[:8], inputs=len(recent),
+                                    quartz=len(scrolls), callbackAge=stats(w[1]-w[0] for w in scrolls),
                                     handling=stats(e[2]-e[1] for e in recent),
                                     viewport=last, visible=list(visible.values()),
                                     blocks=[b for b in trace["blocks"] if low <= b[0] <= high]))

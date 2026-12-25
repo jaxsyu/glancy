@@ -39,12 +39,15 @@ class TrackpadTests(unittest.TestCase):
 
     def test_marker_uses_key_timestamp_and_overlapping_spans(self):
         trace = dict(inputs=[row(1510)], markers=[[2000, 2600]], viewport=[[300, 0], [2200, 70]],
+                     quartz=[[499, 510, 1, 0, 1], [1940, 1941, 2, 0, 1], [2200, 2231, 0, 2, 1]],
                      blocks=[[100, 2, 1, 1, 0, 10], [1900, 1, 3, 1, 0, 70], [1950, 2, 0, 0, 0, 0]],
                      spans={"draw": [[499, 7, 0, 1], [1870, 17, 0, 1], [2310, 20, 0, 1], [2600, 1, 0, 1]]})
         mark, = trackpad.summarize(trace)["marks"]
         self.assertEqual(mark["interval"], [500, 2300])
         self.assertEqual([h[0] for h in mark["hot"]], [20, 17])
         self.assertEqual(mark["inputs"], 1)
+        self.assertEqual(mark["quartz"], 2)
+        self.assertEqual(mark["callbackAge"][-1], 31)
         self.assertEqual(mark["blocks"], trace["blocks"][1:])
         self.assertEqual(mark["viewport"], [300, 0])
         self.assertEqual(mark["visible"], [trace["blocks"][1]])
@@ -69,6 +72,9 @@ class TrackpadTests(unittest.TestCase):
             trace = dict(overflow=False, paint=10, viewport=[[10, 0]], light=True, network={"unsafe": 0},
                          layout=dict(size=17, width=750, font="system", spacing="standard"))
             d.send.return_value = {"trace": trace}
+            with self.assertRaises(RuntimeError):
+                trackpad.end(d)
+            d.send.return_value["historyOff"] = True
             self.assertEqual(trackpad.end(d), trace)
             for change in [dict(overflow=True), dict(network={"unsafe": 1}), dict(viewport=[]), dict(paint=-1)]:
                 with patch.dict(trace, change), self.assertRaises(RuntimeError):

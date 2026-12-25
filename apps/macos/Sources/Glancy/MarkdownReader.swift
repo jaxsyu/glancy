@@ -872,18 +872,27 @@ final class MarkdownReader {
 
     func topBlock() -> Int? { text.model?.index(at: topPosition) }
 
-    func rect(for range: NSRange) -> NSRect? {
+    func rect(for range: NSRange, resolveOffscreen: Bool = false) -> NSRect? {
         guard let window = text.window else { return nil }
         let screen = text.firstRect(forCharacterRange: range, actualRange: nil)
         let rect = text.convert(window.convertFromScreen(screen), from: nil)
         // At the leading margin of a wrapped quote, the insertion point
         // can refer to a clipped or entirely hidden first line. firstRect
         // then reports the clip edge or NSZeroRect in screen coordinates.
-        guard !query.isEmpty, rect.isEmpty || rect.minY <= text.visibleRect.minY + 0.5,
+        let offscreen = resolveOffscreen && rect.height <= 0
+        guard offscreen || (!query.isEmpty && (rect.isEmpty || rect.minY <= text.visibleRect.minY + 0.5)),
               let layout = text.textLayoutManager, let manager = layout.textContentManager,
               let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: 1),
               let span = NSTextRange(location: start, end: end) else { return rect }
+        // A bounded rewrap may end before the selected heading. If AppKit
+        // still has no screen rect, resolve just its first text segment.
+        if offscreen {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("offscreenTarget")
+            #endif
+            layout.ensureLayout(for: span)
+        }
         var line = rect
         layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, part, _, _ in
             let origin = self.text.textContainerOrigin
@@ -1316,7 +1325,7 @@ final class MarkdownReader {
                 }
                 return top
             }
-            guard let bounds = rect(for: range), bounds.height > 0 else { return nil }
+            guard let bounds = rect(for: range, resolveOffscreen: verifyPosition), bounds.height > 0 else { return nil }
             return bounds.minY
         }
         let target = viewportOffset ?? headingInset
@@ -1325,12 +1334,18 @@ final class MarkdownReader {
             // sample. Restoring a saved position always retains its exact offset.
             scroll(y: y - target)
         }
-        // A distant target may change the estimated height above or below it.
-        // Correct once before search resumes or the user can scroll.
+        // A distant target may extend the scroll range. If the first
+        // correction still hit the old bottom, verify the newly exposed
+        // viewport once more. Never defer a scroll past the user's input.
         if verifyPosition {
-            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
-            if let y = anchorY(), abs(y - text.visibleRect.minY - target) > 0.5 {
-                scroll(y: y - target)
+            for _ in 0..<2 {
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                guard let y = anchorY() else { break }
+                let bottom = max(0, text.frame.height - view.contentSize.height)
+                let destination = min(bottom, max(0, y - target))
+                guard abs(destination - text.visibleRect.minY) > 0.5 else { break }
+                scroll(y: destination)
+                if y - target <= bottom { break }
             }
         }
     }

@@ -84,6 +84,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/followup.py theme
 /usr/bin/python3 -B Scripts/followup.py typography
 /usr/bin/python3 -B Scripts/scroll.py --controls
+/usr/bin/python3 -B Scripts/mixed_scroll.py
 # 仅在空闲的主屏桌面执行。会用系统鼠标事件拖动前台 GlancyBench 窗口。
 GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize
 /usr/bin/python3 -B Scripts/followup.py elements
@@ -162,7 +163,9 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 
 `scroll.py` 在前台 GlancyBench 里打开[架构设计](docs/Glancy_架构设计.md)和 [Mermaid 综合测试](docs/design/samples/Mermaid%20综合测试.md)的临时副本。实点目录行，核对收起、重新展开时的目标位置和可见标记。检查末章图表能否完整显示，分别延迟前图和目标图，比较原地等待与主动滚走。另起进程测立即阅读、静置 3 秒、往返、快速滑动、惯性、反向和拖动滑块。省略 `--controls` 可跳过纯文字、去表、去图、密集表格与图表、100 KiB 标准样本和四倍长文对照。
 
-记录在 `out/tests/scroll/raw.jsonl`。比较时先核对 `input` 的文档与构建哈希。`trace.frames` 依次为相对毫秒、视口纵坐标、正文高度、视口高度、滑块占比、滑块位置、输入阶段、事件纵向增量、指针所在区域和主线程累计 CPU 毫秒。阶段 0 为非输入采样，1/2/4 为开始、移动和抬手，11/12/13 为模拟惯性。区域 1 为表格、2 为画布、0 为其他。`spans` 按结束时刻、耗时和附加值记录，读取、解析和样式耗时在第三列。嵌套耗时不能相加。
+`mixed_scroll.py` 用自制的港口记录、图片和本地模拟网络检查混排首滚。首屏可读后立即投递输入，先读到底再回读，随后在文首、中段、跳转后及连续三轮收放目录后重新滚动。另测快滑与模拟惯性、宽窗同列宽、窄窗浮层、普通调窗和长图内部的位置。断言首读的高度变化、滑块占比与倒退幅度、稳定后的全程高度、位置和图片回填。输出在 `out/tests/mixed-scroll/raw.jsonl`。
+
+`scroll.py` 记录在 `out/tests/scroll/raw.jsonl`。比较时先核对 `input` 的文档与构建哈希。`trace.frames` 依次为相对毫秒、视口纵坐标、正文高度、视口高度、滑块占比、滑块位置、输入阶段、事件纵向增量、指针所在区域和主线程累计 CPU 毫秒。阶段 0 为非输入采样，1/2/4 为开始、移动和抬手，11/12/13 为模拟惯性。区域 1 为表格、2 为画布、0 为其他。`spans` 按结束时刻、耗时和附加值记录，读取、解析和样式耗时在第三列。嵌套耗时不能相加。
 
 连续事件在应用内按约 16.7 ms 的目标间距投递，主线程繁忙时不补发。惯性移动直接交给命中视图。事件间隔、同步处理耗时和位移均不能推算屏幕帧率。真实触控板与弹性滚动按[普通版清单](docs/design/05-acceptance.md)另验。
 

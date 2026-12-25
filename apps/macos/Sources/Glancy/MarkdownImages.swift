@@ -3,7 +3,7 @@ import AppKit
 /// One batch per displayed revision. Only the main thread owns the pending
 /// references, grants and results. Workers never retain a reader or session.
 final class MarkdownImages {
-    typealias Bitmap = Result<NSImage, ImageFailure>
+    typealias Bitmap = Result<DecodedPicture, ImageFailure>
     static let queue: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 2
@@ -29,6 +29,7 @@ final class MarkdownImages {
     // Count each decoded bitmap once, regardless of the number of references.
     private var availableBytes = 96 * 1024 * 1024
     private var availableImages = 512
+    private var roundedBytes = 8 * 1024 * 1024
     private var retryable: [String: [MarkdownStyle.Target]] = [:]
     private(set) var choices: [String: [MarkdownStyle.Target]] = [:]
     private(set) var grants: [String: ImageGrant]
@@ -96,14 +97,19 @@ final class MarkdownImages {
     }
 
     private func admitted(_ result: Bitmap) -> Bitmap {
-        guard case let .success(image) = result else { return result }
-        let cost = image.representations.reduce(0) { bytes, rep in
+        guard case var .success(image) = result else { return result }
+        let cost = image.original.representations.reduce(0) { bytes, rep in
             bytes + rep.pixelsWide * rep.pixelsHigh * (rep.bitsPerSample > 8 ? 8 : 4)
         }
         guard cost > 0, cost <= availableBytes, availableImages > 0 else { return .failure(.limit) }
         availableImages -= 1
         availableBytes -= cost
-        return result
+        if let rounded = image.rounded {
+            let bytes = rounded.bytesPerRow * rounded.height
+            if bytes <= roundedBytes { roundedBytes -= bytes }
+            else { image.rounded = nil }
+        }
+        return .success(image)
     }
 
     private func cancelDownloads() {
@@ -294,7 +300,7 @@ final class MarkdownImages {
         resume()
     }
 
-    func selected(_ path: String, selection: ImageSelection, result: Result<(stat, NSImage), Error>) {
+    func selected(_ path: String, selection: ImageSelection, result: Result<(stat, DecodedPicture), Error>) {
         guard let targets = choices[path] else { return }
         let image = admitted(result.map { $0.1 }.mapError { $0 as? ImageFailure ?? .unreadable })
         if case let .success((info, _)) = result {

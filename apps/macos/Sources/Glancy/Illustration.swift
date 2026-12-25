@@ -18,7 +18,7 @@ final class Illustration {
         return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? options.title ?? title
     }
 
-    init(_ result: Result<NSImage, ImageFailure>?, alt: String, options: ImageOptions,
+    init(_ result: MarkdownImages.Bitmap?, alt: String, options: ImageOptions,
          inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
         self.alt = alt
         self.standalone = standalone
@@ -26,9 +26,9 @@ final class Illustration {
         loading = result == nil
         let title = alt.isEmpty ? "图片" : alt
         switch result {
-        case let .success(bitmap):
+        case let .success(decoded):
             failure = nil
-            attachment = PictureAttachment(bitmap: bitmap, title: title, options: options, inTable: inTable)
+            attachment = PictureAttachment(decoded: decoded, title: title, options: options, inTable: inTable)
         case .failure, .none:
             if case let .failure(reason) = result { failure = reason } else { failure = nil }
             let card = ImageNotice(title: title, reason: failure, access: access, reservation: standalone ? options : nil)
@@ -49,19 +49,34 @@ final class Illustration {
 
 private final class PictureAttachment: NSTextAttachment {
     let card: ImageNotice?
+    #if GLANCY_BENCH
+    private var rasterID: Double?
+    #endif
     private let inTable: Bool
     private static let cellLimit: CGFloat = 288
 
-    init(bitmap: NSImage, title: String, options: ImageOptions, inTable: Bool) {
+    init(decoded: DecodedPicture, title: String, options: ImageOptions, inTable: Bool) {
         self.inTable = inTable
         card = nil
         super.init(data: nil, ofType: nil)
         allowsTextAttachmentView = false
+        let bitmap = decoded.original
         let maxWidth = inTable ? Self.cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
         let width = options.width.map { CGFloat($0) / bitmap.size.width }
         let height = options.height.map { CGFloat($0) / bitmap.size.height }
         let scale = min(maxWidth / bitmap.size.width, width ?? height ?? 1, height ?? width ?? 1)
         let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
+        if !inTable, size == bitmap.size, let raster = decoded.rounded {
+            #if GLANCY_BENCH
+            rasterID = ScrollProbe.active?.live?.identifier()
+            if let rasterID { ScrollProbe.active?.note("nativePicture", nil, rasterID) }
+            #endif
+            let picture = NSImage(cgImage: raster, size: size)
+            picture.accessibilityDescription = title
+            image = picture
+            bounds = NSRect(origin: .zero, size: size)
+            return
+        }
         #if GLANCY_BENCH
         let pictureID = ScrollProbe.active?.live?.identifier() ?? 0
         #endif
@@ -110,6 +125,9 @@ private final class PictureAttachment: NSTextAttachment {
 
     override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any],
                         location: NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
+        #if GLANCY_BENCH
+        if let rasterID { ScrollProbe.active?.note("pictureRequested", nil, rasterID) }
+        #endif
         guard let card, bounds.size != self.bounds.size, !bounds.isEmpty else { return image }
         return card.image(size: bounds.size)
     }

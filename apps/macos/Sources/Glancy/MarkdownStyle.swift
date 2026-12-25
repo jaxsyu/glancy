@@ -71,7 +71,7 @@ struct MarkdownStyle {
         var remote: [String: [Target]] = [:]
         var remoteOrder: [(String, Target)] = []
         func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target, standalone: Bool = false) -> Illustration {
-            let result: Result<NSImage, ImageFailure>?
+            let result: MarkdownImages.Bitmap?
             switch source {
             case .remote(let address):
                 if ImageEndpoint.validURL(address) {

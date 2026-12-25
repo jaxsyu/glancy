@@ -44,7 +44,7 @@ def stage(driver, sample, package=None):
     # Short original fixture for transport checks, with attachments in the first viewport.
     strip(driver.data / "dock.png", 0, 480, 64)
     path = driver.data / "check.md"
-    path.write_text("# 港口\n\n水位 $x_0$\n\n![岸](dock.png)\n\n|潮|时|\n|---|---|\n|高|早|\n\n"
+    path.write_text("# 港口\n\n水位 $x_0$\n\n![岸](dock.png)\n\n<img src='dock.png' width='186' alt='岸'>\n\n|潮|时|\n|---|---|\n|高|早|\n\n"
                     "```swift\nlet x = 2\n```\n\n![风](https://images.glancy.dev/weather)\n\n"
                     "```mermaid\nflowchart LR\n A --> B\n```\n\n" + "测量记录。\n\n" * 80)
     return path
@@ -151,7 +151,10 @@ def run(d, sample, doc):
             return
     trace = end(d)
     if sample == "check":
-        if trace["inputs"] or trace["quartz"] or trace["markers"] or not trace["spans"].get("pictureDraw"):
+        spans = trace["spans"]
+        if (trace["inputs"] or trace["quartz"] or trace["markers"] or not spans.get("pictureDraw")
+                or not spans.get("nativePicture") or not spans.get("pictureRequested") or not spans.get("convert")
+                or any(row[3] for row in spans["convert"])):
             raise RuntimeError("Transport check interrupted or no visible image")
     elif sample != "calibrate" and not (any(e[6] and e[9] for e in trace["inputs"])
                                        or any(e[4] for e in trace["quartz"])):

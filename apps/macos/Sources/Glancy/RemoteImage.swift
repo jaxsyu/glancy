@@ -34,7 +34,7 @@ final class RemoteImage {
         }
     }
 
-    private func load(_ source: String, width: Int) throws -> NSImage {
+    private func load(_ source: String, width: Int) throws -> DecodedPicture {
         guard var url = URL(string: String(source.prefix(while: { $0 != "#" }))) else { throw ImageFailure.invalid }
         let deadline = DispatchTime.now() + .seconds(20)
         for hop in 0...4 {

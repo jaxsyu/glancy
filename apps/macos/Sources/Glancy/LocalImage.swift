@@ -62,7 +62,7 @@ struct ImageGrant {
 
     /// The path is resolved on the loader before opening. A panel grant is
     /// tied to the identity of the selected file, not just its name.
-    static func read(_ path: String, width: Int, previous: ImageGrant? = nil) throws -> (stat, NSImage) {
+    static func read(_ path: String, width: Int, previous: ImageGrant? = nil) throws -> (stat, DecodedPicture) {
         let (info, handle) = try DocumentDirectory.openFile(path) { info in
             guard let old = previous else { return }
             guard old.device == info.st_dev, old.inode == info.st_ino,
@@ -93,10 +93,36 @@ struct ImageGrant {
     }
 }
 
+// Keep the source for tables, explicit HTML sizes and aliases. The ordinary
+// inline case can hand TextKit a bitmap without a floating-point drawing pass.
+struct DecodedPicture {
+    let original: NSImage
+    var rounded: CGImage?
+
+    init(_ source: CGImage, size: CGSize) {
+        original = NSImage(cgImage: source, size: size)
+        guard min(size.width, size.height) >= 32, source.width * source.height <= 1024 * 1024,
+              source.bitsPerComponent == 8, let space = source.colorSpace, space.model == .rgb else { return }
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        defer { live?.finish("convert", began) }
+        #endif
+        guard let context = CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        let rect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: 8 * rect.width / size.width,
+                               cornerHeight: 8 * rect.height / size.height, transform: nil))
+        context.clip()
+        context.draw(source, in: rect)
+        rounded = context.makeImage()
+    }
+}
+
 enum ImageDecoder {
     static let maxBytes = 20 * 1024 * 1024
 
-    static func decode(_ provider: CGDataProvider, width: Int) throws -> NSImage {
+    static func decode(_ provider: CGDataProvider, width: Int) throws -> DecodedPicture {
         guard let input = CGImageSourceCreateWithDataProvider(provider, nil),
               let type = CGImageSourceGetType(input) else { throw ImageFailure.decode }
         guard [UTType.png, .jpeg, .webP, .gif].contains(where: { $0.identifier == type as String }) else {
@@ -115,7 +141,6 @@ enum ImageDecoder {
         let edge = min(1800, max(w, h) * 2 * width / intrinsic)
         #if GLANCY_BENCH
         let live = ScrollProbe.active?.live, began = live?.start()
-        defer { live?.finish("thumbnail", began, Double(edge)) }
         #endif
         guard let cg = CGImageSourceCreateThumbnailAtIndex(input, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -127,7 +152,10 @@ enum ImageDecoder {
         }
         let natural = CGFloat(min(intrinsic, ReadingPreferences.Layout.widths.upperBound))
         let size = NSSize(width: natural, height: natural * CGFloat(w * h) / CGFloat(intrinsic * intrinsic))
-        return NSImage(cgImage: cg, size: size)
+        #if GLANCY_BENCH
+        live?.finish("thumbnail", began, Double(edge))
+        #endif
+        return DecodedPicture(cg, size: size)
     }
 }
 

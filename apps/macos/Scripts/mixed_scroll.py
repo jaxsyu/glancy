@@ -253,6 +253,35 @@ def late_picture(d):
         d.stop()
 
 
+def scroll_after_deletion(d):
+    # A save removes both the current paragraph and its chapter. Once the
+    # reader scrolls away, releasing the image must not restore that fraction.
+    name = "watch.md"
+    path = d.data / name
+    start = "出航记录。\n\n" * 40
+    end = "# 返航\n\n" + "入港记录。\n\n" * 40
+    path.write_text(start + "# 夜班\n\n换班地点在灯塔。\n\n" + end)
+    preferences(d)
+    d.launch(name, True, foreground=True)
+    d.send("anchor", name, "换班地点")
+    d.send("imageRead", name, "arm")
+    replacement = path.with_suffix(".pending")
+    replacement.write_text(start + "![海面](slow.png)\n\n" + end)
+    replacement.replace(path)
+    d.wait("updated")
+    restored = d.state(name)
+    assert "比例" in restored["hint"] and restored["fraction"] > .2
+    d.send("scrollSeries", name, "up")
+    assert d.send("imageRead", name)["held"]
+    top = d.send("scrollLog", name)["frames"][-1]
+    d.send("imageRead", name, "release")
+    loaded = d.images_ready(name)
+    after = d.send("scrollLog", name)["frames"][-1]
+    d.check("scroll cancels proportional fallback during image load", loaded["picture"] == [True]
+            and abs(top[1]) <= 1 and abs(after[1]) <= 1, before=top, after=after)
+    d.stop()
+
+
 def main():
     with result_dir("mixed-scroll") as output, workspace(output) as tmp:
         d = Driver(tmp, output)
@@ -268,6 +297,7 @@ def main():
             d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
             inside_picture(d)
             late_picture(d)
+            scroll_after_deletion(d)
             if d.failures:
                 raise SystemExit(1)
         finally:

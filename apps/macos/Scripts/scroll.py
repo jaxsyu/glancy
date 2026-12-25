@@ -94,6 +94,9 @@ def geometry_boundaries(d):
     for name, blocks in [
         ("listing.md", notes[:20] + [code] + notes[20:23]),
         ("long-run.md", notes[:12] + ["wind " * 823] + notes[12:46]),
+        # The first viewport can already know the full height of a long
+        # paragraph. Wide glyphs make the coarse half-em estimate shorter.
+        ("wide-run.md", ["# 近岸风力", "WWWWWW " * 900 + "收束。", "## 附记", "最后一条观测已核实。"]),
         ("paragraphs.md", notes)
     ]:
         (d.data / name).write_text("\n\n".join(blocks))
@@ -107,10 +110,14 @@ def geometry_boundaries(d):
         d.check("First descent has a stable scroll range", travel["back"] <= 1
                 and abs(end[1] + end[3] - end[2]) <= 1, sample=name, metrics=travel)
         spans = log["spans"]
-        if name == "long-run.md":
+        if name in ("long-run.md", "wide-run.md"):
             d.check("Only oversized paragraph skipped", len(spans.get("skipBlock", [])) == 1
                     and not spans.get("measured") and spans.get("partial", [[0, 0, 0]])[-1][2] == log["blocks"],
                     blocks=log["blocks"])
+        if name == "wide-run.md":
+            last = d.send("measure", name, blocks[-1])
+            d.check("Last line visible at the scroll limit", last.get("visible") and 0 <= last["y"] < end[3],
+                    point=last)
         d.stop()
 
 

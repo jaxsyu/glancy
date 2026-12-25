@@ -790,8 +790,10 @@ final class MarkdownReader {
     fileprivate private(set) var headingIndex: Int? {
         didSet { chapterChanged?() }
     }
+    private var imageFallback: (fraction: Double, viewport: CGRect)?
 
     func cancelHeading() {
+        imageFallback = nil
         guard headingIndex != nil else { return }
         headingIndex = nil
     }
@@ -1005,6 +1007,7 @@ final class MarkdownReader {
 
     private func place(_ destination: ReadingDocument.Destination, localOffset: Int, viewportOffset: Double, fraction: Double) {
         guard let model = text.model else { return }
+        imageFallback = nil
         switch destination {
         case .block(let index):
             position(model.blocks[index], localOffset: localOffset, viewportOffset: viewportOffset,
@@ -1018,6 +1021,11 @@ final class MarkdownReader {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
             if text.frame.height != height {
                 scroll(y: fraction * max(0, text.frame.height - view.contentSize.height))
+            }
+            // If the original chapter disappeared, the destination is a
+            // fraction. The placeholder under the probe is not an anchor.
+            if query.isEmpty && inlineImages.values.contains(where: \.loading) {
+                imageFallback = (fraction, text.visibleRect)
             }
         }
     }
@@ -1165,7 +1173,7 @@ final class MarkdownReader {
         }
         #endif
         let follow = headingIndex == nil && matchIsVisible
-        preservePosition {
+        func fill() {
             // An editing transaction across distant references would invalidate
             // the entire intervening range. Edit just the affected characters.
             for (offset, group) in Dictionary(grouping: targets, by: \.offset) {
@@ -1198,6 +1206,13 @@ final class MarkdownReader {
             }
             view.layoutSubtreeIfNeeded()
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
+        if let saved = imageFallback, saved.viewport == text.visibleRect {
+            fill()
+            place(.fraction, localOffset: 0, viewportOffset: 0, fraction: saved.fraction)
+        } else {
+            imageFallback = nil
+            preservePosition(during: fill)
         }
         text.syncAttachments()
         imageBatch?.viewportChanged()

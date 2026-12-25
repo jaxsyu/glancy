@@ -11,6 +11,7 @@ final class MarkdownGeometry {
     private static let batchBytes = 4096
     private var hasGap = false
     private var estimateOnly = false
+    private var overtaken = false
     private var coveredThrough = 0
     private var pendingPrefix: Int?
     private var next = 0
@@ -33,7 +34,18 @@ final class MarkdownGeometry {
     // close to the top. Keep the controls on the shorter viewport horizon.
     func scrolled(in reader: MarkdownReader) {
         if estimateOnly {
-            if provisionalHeight != nil { reader.text.needsLayout = true }
+            if provisionalHeight != nil {
+                reader.text.needsLayout = true
+            } else if overtaken, reader.view.contentView.bounds.minY <= 0, spent < Self.budget,
+                      reader.headingIndex == nil, reader.query.isEmpty, !reader.text.inLiveResize {
+                // A jump left a gap before the first trip to the end. Back
+                // at the top, use the remaining budget and a fresh estimate.
+                overtaken = false
+                estimateOnly = false
+                initial = true
+                next = 0
+                schedule(in: reader)
+            }
             return
         }
         let clip = reader.view.contentView.bounds
@@ -437,6 +449,7 @@ final class MarkdownGeometry {
             #if GLANCY_BENCH
             ScrollProbe.active?.note("overtaken", nil, Double(next))
             #endif
+            overtaken = true
             stopMeasuring(in: reader)
             return false
         }

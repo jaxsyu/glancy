@@ -11,14 +11,17 @@ final class Illustration {
     let alt: String
     let failure: ImageFailure?
     let loading: Bool
+    let standalone: Bool
     var label: String {
         let title = alt.isEmpty ? "图片" : alt
         if loading { return "〔正在加载图片〕 " + title }
         return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? options.title ?? title
     }
 
-    init(_ result: Result<NSImage, ImageFailure>?, alt: String, options: ImageOptions, inTable: Bool = false, access: Access? = nil) {
+    init(_ result: Result<NSImage, ImageFailure>?, alt: String, options: ImageOptions,
+         inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
         self.alt = alt
+        self.standalone = standalone
         self.options = options
         loading = result == nil
         let title = alt.isEmpty ? "图片" : alt
@@ -28,7 +31,7 @@ final class Illustration {
             attachment = PictureAttachment(bitmap: bitmap, title: title, options: options, inTable: inTable)
         case .failure, .none:
             if case let .failure(reason) = result { failure = reason } else { failure = nil }
-            let card = ImageNotice(title: title, reason: failure, access: access)
+            let card = ImageNotice(title: title, reason: failure, access: access, reservation: standalone ? options : nil)
             attachment = PictureAttachment(card: card, inTable: inTable)
         }
     }
@@ -109,10 +112,12 @@ private struct ImageNotice {
     let access: Illustration.Access?
     var choose: Bool { access != nil }
     private let loading: Bool
+    private let reservation: ImageOptions?
     private let title: NSAttributedString
     private let reason: NSAttributedString
 
-    init(title: String, reason: ImageFailure?, access: Illustration.Access?) {
+    init(title: String, reason: ImageFailure?, access: Illustration.Access?, reservation: ImageOptions?) {
+        self.reservation = reservation
         self.access = access
         loading = reason == nil
         let message: String
@@ -148,7 +153,16 @@ private struct ImageNotice {
     }
 
     func size(width: CGFloat) -> NSSize {
-        if loading { return NSSize(width: min(width, 220), height: 42) }
+        if loading {
+            guard let reservation else { return NSSize(width: min(width, 220), height: 42) }
+            // Reserve a bounded display area only for a standalone image.
+            // Use the requested aspect when known, otherwise a landscape
+            // slot capped like a pending diagram. Inline labels stay compact.
+            let requested = CGFloat(reservation.width ?? Int(width))
+            let w = min(width, requested)
+            let h = reservation.height.map { CGFloat($0) * w / max(1, requested) } ?? min(w / 2, 212)
+            return NSSize(width: max(min(width, 220), w), height: max(42, min(width, h)))
+        }
         let height = textSize(width: width).height + 30 + (stacked(width) ? 36 : 0)
         return NSSize(width: width, height: max(84, height))
     }
@@ -156,11 +170,17 @@ private struct ImageNotice {
     func image(size: NSSize) -> NSImage {
         let image = NSImage(size: size, flipped: true) { rect in
             if loading {
+                var left: CGFloat = 4
+                if reservation != nil && rect.height > 42 {
+                    MarkdownStyle.surface.setFill()
+                    NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+                    left = max(16, floor((rect.width - title.size().width - 27) / 2))
+                }
                 let symbol = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(hierarchicalColor: MarkdownStyle.secondary))
-                symbol?.draw(in: NSRect(x: 4, y: rect.midY - 8, width: 19, height: 16),
+                symbol?.draw(in: NSRect(x: left, y: rect.midY - 8, width: 19, height: 16),
                              from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                title.draw(with: NSRect(x: 31, y: rect.midY - 10, width: max(1, rect.width - 34), height: 20),
+                title.draw(with: NSRect(x: left + 27, y: rect.midY - 10, width: max(1, rect.width - left - 30), height: 20),
                            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
                 return true
             }

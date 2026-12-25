@@ -127,12 +127,13 @@ final class MarkdownMath {
                 order.append(key)
             }
             if let item {
+                let previous = item.blockHeight
                 item.math?.drawing = drawing
                 if let math = item.math, math.showingSource {
                     item.mathControls?.update()
                 } else {
                     item.updateMath()
-                    reader.reflowBlock(item)
+                    if previous != item.blockHeight { reader.reflowBlock(item) }
                 }
             } else {
                 add.append(InlineMath(run, drawing: drawing, size: reader.settings.bodySize))

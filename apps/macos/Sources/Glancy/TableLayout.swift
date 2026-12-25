@@ -40,6 +40,9 @@ final class TableLayout {
     private(set) var imageRows: [Int: Int] = [:]
     private(set) var imageFrames: [Int: CGRect] = [:]
     private(set) var edges: [CGFloat] = [0]
+    // One additional set of immutable line breaks for the previous column.
+    // No glyphs, views or image advances are shared across widths.
+    private var previous: (edges: [CGFloat], rows: [[Cell]], bottoms: [CGFloat])?
     private(set) var viewport: CGFloat = 0
     var width: CGFloat { edges.last ?? 0 }
     var firstWidth: CGFloat { edges[1] }
@@ -179,6 +182,17 @@ final class TableLayout {
         for w in widths { next.append(next.last! + w) }
         if abs(next.last! - proposed) < 0.02 { next[next.count - 1] = proposed }
         guard edges != next else { return }
+        if images.isEmpty, edges.count > 1, source.length <= 4096 {
+            let saved = previous
+            previous = (edges, rows, rowBottoms)
+            if let saved, saved.edges == next {
+                #if GLANCY_BENCH
+                ScrollProbe.active?.note("reuseTable")
+                #endif
+                (edges, rows, rowBottoms) = saved
+                return
+            }
+        }
         edges = next
         imageFrames.removeAll(keepingCapacity: true)
         var imageSizes: [Int: CGSize] = [:]

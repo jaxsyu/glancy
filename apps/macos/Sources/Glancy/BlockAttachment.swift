@@ -149,12 +149,15 @@ final class BlockAttachment: NSTextAttachment {
         }
     }
 
+    var blockHeight: CGFloat {
+        math?.height(metrics) ?? diagram.flatMap { $0.showingSource ? nil : $0.chartHeight } ?? metrics.height
+    }
+
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
                                    location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
         fitTable(max(40, line.width))
-        let height = math?.height(metrics) ?? diagram.flatMap { $0.showingSource ? nil : $0.chartHeight } ?? metrics.height
-        return CGRect(x: 0, y: 0, width: max(40, line.width), height: height)
+        return CGRect(x: 0, y: 0, width: max(40, line.width), height: blockHeight)
     }
 
     func mount(in scroll: NSScrollView) {

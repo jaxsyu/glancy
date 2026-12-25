@@ -70,7 +70,7 @@ struct MarkdownStyle {
         var targets: [String: [Target]] = [:]
         var remote: [String: [Target]] = [:]
         var remoteOrder: [(String, Target)] = []
-        func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target) -> Illustration {
+        func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target, standalone: Bool = false) -> Illustration {
             let result: Result<NSImage, ImageFailure>?
             switch source {
             case .remote(let address):
@@ -88,7 +88,7 @@ struct MarkdownStyle {
                 targets[relative, default: []].append(target)
                 result = nil
             }
-            return Illustration(result, alt: alt, options: options, inTable: target.cell != nil)
+            return Illustration(result, alt: alt, options: options, inTable: target.cell != nil, standalone: standalone)
         }
 
         var math: [MathRun] = []
@@ -135,7 +135,7 @@ struct MarkdownStyle {
                 if task.isCancelled { throw CancellationError() }
                 let offset = block.range.location + range.location
                 let target = Target(offset: offset, cell: nil, width: min(options.width ?? settings.width, settings.width))
-                let item = image(source, alt: alt, options: options, at: target)
+                let item = image(source, alt: alt, options: options, at: target, standalone: block.range.length == 1)
                 inlineImages[offset] = item
                 line.addAttribute(.attachment, value: item.attachment, range: range)
                 line.addAttribute(.toolTip, value: item.label, range: range)

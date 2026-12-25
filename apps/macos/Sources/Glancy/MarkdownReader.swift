@@ -335,9 +335,22 @@ final class ReadingText: LinkedText {
     override func setFrameSize(_ newSize: NSSize) {
         guard newSize.width != frame.width, let container = textContainer, let reader else {
             #if GLANCY_BENCH
-            if frame.height != newSize.height { ScrollProbe.active?.note("height", nil, newSize.height) }
+            if frame.height != newSize.height { ScrollProbe.active?.note("proposed", nil, newSize.height) }
             #endif
-            super.setFrameSize(newSize)
+            var size = newSize
+            if let reader, let provisional = reader.geometry?.provisionalHeight {
+                // A known measurement for this width supersedes TextKit's
+                // transient estimate from the outgoing column in either direction.
+                if let width = textContainer?.containerSize.width, reader.measured[width] != nil {
+                    size.height = max(reader.view.contentSize.height, provisional)
+                } else {
+                    size.height = max(size.height, provisional)
+                }
+            }
+            #if GLANCY_BENCH
+            if frame.height != size.height { ScrollProbe.active?.note("height", nil, size.height) }
+            #endif
+            super.setFrameSize(size)
             return
         }
         // The document view tracks the clip (already excluding any scroller).
@@ -370,6 +383,7 @@ final class ReadingText: LinkedText {
         let heading = reposition ? reader.headingIndex : nil
         let anchor = reposition && heading == nil ? resizeAnchor ?? anchorForResize() : nil
         let follow = reposition && heading == nil && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
+        if reposition { reader.geometry = nil }
         super.setFrameSize(newSize)
         if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
         let insetChanged = inset != textContainerInset
@@ -377,6 +391,13 @@ final class ReadingText: LinkedText {
         if wrap { container.containerSize.width = width }
         if reposition {
             reader.prepareGeometry()
+            if let index = heading ?? anchor?.index, index > 0, resizeAnchor == nil {
+                reader.geometry?.measurePrefix(through: index, in: reader)
+                #if GLANCY_BENCH
+                ScrollProbe.active?.note("anchorIndex", nil, Double(index))
+                ScrollProbe.active?.note("anchorY", nil, anchor?.viewportOffset ?? 0)
+                #endif
+            }
             if let heading, let model {
                 reader.position(model.blocks[heading], verifyPosition: true)
             } else if let anchor, let model {
@@ -570,6 +591,8 @@ final class ReadingText: LinkedText {
     }
     #endif
 
+    fileprivate var didShowContent = false
+
     override func draw(_ dirtyRect: NSRect) {
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
@@ -583,6 +606,7 @@ final class ReadingText: LinkedText {
             ring.stroke()
         }
         syncAttachments()
+        didShowContent = model != nil
         if let reader { reader.geometry?.schedule(in: reader) }
         #if GLANCY_BENCH
         draws += 1
@@ -726,13 +750,17 @@ final class MarkdownReader {
             anchor = captureAnchor()
         }
         let follow = matchIsVisible
+        geometry = nil
         text.style = style
         if wrap {
             text.textContainerInset.width = (text.frame.width - width) / 2
             container.containerSize.width = width
         }
         guard let model = text.model, let storage = text.textStorage else { return }
-        if restyle { style.restyle(model, in: storage, map: text.mathMap) }
+        if restyle {
+            measured.removeAll()
+            style.restyle(model, in: storage, map: text.mathMap)
+        }
         // Finish synchronously so no queued restoration can override a later scroll.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         if let anchor {
@@ -853,7 +881,7 @@ final class MarkdownReader {
         guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
-        if let geometry, let index = text.model?.index(at: item.block.range.location) { geometry.invalidate(index) }
+        invalidateGeometry(at: item.block.range.location)
         let follow = !manualSwitch && headingIndex == nil && matchIsVisible
         let y = text.visibleRect.minY
         func layout() {
@@ -876,33 +904,42 @@ final class MarkdownReader {
 
     private(set) var math: MarkdownMath?
 
+    var measured: [CGFloat: CGFloat] = [:]
     var geometry: MarkdownGeometry?
+
+    private func invalidateGeometry(at offset: Int) {
+        measured.removeAll()
+        if let geometry, let index = text.model?.index(at: offset) {
+            geometry.invalidate(index, in: self)
+        }
+    }
+
     fileprivate func prepareGeometry() {
         geometry = nil
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active, let count = text.model?.blocks.count {
             if count > 512 || count == 0 { trace.note("skipSize", nil, Double(count)) }
-            if math != nil { trace.note("skipMath") }
-            if disclosures != nil { trace.note("skipFold") }
             if !query.isEmpty { trace.note("skipFind") }
             if text.inLiveResize { trace.note("skipResize") }
-            if view.contentView.bounds.minY != 0 { trace.note("skipOrigin", nil, view.contentView.bounds.minY) }
+            if headingIndex != nil && measured.isEmpty { trace.note("skipHeading") }
             if text.frame.height <= 2 * view.contentSize.height { trace.note("skipShort") }
         }
         #endif
-        // Long documents and changing source/display projections keep
-        // demand layout. A complete pass is useful near the start only.
         guard let count = text.model?.blocks.count, count <= 512, count > 0,
-              math == nil, disclosures == nil, query.isEmpty, !text.inLiveResize,
-              view.contentView.bounds.minY == 0, text.frame.height > 2 * view.contentSize.height else { return }
+              query.isEmpty, !text.inLiveResize, headingIndex == nil || !measured.isEmpty,
+              text.frame.height > 2 * view.contentSize.height else { return }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("prepareStart", nil, Double(count))
         #endif
         geometry = MarkdownGeometry()
+        if text.didShowContent { geometry?.schedule(in: self) }
     }
 
     weak var imageBatch: MarkdownImages?
     private(set) var inlineImages: [Int: Illustration] = [:]
+    // Bound the AppKit drawing cache separately from decoded image data.
+    // Multiple references to the same bitmap count individually here.
+    private var cachedPictureArea: CGFloat = 0
 
     // AppKit can move the clip again after live resize ends, removing
     // the top inset or shifting the first visible row of a table.
@@ -925,6 +962,19 @@ final class MarkdownReader {
         if saved.follow { revealMatch() }
     }
 
+    // firstRect clips a tall attachment to the viewport. Its actual frame
+    // preserves the distance already read inside the image or chart.
+    private func attachmentTop(_ range: NSRange) -> CGFloat? {
+        guard let storage = text.textStorage, range.location < storage.length,
+              storage.attribute(.attachment, at: range.location, effectiveRange: nil) != nil,
+              let layout = text.textLayoutManager, let manager = layout.textContentManager,
+              let location = manager.location(manager.documentRange.location, offsetBy: range.location),
+              let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable else { return nil }
+        let frame = fragment.frameForTextAttachment(at: location)
+        guard !frame.isEmpty else { return nil }
+        return fragment.layoutFragmentFrame.minY + frame.minY + text.textContainerOrigin.y
+    }
+
     func captureAnchor() -> ReadingDocument.Anchor? {
         guard let model = text.model, !model.blocks.isEmpty else { return nil }
         if let anchor = text.tableAnchor(in: model, fraction: fraction) { return anchor }
@@ -933,9 +983,10 @@ final class MarkdownReader {
         let block = model.blocks[index].range
         // The insertion point can land on the separator after a wrapped line or attachment.
         let location = min(point, NSMaxRange(block) - 1)
-        guard let bounds = rect(for: NSRange(location: text.mathMap.display(location), length: 1)) else { return nil }
+        let range = NSRange(location: text.mathMap.display(location), length: 1)
+        guard let y = attachmentTop(range) ?? rect(for: range)?.minY else { return nil }
         return model.anchor(at: index, localOffset: location - block.location,
-                            viewportOffset: bounds.minY - text.visibleRect.minY, fraction: fraction)
+                            viewportOffset: y - text.visibleRect.minY, fraction: fraction)
     }
 
     func restoreAnchor(_ anchor: ReadingDocument.Anchor) -> ReadingDocument.Destination {
@@ -986,6 +1037,9 @@ final class MarkdownReader {
         #if GLANCY_BENCH
         text.didPaint = false
         #endif
+        geometry = nil
+        measured.removeAll()
+        text.didShowContent = false
         cachedOutline = nil
         adjustment = nil
         if relocating {
@@ -1036,6 +1090,7 @@ final class MarkdownReader {
         text.model = model
         disclosures = state
         math = MarkdownMath(reader: self, runs: content.math)
+        cachedPictureArea = 0
         inlineImages = content.inlineImages
         if let state {
             text.mathMap.fold(state.hidden)
@@ -1078,6 +1133,7 @@ final class MarkdownReader {
                         length: run.range.length)) : "\u{fffc}"
             storage.replaceCharacters(in: range, with: NSAttributedString(string: value, attributes: attrs))
         }
+        if let offset = edits.map({ $0.0.range.location }).min() { invalidateGeometry(at: offset) }
         text.mathMap.replace(removing, with: adding)
         storage.endEditing()
         let restored = text.mathMap.display(selection)
@@ -1098,9 +1154,6 @@ final class MarkdownReader {
     func displayImage(_ result: MarkdownImages.Bitmap?, at targets: [MarkdownStyle.Target],
                       access: Illustration.Access? = nil) {
         guard let storage = text.textStorage, !targets.isEmpty else { return }
-        if let geometry, let earliest = targets.map(\.offset).min(), let index = text.model?.index(at: earliest) {
-            geometry.invalidate(index)
-        }
         #if GLANCY_BENCH
         let start = DispatchTime.now().uptimeNanoseconds
         let timing = ScrollProbe.active?.start(), previous = text.frame.height
@@ -1119,7 +1172,15 @@ final class MarkdownReader {
                 let range = NSRange(location: text.mathMap.display(offset), length: 1)
                 let hidden = text.mathMap.isHidden(offset)
                 if let old = inlineImages[offset] {
-                    let item = Illustration(result, alt: old.alt, options: old.options, access: access)
+                    let item = Illustration(result, alt: old.alt, options: old.options,
+                                            standalone: old.standalone, access: access)
+                    if case .success = result, let picture = item.attachment.image {
+                        let area = picture.size.width * picture.size.height
+                        if cachedPictureArea + area <= 2 * 1024 * 1024 {
+                            picture.cacheMode = .always
+                            cachedPictureArea += area
+                        }
+                    }
                     inlineImages[offset] = item
                     if hidden { continue }
                     storage.addAttributes([.attachment: item.attachment, .toolTip: item.label], range: range)
@@ -1131,6 +1192,10 @@ final class MarkdownReader {
             }
             // A fast read can finish in the same turn as a refresh. Resolve
             // the changed fragment heights before measuring the anchor again.
+            if let earliest = targets.map(\.offset).min(),
+               targets.count != 1 || geometry?.remeasureImage(earliest, in: self) != true {
+                invalidateGeometry(at: earliest)
+            }
             view.layoutSubtreeIfNeeded()
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
@@ -1168,12 +1233,11 @@ final class MarkdownReader {
         // A distant anchor may still use TextKit's estimated fragment heights.
         text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         func anchorY() -> CGFloat? {
-            if block.kind == .table, let table = attachment(block)?.metrics.table,
-               let layout = text.textLayoutManager, let manager = layout.textContentManager,
-               let position = manager.location(manager.documentRange.location, offsetBy: range.location),
-               let fragment = layout.textLayoutFragment(for: position), fragment.state == .layoutAvailable {
-                return fragment.layoutFragmentFrame.minY + fragment.frameForTextAttachment(at: position).minY
-                    + text.textContainerOrigin.y + table.y(for: localOffset)
+            if let top = attachmentTop(range) {
+                if block.kind == .table, let table = attachment(block)?.metrics.table {
+                    return top + table.y(for: localOffset)
+                }
+                return top
             }
             guard let bounds = rect(for: range), bounds.height > 0 else { return nil }
             return bounds.minY
@@ -1214,13 +1278,15 @@ final class MarkdownReader {
         diagramCache = DiagramCache()
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         inlineImages.removeAll()
+        geometry = nil
+        measured.removeAll()
+        text.didShowContent = false
         cachedOutline = nil
         adjustment = nil
         math = nil
         disclosures?.detach()
         disclosures = nil
         text.model = nil
-        geometry = nil
         view.documentView = nil
         text.textStorage?.setAttributedString(NSAttributedString())
         // Retire reusable allocator pages after large TextKit snapshots go away.
@@ -1362,6 +1428,7 @@ final class MarkdownReader {
         state.buttons[group.summary]?.update(open)
         if old.isHidden(summary.range.location) || group.range.length == 0 { return }
         adjustment = nil
+        invalidateGeometry(at: group.range.location)
         let range = old.display(group.range)
         var map = old
         map.fold(state.hidden)
@@ -1447,6 +1514,7 @@ final class MarkdownReader {
             }
         }
         self.query = query
+        if query.isEmpty { prepareGeometry() }
         // Keep the starting intent even if a save restarts this unfinished query.
         request(.first(origin: text.visibleRect.origin, selection: text.mathMap.source(text.selectedRange())))
     }

@@ -7,6 +7,12 @@ import ReaderCore
 final class MarkdownGeometry {
     private static let budget: TimeInterval = 0.060
     private static let earlyLimit = 4
+    private static let sampleLimit = 512
+    private static let batchBytes = 4096
+    private var hasGap = false
+    private var estimateOnly = false
+    private var coveredThrough = 0
+    private var pendingPrefix: Int?
     private var next = 0
     private var spent: TimeInterval = 0
     private var scheduled = false
@@ -26,6 +32,7 @@ final class MarkdownGeometry {
     // resolve a small number of unknown heights where the thumb is still
     // close to the top. Keep the controls on the shorter viewport horizon.
     func scrolled(in reader: MarkdownReader) {
+        if estimateOnly { reader.text.needsLayout = true; return }
         let clip = reader.view.contentView.bounds
         let delta = clip.minY - previousY
         previousY = clip.minY
@@ -160,7 +167,7 @@ final class MarkdownGeometry {
     }
 
     func schedule(in reader: MarkdownReader) {
-        guard !scheduled, !finished else { return }
+        guard !scheduled, !finished, !estimateOnly else { return }
         scheduled = true
         DispatchQueue.main.async { [weak self, weak reader] in
             guard let self, let reader, reader.geometry === self else { return }
@@ -194,7 +201,52 @@ final class MarkdownGeometry {
         clock = link
     }
 
+    // The estimate is only a floor. Even after the pass ends the viewport
+    // can still supply the missing measurements as the reader moves forward.
+    private func stopMeasuring(in reader: MarkdownReader) {
+        guard provisionalHeight != nil else { reader.geometry = nil; return }
+        graphics.removeAll()
+        ahead?.receive = nil
+        ahead = nil
+        estimateOnly = true
+        reader.text.needsLayout = true
+    }
+
+    func didLayout(in reader: MarkdownReader) {
+        guard !finished, let layout = reader.text.textLayoutManager,
+              let manager = layout.textContentManager else { return }
+        let document = manager.documentRange
+        let viewport = layout.textViewportLayoutController.viewportRange
+        if let range = viewport, !range.isEmpty {
+            if manager.offset(from: document.location, to: range.location) <= coveredThrough {
+                coveredThrough = max(coveredThrough, manager.offset(from: document.location, to: range.endLocation))
+            }
+            if manager.offset(from: range.endLocation, to: document.endLocation) > 0 { return }
+        }
+        guard estimateOnly else { return }
+        reader.geometry = nil
+        let body = layout.usageBoundsForTextContainer.height
+        guard body > 0, body.isFinite else { return }
+        // Neither a jump to the end nor an empty viewport proves a full read.
+        if viewport?.isEmpty == false, coveredThrough == reader.text.textStorage?.length,
+           let width = reader.text.textContainer?.containerSize.width {
+            reader.rememberHeight(body, for: width)
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("readHeight", nil, body)
+            #endif
+        }
+        apply(body, in: reader)
+    }
+
     func invalidate(_ index: Int, in reader: MarkdownReader) {
+        // An edit above the viewport can invalidate already visited text.
+        // Rewind in the old projection before an inline formula replaces it.
+        if coveredThrough > 0, let block = reader.text.model?.blocks[index] {
+            coveredThrough = min(coveredThrough, reader.text.mathMap.display(block.range.location))
+        }
+        // Attachment edits invalidate exact sizes, not the coarse estimate
+        // of the rest of the document. A projection change drops both.
+        if estimateOnly { return }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("invalidate", nil, Double(index))
         #endif
@@ -206,29 +258,48 @@ final class MarkdownGeometry {
         if !initial { schedule(in: reader) }
     }
 
-    // An inexpensive first estimate from the actual paragraph styles and
-    // block dimensions. Don't shape text or create tables on the paint path.
-    private func estimate(_ blocks: [Block], text: ReadingText, width: CGFloat) -> CGFloat? {
-        guard let storage = text.textStorage, width > 0 else { return nil }
+    static func needsAttachmentPass(_ embedded: [Block], map: MathProjection, width: CGFloat?,
+                                    attachment: (Block) -> BlockAttachment?) -> Bool {
+        // Never scan an arbitrarily large set of folded attachments on open.
+        if embedded.count > sampleLimit { return true }
+        return embedded.contains { block in
+            guard !map.isHidden(block.range.location) else { return false }
+            if block.kind == .table { return attachment(block)?.metrics.table?.viewport != width }
+            return attachment(block)?.content == nil
+        }
+    }
+
+    // Limit the cost of the initial estimate, not the length of the document.
+    // Sample one block per stratum. Never replicate a single unusually tall
+    // attachment or paragraph at every unsampled position.
+    static func estimate(_ blocks: [Block], storage: NSAttributedString, map: MathProjection,
+                         bodySize: CGFloat, images: [Int: Illustration], width: CGFloat, viewportHeight: CGFloat) -> CGFloat? {
+        guard !blocks.isEmpty, width > 0 else { return nil }
         var height: CGFloat = 0
-        for block in blocks {
+        var remainingBytes = 64 * 1024
+        let samples = min(sampleLimit, blocks.count)
+        for i in 0..<samples {
+            let lower = i * blocks.count / samples
+            let count = (i + 1) * blocks.count / samples - lower
+            let block = blocks[lower + i % count]
             let offset = block.range.location
-            if text.mathMap.isHidden(offset) { continue }
-            let display = text.mathMap.display(offset)
-            guard display < storage.length, block.text.utf8.count <= 4096 else { return nil }
+            if map.isHidden(offset) { continue }
+            let display = map.display(offset)
+            guard display < storage.length else { return nil }
+            let before = height
             let attrs = storage.attributes(at: display, effectiveRange: nil)
             guard let style = attrs[.paragraphStyle] as? NSParagraphStyle else { return nil }
             height += style.paragraphSpacing + style.paragraphSpacingBefore
             if let item = attrs[.attachment] as? BlockAttachment {
                 if block.kind == .table && item.metrics.table?.viewport != width {
-                    let rows = block.text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+                    let rows = item.tableRows
                     let area = max(width / 2, width - CGFloat(block.alignments.count) * 24)
                     let lines = max(CGFloat(rows), ceil(CGFloat(block.text.utf8.count) * item.metrics.tableSize / (2 * area)))
                     height += item.metrics.tableLine * lines + CGFloat(rows) * BlockLayout.rowSpace
                 } else {
                     height += item.blockHeight
                 }
-            } else if let picture = text.reader?.inlineImages[offset], block.range.length == 1 {
+            } else if let picture = images[offset], block.range.length == 1 {
                 // Local thumbnails start decoding with the document. Only
                 // the transient estimate uses a landscape aspect if neither
                 // the intrinsic nor an author-specified height is known.
@@ -244,14 +315,47 @@ final class MarkdownGeometry {
             } else {
                 // A half em for Latin, one em for CJK. TextKit will resolve
                 // run-specific advances, line breaks and actual ascenders.
-                let size = (attrs[.font] as? NSFont)?.pointSize ?? text.style.settings.bodySize
-                let units = CGFloat(block.text.utf8.count + block.range.length) / 4
+                let size = (attrs[.font] as? NSFont)?.pointSize ?? bodySize
+                let bytes = block.text.utf8.count
+                let units = CGFloat(bytes + block.range.length) / 4
                 let line = block.isRule ? 1 : max(style.minimumLineHeight, size)
                 let area = max(size, width - style.headIndent + min(0, style.tailIndent))
-                height += line * max(1, ceil(units * size / area))
+                // Literal multiline text has full paragraph gaps and rounds
+                // up at each newline. Bound the scan independently of file size.
+                if bytes > 0, bytes <= remainingBytes, units * size > area {
+                    remainingBytes -= bytes
+                    let ratio = units * size / (area * CGFloat(bytes))
+                    var length = 0
+                    for byte in block.text.utf8 {
+                        if byte == 10 {
+                            height += line * max(1, ceil(CGFloat(length) * ratio)) + style.paragraphSpacing
+                            length = 0
+                        } else { length += 1 }
+                    }
+                    height += line * max(1, ceil(CGFloat(length) * ratio))
+                } else {
+                    height += line * max(1, ceil(units * size / area))
+                }
             }
+            height += CGFloat(count - 1) * min(height - before, max(bodySize, viewportHeight))
         }
         return height
+    }
+
+    // Return the exclusive upper bound. An oversized block remains under
+    // viewport control. The next batch can still prepare its neighbours.
+    static func batchEnd(_ blocks: [Block], from first: Int, through index: Int?) -> Int {
+        let block = blocks[first]
+        var bytes = block.text.utf8.count
+        guard bytes <= batchBytes else { return first }
+        var end = first + 1
+        while end < blocks.count, end - first < 8,
+              index.map({ end <= $0 }) ?? (!block.embedded && !blocks[end].embedded),
+              bytes + blocks[end].text.utf8.count <= batchBytes {
+            bytes += blocks[end].text.utf8.count
+            end += 1
+        }
+        return end
     }
 
     private func apply(_ body: CGFloat, in reader: MarkdownReader, provisional: Bool = false) {
@@ -267,6 +371,7 @@ final class MarkdownGeometry {
     }
 
     private func advance(in reader: MarkdownReader, through index: Int? = nil) -> Bool {
+        guard !estimateOnly else { return false }
         let text = reader.text
         guard !text.inLiveResize, let window = text.window, window.isVisible, !window.isMiniaturized,
               let blocks = text.model?.blocks, let layout = text.textLayoutManager,
@@ -286,12 +391,17 @@ final class MarkdownGeometry {
         #endif
         if initial {
             initial = false
-            if let body = reader.measured[width] {
+            didLayout(in: reader)
+            if let body = reader.height(for: width) {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("reuse", nil, body)
                 #endif
                 apply(body, in: reader, provisional: true)
-            } else if text.visibleRect.minY <= 1, let body = estimate(blocks, text: text, width: width) {
+            } else if text.visibleRect.minY <= 1, let storage = text.textStorage,
+                      let body = Self.estimate(blocks, storage: storage, map: text.mathMap,
+                                               bodySize: text.style.settings.bodySize,
+                                               images: reader.inlineImages, width: width,
+                                               viewportHeight: reader.view.contentSize.height) {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("seed", nil, body)
                 #endif
@@ -299,48 +409,51 @@ final class MarkdownGeometry {
             }
         }
         let map = text.mathMap
-        // Once the user passes us, don't fill a gap above the current
-        // viewport or run a deferred restoration.
-        if index == nil, let top = layout.textViewportLayoutController.viewportRange?.location,
+        // Only an active, unchanged heading may finish its prefix later.
+        // Never lay out behind a reader who has moved on.
+        if let pendingPrefix, pendingPrefix != reader.headingIndex {
+            stopMeasuring(in: reader)
+            return false
+        }
+        if index == nil, pendingPrefix == nil, let top = layout.textViewportLayoutController.viewportRange?.location,
            manager.offset(from: document.location, to: top) > map.display(blocks[next].range.location) {
             #if GLANCY_BENCH
             ScrollProbe.active?.note("overtaken", nil, Double(next))
             #endif
-            reader.geometry = nil
+            stopMeasuring(in: reader)
             return false
         }
         defer { spent += ProcessInfo.processInfo.systemUptime - start }
+        if index == nil, ProcessInfo.processInfo.systemUptime - start >= 0.002 { return true }
         while next < blocks.count {
-            let block = blocks[next]
-            guard block.text.utf8.count <= 4096 else {
-                #if GLANCY_BENCH
-                ScrollProbe.active?.note("skipBlock", nil, Double(next))
-                #endif
-                reader.geometry = nil
-                return false
-            }
-            let begin = map.display(block.range.location)
             let first = next
-            var bytes = 0
-            // Avoid rediscovering the same run of adjacent paragraphs in
-            // TextKit. Keep large blocks and tables individually interruptible.
-            repeat {
-                bytes += blocks[next].text.utf8.count
-                next += 1
-            } while next < blocks.count && next - first < 8 &&
-                (index.map { next <= $0 } ?? (!block.embedded && !blocks[next].embedded)) &&
-                bytes + blocks[next].text.utf8.count <= 4096
+            let block = blocks[first]
+            next = Self.batchEnd(blocks, from: first, through: index ?? pendingPrefix)
+            let begin = map.display(block.range.location)
             let end = next == blocks.count ? text.textStorage?.length ?? 0 : map.display(blocks[next].range.location)
-            if begin == end { continue }
-            guard end > begin, let from = manager.location(document.location, offsetBy: begin),
-                  let to = manager.location(from, offsetBy: end - begin),
-                  let span = NSTextRange(location: from, end: to) else { reader.geometry = nil; return false }
-            layout.ensureLayout(for: span)
-            if block.embedded, block.isMermaid || block.displayMath != nil, !map.isHidden(block.range.location),
-               let fragment = layout.textLayoutFragment(for: from), fragment.state == .layoutAvailable {
-                graphics.append((first, fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y, block.displayMath != nil))
+            if next == first {
+                #if GLANCY_BENCH
+                ScrollProbe.active?.note("skipBlock", nil, Double(first))
+                #endif
+                if !map.isHidden(block.range.location) { hasGap = true }
+                next += 1
+            } else if begin != end {
+                guard end > begin, let from = manager.location(document.location, offsetBy: begin),
+                      let to = manager.location(from, offsetBy: end - begin),
+                      let span = NSTextRange(location: from, end: to) else { reader.geometry = nil; return false }
+                layout.ensureLayout(for: span)
+                if block.embedded, block.isMermaid || block.displayMath != nil, !map.isHidden(block.range.location),
+                   let fragment = layout.textLayoutFragment(for: from), fragment.state == .layoutAvailable {
+                    graphics.append((first, fragment.layoutFragmentFrame.minY + text.textContainerOrigin.y, block.displayMath != nil))
+                }
             }
             let elapsed = ProcessInfo.processInfo.systemUptime - start
+            if let pendingPrefix, next > pendingPrefix || spent + elapsed >= Self.budget {
+                self.pendingPrefix = nil
+                stopMeasuring(in: reader)
+                reader.checkRewrappedHeading()
+                return false
+            }
             if next == blocks.count { break }
             if let index {
                 if next > index { return true }
@@ -350,24 +463,39 @@ final class MarkdownGeometry {
                     #if GLANCY_BENCH
                     ScrollProbe.active?.note("prefixBudget", nil, Double(next))
                     #endif
-                    reader.geometry = nil
+                    // When revisiting a measured column, a gap before the
+                    // target makes TextKit shorten the whole page at EOF.
+                    // Continue only to the selected heading, in normal slices.
+                    if index == reader.headingIndex, reader.height(for: width) != nil {
+                        pendingPrefix = index
+                        return true
+                    }
+                    stopMeasuring(in: reader)
                     return false
                 }
             } else if elapsed >= 0.002 {
                 #if GLANCY_BENCH
                 if spent + elapsed >= Self.budget { ScrollProbe.active?.note("budget") }
                 #endif
-                if spent + elapsed >= Self.budget { reader.geometry = nil; return false }
+                if spent + elapsed >= Self.budget { stopMeasuring(in: reader); return false }
                 return true
             }
+        }
+        // A partial pass improves TextKit's estimates around the gap. Never
+        // cache it as a measured column or prefetch from speculative positions.
+        if hasGap {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("partial", nil, Double(next))
+            #endif
+            stopMeasuring(in: reader)
+            return false
         }
         let body = layout.usageBoundsForTextContainer.height
         #if GLANCY_BENCH
         ScrollProbe.active?.note("measured", nil, body + 2 * text.textContainerInset.height)
         #endif
         finished = true
-        if reader.measured.count >= 2 && reader.measured[width] == nil { reader.measured.removeAll() }
-        reader.measured[width] = body
+        reader.rememberHeight(body, for: width)
         apply(body, in: reader)
         return false
     }

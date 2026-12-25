@@ -387,7 +387,7 @@ final class ReadingText: LinkedText {
             if let reader, let provisional = reader.geometry?.provisionalHeight {
                 // A known measurement for this width supersedes TextKit's
                 // transient estimate from the outgoing column in either direction.
-                if let width = textContainer?.containerSize.width, reader.measured[width] != nil {
+                if let width = textContainer?.containerSize.width, reader.height(for: width) != nil {
                     size.height = max(reader.view.contentSize.height, provisional)
                 } else {
                     size.height = max(size.height, provisional)
@@ -539,6 +539,7 @@ final class ReadingText: LinkedText {
         #if GLANCY_BENCH
         ScrollProbe.active?.note("layout", timing)
         #endif
+        if let reader { reader.geometry?.didLayout(in: reader) }
         syncAttachments()
         schedulePointerUpdate()
         if let markView, markView.frame != visibleRect { syncHighlights() }
@@ -908,7 +909,7 @@ final class MarkdownReader {
         return line
     }
 
-    fileprivate func checkRewrappedHeading() {
+    func checkRewrappedHeading() {
         guard let headingIndex, let model = text.model else { return }
         let block = model.blocks[headingIndex]
         if let line = visibleHeadingLine(block) {
@@ -1057,8 +1058,18 @@ final class MarkdownReader {
 
     private(set) var math: MarkdownMath?
 
-    var measured: [CGFloat: CGFloat] = [:]
+    var measured: [(width: CGFloat, body: CGFloat)] = []
     var geometry: MarkdownGeometry?
+
+    func height(for width: CGFloat) -> CGFloat? {
+        measured.first { $0.width == width }?.body
+    }
+
+    func rememberHeight(_ body: CGFloat, for width: CGFloat) {
+        measured.removeAll { $0.width == width }
+        if measured.count == 2 { measured.removeFirst() }
+        measured.append((width, body))
+    }
 
     private func invalidateGeometry(at offset: Int) {
         measured.removeAll()
@@ -1071,21 +1082,20 @@ final class MarkdownReader {
         geometry = nil
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active, let count = text.model?.blocks.count {
-            if count > 512 || count == 0 { trace.note("skipSize", nil, Double(count)) }
+            if count == 0 { trace.note("skipSize", nil, Double(count)) }
             if !query.isEmpty { trace.note("skipFind") }
             if text.inLiveResize { trace.note("skipResize") }
             if headingIndex != nil && measured.isEmpty { trace.note("skipHeading") }
         }
         #endif
-        guard let count = text.model?.blocks.count, count <= 512, count > 0,
+        guard let count = text.model?.blocks.count, count > 0,
               query.isEmpty, !text.inLiveResize, headingIndex == nil || !measured.isEmpty else { return }
-        // An offscreen table is a single character until its rows are
-        // measured. A short initial frame is then no bound on document size.
-        // Leave the actual cell layout to the budgeted pass after first paint.
-        guard text.frame.height > 2 * view.contentSize.height || text.embedded.contains(where: {
-            $0.kind == .table && !text.mathMap.isHidden($0.range.location) &&
-                attachment($0)?.metrics.table?.viewport != text.textContainer?.containerSize.width
-        }) else {
+        // A code listing or table can be a single character in the initial
+        // viewport estimate. Defer its actual layout until after first paint.
+        guard text.frame.height > 2 * view.contentSize.height ||
+            MarkdownGeometry.needsAttachmentPass(text.embedded, map: text.mathMap,
+                                                 width: text.textContainer?.containerSize.width,
+                                                 attachment: attachment) else {
             #if GLANCY_BENCH
             ScrollProbe.active?.note("skipShort")
             #endif
@@ -1616,7 +1626,8 @@ final class MarkdownReader {
         state.buttons[group.summary]?.update(open)
         if old.isHidden(summary.range.location) || group.range.length == 0 { return }
         adjustment = nil
-        invalidateGeometry(at: group.range.location)
+        geometry = nil
+        measured.removeAll()
         let range = old.display(group.range)
         var map = old
         map.fold(state.hidden)
@@ -1658,6 +1669,7 @@ final class MarkdownReader {
         text.syncAttachments()
         text.setNeedsDisplay(text.visibleRect)
         imageBatch?.viewportChanged()
+        if !searching { prepareGeometry() }
     }
 
     private func hideTemporarySource() {

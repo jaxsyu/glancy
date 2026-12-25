@@ -291,3 +291,32 @@ def exercise(d):
     released = d.state()
     d.check("Close cancels HTTPS and releases batch", stats()["cancelled"] == count + 1
             and not released["retained"], state=released, stats=stats())
+
+    # A slow first remote image above the new reading position must not
+    # delay opening, editing the query, copying or rewrapping the document.
+    d.stop()
+    path.write_text(distant + f"![等待]({base}/slow)\n\n" +
+                    "".join(f"航段记录 {i:03d}\n\n" for i in range(70)))
+    ready = d.launch(MD, True, foreground=True)
+    d.state(condition=lambda s: s["menuReady"])
+    before = stats()
+    d.send("focus")
+    d.send("find", MD, "航段记录 031")
+    found = d.state(condition=lambda s: s.get("fullyVisible"))
+    copied = d.send("copy", MD, "航段记录 031")["copy"]
+    d.send("width", MD, 620)
+    time.sleep(.2)
+    anchor = d.state()
+    marker = anchor["top"]
+    point = d.send("measure", MD, marker)
+    d.check("Read, search, copy and resize during slow prefetch",
+            ready["scrollable"] and ready["topBlock"] == 0 and before["requests"] == 1
+            and found.get("fullyVisible") and copied == "航段记录 031" and point["visible"]
+            and anchor["pendingImages"] == 1 and anchor["viewport"] == 620,
+            state=anchor, stats=before)
+    final = d.state(condition=lambda s: s["picture"] == [True], timeout=7)
+    updated = d.send("measure", MD, marker)
+    d.check("Delayed first remote preserves the same line after rewrap",
+            final["picture"] == [True] and final["count"] == "1 / 1" and final["top"] == marker
+            and updated["visible"] and abs(updated["y"] - point["y"]) <= 1
+            and stats()["requests"] == 1, before=point, after=updated, state=final)

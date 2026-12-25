@@ -191,29 +191,39 @@ final class MarkdownImages {
                 if target.offset >= upper { break }
                 guard downloads.count < 2 else { return }
                 guard let group = remote[name], downloads[name] == nil, intersects(target, region) else { continue }
-                let job = RemoteImage()
-                downloads[name] = job
-                #if GLANCY_BENCH
-                ScrollProbe.active?.stages?.record("networkQueue", target.offset, Double(downloads.count))
-                #endif
-                let width = group.map(\.width).max() ?? 630
-                job.start(name, width: width) { [weak self, weak job] downloaded in
-                    guard let self, let job, self.downloads[name] === job,
-                          let targets = self.remote.removeValue(forKey: name) else { return }
-                    self.downloads[name] = nil
-                    let result = self.admitted(downloaded)
-                    var access: Illustration.Access?
-                    if case .failure(let failure) = result, failure.canRetry {
-                        self.retryable[name] = targets
-                        access = .retry(name)
-                    }
-                    self.reader?.displayImage(result, at: targets, access: access)
-                    #if GLANCY_BENCH
-                    ScrollProbe.active?.stages?.record("networkFill", target.offset)
-                    #endif
-                    self.viewportChanged()
-                }
+                startDownload(name, group: group, target: target)
             }
+        }
+        // The first reference is fixed for this revision. Never scan for
+        // another candidate after completion, failure or a hidden first row.
+        guard downloads.count < 2, let (name, first) = remoteOrder.first,
+              first.cell == nil, !text.mathMap.isHidden(first.offset),
+              let group = remote[name], downloads[name] == nil else { return }
+        startDownload(name, group: group, target: first)
+    }
+
+    private func startDownload(_ name: String, group: [MarkdownStyle.Target], target: MarkdownStyle.Target) {
+        let job = RemoteImage()
+        downloads[name] = job
+        #if GLANCY_BENCH
+        ScrollProbe.active?.stages?.record("networkQueue", target.offset, Double(downloads.count))
+        #endif
+        let width = group.map(\.width).max() ?? 630
+        job.start(name, width: width) { [weak self, weak job] downloaded in
+            guard let self, let job, self.downloads[name] === job,
+                  let targets = self.remote.removeValue(forKey: name) else { return }
+            self.downloads[name] = nil
+            let result = self.admitted(downloaded)
+            var access: Illustration.Access?
+            if case .failure(let failure) = result, failure.canRetry {
+                self.retryable[name] = targets
+                access = .retry(name)
+            }
+            self.reader?.displayImage(result, at: targets, access: access)
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("networkFill", target.offset)
+            #endif
+            self.viewportChanged()
         }
     }
 

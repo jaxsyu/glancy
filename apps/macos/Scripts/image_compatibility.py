@@ -5,7 +5,7 @@ import zlib
 REMOTE = "https://dummyimage.com/640x240/e8eef7/294766.png&text=Yworld+Remote+Image"
 
 
-def strip(path, index):
+def strip(path, index, width=560, height=72):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
@@ -14,7 +14,6 @@ def strip(path, index):
 
     color = rgb(["267786", "d28448", "5269ae", "936187", "294766"][index])
     pale = bytes((value + 4 * 255) // 5 for value in color)
-    width, height = 560, 72
     row = color * (80 + 68 * index) + pale * (width - 80 - 68 * index)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0))
                      + chunk(b"IDAT", zlib.compress((b"\0" + row) * height)) + chunk(b"IEND", b""))

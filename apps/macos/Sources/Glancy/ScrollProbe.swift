@@ -7,6 +7,7 @@ import ReaderCore
 final class ScrollProbe {
     static let active = ProcessInfo.processInfo.environment["GLANCY_SCROLL"].map(ScrollProbe.init)
     private let width: CGFloat
+    private let height: CGFloat
     private var spans: [String: [[Double]]] = [:]
     private var frames: [[Double]] = []
     private var mounted = Set<Int>()
@@ -14,11 +15,15 @@ final class ScrollProbe {
     private let zero = DispatchTime.now().uptimeNanoseconds
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6 }
 
-    private init(_ value: String) { width = CGFloat(Int(value) ?? 920) }
+    private init(_ value: String) {
+        let dimensions = value.split(separator: "x").compactMap { Int($0) }
+        width = CGFloat(dimensions.first ?? 920)
+        height = CGFloat(dimensions.dropFirst().first ?? 790)
+    }
 
     func configure(_ window: NSWindow) {
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: width, height: 790))
+        window.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["GLANCY_SCROLL_LIGHT"] == "1" ? .aqua : .darkAqua)
+        window.setContentSize(NSSize(width: width, height: height))
     }
 
     func start() -> Double { clock }
@@ -50,7 +55,8 @@ final class ScrollProbe {
     func take(_ md: MarkdownReader) -> [String: Any] {
         sample(md)
         defer { spans = [:]; frames = [] }
-        return ["spans": spans, "frames": frames, "column": md.text.textContainer?.containerSize.width ?? 0,
+        return ["spans": spans, "frames": frames, "layout": md.settings.values,
+                "light": md.text.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua, "column": md.text.textContainer?.containerSize.width ?? 0,
                 "blocks": md.text.model?.blocks.count ?? 0, "mounted": md.text.mountedProviders.count]
     }
 
@@ -60,6 +66,7 @@ final class ScrollProbe {
         guard let window = reader.window, let md = reader.markdown else { finish(); return }
         let clip = md.view.contentView
         let reverse = command == "reverse", flick = command == "flick"
+        let middle = command == "middle"
         var n = 0, lifted = false
         let direction: Int32 = command == "up" ? 1 : -1
         let tick: UInt64 = 16_667_000
@@ -74,7 +81,7 @@ final class ScrollProbe {
                 phase = 0
                 coast = n == 0 ? 1 : n == 45 ? 3 : 2
                 dy = coast == 3 ? 0 : -Int32(240 * pow(0.91, Double(n)))
-            } else if n >= (flick ? 9 : reverse ? 42 : 550) || (n > 1 && edge && !reverse && !flick) {
+            } else if n >= (flick ? 9 : reverse ? 42 : 550) || (n > 1 && (edge || (middle && clip.bounds.midY >= md.text.frame.height / 2)) && !reverse && !flick) {
                 (phase, coast, dy) = (4, 0, 0)
                 lifted = true
                 n = -1

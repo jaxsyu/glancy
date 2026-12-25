@@ -62,7 +62,10 @@ final class BenchImageProtocol: URLProtocol {
         }
         var headers = ["Content-Type": "image/png", "Set-Cookie": "glancy=bench"]
         var status = 200
-        switch url.path {
+        // Exercise the unmodified document through this protocol in all three modes.
+        let mode = ProcessInfo.processInfo.environment["GLANCY_SCROLL_NETWORK"]
+        let path = mode == "delay" ? "/slow" : mode == "fail" ? "/offline" : url.path
+        switch path {
         case "/offline": fail(.notConnectedToInternet); return
         case "/timeout": fail(.timedOut); return
         case "/tls": fail(.serverCertificateUntrusted); return
@@ -84,7 +87,7 @@ final class BenchImageProtocol: URLProtocol {
         guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                              headerFields: headers) else { fail(.badServerResponse); return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        if url.path == "/slow" { return }
+        if path == "/slow" { return }
         if url.path == "/stream" {
             let chunk = Data(repeating: 0, count: 1024 * 1024)
             for _ in 0...20 { client?.urlProtocol(self, didLoad: chunk) }

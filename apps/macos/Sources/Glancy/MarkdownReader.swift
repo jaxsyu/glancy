@@ -346,6 +346,8 @@ final class ReadingText: LinkedText {
         let width = style.columnWidth(available: newSize.width, windowWidth: windowWidth)
         let wrap = width != container.containerSize.width
         #if GLANCY_BENCH
+        let sizing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note(wrap ? "rewrap" : "inset", sizing, width) }
         let start = resizeSamples == nil ? nil : DispatchTime.now().uptimeNanoseconds
         defer {
             if let start, (resizeSamples?.count ?? 0) < 2048 {
@@ -526,6 +528,8 @@ final class ReadingText: LinkedText {
                 }
                 #if GLANCY_BENCH
                 ScrollProbe.active?.mount(offset)
+                let loading = ScrollProbe.active?.start()
+                defer { ScrollProbe.active?.note("provider", loading) }
                 #endif
                 if let view = provider.view as? NSScrollView {
                     view.frame = rect
@@ -840,7 +844,11 @@ final class MarkdownReader {
     func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false) {
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
-        defer { ScrollProbe.active?.note("reflow", timing) }
+        let previous = text.frame.height
+        defer {
+            ScrollProbe.active?.note("reflow", timing, text.frame.height - previous)
+            if item.math != nil { ScrollProbe.active?.note("blockMath", nil, text.frame.height - previous) }
+        }
         #endif
         guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
               text.mathMap.display(item.block.range.location) < storage.length,
@@ -871,11 +879,25 @@ final class MarkdownReader {
     var geometry: MarkdownGeometry?
     fileprivate func prepareGeometry() {
         geometry = nil
+        #if GLANCY_BENCH
+        if let trace = ScrollProbe.active, let count = text.model?.blocks.count {
+            if count > 512 || count == 0 { trace.note("skipSize", nil, Double(count)) }
+            if math != nil { trace.note("skipMath") }
+            if disclosures != nil { trace.note("skipFold") }
+            if !query.isEmpty { trace.note("skipFind") }
+            if text.inLiveResize { trace.note("skipResize") }
+            if view.contentView.bounds.minY != 0 { trace.note("skipOrigin", nil, view.contentView.bounds.minY) }
+            if text.frame.height <= 2 * view.contentSize.height { trace.note("skipShort") }
+        }
+        #endif
         // Long documents and changing source/display projections keep
         // demand layout. A complete pass is useful near the start only.
         guard let count = text.model?.blocks.count, count <= 512, count > 0,
               math == nil, disclosures == nil, query.isEmpty, !text.inLiveResize,
               view.contentView.bounds.minY == 0, text.frame.height > 2 * view.contentSize.height else { return }
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("prepareStart", nil, Double(count))
+        #endif
         geometry = MarkdownGeometry()
     }
 
@@ -1036,6 +1058,10 @@ final class MarkdownReader {
     func replaceMath(removing: [MathRun], adding: [InlineMath]) {
         guard !removing.isEmpty || !adding.isEmpty, let storage = text.textStorage,
               let model = text.model else { return }
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start(), previous = text.frame.height
+        defer { ScrollProbe.active?.note("inlineMath", timing, text.frame.height - previous) }
+        #endif
         let old = text.mathMap
         let selection = old.source(text.selectedRange())
         let automatic = text.automaticSelection
@@ -1077,7 +1103,9 @@ final class MarkdownReader {
         }
         #if GLANCY_BENCH
         let start = DispatchTime.now().uptimeNanoseconds
+        let timing = ScrollProbe.active?.start(), previous = text.frame.height
         defer {
+            ScrollProbe.active?.note("image", timing, text.frame.height - previous)
             if targets.contains(where: { $0.cell != nil }), tableFillTimes.count < 512 {
                 tableFillTimes.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
             }
@@ -1321,6 +1349,9 @@ final class MarkdownReader {
     private func changeDisclosure(_ group: HTMLDisclosure, open: Bool, searching: Bool) {
         guard let state = disclosures, let model = text.model, let storage = text.textStorage else { return }
         let old = text.mathMap
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("fold", nil, open ? 1 : 0)
+        #endif
         let summary = model.blocks[group.summary]
         let selection = old.source(text.selectedRange())
         let automatic = text.automaticSelection

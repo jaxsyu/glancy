@@ -597,6 +597,10 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
     // Measure and populate the plain source first. Never replace text,
     // recompute geometry or move the clip when tokens arrive.
     func colorCode(increaseContrast: Bool? = nil) {
+        #if GLANCY_BENCH
+        let timing = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("syntax", timing) }
+        #endif
         guard let runs = syntax?.runs, !runs.isEmpty, let storage = textStorage else { return }
         let strong = increaseContrast ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let palette = strong ? MarkdownStyle.contrastSyntaxInk : MarkdownStyle.syntaxInk

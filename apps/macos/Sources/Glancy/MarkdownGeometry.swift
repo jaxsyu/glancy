@@ -20,7 +20,12 @@ final class MarkdownGeometry {
     }
 
     // Revisit a changed image or diagram without resetting the work budget.
-    func invalidate(_ index: Int) { next = min(next, index) }
+    func invalidate(_ index: Int) {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("invalidate", nil, Double(index))
+        #endif
+        next = min(next, index)
+    }
 
     private func advance(in reader: MarkdownReader) -> Bool {
         let text = reader.text
@@ -31,7 +36,12 @@ final class MarkdownGeometry {
         // A jump past the prepared prefix takes priority. Laying out the gap
         // above the reader now would change the active paragraph's position.
         if let top = layout.textViewportLayoutController.viewportRange?.location,
-           manager.offset(from: document.location, to: top) > blocks[next].range.location { return false }
+           manager.offset(from: document.location, to: top) > blocks[next].range.location {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("overtaken", nil, Double(next))
+            #endif
+            return false
+        }
         let start = ProcessInfo.processInfo.systemUptime
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
@@ -50,6 +60,9 @@ final class MarkdownGeometry {
             let elapsed = ProcessInfo.processInfo.systemUptime - start
             if elapsed >= 0.002 && next < blocks.count {
                 spent += elapsed
+                #if GLANCY_BENCH
+                if spent >= 0.060 { ScrollProbe.active?.note("budget") }
+                #endif
                 return spent < 0.060
             }
         }
@@ -58,6 +71,9 @@ final class MarkdownGeometry {
         let height = layout.usageBoundsForTextContainer.height + 2 * text.textContainerInset.height
         let scale = window.backingScaleFactor
         let measured = max(reader.view.contentSize.height, ceil(height * scale) / scale)
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("measured", nil, measured)
+        #endif
         if measured.isFinite, measured != text.frame.height {
             text.setFrameSize(NSSize(width: text.frame.width, height: measured))
         }

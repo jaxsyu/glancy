@@ -1,0 +1,214 @@
+"""Immediate, locally dispatched scroll events in an isolated Bench window."""
+import hashlib
+import math
+import os
+import subprocess
+
+from bench import APP, Driver, workspace
+from clean import result_dir
+from image_compatibility import strip
+
+MIX = "harbour.md"
+CHAPTER = "换班"
+
+
+def fixture(d):
+    strip(d.data / "pier.png", 0, 900, 500)
+    notes = "\n\n".join(f"第 {i} 次测量。潮位变化很慢，记录风向、能见度和船只靠泊的时间。" * 3 for i in range(10))
+    source = fr"""# 港口记录
+
+{notes}
+
+<details>
+<summary>仪器校验</summary>
+<p>校验用的短句 🔭 和备用传感器。</p>
+</details>
+
+## 潮汐
+
+月平均值 $x_0$，下一次观测 $x_1$。
+
+| 时段 | 水位 | 能见度 |
+| --- | ---: | --- |
+| 清晨 | 3.2 | 正常 |
+| 傍晚 | 4.9 | 低 |
+
+![栈桥](pier.png)
+
+```python
+def wave(x):
+    return 2 * x + 1
+```
+
+## {CHAPTER}
+
+{notes}
+
+<img src="pier.png" width="420" alt="归港">
+
+$$
+\frac{{1}}{{2}} + \sqrt{{3}}
+$$
+
+```mermaid
+flowchart LR
+ A[测量] --> B[记录] --> C[校验]
+```
+
+## 日报
+
+{notes}
+
+![天气](https://images.glancy.dev/weather)
+
+{notes}
+"""
+    doc = d.data / MIX
+    doc.write_text(source)
+    return doc
+
+
+def percentile(values, fraction):
+    return sorted(values)[math.ceil(fraction * len(values)) - 1]
+
+
+def metrics(log):
+    events = [f for f in log["frames"] if f[6]]
+    pairs = list(zip(events, events[1:]))
+    gaps = [b[0] - a[0] for a, b in pairs]
+    cpu = [b[9] - a[9] for a, b in pairs]
+    trail = events + [log["frames"][-1]]
+    heights = [f[2] for f in trail]
+    steps = [abs(a - b) for a, b in zip(heights, heights[1:])]
+    # Compare the real scroller only in the document, outside rubber banding.
+    back = [a[5] - b[5] for a, b in pairs if a[7] < 0 and 0 <= a[1] <= a[2] - a[3]
+            and 0 <= b[1] <= b[2] - b[3]]
+    return dict(start=heights[0], end=heights[-1], changes=sum(x > 0 for x in steps), jump=max(steps),
+                length=100 * (max(f[4] for f in trail) - min(f[4] for f in trail)),
+                back=100 * max([0] + back), gaps=[percentile(gaps, p) for p in (.95, .99, 1)],
+                late=sum(x > 25 for x in gaps), cpu=[percentile(cpu, p) for p in (.95, .99, 1)])
+
+
+def preferences(d):
+    subprocess.run(["defaults", "delete", "org.glancy.reader.bench", d.tmp.name + ".theme.sidebar"],
+                   capture_output=True)
+
+
+def exercise(d, doc, case, *, width=854, mode="normal", trial=1, plan="full", chapter=CHAPTER):
+    preferences(d)
+    os.environ.update(GLANCY_SCROLL=f"{width}x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK=mode)
+    name = doc.name
+    group = dict(case=case, trial=trial, width=width, mode=mode, plan=plan)
+    ready = d.launch(name, True, folder=doc.parent, foreground=True)
+    d.record("open", **group, **ready)
+    results = {}
+
+    def series(step, action):
+        d.send("scrollSeries", name, action)
+        log = d.send("scrollLog", name)
+        events = [f for f in log["frames"] if f[6]]
+        assert events[0][6] == 1 and any(f[6] == 4 for f in events)
+        assert log["light"] and log["layout"]["size"] == 17 and log["layout"]["spacing"] == "standard"
+        if action == "flick":
+            assert {11, 12, 13}.issubset({f[6] for f in events})
+        result = metrics(log)
+        d.record("trace", step=step, action=action, metrics=result, **group, **log)
+        results[step] = log
+
+    def toggle():
+        opened = d.send("sidebar", name, "toggle")
+        assert opened["open"] and opened["floating"] == (width < 680)
+        assert not d.send("sidebar", name, "toggle")["open"]
+
+    if plan == "flick":
+        series("quick", "flick")
+        series("reverse", "reverse")
+    else:
+        series("first", "down")
+        if plan != "first":
+            series("return", "up")
+            series("second", "down")
+        if plan in ("full", "switch"):
+            series("up", "up")
+            toggle()
+            series("top", "down")
+            series("home", "up")
+            series("middle", "middle")
+            toggle()
+            series("resume", "down")
+            series("back", "up")
+            for _ in range(3):
+                toggle()
+            series("repeat", "down")
+            if plan == "full":
+                hit = d.send("clickChapter", name, chapter)
+                assert hit["row"] >= 0 and not hit["floating"]
+                assert not d.send("sidebar", name, "toggle")["open"]
+                series("chapter", "down")
+                series("restart", "up")
+                d.send("size", name, "740x700")
+                series("resize", "down")
+    # Never inspect text or wait for resources before the input series.
+    d.record("network", **group, **d.send("networkImages", name))
+    if plan not in ("flick", "first"):
+        state = d.state(name)
+        assert not state["memory"]
+        d.record("settled", **group, **{k: state.get(k) for k in (
+            "picture", "pendingImages", "imageSizes", "footprint", "peakFootprint", "memory")})
+    d.stop()
+    return results
+
+
+def check(d, logs, width):
+    first = logs["first"]
+    initial = metrics(first)
+    end = first["frames"][-1]
+    d.check("first pass measures through collapsed content and math",
+            bool(first["spans"].get("measured")) and bool(first["spans"].get("inlineMath"))
+            and abs(end[1] + end[3] - end[2]) <= 1, metrics=initial)
+    # The generated document includes two local references, a remote image,
+    # a chart and formulas. Real size changes are included in these bounds.
+    d.check("first pass scroll range", initial["jump"] <= end[2] * .10 and initial["changes"] <= 6
+            and initial["length"] <= 2 and initial["back"] <= 1, metrics=initial)
+    height = logs["second"]["frames"][-1][2]
+    for key in ("second", "top", "resume", "repeat", "chapter"):
+        if key == "chapter" and width != 854:
+            continue
+        trace = logs[key]
+        finished = trace["frames"][-1]
+        drift = max(abs(f[2] - height) for f in trace["frames"])
+        d.check(key + " keeps stable height through bottom", drift <= 1 and
+                abs(finished[1] + finished[3] - height) <= 1 and metrics(trace)["back"] <= .1,
+                drift=drift, height=height)
+    middle = logs["middle"]["frames"][-1]
+    resumed = logs["resume"]["frames"][0]
+    d.check("round trip at mid-page", middle[3] < middle[1] < height - middle[3]
+            and abs(resumed[1] - middle[1]) <= 1, before=middle, after=resumed)
+    changes = logs["repeat"]["spans"].get("rewrap", [])
+    d.check("three switches with corresponding column changes",
+            (len(changes) == 6 and changes[0][2] < first["column"] == changes[-1][2])
+            if width == 854 else not changes, widths=changes)
+
+
+def main():
+    with result_dir("mixed-scroll") as output, workspace(output) as tmp:
+        d = Driver(tmp, output)
+        try:
+            strip(d.data / "sample.png", 4, 640, 240)
+            doc = fixture(d)
+            d.record("build", binary=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest())
+            for width in (854, 1160, 580):
+                logs = exercise(d, doc, "synthetic", width=width, plan="full" if width == 854 else "switch")
+                check(d, logs, width)
+            logs = exercise(d, doc, "synthetic", plan="flick")
+            flick = metrics(logs["quick"])
+            d.check("first flick through momentum", flick["back"] <= 1 and flick["length"] <= 2, metrics=flick)
+            if d.failures:
+                raise SystemExit(1)
+        finally:
+            d.stop()
+            preferences(d)
+
+
+if __name__ == "__main__":
+    main()

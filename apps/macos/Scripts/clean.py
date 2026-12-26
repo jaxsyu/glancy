@@ -9,8 +9,9 @@ from pathlib import Path
 import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
+TIMED_GROUPS = ("scroll", "scroll-selected", "live-resize", "live-resize-selected")
 GROUPS = ("functional", "startup", "md-startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "pointer", "find", "recent", "workflow", "panel", "settings", "sidebar",
-          "attachments", "scroll", "mixed-scroll", "live-resize", "tables", "decorations", "syntax", "mermaid", "math", "html", "feedback", "history", "history-input", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
+          "attachments", *TIMED_GROUPS, "mixed-scroll", "tables", "decorations", "syntax", "mermaid", "math", "html", "feedback", "history", "history-input", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
 MARK = ".glancy-result"
 OUTPUT = re.compile(
     r"raw\.jsonl|checkpoints\.jsonl|app\.log|long\.(md|pdf)(-\d+\.vmmap|\.heap|\.sample)|"
@@ -51,6 +52,9 @@ def inventory(folder):
             sample = sample or (path.name == "阅读位置测试.md" and folder.name in (
                 ".history-input.pending", "history-input", "history-input.failed", ".history-input.previous",
                 ".history-input.failed.previous"))
+            if path.name == "validation.json":
+                sample = any(folder.name in (g, g + ".failed", f".{g}.pending", f".{g}.previous", f".{g}.failed.previous")
+                             for g in TIMED_GROUPS)
             if not sample and not OUTPUT.fullmatch(path.name):
                 return None
             files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()

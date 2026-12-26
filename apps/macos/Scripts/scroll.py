@@ -1,5 +1,6 @@
 """Local foreground GlancyBench events. No global pointer, screen or document access."""
 import argparse
+from functools import partial
 import hashlib
 import os
 import re
@@ -7,8 +8,8 @@ import shutil
 import subprocess
 import time
 
-from bench import APP, ROOT, Driver, MD, workspace
-from clean import result_dir
+from bench import APP, ROOT, MD
+import validation
 from mermaid import FLOW, NAME, wait_diagram
 from mixed_scroll import metrics
 from syntax import fence
@@ -86,7 +87,7 @@ def at_end(state):
     return abs(state["height"] - state["origin"] - state["clip"]) <= 1
 
 
-def geometry_boundaries(d):
+def geometry_boundaries(d, sample=None):
     # Keep the offscreen listing below a short first estimate. A paragraph
     # over the per-batch byte cap must not stop work on the following text.
     notes = [f"观测点 {i} 的气温和风向已核对。" for i in range(520)]
@@ -99,6 +100,8 @@ def geometry_boundaries(d):
         ("wide-run.md", ["# 近岸风力", "WWWWWW " * 900 + "收束。", "## 附记", "最后一条观测已核实。"]),
         ("paragraphs.md", notes)
     ]:
+        if sample is not None and name != sample:
+            continue
         (d.data / name).write_text("\n\n".join(blocks))
         launch(d, name, "854x700")
         d.send("scrollSeries", name, "down")
@@ -409,42 +412,60 @@ def delayed(d, *, target, scroll_away):
     d.stop()
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def cases():
+    case = validation.Case
+    result = [case("boundary-" + sample, seconds, purpose, partial(geometry_boundaries, sample=sample + ".md"))
+              for sample, seconds, purpose in [
+                  ("listing", 2, "离屏代码块"), ("long-run", 2, "超预算长段"),
+                  ("wide-run", 2, "宽字形段与末行"), ("paragraphs", 4, "多段首读")]]
+    result.extend([
+        case("drag-tables", 2, "预排期间表格远拖", drag_during_measurement),
+        case("rewrap-charts", 11, "重挂图表和恢复列宽", rewrapped_charts),
+        case("first-tables", 2, "表格首读和往返", first_tables),
+        case("first-diagrams", 7, "图表小步首读", first_diagrams),
+        case("late-chart", 2, "预算耗尽后图表增高", late_chart_height),
+        case("nav-wide", 3, "宽窗目录", partial(navigation, name=ARCH)),
+        case("nav-narrow", 2, "窄窗目录", partial(navigation, name=ARCH, width=580)),
+        case("nav-idle", 7, "静置后重复收放", partial(navigation, name=ARCH, idle=3)),
+        case("nav-diagrams", 2, "图表目录", partial(navigation, name=NAME)),
+        case("nav-short", 3, "低窗目录", partial(navigation, name=ARCH, width=856, height=706)),
+        case("nav-short-diagrams", 2, "低窗图表目录", partial(navigation, name=NAME, width=856, height=706)),
+    ])
+    for target in (False, True):
+        for away in (False, True):
+            name = "delayed-" + ("target" if target else "before") + ("-cancel" if away else "")
+            result.append(case(name, 1, "回填前滚走取消定位" if away else "回填后保持定位",
+                               partial(delayed, target=target, scroll_away=away)))
+    for label, seconds, purpose, actions, options in [
+        ("reread", 13, "首读、回顶和复读", ["down", "up", "down"], {}),
+        ("reread-sidebar", 14, "展开目录往返", ["down", "up", "down"], dict(dock=True)),
+        ("idle", 8, "静置后首读", ["down"], dict(idle=3)),
+        ("reverse", 3, "快滑惯性与换向", ["flick", "reverse"], {}),
+        ("drag", 1, "滑块远拖", ["drag"], {}),
+    ]:
+        result.append(case(label, seconds, purpose, partial(scroll, name=ARCH, actions=actions, **options)))
+    for label, filename, seconds in [
+        ("plain", "plain.md", 4), ("no-tables", "no-tables.md", 4), ("no-charts", "no-charts.md", 5),
+        ("tables", "tables.md", 3), ("diagrams", NAME, 3), ("standard", MD, 7), ("longer", "longer.md", 17),
+    ]:
+        result.append(case("control-" + label, seconds, "首读对照 " + filename,
+                           partial(scroll, name=filename, actions=["down"]), optional=True))
+    return result
+
+
+def finish(d):
+    subprocess.run(["defaults", "delete", "org.glancy.reader.bench", d.tmp.name + ".theme.sidebar"],
+                   capture_output=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--controls", action="store_true")
-    args = parser.parse_args()
-    with result_dir("scroll") as output, workspace(output) as tmp:
-        d = Driver(tmp, output)
-        try:
-            samples(d)
-            geometry_boundaries(d)
-            drag_during_measurement(d)
-            rewrapped_charts(d)
-            first_tables(d)
-            first_diagrams(d)
-            late_chart_height(d)
-            for width, delay in [(920, 0), (580, 0), (920, 3)]:
-                navigation(d, ARCH, width, delay)
-            navigation(d, NAME)
-            for name in (ARCH, NAME):
-                navigation(d, name, 856, height=706)
-            for target in (False, True):
-                for scroll_away in (False, True):
-                    delayed(d, target=target, scroll_away=scroll_away)
-            for dock in (False, True):
-                scroll(d, ARCH, ["down", "up", "down"], dock=dock)
-            scroll(d, ARCH, ["down"], idle=3)
-            scroll(d, ARCH, ["flick", "reverse"])
-            scroll(d, ARCH, ["drag"])
-            if args.controls:
-                for name in ("plain.md", "no-tables.md", "no-charts.md", "tables.md", NAME, MD, "longer.md"):
-                    scroll(d, name, ["down"])
-            if d.failures:
-                raise SystemExit(1)
-        finally:
-            d.stop()
-            subprocess.run(["defaults", "delete", "org.glancy.reader.bench", tmp.name + ".theme.sidebar"],
-                           capture_output=True)
+    validation.options(parser)
+    plan = validation.select(parser, parser.parse_args(argv), "scroll", cases(), ["reread"],
+                             ["boundary-wide-run", "drag-tables", "first-tables", "first-diagrams", "nav-narrow",
+                              "delayed-before-cancel", "reread", "reread-sidebar", "reverse"])
+    validation.execute(plan, samples, finish)
 
 
 if __name__ == "__main__":

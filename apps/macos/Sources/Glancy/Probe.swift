@@ -800,7 +800,10 @@ final class Probe {
                 result["title"] = item.title
             }
         case "close":
-            if arg == "attachments", let md, let model = md.text.model {
+            if arg == "columns" {
+                md?.text.textLayoutManager?.textContentManager?.textLayoutManagers.forEach { closedObjects.add($0) }
+            }
+            if arg == "attachments" || arg == "columns", let md, let model = md.text.model {
                 md.text.lines.values.forEach { closedObjects.add($0) }
                 closedObjects.add(md.math)
                 closedObjects.add(md.geometry)
@@ -1370,6 +1373,7 @@ final class Probe {
             }
         case "mdScroll":
             if let md, let delta = Double(arg) {
+                ScrollProbe.active?.stages?.record("mdDelta", Int(delta), md.view.contentView.bounds.minY)
                 md.cancelHeading()
                 r.session.history.userAction()
                 let clip = md.view.contentView
@@ -1627,6 +1631,7 @@ final class Probe {
             if let md, let doc = md.text.model {
                 result["beforeTK2"] = md.initialTextKit2
                 result["afterTK2"] = md.text.textLayoutManager != nil
+                result["columns"] = md.text.textLayoutManager?.textContentManager?.textLayoutManagers.count
                 result["fraction"] = md.fraction
                 result["topBlock"] = md.topBlock()
                 result["top"] = md.topBlock().map { String(doc.blocks[$0].text.prefix(36)) }

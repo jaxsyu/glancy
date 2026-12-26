@@ -245,6 +245,7 @@ def reading_resize(d, sender):
                 and samples[-1][1] is not None
                 and abs(final - samples[-1][1]) <= (1 if samples[-1][0] == width else 30),
                 last=samples[-1:] or None, final=final)
+    d.record("markedLastScreen", log=d.send("scrollLog", name))
     d.stop()
 
     # A link can change the line breaks and the invalidation region.
@@ -269,6 +270,7 @@ def reading_resize(d, sender):
         d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
                 and all(ink >= 0.01 for _, ink in samples), samples=samples)
     log = d.send("scrollLog", name)
+    d.record("plainLastScreen", log=log)
     check_reading_frames(d, log)
     end = log["frames"][-1]
     point = d.send("measure", name, last)
@@ -305,5 +307,60 @@ def reading_resize(d, sender):
     d.check("No range collapse or thumb jump on reread",
             all(f[2] > f[3] for f in down) and all(b[1] >= a[1] - 1 for a, b in zip(down, down[1:]))
             and back < 1 and abs(end[1] + end[3] - end[2]) <= 1 and point.get("visible")
+            and 0 <= point["y"] < end[3], back=back, end=end[1:4], marker=point.get("y"))
+    d.stop()
+    for legs in (("roundtrip",), ("narrow", "restore")):
+        partial_reread(d, sender, plain, last, legs)
+
+
+def partial_reread(d, sender, paragraphs, last, legs):
+    """Reverse in the middle. A trip to either endpoint would repair the range."""
+    name = "Sounding.md"
+    (d.data / name).write_text("\n\n".join([*paragraphs, last]) + "\n")
+    d.launch(name, True, foreground=True)
+    setup = d.send("resizeEdge", name, "right")
+    d.send("scrollSeries", name, "lower")
+    selected = paragraphs[len(paragraphs) // 2]
+    assert d.send("copy", name, selected)["copy"] == selected
+    approach = d.send("scrollLog", name)
+    before = approach["frames"][-1]
+    assert approach["column"] == 750 and before[3] * 3 < before[1] < before[2] - before[3]
+    for leg in legs:
+        subprocess.run([sender, str(d.pid), str(setup["window"]), leg, "854", "580"],
+                       check=True, stdout=subprocess.PIPE)
+    # Read back a couple of screens. Never jump to the top or pre-read the end.
+    for _ in range(10):
+        d.send("mdScroll", name, "-125")
+        time.sleep(.012)
+    d.send("scrollSeries", name, "readDown")
+    log = d.send("scrollLog", name)
+    d.record("partialReread", approach=approach, log=log, legs=legs)
+    assert len(log["spans"]["dragBegin"]) == len(log["spans"]["dragEnd"]) == len(legs)
+    assert log["column"] == approach["column"]
+    released = log["spans"]["dragEnd"][-1]
+    down = [f for f in log["frames"] if f[6]]
+    assert down
+    # WindowServer may deliver the mouse-up callback after the first
+    # command. Account for every already applied delta on both sides of it.
+    steps = log["stages"]["mdDelta"]
+    assert len(steps) == 10 and all(f[2] == -125 for f in steps)
+    early = sum(f[2] for f in steps if f[0] < released[0])
+    d.check("Reversal starts away from both endpoints", down[0][1] > before[3]
+            and all(abs(f[3] - (before[1] - 125 * i)) <= 1 for i, f in enumerate(steps))
+            and abs(before[1] - down[0][1] - 1250) <= 1, steps=steps, start=down[0][1])
+    d.check("Same column restores the measured position and range",
+            abs(released[2] - (before[1] + early)) <= 1 and abs(down[0][2] - before[2]) <= 1,
+            before=before[1:3], released=released[2], input=early, height=down[0][2])
+    state = d.state(name)
+    d.check("Reflow preserves the selection and releases the temporary layout",
+            state["afterTK2"] and state["columns"] == 1 and d.send("copySelection", name)["copy"] == selected)
+    check_reading_frames(d, log)
+    back = max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+    end = log["frames"][-1]
+    point = d.send("measure", name, last)
+    d.check("Mid-page reversal preserves the range and reaches the last line",
+            back < 1 and all(abs(f[2] - before[2]) <= 1 for f in down)
+            and all(b[1] >= a[1] - 1 for a, b in zip(down, down[1:]))
+            and abs(end[1] + end[3] - end[2]) <= 1 and point.get("visible")
             and 0 <= point["y"] < end[3], back=back, end=end[1:4], marker=point.get("y"))
     d.stop()

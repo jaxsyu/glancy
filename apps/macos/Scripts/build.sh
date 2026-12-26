@@ -2,49 +2,131 @@
 # CLT 14 can compile Swift but its SwiftPM requires Xcode's PlatformPath.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p .build/release out
 root=$PWD
-case "${1:-}" in
-    "") name=Glancy ;;
-    --bench) name=GlancyBench ;;
-    *) echo "Usage: $0 [--bench]" >&2; exit 2 ;;
-esac
-app="$root/out/$name.app"
+name=Glancy
+clean=0
+for arg in "$@"; do
+    case "$arg" in
+        --bench) name=GlancyBench ;;
+        --clean) clean=1 ;;
+        *) echo "Usage: $0 [--clean] [--bench]" >&2; exit 2 ;;
+    esac
+done
+
+fail() { echo "Build failed: $*" >&2; exit 1; }
+release=$root/.build/release
+modules=$release/GlancyModuleCache
+dest=$root/out/$name.app
+for dir in .build "$release" "$modules" out "$dest" .build/.build.lock; do
+    [[ ! -L $dir ]] || fail "unexpected symlink: $dir"
+done
+mkdir -p "$release" out
+exec 9>>.build/.build.lock
+/usr/bin/lockf -t 0 9 || fail "another build is running"
+work=$(mktemp -d "$root/.build/.build.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+app=$work/$name.app
+
 fetch() {
-    local repo=$1 commit=$2 dir=.build/$1
-    if [[ ! -d $dir ]]; then
-        git clone --branch 0.3.0 --depth 1 "https://github.com/swiftlang/$repo.git" "$dir"
+    local repo=$1 version=$2 commit=$3 dir=.build/${1##*/}
+    if [[ ! -e $dir ]]; then
+        git clone --branch "$version" --depth 1 "https://github.com/$repo.git" "$dir"
     fi
-    [[ $(git -C "$dir" rev-parse HEAD) == "$commit" ]] || { echo "Unexpected $repo revision" >&2; exit 1; }
+    [[ ! -L $dir && -d $dir/.git && $(git -C "$dir" rev-parse HEAD) == "$commit" ]] ||
+        fail "unexpected $dir revision (expected $commit)"
+    # Globs and header lookup can also see untracked and ignored files.
+    local changes
+    changes=$(git -C "$dir" status --porcelain --ignored --untracked-files=all)
+    [[ -z $changes ]] || fail "modified dependency, inspect $dir before rebuilding"
+    echo "$repo $version $commit" >> "$work/inputs"
 }
-fetch swift-markdown e4f95e2dc23097a1a9a1dfdfe3fe3ee44de77378
-fetch swift-cmark f218e5d7691f78b55bfa39b367763f4612486c35
-export MACOSX_DEPLOYMENT_TARGET=13.0
-./Scripts/build_syntax.sh
-./Scripts/build_diagram.sh
-./Scripts/build_math.sh
-cd .build/release
+fetch swiftlang/swift-markdown 0.3.0 e4f95e2dc23097a1a9a1dfdfe3fe3ee44de77378
+fetch swiftlang/swift-cmark 0.3.0 f218e5d7691f78b55bfa39b367763f4612486c35
+source Scripts/build_syntax.sh
+source Scripts/build_diagram.sh
+source Scripts/build_math.sh
+
+# Avoid implicit headers, libraries and compiler overrides from the shell.
+unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH OBJCPLUS_INCLUDE_PATH LIBRARY_PATH CCC_OVERRIDE_OPTIONS
+swiftc=$(xcrun --sdk macosx --find swiftc)
+clang=$(xcrun --sdk macosx --find clang)
+ar=$(xcrun --sdk macosx --find ar)
+SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+MACOSX_DEPLOYMENT_TARGET=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
+export SDKROOT MACOSX_DEPLOYMENT_TARGET
+target="$(uname -m)-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
+flags=(-target "$target" -sdk "$SDKROOT" -O -whole-module-optimization -module-cache-path "$modules")
 md=../swift-markdown/Sources
 cm=../swift-cmark
-flags=(-target "$(uname -m)-apple-macosx13.0" -O -whole-module-optimization -module-cache-path "$root/.build/modules" -I . -I "$cm/src/include")
-if [[ ! -f Markdown.o || $root/Scripts/build.sh -nt deps.stamp ]]; then
-    clang -O3 -DNDEBUG -I"$cm/src/include" -I"$cm/extensions/include" -c "$cm"/{src,extensions}/*.c "$md"/CAtomic/*.c
-    cat > module.modulemap <<EOF
+cflags=(-target "$target" -isysroot "$SDKROOT" -O3 -DNDEBUG -I"$cm/src/include" -I"$cm/extensions/include")
+{
+    echo "$swiftc"
+    "$swiftc" --version 2>&1
+    echo "$clang"
+    "$clang" --version
+    echo "$ar"
+    printf 'macOS SDK: '
+    xcrun --sdk macosx --show-sdk-version
+    printf 'SDK build: '
+    xcrun --sdk macosx --show-sdk-build-version
+    printf 'Swift flags: '
+    printf '%q ' "${flags[@]}"
+    printf '\nC flags: '
+    printf '%q ' "${cflags[@]}"
+    printf '\n'
+    head -n 1 ThirdParty/Prism/README.md
+    head -n 1 ThirdParty/Mermaid/README.md
+    shasum -a 256 Scripts/build{,_syntax,_diagram,_math}.sh ThirdParty/{Prism,Mermaid,SwiftMath}/SHA256SUMS \
+        Sources/Syntax/{main.swift,Tokenizer.js} Sources/{Diagram,Math}/main.swift Sources/Glancy/MathRaster.swift
+} >> "$work/inputs"
+
+# Only the dependencies and signed helpers are shared. Always compile the
+# host and ReaderCore in an empty directory, at the same depth as release.
+cd "$work"
+sources=("$cm"/{src,extensions}/*.c "$md"/CAtomic/*.c)
+objects=("${sources[@]##*/}")
+objects=("${objects[@]/%.c/.o}")
+helpers=(GlancySyntax GlancyDiagram GlancyMath)
+cached=("${objects[@]}" Markdown.{o,swiftmodule,swiftdoc,swiftsourceinfo} "${helpers[@]}")
+if [[ $clean == 0 ]] && cmp -s inputs "$modules/inputs" &&
+    (cd "$release" && shasum -a 256 "${cached[@]}" | cmp -s - outputs); then
+    echo "Reusing Markdown, cmark and helpers"
+    (cd "$release" && cp -p "${cached[@]}" "$work/")
+else
+    echo "Building Markdown, cmark and helpers"
+    # The receipt lives with its module cache. A failed rebuild cannot
+    # leave a new toolchain's modules under an old receipt.
+    if [[ -d $modules ]]; then
+        [[ -f $modules/.glancy ]] || fail "unrecognized module cache: $modules"
+        mv "$modules" "$work/old-modules"
+    fi
+    mkdir "$modules"
+    touch "$modules/.glancy"
+    (cd "$root"; build_syntax; build_diagram; build_math)
+    "$clang" "${cflags[@]}" -c "${sources[@]}"
+fi
+for helper in "${helpers[@]}"; do codesign --verify --strict "$helper"; done
+cat > module.modulemap <<EOF
 module cmark_gfm_extensions { header "$cm/extensions/include/cmark-gfm-core-extensions.h" export * }
 module CAtomic { header "$md/CAtomic/include/CAtomic.h" export * }
 EOF
-    find "$md/Markdown" -name '*.swift' -print0 | xargs -0 swiftc "${flags[@]}" -module-name Markdown -parse-as-library -emit-module -emit-object -o Markdown.o
-    touch deps.stamp
+flags+=(-I . -I "$cm/src/include")
+if [[ ! -f Markdown.o ]]; then
+    find "$md/Markdown" -name '*.swift' -print0 | LC_ALL=C sort -z |
+        xargs -0 "$swiftc" "${flags[@]}" -module-name Markdown -parse-as-library -emit-module -emit-object -o Markdown.o
 fi
-swiftc "${flags[@]}" -module-name ReaderCore -parse-as-library -emit-module -emit-object "$root"/Sources/ReaderCore/*.swift -o ReaderCore.o
-ar rcs libReader.a *.o
-swiftc "${flags[@]}" "$root"/Tests/Checks/*.swift -L . -lReader -o Checks
+shasum -a 256 "${cached[@]}" > outputs
+"$swiftc" "${flags[@]}" -module-name ReaderCore -parse-as-library -emit-module -emit-object "$root"/Sources/ReaderCore/*.swift -o ReaderCore.o
+"$ar" rcs libReader.a "${objects[@]}" Markdown.o ReaderCore.o
+# Swift 5.8 treats a bare .a as source. Only the fresh archive is here.
+"$swiftc" "${flags[@]}" "$root"/Tests/Checks/*.swift -L . -lReader -o Checks
 if [[ $name == GlancyBench ]]; then
     flags+=(-D GLANCY_BENCH)
 fi
-swiftc "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
+"$swiftc" "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
+
 mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
-cp GlancySyntax GlancyDiagram GlancyMath "$app/Contents/Helpers/"
+cp "${helpers[@]}" "$app/Contents/Helpers/"
 cp "$root/ThirdParty/Mermaid/Mermaid-LICENSE.txt" "$app/Contents/Resources/"
 cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
 fonts=../SwiftMath/Sources/SwiftMath/mathFonts.bundle
@@ -63,5 +145,27 @@ if [[ $name == GlancyBench ]]; then
 fi
 cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
-echo "$app"
+codesign --verify --strict --deep "$app"
+
+# Preserve the last signed app on error. Darwin can exchange nonempty
+# directories in one operation. The old bundle then leaves with the workdir.
+cp inputs "$name.build-info"
+echo "Product: $name" >> "$name.build-info"
+(cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+mv "${cached[@]}" module.modulemap ReaderCore.{o,swiftmodule,swiftdoc,swiftsourceinfo} libReader.a Checks "$name" outputs "$release/"
+mv inputs "$modules/"
+if [[ -e $dest ]]; then
+    expected=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
+    [[ -n $expected && $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") == "$expected" ]] ||
+        fail "unexpected bundle: $dest"
+    /usr/bin/python3 - "$app" "$dest" <<'PY'
+import ctypes, os, sys
+rename = ctypes.CDLL(None, use_errno=True).renamex_np
+if rename(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 2):  # RENAME_SWAP
+    raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+PY
+else
+    mv "$app" "$dest"
+fi
+mv "$name.build-info" "$release/"
+echo "$dest"

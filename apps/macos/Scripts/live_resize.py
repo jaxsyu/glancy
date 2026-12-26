@@ -247,6 +247,10 @@ def reading_resize(d, sender):
         samples = sample_drag(leg, coverage)
         d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
                 and all(ink >= 0.01 for _, ink in samples), samples=samples)
+    end = d.send("scrollLog", name)["frames"][-1]
+    point = d.send("measure", name, last)
+    d.check("Restored last screen ends at the last line", abs(end[1] + end[3] - end[2]) <= 1
+            and point.get("visible") and 0 <= point["y"] < end[3], end=end[1:4], marker=point.get("y"))
     d.stop()
 
     name = "Estuary.md"
@@ -265,7 +269,9 @@ def reading_resize(d, sender):
     d.record("directReread", log=log, releaseToUpMs=(log["originNS"] - release) / 1e6 + up[0][0])
     assert len(spans["dragBegin"]) == len(spans["dragEnd"]) == 1 and log["column"] == 736
     assert all({1, 2, 4, 11, 12, 13} <= {f[6] for f in group} for group in (up, down))
-    d.check("Up takes control and reaches top", up[0][1] > up[0][3] and abs(down[0][1]) <= 1
+    released = spans["dragEnd"][-1][2]
+    d.check("Up takes control and reaches top", abs(up[0][1] - released) <= 1
+            and up[0][1] > up[0][3] and abs(down[0][1]) <= 1
             and all(b[1] <= a[1] + 1 for a, b in zip(up, up[1:])))
     d.check("Unmeasured column recovers after overtaking", bool(spans.get("overtaken"))
             and any(up[0][0] <= t <= down[0][0] for t, _, _ in spans.get("seed", [])))

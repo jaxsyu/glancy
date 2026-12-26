@@ -87,6 +87,11 @@ final class ScrollProbe {
     func sample(_ md: MarkdownReader, phase: Int = 0, delta: Double = 0, hit: Int = 0) {
         let bar = md.view.verticalScroller
         let clip = md.view.contentView.bounds
+        if let stages, phase != 0, let layout = md.text.textLayoutManager, let manager = layout.textContentManager {
+            let viewport = layout.textViewportLayoutController.viewportRange
+            let first = viewport.map { manager.offset(from: manager.documentRange.location, to: $0.location) } ?? -1
+            stages.record("visibleStart", first, clip.minY)
+        }
         frames.append([clock, clip.minY, md.text.frame.height, clip.height,
                        bar?.knobProportion ?? -1, bar?.doubleValue ?? -1,
                        Double(phase), delta, Double(hit),
@@ -102,6 +107,45 @@ final class ScrollProbe {
                 "blocks": md.text.model?.blocks.count ?? 0, "mounted": md.text.mountedProviders.count]
     }
 
+    // Separate sampled-composite run only. Look at this Bench window's
+    // body, excluding the scroller. Store counts and durations, never pixels.
+    private func sampleBody(_ window: NSWindow) -> DispatchSourceTimer? {
+        guard let stages, window.isKeyWindow, window.isVisible,
+              ProcessInfo.processInfo.environment["GLANCY_SCROLL_COMPOSITES"] == "1" else { return nil }
+        let number = CGWindowID(window.windowNumber), base = zero
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "org.glancy.bench.composite"))
+        var previous: [UInt8] = []
+        timer.setEventHandler {
+            autoreleasepool {
+                let start = DispatchTime.now().uptimeNanoseconds
+                guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, number,
+                                                          [.boundsIgnoreFraming, .nominalResolution]),
+                      image.bitsPerPixel == 32, image.width > 120, image.height > 160,
+                      let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data),
+                      CFDataGetLength(data) >= image.bytesPerRow * image.height else { return }
+                var sample: [UInt8] = []
+                sample.reserveCapacity(image.width * image.height / 16)
+                var different = 0, ink = 0
+                for y in stride(from: 80, to: image.height - 20, by: 4) {
+                    let row = bytes.advanced(by: y * image.bytesPerRow)
+                    for x in stride(from: 48, to: image.width - 48, by: 4) {
+                        let value = row[4 * x + 1]
+                        if value < 150 { ink += 1 }
+                        if sample.count < previous.count, abs(Int(value) - Int(previous[sample.count])) > 20 {
+                            different += 1
+                        }
+                        sample.append(value)
+                    }
+                }
+                stages.record("bodyChange", different, Double(ink), since: Double(start - base) / 1e6)
+                previous = sample
+            }
+        }
+        timer.schedule(deadline: .now(), repeating: .milliseconds(8))
+        timer.activate()
+        return timer
+    }
+
     // Local pixel events, paced on the main queue. A late callback leaves a
     // gap instead of sending a burst to catch up. No global event injection.
     func run(_ command: String, reader: ReaderWindow, finish: @escaping () -> Void) {
@@ -115,7 +159,9 @@ final class ScrollProbe {
         let direction: Int32 = command == "up" || command == "readUp" ? 1 : -1
         let tick: UInt64 = 16_667_000
         let id = OSSignpostID(log: points)
+        let sampler = read ? sampleBody(window) : nil
         func done() {
+            sampler?.cancel()
             os_signpost(.end, log: points, name: "Scroll", signpostID: id)
             finish()
         }

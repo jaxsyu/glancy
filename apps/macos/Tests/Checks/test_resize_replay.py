@@ -151,11 +151,75 @@ class ReplayTests(unittest.TestCase):
         log["originNS"] = 9
         log["frames"] = [[t, y, 2000, 500, .25, y/1500, phase] for t, y, _, phase, _ in samples]
         log["spans"]["input"] = [[t, 0, dy] for t, _, _, _, dy in samples]
+        log["spans"].update(dragBegin=[[-1, 0, 12]], dragEnd=[[9, 0, 300]])
+        self.stages.update(dragAnchor=[[-1, 0, 5, 15]],
+                           liveRange=[[i, 0, 40, 43] for i in range(8)],
+                           anchorOrigin=[[6.5, 0, 40, 27], [8, 0, 40, 315]],
+                           liveAligned=[[6.6, 0, 813, 12], [8.5, 0, 813, 300]])
         self.stages["visibleStart"] = [[t, 0, offset, y] for t, y, offset, _, _ in samples]
         self.stages["visible"] = [[t, 0, k, 60] for t, k in
                                   [(8, 20), (12, 30), (13, 30), (21, 10), (22, 20),
                                    (42, 10), (43, 20), (44, 30)]]
         return approach, log
+
+    def test_handoff_keeps_the_prefix_before_the_first_wheel_sample(self):
+        approach, log = self.tables()
+        for row in self.stages["liveRange"]:
+            row[2:4] = [868, 903]
+        for row in self.stages["anchorOrigin"]:
+            row[2] = 868
+        for row, offset in zip(self.stages["visibleStart"], [824, 800, 0, 0, 868]):
+            row[2] = offset
+        approach["stages"]["visible"] = [[1, 0, i*11, 60] for i in range(79)]
+        self.stages["visible"] = [[t, 0, i*11, 60] for t in (12, 42) for i in range(75)]
+        ok, detail = checks.table_continuity(approach, log)
+        self.assertFalse(ok)
+        self.assertEqual([detail[k] for k in ("before", "up", "reread")], [75]*3)
+        self.assertEqual(detail["interval"], "通过")
+        self.assertEqual(detail["handoff"]["status"], "跳位")
+
+    def test_handoff_allows_rebased_origin_but_not_relative_motion(self):
+        approach, log = self.tables()
+        self.assertTrue(checks.table_continuity(approach, log)[0])
+        self.stages["anchorOrigin"][-1][3] -= 25
+        self.assertFalse(checks.table_continuity(approach, log)[0])
+        self.stages["anchorOrigin"][-1][3] += 25
+        log["spans"]["dragEnd"][0][2] -= 25
+        self.assertFalse(checks.table_continuity(approach, log)[0])
+
+    def test_handoff_does_not_charge_later_input_to_the_last_paint(self):
+        approach, log = self.tables()
+        log["spans"]["dragEnd"] = [[11, 0, 200]]
+        self.assertTrue(checks.table_continuity(approach, log)[0])
+        self.stages["visibleStart"][0][2] = 41
+        self.assertFalse(checks.table_continuity(approach, log)[0])
+
+    def test_handoff_uses_real_bottom_and_rejects_ambiguous_rewrap(self):
+        approach, log = self.tables()
+        log["frames"][0][4:6] = [500/800, 1]
+        self.stages["anchorOrigin"][-1][3] += 35
+        self.assertTrue(checks.table_continuity(approach, log)[0])
+        for field, value in ((2, 765), (3, float("nan")), (0, 6.1)):
+            row = self.stages["liveAligned"][-1]
+            old, row[field] = row[field], value
+            self.assertEqual(checks.table_continuity(approach, log)[1]["status"], "证据不足")
+            row[field] = old
+
+    def test_handoff_missing_evidence_does_not_erase_interval_gaps(self):
+        approach, log = self.tables()
+        for name in ("liveAligned", "livePaint", "anchorOrigin", "liveRange", "dragAnchor"):
+            with self.subTest(name):
+                with patch.dict(self.stages, {name: []}):
+                    ok, detail = checks.table_continuity(approach, log)
+                self.assertFalse(ok)
+                self.assertEqual(detail["status"], "证据不足")
+                self.assertEqual(detail["interval"], "通过")
+        self.stages["liveRange"].pop()
+        del self.stages["visible"][4]
+        ok, detail = checks.table_continuity(approach, log)
+        self.assertFalse(ok)
+        self.assertEqual(detail["status"], "缺口")
+        self.assertEqual(detail["handoff"]["status"], "证据不足")
 
     def test_first_ascent_replay_keeps_drag_result_and_excludes_later_repair(self):
         approach, log = self.tables()

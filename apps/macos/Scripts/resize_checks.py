@@ -1,5 +1,6 @@
 """Pure predicates shared by live measurements and read-only diagnosis."""
 from bisect import bisect_right
+from math import isfinite
 
 
 def coverage(log):
@@ -16,6 +17,68 @@ def coverage(log):
 
 def thumb_back(down):
     return max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+
+
+def _table_handoff(log, first, start, stamp):
+    """Compare the last painted line with the sample BEFORE wheel delivery."""
+    stages, spans = log["stages"], log["spans"]
+
+    def unknown(reason):
+        return dict(status="证据不足", reason=reason)
+
+    begins, ends = spans.get("dragBegin", []), spans.get("dragEnd", [])
+    anchors = stages.get("dragAnchor", [])
+    paints, ranges = stages.get("livePaint", []), stages.get("liveRange", [])
+    if (len(begins) != 1 or len(ends) != 1 or len(anchors) != 1
+            or len(paints) != len(ranges) or not paints):
+        return unknown("拖动边界、锚点或绘制范围不齐")
+    for rows, size in ((begins, 3), (ends, 3), (anchors, 4), (paints, 4), (ranges, 4),
+                       (stages.get("anchorOrigin", []), 4), (stages.get("liveAligned", []), 4)):
+        if (any(len(r) != size or not all(type(x) in (float, int) and isfinite(x) for x in r)
+                for r in rows) or any(a[0] > b[0] for a, b in zip(rows, rows[1:]))):
+            return unknown("交接读数无效")
+    begin, end = begins[0][0], ends[0][0]
+    # A wheel can arrive during live resize. Later draws and dragEnd may
+    # already include its motion and cannot serve as the pre-input baseline.
+    limit = min(end, stamp)
+    live = [(p, r) for p, r in zip(paints, ranges) if begin <= p[0] <= limit]
+    if not live:
+        return unknown("首滚前无有效绘制")
+    paint, viewport = live[-1]
+    if (not begin <= anchors[0][0] <= paint[0] <= viewport[0] <= limit
+            or not 0 <= viewport[2] < viewport[3] or paint[2] <= 0):
+        return unknown("最后绘制缺少同期视口")
+    origins = [r for r in stages.get("anchorOrigin", []) if begin <= r[0] <= stamp]
+    aligned = [r for r in stages.get("liveAligned", []) if begin <= r[0] <= stamp]
+    if len(origins) != len(aligned) or not aligned:
+        return unknown("缺少配对的行坐标")
+    at = bisect_right([r[0] for r in aligned], paint[0]) - 1
+    if at < 0 or abs(aligned[at][3] - paint[3]) > 1:
+        return unknown("最后绘制与定位不对应")
+    line = origins[at][2]
+    if not viewport[2] <= line < viewport[3]:
+        return unknown("锚点不在最后绘制范围")
+    inset = anchors[0][3]
+    # A layout may revise the entire prefix. Compare the same line in
+    # viewport coordinates, clamped against the effective scroll extent.
+    maximum = first[3] / first[4] - first[3]
+    for i in range(at, len(aligned)):
+        o, a = origins[i], aligned[i]
+        if (o[2] != line or a[2] != paint[2] or o[0] > a[0]
+                or (i and o[0] < aligned[i-1][0])):
+            return unknown("交接时换行或定位记录不匹配")
+        wanted = max(0, o[3] - inset)
+        if i == len(aligned) - 1:
+            wanted = min(wanted, maximum)
+        if abs(wanted - a[3]) > 1:
+            return dict(status="跳位", line=line, deltaPt=round(a[3] - wanted, 2))
+    delta = first[1] - aligned[-1][3]
+    if end <= stamp and aligned[-1][0] > end:
+        return unknown("松手后再次定位")
+    shifted = (viewport[2] != start[2] or abs(delta) > 1
+               or (end <= stamp and abs(ends[0][2] - first[1]) > 1))
+    return dict(status="跳位" if shifted else "通过", line=line, last=viewport[2],
+                first=start[2], deltaPt=round(delta, 2))
 
 
 def table_continuity(approach, log, *, short=False):
@@ -120,8 +183,11 @@ def table_continuity(approach, log, *, short=False):
         end, elapsed, _ = finishes[0]
         t = wheels[0][0]
         arrival = dict(fromEntryMS=round(t - (end - elapsed), 3), fromExitMS=round(t - end, 3))
-    return not missing and ordered, dict(
-        status=status, ordered=ordered, arrival=arrival, before=len(before), up=len(seen),
+    handoff = _table_handoff(log, up[0], starts[0], inputs[0][0])
+    overall = status if status != "通过" else handoff["status"]
+    return overall == "通过", dict(
+        status=overall, interval=status, handoff=handoff, ordered=ordered, arrival=arrival,
+        before=len(before), up=len(seen),
         reread=None if short else len(after), missing=missing,
         viewport=offsets[:3], thumbPct=[round(f[5]*100, 2) for f in up[:3]],
         maxThumbResidualPP=round(residual * 100, 3),

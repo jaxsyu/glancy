@@ -371,6 +371,27 @@ def navigation(d, name, width=920, idle=0, *, height=790):
             reopened = d.send("chapterTarget", name, title)
             d.check("reopening sidebar does not restore a cancelled jump", reopened["model"] != title
                     and reopened["model"] == reopened["current"] and not reopened["rowLit"], state=reopened)
+
+            # A cold jump can leave no fully measured column. Isolate the
+            # fold from the opening estimate and exercise immediate input.
+            first = d.send("clickBoundary", name, "first")
+            landing = check("Glancy 架构设计")
+            before = d.send("scrollLog", name)
+            d.record("beforeFold", first=first, landing=landing, **before)
+            d.check("first heading at document start",
+                    first["row"] == first["block"] == first["selectedBlock"] == landing["block"] == 0
+                    and first["occurrence"] == 1 and abs(landing["origin"]) <= 1)
+            assert not d.send("sidebar", name, "toggle")["open"]
+            d.send("scrollSeries", name, "flick")
+            after = d.send("scrollLog", name)
+            d.record("afterFold", **after)
+            spans = after["spans"]
+            travel = metrics(after)
+            d.check("fold at document start restores the scroll range",
+                    after["column"] > before["column"] and not spans.get("skipHeading")
+                    and (spans.get("seed") or spans.get("reuse"))
+                    and after["frames"][-1][1] > after["frames"][0][3] and travel["back"] <= 1,
+                    metrics=travel)
     d.stop()
 
 
@@ -423,11 +444,11 @@ def cases():
         case("first-tables", 2, "表格首读和往返", first_tables),
         case("first-diagrams", 7, "图表小步首读", first_diagrams),
         case("late-chart", 2, "预算耗尽后图表增高", late_chart_height),
-        case("nav-wide", 3, "宽窗目录", partial(navigation, name=ARCH)),
+        case("nav-wide", 4, "宽窗目录与回顶收栏首滚", partial(navigation, name=ARCH)),
         case("nav-narrow", 2, "窄窗目录", partial(navigation, name=ARCH, width=580)),
-        case("nav-idle", 7, "静置后重复收放", partial(navigation, name=ARCH, idle=3)),
+        case("nav-idle", 8, "静置后重复收放与回顶首滚", partial(navigation, name=ARCH, idle=3)),
         case("nav-diagrams", 2, "图表目录", partial(navigation, name=NAME)),
-        case("nav-short", 3, "低窗目录", partial(navigation, name=ARCH, width=856, height=706)),
+        case("nav-short", 4, "低窗目录与回顶收栏首滚", partial(navigation, name=ARCH, width=856, height=706)),
         case("nav-short-diagrams", 2, "低窗图表目录", partial(navigation, name=NAME, width=856, height=706)),
     ])
     for target in (False, True):

@@ -178,6 +178,15 @@ class LinkedText: NSTextView {
 // A live horizontal offset belongs to the page. Don't let the clip follow
 // the document view and cancel that offset. Nested tables scroll separately.
 private final class ReadingClip: NSClipView {
+    // Extra drawing coverage during a drag is not scrollable content.
+    override var documentRect: NSRect {
+        var rect = super.documentRect
+        if let height = (documentView as? ReadingText)?.liveDocumentHeight {
+            rect.size.height = min(rect.height, max(bounds.maxY, height))
+        }
+        return rect
+    }
+
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         rect.origin.x = 0
@@ -192,6 +201,7 @@ final class ReadingText: LinkedText {
     }
     private var resizeAnchor: ReadingDocument.Anchor?
     private var liveMinimum: (height: CGFloat, column: CGFloat, proposed: CGFloat?)?
+    fileprivate var liveDocumentHeight: CGFloat? { liveMinimum?.proposed }
     private var alignOnLayout = false
     fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
@@ -522,7 +532,7 @@ final class ReadingText: LinkedText {
             } else if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else if liveMinimum != nil, resizeAnchor != nil {
-                    // Align only after AppKit has laid out the new column.
+                    // Align after AppKit has laid out the new column.
                     alignOnLayout = true
                     needsLayout = true
                 } else {
@@ -781,6 +791,10 @@ final class ReadingText: LinkedText {
         if inLiveResize, let stages = ScrollProbe.active?.stages {
             stages.record("livePaint", Int(frame.width), visibleRect.minY)
             stages.record("liveExtent", Int(frame.width), frame.height)
+            if let reader {
+                let clip = reader.view.contentView
+                stages.record("liveScrollRange", Int(clip.documentRect.height), reader.view.verticalScroller?.doubleValue ?? -1)
+            }
             if let layout = textLayoutManager, let manager = layout.textContentManager,
                let range = layout.textViewportLayoutController.viewportRange {
                 stages.record("liveRange", manager.offset(from: manager.documentRange.location, to: range.location),
@@ -1530,9 +1544,8 @@ final class MarkdownReader {
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
     }
 
-    // Relocate the viewport once instead of making the character visible
-    // and then moving the clip a second time. A newly reached fragment
-    // can refine its origin, so verify once within this same layout.
+    // Align to the text segment without first exposing a whole attachment.
+    // Recheck once if a newly reached fragment refined its origin.
     fileprivate func placeLive(_ anchor: ReadingDocument.Anchor, block: Block) {
         func fallback() {
             position(block, localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
@@ -1554,8 +1567,13 @@ final class MarkdownReader {
             return segmentRect(in: layout, span: span)?.minY
         }
         let viewport = layout.textViewportLayoutController
+        func containsAnchor() -> Bool {
+            guard let visible = viewport.viewportRange else { return false }
+            return start.compare(visible.location) != .orderedAscending &&
+                start.compare(visible.endLocation) == .orderedAscending
+        }
         _ = viewport.relocateViewport(to: start)
-        for _ in 0..<2 {
+        for attempt in 0..<2 {
             guard let y = positionY() else { return fallback() }
             let wanted = max(0, y - anchor.viewportOffset)
             if wanted + view.contentSize.height > text.frame.height {
@@ -1569,7 +1587,20 @@ final class MarkdownReader {
             #if GLANCY_BENCH
             ScrollProbe.active?.stages?.record("liveAligned", Int(text.frame.width), text.visibleRect.minY)
             #endif
-            if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 { break }
+            if containsAnchor() {
+                if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 { return }
+            } else if attempt == 0 {
+                _ = viewport.relocateViewport(to: start)
+            }
+        }
+        // A large change to the preceding estimate can leave even the
+        // corrected viewport entirely outside the target paragraph.
+        if !containsAnchor() {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("missedAnchor", nil, Double(range.location))
+            #endif
+            position(block, localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset, verifyPosition: true)
+            viewport.layoutViewport()
         }
     }
 

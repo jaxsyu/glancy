@@ -12,6 +12,7 @@ final class MarkdownGeometry {
     private var hasGap = false
     private var estimateOnly = false
     private var overtaken = false
+    private var rewrappedY: CGFloat?
     var waitingForTop: Bool { estimateOnly && overtaken && provisionalHeight == nil }
     private var coveredThrough = 0
     private var pendingPrefix: Int?
@@ -51,15 +52,21 @@ final class MarkdownGeometry {
     func scrolled(in reader: MarkdownReader) {
         if estimateOnly {
             if provisionalHeight != nil { reader.text.needsLayout = true }
-            if overtaken, reader.view.contentView.bounds.minY <= 1, spent < Self.budget,
+            let y = reader.view.contentView.bounds.minY
+            let returning = rewrappedY.map { previousY < y && y < $0 } ?? false
+            previousY = y
+            if overtaken, y <= 1 || returning, spent < Self.budget,
                reader.headingIndex == nil, reader.query.isEmpty, !reader.text.inLiveResize {
-                // Rewrapping in the middle can leave an unmeasured prefix.
-                // Resume on returning to the top, even without a trip to EOF.
+                // On an early reversal continue beyond the measured prefix.
+                // advance checks that the viewport hasn't already passed it.
                 overtaken = false
                 estimateOnly = false
-                initial = true
-                hasGap = false
-                next = 0
+                rewrappedY = nil
+                if y <= 1 {
+                    initial = true
+                    hasGap = false
+                    next = 0
+                }
                 schedule(in: reader)
             }
             return
@@ -180,7 +187,7 @@ final class MarkdownGeometry {
         spent += ProcessInfo.processInfo.systemUptime - start
         // The last fragment and any diagram below the changed image may have
         // new origins. Drop stale distances before the next scroll callback.
-        reader.measured.removeAll()
+        reader.discardMeasurements()
         let following = graphics.first { blocks[$0.index].range.location > offset }
         invalidate(following?.index ?? last, in: reader)
         return true
@@ -188,10 +195,10 @@ final class MarkdownGeometry {
 
     deinit {
         ahead?.receive = nil
-        stop()
+        pause()
     }
 
-    private func stop() {
+    func pause() {
         if let clock { CVDisplayLinkStop(clock) }
         clock = nil
         scheduled = false
@@ -202,9 +209,9 @@ final class MarkdownGeometry {
         scheduled = true
         DispatchQueue.main.async { [weak self, weak reader] in
             guard let self, let reader, reader.geometry === self else { return }
-            guard !self.finished else { self.stop(); return }
+            guard !self.finished else { self.pause(); return }
             if self.advance(in: reader) { self.continueOnRefresh(in: reader) }
-            else { self.stop() }
+            else { self.pause() }
         }
     }
 
@@ -219,7 +226,7 @@ final class MarkdownGeometry {
         let ticks = DispatchSource.makeUserDataAddSource(queue: .main)
         ticks.setEventHandler { [weak self, weak reader] in
             guard let self, let reader, reader.geometry === self, self.clock != nil else { return }
-            if !self.advance(in: reader) { self.stop() }
+            if !self.advance(in: reader) { self.pause() }
         }
         ticks.activate()
         guard CVDisplayLinkSetOutputHandler(link, { _, _, _, _, _ in
@@ -247,8 +254,8 @@ final class MarkdownGeometry {
 
     // Reserve known growth now rather than leaving TextKit to report all
     // earlier chart changes together as the last tables enter the viewport.
-    private func stopMeasuring(in reader: MarkdownReader, atBudget: Bool = false) {
-        if atBudget, !hasGap, reader.headingIndex == nil, let body = projectedBody {
+    private func stopMeasuring(in reader: MarkdownReader, includePrefix: Bool = false) {
+        if includePrefix, !hasGap, reader.headingIndex == nil, let body = projectedBody {
             let adjusted = body + prefixGrowth(in: reader.text)
             projectedBody = adjusted
             apply(adjusted, in: reader, provisional: true)
@@ -266,12 +273,17 @@ final class MarkdownGeometry {
 
     // A live rewrap may temporarily have no viewport range. Do not start a
     // pass at block zero behind the reader, or discard the chance to resume.
-    func waitForTop(in reader: MarkdownReader) {
+    func waitForTop(in reader: MarkdownReader, includePrefix: Bool = false) {
+        guard !finished else { return }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("overtaken", nil, Double(next))
         #endif
         overtaken = true
-        stopMeasuring(in: reader)
+        if includePrefix, !estimateOnly, !hasGap, next > 0 {
+            previousY = reader.view.contentView.bounds.minY
+            rewrappedY = previousY
+        }
+        stopMeasuring(in: reader, includePrefix: includePrefix)
     }
 
     func didLayout(in reader: MarkdownReader) {
@@ -454,7 +466,13 @@ final class MarkdownGeometry {
         }
     }
 
-    private func advance(in reader: MarkdownReader, through index: Int? = nil) -> Bool {
+    // A different column cannot reuse the previous fragments. Reserve its
+    // range now. Only resolve a prefix if the user hasn't taken over.
+    func reserveAfterDrag(through index: Int?, in reader: MarkdownReader) {
+        _ = advance(in: reader, through: index, afterDrag: true)
+    }
+
+    private func advance(in reader: MarkdownReader, through index: Int? = nil, afterDrag: Bool = false) -> Bool {
         guard !estimateOnly else { return false }
         let text = reader.text
         guard !text.inLiveResize, let window = text.window, window.isVisible, !window.isMiniaturized,
@@ -471,7 +489,7 @@ final class MarkdownGeometry {
             #if GLANCY_BENCH
             ScrollProbe.active?.note("budget")
             #endif
-            stopMeasuring(in: reader, atBudget: true)
+            stopMeasuring(in: reader, includePrefix: true)
             return false
         }
         let document = manager.documentRange
@@ -490,7 +508,7 @@ final class MarkdownGeometry {
                 #endif
                 projectedBody = body
                 apply(body, in: reader, provisional: true)
-            } else if text.visibleRect.minY <= 1, let storage = text.textStorage,
+            } else if afterDrag || text.visibleRect.minY <= 1, let storage = text.textStorage,
                       let body = Self.estimate(blocks, storage: storage, map: text.mathMap,
                                                bodySize: text.style.settings.bodySize,
                                                images: reader.inlineImages, width: width,
@@ -503,6 +521,7 @@ final class MarkdownGeometry {
                 apply(body, in: reader, provisional: true)
             }
         }
+        if afterDrag && index == nil { return false }
         let map = text.mathMap
         // Only an active, unchanged heading may finish its prefix later.
         // Never lay out behind a reader who has moved on.
@@ -569,7 +588,7 @@ final class MarkdownGeometry {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("budget")
                 #endif
-                stopMeasuring(in: reader, atBudget: true)
+                stopMeasuring(in: reader, includePrefix: true)
                 return false
             }
         }

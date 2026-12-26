@@ -197,11 +197,56 @@ private final class ReadingClip: NSClipView {
 final class ReadingText: LinkedText {
     weak var reader: MarkdownReader?
     var style = MarkdownStyle(ReadingPreferences.layout) {
-        didSet { lastReflow = nil }
+        didSet {
+            lastReflow = nil
+            discardColumn()
+        }
     }
     private var resizeAnchor: ReadingDocument.Anchor?
+    // Rewrapping invalidates every fragment above the viewport, even if
+    // the user returns to the original width. Share the content storage
+    // and keep at most one previous column during consecutive edge drags.
+    private var savedColumn: (layout: NSTextLayoutManager, height: CGFloat, geometry: MarkdownGeometry?)?
+    private var originalHeight: CGFloat? {
+        guard let savedColumn, savedColumn.layout === textLayoutManager else { return nil }
+        return savedColumn.height
+    }
+
+    fileprivate func discardColumn() {
+        guard let layout = savedColumn?.layout else { return }
+        savedColumn = nil
+        if layout !== textLayoutManager { layout.textContentManager?.removeTextLayoutManager(layout) }
+    }
+
+    private func chooseLayout(width: CGFloat) {
+        guard let savedColumn, let layout = textLayoutManager, let content = layout.textContentManager,
+              let container = textContainer else { return }
+        let next: NSTextLayoutManager
+        let returning = layout !== savedColumn.layout
+        if returning {
+            guard savedColumn.layout.textContainer?.size.width == width else { return }
+            next = savedColumn.layout
+        } else {
+            savedColumn.geometry?.pause()
+            next = NSTextLayoutManager()
+            let other = NSTextContainer(size: NSSize(width: width, height: container.size.height))
+            other.widthTracksTextView = false
+            other.lineFragmentPadding = 0
+            next.textContainer = other
+            content.addTextLayoutManager(next)
+        }
+        next.textSelections = layout.textSelections
+        container.textView = nil
+        content.primaryTextLayoutManager = next
+        next.textContainer?.textView = self
+        if returning { content.removeTextLayoutManager(layout) }
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note(returning ? "recovered" : "retained", nil, width)
+        #endif
+    }
+
     private var liveMinimum: (height: CGFloat, column: CGFloat, proposed: CGFloat?)?
-    fileprivate var liveDocumentHeight: CGFloat? { liveMinimum?.proposed }
+    fileprivate var liveDocumentHeight: CGFloat? { originalHeight ?? liveMinimum?.proposed }
     private var alignOnLayout = false
     fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
@@ -251,6 +296,7 @@ final class ReadingText: LinkedText {
 
     var model: ReadingDocument? {
         didSet {
+            discardColumn()
             lastReflow = nil
             taskElements.removeAll()
             for line in lines.values { line.removeFromSuperview() }
@@ -347,7 +393,10 @@ final class ReadingText: LinkedText {
         if let anchor = resizeAnchor, anchor.fraction > 0, reader?.headingIndex == nil, !followResizeMatch,
            let width = textContainer?.containerSize.width {
             liveMinimum = (visibleRect.maxY, width, nil)
-        }
+            if savedColumn == nil, let layout = textLayoutManager {
+                savedColumn = (layout, frame.height, reader?.geometry)
+            }
+        } else { discardColumn() }
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active {
             trace.note("dragBegin", nil, visibleRect.minY)
@@ -368,28 +417,44 @@ final class ReadingText: LinkedText {
             textContainerInset.width += offset
         }
         super.viewDidEndLiveResize()
+        if liveMinimum != nil, resizeAnchor == nil {
+            // Flush TextKit's pending reveal before handing the clip back.
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
         let coverage = liveMinimum
         liveMinimum = nil
         alignOnLayout = false
+        if let coverage, let reader {
+            if let originalHeight {
+                reader.geometry = savedColumn?.geometry
+                setFrameSize(NSSize(width: frame.width, height: originalHeight))
+            } else {
+                finishLiveHeight(coverage.proposed, in: reader)
+                reader.prepareGeometry(afterDrag: true)
+                reader.geometry?.reserveAfterDrag(through: resizeAnchor?.index, in: reader)
+            }
+        }
         if coverage != nil, let reader, let anchor = resizeAnchor, let model {
             // AppKit can snap to a different wrapped line on mouse-up.
             // Finish synchronously, before a wheel event can take over.
             reader.view.layoutSubtreeIfNeeded()
             reader.placeLive(anchor, block: model.blocks[anchor.index])
+            if visibleRect.minY > 0 { lastReflow = (anchor, frame.width, visibleRect.minY) }
         } else if let reader, let y, abs(reader.view.contentView.bounds.minY - y) > 0.5 {
             reader.scroll(y: y)
-        }
-        if let coverage, let reader {
-            finishLiveHeight(coverage.proposed, in: reader)
-            if let anchor = resizeAnchor, visibleRect.minY > 0 {
-                lastReflow = (anchor, frame.width, visibleRect.minY)
-            }
         }
         endResize()
         #if GLANCY_BENCH
         ScrollProbe.active?.note("dragEnd", nil, visibleRect.minY)
         #endif
-        reader?.prepareGeometry(afterDrag: true)
+        if originalHeight != nil { savedColumn = nil }
+        else {
+            if coverage == nil { reader?.prepareGeometry(afterDrag: true) }
+            if let reader, reader.view.contentView.bounds.minY > 1 {
+                reader.geometry?.waitForTop(in: reader, includePrefix: coverage != nil)
+            }
+            if lastReflow == nil { discardColumn() }
+        }
         if let reader { reader.geometry?.schedule(in: reader) }
     }
 
@@ -424,6 +489,7 @@ final class ReadingText: LinkedText {
     // lines. This temporary extent never enters the measured height cache.
     private func coveringResize(_ proposed: NSSize, column: CGFloat?) -> NSSize {
         guard let liveMinimum, let column, column > 0 else { return proposed }
+        if let originalHeight { return NSSize(width: proposed.width, height: originalHeight) }
         let height = liveMinimum.height * max(1, liveMinimum.column / column)
         return NSSize(width: proposed.width, height: max(proposed.height, height))
     }
@@ -507,6 +573,8 @@ final class ReadingText: LinkedText {
         let heading = reposition ? reader.headingIndex : nil
         let anchor = reposition && heading == nil ? resizeAnchor ?? anchorForResize() : nil
         let follow = reposition && heading == nil && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
+        if reposition && !inLiveResize { discardColumn() }
+        if wrap, liveMinimum != nil, inLiveResize { chooseLayout(width: width) }
         if reposition {
             reader.geometry = nil
             liveMinimum?.proposed = nil
@@ -516,7 +584,7 @@ final class ReadingText: LinkedText {
         if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
         let insetChanged = inset != textContainerInset
         if insetChanged { textContainerInset = inset }
-        if wrap { container.containerSize.width = width }
+        if wrap { textContainer?.containerSize.width = width }
         if reposition {
             reader.prepareGeometry()
             if let index = heading ?? anchor?.index, index > 0, resizeAnchor == nil {
@@ -602,6 +670,7 @@ final class ReadingText: LinkedText {
 
     // AppKit may scroll the clip directly without a wheel event in sendEvent.
     @objc fileprivate func beginLiveScroll() {
+        if !inLiveResize { discardColumn() }
         reader?.cancelHeading()
     }
 
@@ -609,6 +678,8 @@ final class ReadingText: LinkedText {
         #if GLANCY_BENCH
         ScrollProbe.active?.live?.snapshot(reader)
         #endif
+        if savedColumn != nil, !inLiveResize, let lastReflow,
+           abs(lastReflow.y - visibleRect.minY) > 0.5 { discardColumn() }
         if let reader { reader.geometry?.scrolled(in: reader) }
         schedulePointerUpdate()
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
@@ -973,7 +1044,7 @@ final class MarkdownReader {
         }
         guard let model = text.model, let storage = text.textStorage else { return }
         if restyle {
-            measured.removeAll()
+            discardMeasurements()
             style.restyle(model, in: storage, map: text.mathMap)
         }
         // Finish synchronously so no queued restoration can override a later scroll.
@@ -1176,7 +1247,12 @@ final class MarkdownReader {
 
     private(set) var math: MarkdownMath?
 
-    var measured: [(width: CGFloat, body: CGFloat)] = []
+    private var measured: [(width: CGFloat, body: CGFloat)] = []
+
+    func discardMeasurements() {
+        text.discardColumn()
+        measured.removeAll()
+    }
     var geometry: MarkdownGeometry?
 
     func height(for width: CGFloat) -> CGFloat? {
@@ -1190,7 +1266,7 @@ final class MarkdownReader {
     }
 
     private func invalidateGeometry(at offset: Int, heightChange: CGFloat? = nil) {
-        measured.removeAll()
+        discardMeasurements()
         if let geometry, let index = text.model?.index(at: offset) {
             geometry.invalidate(index, in: self, heightChange: heightChange)
         }
@@ -1229,11 +1305,7 @@ final class MarkdownReader {
         ScrollProbe.active?.note("prepareStart", nil, Double(count))
         #endif
         geometry = MarkdownGeometry()
-        if afterDrag && view.contentView.bounds.minY > 1 {
-            geometry?.waitForTop(in: self)
-            return
-        }
-        if text.didShowContent { geometry?.schedule(in: self) }
+        if !afterDrag && text.didShowContent { geometry?.schedule(in: self) }
     }
 
     weak var imageBatch: MarkdownImages?
@@ -1351,7 +1423,7 @@ final class MarkdownReader {
         text.didPaint = false
         #endif
         geometry = nil
-        measured.removeAll()
+        discardMeasurements()
         text.didShowContent = false
         cachedOutline = nil
         adjustment = nil
@@ -1572,7 +1644,9 @@ final class MarkdownReader {
             return start.compare(visible.location) != .orderedAscending &&
                 start.compare(visible.endLocation) == .orderedAscending
         }
-        _ = viewport.relocateViewport(to: start)
+        // Relocating a visible fragment can first discard its current
+        // origin and expose a different paragraph during the same drag.
+        if !containsAnchor() { _ = viewport.relocateViewport(to: start) }
         for attempt in 0..<2 {
             guard let y = positionY() else { return fallback() }
             let wanted = max(0, y - anchor.viewportOffset)
@@ -1677,7 +1751,7 @@ final class MarkdownReader {
         let largeDocument = (text.textStorage?.length ?? 0) > 1_000_000
         inlineImages.removeAll()
         geometry = nil
-        measured.removeAll()
+        discardMeasurements()
         text.didShowContent = false
         cachedOutline = nil
         adjustment = nil
@@ -1827,7 +1901,7 @@ final class MarkdownReader {
         if old.isHidden(summary.range.location) || group.range.length == 0 { return }
         adjustment = nil
         geometry = nil
-        measured.removeAll()
+        discardMeasurements()
         let range = old.display(group.range)
         var map = old
         map.fold(state.hidden)

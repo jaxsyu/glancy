@@ -1,4 +1,5 @@
 """Pure predicates shared by live measurements and read-only diagnosis."""
+from bisect import bisect_right
 
 
 def coverage(log):
@@ -15,6 +16,117 @@ def coverage(log):
 
 def thumb_back(down):
     return max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+
+
+def table_continuity(approach, log, *, short=False):
+    """Controlled equal-height tables only. Visibility is not a screen capture."""
+    def insufficient(reason):
+        return False, dict(status="证据不足", reason=reason)
+
+    def complete(leg):
+        # Finger began/changed/ended, optionally followed by momentum.
+        phases = [f[6] for f in leg]
+        if 4 not in phases:
+            return False
+        lift = phases.index(4)
+        coast = phases[lift+1:]
+        return (phases[0] == 1 and all(p == 2 for p in phases[1:lift])
+                and (not coast or (coast[0] == 11 and coast[-1] == 13
+                                   and all(p == 12 for p in coast[1:-1]))))
+
+    if (not approach or not log.get("originNS")
+            or any(approach.get(k) != log.get(k) for k in ("originNS", "pid", "file"))):
+        return insufficient("缺少同会话的拖前记录")
+    stages = log["stages"]
+    if stages.get("overflow") or approach["stages"].get("overflow"):
+        return insufficient("日志溢出")
+    if log["spans"].get("jump") or stages.get("mdDelta"):
+        return insufficient("期间有其他跳转")
+    frames = [f for f in log["frames"] if f[6]]
+    starts = stages.get("visibleStart", [])
+    inputs = log["spans"].get("input", [])
+    if not frames or len(frames) != len(inputs) or len(frames) != len(starts):
+        return insufficient("输入、视口采样不齐")
+    fingers = [i for i, f in enumerate(frames) if f[6] == 1]
+    if not fingers or fingers[0] or (not short and len(fingers) != 2):
+        return insufficient("手势边界不完整")
+    # Frames and visibleStart are sampled BEFORE delivery. The lift (or
+    # momentum end) supplies the position after the final moving input.
+    split = fingers[1] if len(fingers) > 1 else len(frames)
+    up = frames[:split]
+    if not complete(up) or (not short and not complete(frames[split:])):
+        return insufficient("手势相位或结束采样不完整")
+    limit = split if short else len(frames)
+    for i, f in enumerate(frames[:limit]):
+        stamp, _, dy = inputs[i]
+        if (starts[i][2] < 0 or starts[i][3] != f[1] or f[3] <= 0
+                or not 0 < f[4] < 1 or not 0 <= f[5] <= 1
+                or not stamp <= starts[i][0] <= f[0] or (i and frames[i-1][0] >= stamp)):
+            return insufficient("视口或滑块读数无效")
+        direction = 1 if i < split else -1
+        if dy * direction < 0:
+            return insufficient("手势中途反向")
+        if f[6] in (4, 13) and dy:
+            return insufficient("手势结束时仍有输入")
+        step = f[1] - frames[i+1][1] if i + 1 < limit else 0
+        if max(abs(dy), abs(step)) >= f[3]:
+            return insufficient("大步跨屏")
+        if abs(step) > abs(dy) + 1 or step * direction < -1:
+            return insufficient("位移超出输入，疑似跳转")
+        if i + 1 < limit and step == 0 and starts[i][2] != starts[i+1][2]:
+            return insufficient("视口未移动时逻辑位置改变")
+
+    offsets = [p[2] for p in starts[:split]]
+    lo, hi = offsets[-1], offsets[0]
+    if lo >= hi or up[0][1] <= up[-1][1] or (not short and starts[-1][2] < hi):
+        return insufficient("未经过可比区间")
+    times = [f[0] for f in up]
+    turn = frames[split][0] if split < len(frames) else log["frames"][-1][0]
+    before, after, seen, heights = set(), set(), {}, set()
+    for _, _, offset, height in approach["stages"].get("visible", []):
+        if lo <= offset < hi:
+            before.add(offset)
+            heights.add(height)
+    for t, _, offset, height in stages.get("visible", []):
+        if t < times[0] or not lo <= offset < hi:
+            continue
+        if t < turn:
+            # One viewport scan visits multiple tables in document order.
+            # Only compare first appearances across different input steps.
+            seen.setdefault(offset, bisect_right(times, t))
+        elif not short:
+            after.add(offset)
+        else:
+            continue
+        heights.add(height)
+    if not seen or not seen.keys() <= before or (not short and before != after):
+        return insufficient("可见表格样本缺失或对照不一致")
+    if len(heights) != 1 or min(heights) <= 0:
+        return insufficient("表格高度不固定")
+    missing = sorted(before - seen.keys(), reverse=True)
+    order = [seen[key] for key in sorted(seen, reverse=True)]
+    ordered = order == sorted(order) and offsets == sorted(offsets, reverse=True)
+    status = "缺口" if missing else "通过" if ordered else "逆序"
+    # Subtract the clip motion on the destination scroller's scale.
+    # A range change can leave a residual even with complete table coverage.
+    residual = max(abs((a[5] - b[5]) - (a[1] - b[1]) / (b[3] / b[4] - b[3]))
+                   for a, b in zip(up, up[1:]))
+    # Classify only real window delivery, never a sender sample relative
+    # to dragEnd. Older archives have no callback boundaries.
+    arrival = None
+    finishes = log["spans"].get("resizeFinish", [])
+    wheels = log["spans"].get("windowWheelBegin", [])
+    if len(finishes) == 1 and wheels and wheels[0][2] > 0:
+        end, elapsed, _ = finishes[0]
+        t = wheels[0][0]
+        arrival = dict(fromEntryMS=round(t - (end - elapsed), 3), fromExitMS=round(t - end, 3))
+    return not missing and ordered, dict(
+        status=status, ordered=ordered, arrival=arrival, before=len(before), up=len(seen),
+        reread=None if short else len(after), missing=missing,
+        viewport=offsets[:3], thumbPct=[round(f[5]*100, 2) for f in up[:3]],
+        maxThumbResidualPP=round(residual * 100, 3),
+        inputPt=[p[2] for p in inputs[:min(split, 3)]],
+        maxStepPt=max(abs(a[1] - b[1]) for a, b in zip(up, up[1:])))
 
 
 def reversal(before, released, steps, down):

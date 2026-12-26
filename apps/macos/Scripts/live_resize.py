@@ -6,7 +6,8 @@ import subprocess
 import time
 
 from bench import ROOT, now
-from resize_checks import coverage as reading_coverage, first_wrap, reversal, scroll_range, thumb_back
+from resize_checks import (coverage as reading_coverage, first_wrap, reversal, scroll_range,
+                           table_continuity, thumb_back)
 import validation
 
 SAMPLE = """## Horizon 09
@@ -329,7 +330,7 @@ def reading_resize(d, case):
     name = "Estuary.md"
     table = "| 东侧 | 西侧 | 南侧 | 北侧 |\n|---|---|---|---|\n| 正常 | 正常 | 平稳 | 安全 |\n| 复查 | 复查 | 完毕 | 完毕 |"
     blocks = [part for i in range(115) for part in (f"潮汐监测 {i}。", table)]
-    sender_args, _ = open_at(name, blocks, "lower")
+    sender_args, approach = open_at(name, blocks, "lower")
     # A slightly different wrap width must work even without a measured cache entry.
     release = int(run_drag([*sender_args, "roundtrip", "790", "580"]))
     d.send("scrollSeries", name, "readUp")
@@ -347,6 +348,8 @@ def reading_resize(d, case):
     d.check("Up takes control and reaches top", abs(up[0][1] - released) <= 1
             and up[0][1] > up[0][3] and abs(down[0][1]) <= 1
             and all(b[1] <= a[1] + 1 for a, b in zip(up, up[1:])))
+    passed, details = table_continuity(approach, log)
+    d.check("Visible tables stay in sequence on the first ascent", passed, **details)
     d.check("Unmeasured column recovers after overtaking", bool(spans.get("overtaken"))
             and any(up[0][0] <= t <= down[0][0] for t, _, _ in spans.get("seed", [])))
     back = thumb_back(down)

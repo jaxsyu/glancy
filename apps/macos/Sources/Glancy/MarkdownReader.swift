@@ -457,6 +457,11 @@ final class ReadingText: LinkedText {
     }
 
     override func viewDidEndLiveResize() {
+        #if GLANCY_BENCH
+        // dragEnd measures the aligned position, before column cleanup.
+        let finish = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.note("resizeFinish", finish) }
+        #endif
         // NSTextView can snap to a line on mouse-up. Preserve the actual
         // scroll position. Full-screen animation can crop visibleRect.
         let y = reader?.view.contentView.bounds.minY
@@ -715,6 +720,9 @@ final class ReadingText: LinkedText {
 
     fileprivate func cancelLiveAnchor() {
         guard inLiveResize else { return }
+        #if GLANCY_BENCH
+        if let resizeAnchor { ScrollProbe.active?.note("cancelResize", nil, Double(resizeAnchor.index)) }
+        #endif
         liveMinimum?.estimate = nil
         resizeAnchor = nil
         alignOnLayout = false

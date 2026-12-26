@@ -31,6 +31,11 @@ private final class DocumentWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         #if GLANCY_BENCH
+        if event.type == .scrollWheel, event.phase.contains(.began), let trace = ScrollProbe.active,
+           trace.stages != nil {
+            // A sample taken by the sender may precede actual window delivery.
+            trace.note("windowWheelBegin", nil, event.scrollingDeltaY)
+        }
         let recording = ScrollProbe.active?.live
         if recording?.mark(event, in: self) == true { return }
         let input = recording?.begin(event, in: self)

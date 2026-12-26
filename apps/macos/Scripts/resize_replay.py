@@ -11,7 +11,7 @@ import time
 import zlib
 
 from clean import OUT, verified
-from resize_checks import adjacent, coverage, first_wrap, reversal, thumb_back
+from resize_checks import adjacent, coverage, first_wrap, reversal, table_continuity, thumb_back
 
 
 def number(text):
@@ -83,8 +83,11 @@ def recordings(raw):
         if type(count) is not int or count < 0:
             raise ValueError("end 汇总缺少有效的 failedChecks")
     cases, builds, failures = [], set(), []
+    approach = None
     for row in rows:
         kind = row["test"]
+        if kind == "approach":
+            approach = row["log"]
         if kind in ("environment", "build"):
             builds.add(row.get("sha") or row.get("executable"))
         if row.get("passed") is False or kind == "failure":
@@ -95,7 +98,10 @@ def recordings(raw):
             label = row["result"]["key"]
         elif kind == "partialReread":
             label = kind + ":" + "+".join(row["legs"])
-        elif kind in ("markedLastScreen", "plainLastScreen", "directReread", "wrap-boundary"):
+        elif kind in ("directReread", "shortReread"):
+            label = kind
+            row.setdefault("approach", approach)
+        elif kind in ("markedLastScreen", "plainLastScreen", "wrap-boundary"):
             label = kind
         else:
             continue
@@ -134,6 +140,12 @@ def pixels(row):
 
 def diagnose(row):
     log = row["log"]
+    if row["test"] in ("directReread", "shortReread"):
+        short = row["test"] == "shortReread"
+        tables_ok, details = table_continuity(row.get("approach"), log, short=short)
+        tables = "上滑表格" + details["status"] + " " + json.dumps(details, ensure_ascii=False)
+        if short:
+            return tables_ok, 0, tables
     for key in ("livePaint", "liveRange", "anchorOrigin", "liveScrollRange"):
         for sample in log["stages"].get(key, []):
             if len(sample) != 4 or any(type(v) not in (int, float) for v in sample):
@@ -143,6 +155,9 @@ def diagnose(row):
     text = (f"{verdict}  绘制 {counts['frames']} 范围 {counts['ranges']} 缺失 {counts['misses']}  "
             + (" → ".join(f"{w:g}pt/{h:g}pt/{bar*100:.2f}%" for w, h, bar in first_wrap(log))
                or "缺少可靠切列配对"))
+    if row["test"] == "directReread":
+        text += " " + tables
+        ok = ok and tables_ok
     if row["test"] == "partialReread":
         down = [f for f in log["frames"] if f[6]]
         before = row["approach"]["frames"][-1]

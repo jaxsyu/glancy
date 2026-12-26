@@ -141,6 +141,106 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             checks.reversal(before, [2, 0, 4750], steps[:-1], down)
 
+    def tables(self):
+        # Only [10, 40) was traversed. One scan exposes two tables in
+        # ascending order during an upward gesture. Repeats count once.
+        approach = dict(originNS=9, stages=dict(visible=[[1, 0, k, 60] for k in (3, 10, 20, 30, 40)]))
+        samples = [(10, 300, 40, 1, 100), (20, 200, 30, 2, 100), (30, 100, 10, 4, 0),
+                   (40, 100, 10, 1, -200), (50, 300, 40, 4, 0)]
+        log = self.log
+        log["originNS"] = 9
+        log["frames"] = [[t, y, 2000, 500, .25, y/1500, phase] for t, y, _, phase, _ in samples]
+        log["spans"]["input"] = [[t, 0, dy] for t, _, _, _, dy in samples]
+        self.stages["visibleStart"] = [[t, 0, offset, y] for t, y, offset, _, _ in samples]
+        self.stages["visible"] = [[t, 0, k, 60] for t, k in
+                                  [(8, 20), (12, 30), (13, 30), (21, 10), (22, 20),
+                                   (42, 10), (43, 20), (44, 30)]]
+        return approach, log
+
+    def test_first_ascent_replay_keeps_drag_result_and_excludes_later_repair(self):
+        approach, log = self.tables()
+        self.rows[1:] = [dict(test="approach", log=approach), dict(test="directReread", log=log)]
+        self.add("ok/raw.jsonl")
+        self.assertIn("上滑表格通过", self.invoke(0, "ok"))
+        del self.stages["visible"][4]
+        self.add("gap/raw.jsonl")
+        output = self.invoke(1, "gap")
+        self.assertIn("绘制覆盖复核通过", output)
+        self.assertIn("上滑表格缺口", output)
+        self.assertIn('"missing": [20]', output)
+        approach["originNS"] += 1
+        self.add("other/raw.jsonl")
+        self.assertIn("证据不足", self.invoke(1, "other"))
+
+    def test_thumb_motion_uses_scroller_range_independently_of_view_height(self):
+        approach, log = self.tables()
+        log["frames"][0][2] *= 2
+        self.assertEqual(checks.table_continuity(approach, log)[1]["maxThumbResidualPP"], 0)
+        log["frames"][0][5] += .5
+        ok, result = checks.table_continuity(approach, log)
+        self.assertTrue(ok)
+        self.assertEqual(result["maxThumbResidualPP"], 50)
+
+    def test_arrival_uses_window_and_callback_boundaries_only(self):
+        approach, log = self.tables()
+        spans = log["spans"]
+        spans["dragEnd"] = [[9, 0, 300]]
+        self.assertIsNone(checks.table_continuity(approach, log)[1]["arrival"])
+        spans["windowWheelBegin"] = [[11, 0, 100], [41, 0, -200]]
+        for end in (14, 12, 10.5):
+            spans["resizeFinish"] = [[end, 2, 300]]
+            ok, result = checks.table_continuity(approach, log)
+            self.assertTrue(ok)
+            self.assertEqual(result["arrival"], dict(fromEntryMS=13-end, fromExitMS=11-end))
+
+    def test_short_ascent_stops_at_lift_and_respects_logical_order(self):
+        approach, log = self.tables()
+        self.assertTrue(checks.table_continuity(approach, log, short=True)[0])
+        for rows in (log["frames"], log["spans"]["input"], self.stages["visibleStart"]):
+            del rows[3:]
+        del self.stages["visible"][5:]
+        self.rows[1:] = [dict(test="shortReread", approach=approach, log=log)]
+        self.add("short/raw.jsonl")
+        self.assertIn("上滑表格通过", self.invoke(0, "short"))
+        self.assertFalse(checks.table_continuity(approach, log)[0])
+        self.stages["visible"] = [[11, 0, 10, 60], [21, 0, 20, 60], [22, 0, 30, 60]]
+        self.assertEqual(checks.table_continuity(approach, log, short=True)[1]["status"], "逆序")
+
+    def test_unusable_ascent_is_neither_a_gap_nor_a_pass(self):
+        approach, log = self.tables()
+        for key, group, name, value in [
+            ("溢出", approach["stages"], "overflow", [[100]]),
+            ("样本", self.stages, "visible", []),
+            ("采样", self.stages, "visibleStart", []),
+            ("相位", log["frames"][1], 6, 11),
+            ("结束", log["spans"]["input"][2], 2, 1),
+            ("视口", self.stages["visibleStart"][2], 2, -1),
+            ("无效", self.stages["visibleStart"][1], 0, 9),
+            ("滑块", log["frames"][0], 4, 1),
+            ("跳转", log["spans"]["input"][0], 2, 10),
+            ("跨屏", log["spans"]["input"][0], 2, 500),
+            ("反向", log["spans"]["input"][1], 2, -100),
+            ("高度", approach["stages"]["visible"][1], 3, 80),
+        ]:
+            with self.subTest(key):
+                old = group[name] if name != "overflow" else []
+                group[name] = value
+                ok, detail = checks.table_continuity(approach, log)
+                group[name] = old
+                self.assertFalse(ok)
+                self.assertEqual(detail["status"], "证据不足")
+                self.assertIn(key, detail["reason"])
+
+    def test_no_motion_does_not_prove_any_coverage(self):
+        approach, log = self.tables()
+        for i in (1, 2):
+            log["frames"][i][1] = self.stages["visibleStart"][i][3] = 300
+        for last in (10, 40):
+            self.stages["visibleStart"][1][2] = self.stages["visibleStart"][2][2] = last
+            ok, detail = checks.table_continuity(approach, log, short=True)
+            self.assertFalse(ok)
+            self.assertEqual(detail["status"], "证据不足")
+
     def test_independent_image_samples(self):
         trace = dict(binary="f"*64, origin=100, trace=self.log)
         self.add("images/read/trace.json.gz", json.dumps(trace).encode())

@@ -161,9 +161,23 @@ def live_resize(d):
     reading_resize(d, sender)
 
 
+def check_reading_frames(d, log):
+    # An aligned scroll offset is insufficient if TextKit is still painting
+    # the preceding paragraphs. These samples keep the same reading line.
+    stages = log["stages"]
+    offsets = {p[2] for p in stages.get("anchorOrigin", [])}
+    ranges = stages.get("liveRange", [])
+    paints = stages.get("livePaint", [])
+    misses = sum(not start <= offset < end for _, _, start, end in ranges for offset in offsets)
+    d.check("Painted viewport contains the reading character",
+            len(offsets) == 1 and len(ranges) == len(paints) >= 8 and misses == 0,
+            frames=len(paints), ranges=len(ranges), misses=misses)
+
+
 def reading_resize(d, sender):
     """Actual edge tracking and immediate local momentum without a chapter jump."""
-    os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal")
+    os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal",
+                      GLANCY_SCROLL_DETAIL="1")
     last = "本站观测已归档。"
 
     def open_at(name, blocks, action):
@@ -224,6 +238,13 @@ def reading_resize(d, sender):
                 and None not in points and max(points) - min(points) <= 60
                 and (leg != "restore" or abs(final - initial) <= 1),
                 frames=len(samples), missing=points.count(None), initial=initial, final=final)
+        # Compare the last composite with the released one at the same
+        # width. A last step across a line break can otherwise add one row.
+        width = 580 if leg == "narrow" else 854
+        d.check("No snap on release after " + leg, bool(samples) and final is not None
+                and samples[-1][1] is not None
+                and abs(final - samples[-1][1]) <= (1 if samples[-1][0] == width else 30),
+                last=samples[-1:] or None, final=final)
     d.stop()
 
     # A link can change the line breaks and the invalidation region.
@@ -247,7 +268,9 @@ def reading_resize(d, sender):
         samples = sample_drag(leg, coverage)
         d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
                 and all(ink >= 0.01 for _, ink in samples), samples=samples)
-    end = d.send("scrollLog", name)["frames"][-1]
+    log = d.send("scrollLog", name)
+    check_reading_frames(d, log)
+    end = log["frames"][-1]
     point = d.send("measure", name, last)
     d.check("Restored last screen ends at the last line", abs(end[1] + end[3] - end[2]) <= 1
             and point.get("visible") and 0 <= point["y"] < end[3], end=end[1:4], marker=point.get("y"))
@@ -267,6 +290,7 @@ def reading_resize(d, sender):
     up, down = inputs[:split], inputs[split:]
     spans = log["spans"]
     d.record("directReread", log=log, releaseToUpMs=(log["originNS"] - release) / 1e6 + up[0][0])
+    check_reading_frames(d, log)
     assert len(spans["dragBegin"]) == len(spans["dragEnd"]) == 1 and log["column"] == 736
     assert all({1, 2, 4, 11, 12, 13} <= {f[6] for f in group} for group in (up, down))
     released = spans["dragEnd"][-1][2]

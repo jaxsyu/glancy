@@ -75,6 +75,14 @@ def _table_handoff(log, first, start, stamp):
     delta = first[1] - aligned[-1][3]
     if end <= stamp and aligned[-1][0] > end:
         return unknown("松手后再次定位")
+    if end > stamp:
+        # With delivery before mouse-up, a subsequent viewport sample must
+        # bracket release. Only the already delivered upward motion is legal.
+        following = next((r for r in stages["visibleStart"] if r[0] >= end), None)
+        if following is None:
+            return unknown("早到输入后缺松手视口")
+        if not following[3] - 1 <= ends[0][2] <= first[1] + 1:
+            return dict(status="跳位", line=line, last=viewport[2], first=start[2])
     shifted = (viewport[2] != start[2] or abs(delta) > 1
                or (end <= stamp and abs(ends[0][2] - first[1]) > 1))
     return dict(status="跳位" if shifted else "通过", line=line, last=viewport[2],
@@ -83,8 +91,10 @@ def _table_handoff(log, first, start, stamp):
 
 def table_continuity(approach, log, *, short=False):
     """Controlled equal-height tables only. Visibility is not a screen capture."""
+    handoff = None
+
     def insufficient(reason):
-        return False, dict(status="证据不足", reason=reason)
+        return False, dict(status="证据不足", reason=reason, handoff=handoff)
 
     def complete(leg):
         # Finger began/changed/ended, optionally followed by momentum.
@@ -126,6 +136,8 @@ def table_continuity(approach, log, *, short=False):
                 or not 0 < f[4] < 1 or not 0 <= f[5] <= 1
                 or not stamp <= starts[i][0] <= f[0] or (i and frames[i-1][0] >= stamp)):
             return insufficient("视口或滑块读数无效")
+        if i == 0:
+            handoff = _table_handoff(log, f, starts[i], stamp)
         direction = 1 if i < split else -1
         if dy * direction < 0:
             return insufficient("手势中途反向")
@@ -183,7 +195,6 @@ def table_continuity(approach, log, *, short=False):
         end, elapsed, _ = finishes[0]
         t = wheels[0][0]
         arrival = dict(fromEntryMS=round(t - (end - elapsed), 3), fromExitMS=round(t - end, 3))
-    handoff = _table_handoff(log, up[0], starts[0], inputs[0][0])
     overall = status if status != "通过" else handoff["status"]
     return overall == "通过", dict(
         status=overall, interval=status, handoff=handoff, ordered=ordered, arrival=arrival,

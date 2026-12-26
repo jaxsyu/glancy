@@ -191,8 +191,20 @@ class ReplayTests(unittest.TestCase):
         approach, log = self.tables()
         log["spans"]["dragEnd"] = [[11, 0, 200]]
         self.assertTrue(checks.table_continuity(approach, log)[0])
+        log["spans"]["dragEnd"][0][2] = 100
+        self.assertFalse(checks.table_continuity(approach, log)[0])
+        log["spans"]["dragEnd"][0][2] = 200
         self.stages["visibleStart"][0][2] = 41
         self.assertFalse(checks.table_continuity(approach, log)[0])
+
+    def test_delayed_step_preserves_handoff_verdict_and_still_fails(self):
+        approach, log = self.tables()
+        log["frames"][1][1] = self.stages["visibleStart"][1][3] = 300
+        self.stages["visibleStart"][1][2] = 40
+        ok, detail = checks.table_continuity(approach, log)
+        self.assertFalse(ok)
+        self.assertEqual(detail["handoff"]["status"], "通过")
+        self.assertIn("位移超出输入", detail["reason"])
 
     def test_handoff_uses_real_bottom_and_rejects_ambiguous_rewrap(self):
         approach, log = self.tables()

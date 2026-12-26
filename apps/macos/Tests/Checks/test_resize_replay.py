@@ -248,6 +248,16 @@ class ReplayTests(unittest.TestCase):
         self.add("other/raw.jsonl")
         self.assertIn("证据不足", self.invoke(1, "other"))
 
+    def test_thumb_residual_distinguishes_a_shorter_range_from_forward_motion(self):
+        # Two paths end at the same clip origin. Only the first sheds a
+        # large provisional range when its last line becomes visible.
+        end = [2, 9000, 10000, 1000, .1, 1]
+        shortened = [1, 8900, 11000, 1000, 1/11, .89]
+        steady = [1, 8900, 10000, 1000, .1, 8900/9000]
+        self.assertAlmostEqual(checks.thumb_residual(shortened, end), .11 - 100/9000)
+        self.assertAlmostEqual(checks.thumb_residual(steady, end), 0)
+        self.assertAlmostEqual(checks.thumb_residual(end, steady), 0)
+
     def test_thumb_motion_uses_scroller_range_independently_of_view_height(self):
         approach, log = self.tables()
         log["frames"][0][2] *= 2

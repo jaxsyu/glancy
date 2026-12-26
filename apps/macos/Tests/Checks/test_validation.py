@@ -53,7 +53,7 @@ class SelectTests(unittest.TestCase):
             reread reread-sidebar idle reverse drag""".split())
         full = self.plan("--controls")
         self.assertEqual(full.names, default.names + ["control-" + key for key in
-                         ("plain", "no-tables", "no-charts", "tables", "diagrams", "standard", "longer")])
+                         ("plain", "no-tables", "no-charts", "tables", "diagrams", "standard", "longer", "periodic")])
         self.assertEqual(self.plan("--level", "L3", "--controls").names, full.names)
         self.assertEqual(self.plan("--case", "control-plain").group, "scroll-selected")
 
@@ -81,7 +81,7 @@ class SelectTests(unittest.TestCase):
             self.assertTrue(daily.group.endswith("-selected"))
         plan = self.plan("--case", "reverse", "--case", "nav-idle")
         self.assertEqual(plan.names, ["nav-idle", "reverse"])
-        self.assertEqual(len(plan.omitted), 29)
+        self.assertEqual(plan.omitted, [name for name in self.plan("--controls").names if name not in plan.names])
         self.assertEqual(plan.cases[0].run.keywords["idle"], 3)
         self.assertEqual(plan.cases[1].run.keywords["actions"], ["flick", "reverse"])
 

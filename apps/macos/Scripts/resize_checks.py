@@ -19,6 +19,11 @@ def thumb_back(down):
     return max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
 
 
+def thumb_residual(a, b):
+    """Signed thumb motion after subtracting clip travel on the destination range."""
+    return (b[5] - a[5]) - (b[1] - a[1]) / (b[3] / b[4] - b[3])
+
+
 def _table_handoff(log, first, start, stamp):
     """Compare the last painted line with the sample BEFORE wheel delivery."""
     stages, spans = log["stages"], log["spans"]
@@ -182,10 +187,8 @@ def table_continuity(approach, log, *, short=False):
     order = [seen[key] for key in sorted(seen, reverse=True)]
     ordered = order == sorted(order) and offsets == sorted(offsets, reverse=True)
     status = "缺口" if missing else "通过" if ordered else "逆序"
-    # Subtract the clip motion on the destination scroller's scale.
     # A range change can leave a residual even with complete table coverage.
-    residual = max(abs((a[5] - b[5]) - (a[1] - b[1]) / (b[3] / b[4] - b[3]))
-                   for a, b in zip(up, up[1:]))
+    residual = max(abs(thumb_residual(a, b)) for a, b in zip(up, up[1:]))
     # Classify only real window delivery, never a sender sample relative
     # to dragEnd. Older archives have no callback boundaries.
     arrival = None

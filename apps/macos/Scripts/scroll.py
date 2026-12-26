@@ -11,6 +11,7 @@ from bench import ROOT, MD
 import validation
 from mermaid import FLOW, NAME, wait_diagram
 from mixed_scroll import metrics
+from resize_checks import thumb_residual
 from syntax import fence
 from tables import SAMPLE as TABLES
 
@@ -121,6 +122,37 @@ def geometry_boundaries(d, sample=None):
             d.check("Last line visible at the scroll limit", last.get("visible") and 0 <= last["y"] < end[3],
                     point=last)
         d.stop()
+
+
+def periodic_blocks(d):
+    # With two blocks per stratum, alternating offsets double-counts
+    # the listings in the first half. Change the period halfway through.
+    name, last = "periodic.md", "Final tide."
+    code, text = fence("", "Tide").strip(), "Water level."
+    blocks = [code, text, text, text] * 128 + [code, text, text] * 170 + [text, last]
+    (d.data / name).write_text("\n\n".join(blocks))
+    launch(d, name, "854x700")
+    d.send("scrollSeries", name, "down")
+    time.sleep(.22)
+    log = d.send("scrollLog", name)
+    d.record("boundary", sample=name, **log)
+    end = log["frames"][-1]
+    frames = [f for f in log["frames"] if f[6]] + [end]
+    assert log["blocks"] == len(blocks) and log["spans"].get("seed")
+    assert frames[0][6] == 1 and frames[-2][6] == 4
+    assert all(0 < f[4] < 1 and 0 <= f[5] <= 1 for f in frames)
+    # A completed layout near the top can mask even a severe sampling bias.
+    seed = log["spans"]["seed"][0][2]
+    d.check("Initial estimate within one viewport including margins",
+            abs(seed - end[2]) <= end[3], seed=seed, height=end[2])
+    residual = 100 * max(abs(thumb_residual(a, b)) for a, b in zip(frames, frames[1:]))
+    travel = metrics(log)
+    d.check("No abrupt range correction on first descent", residual <= 1 and travel["back"] <= 1,
+            maxThumbResidualPP=residual, metrics=travel)
+    line = d.send("measure", name, last)
+    d.check("Last line visible at the scroll limit", abs(end[1] + end[3] - end[2]) <= 1
+            and line.get("visible") and 0 <= line["y"] < end[3], point=line)
+    d.stop()
 
 
 def drag_during_measurement(d):
@@ -470,6 +502,7 @@ def cases():
     ]:
         result.append(case("control-" + label, seconds, "首读对照 " + filename,
                            partial(scroll, name=filename, actions=["down"]), optional=True))
+    result.append(case("control-periodic", 10, "周期混排首读范围与末行", periodic_blocks, optional=True))
     return result
 
 

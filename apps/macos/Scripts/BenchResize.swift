@@ -2,6 +2,7 @@
 import AppKit
 
 let args = CommandLine.arguments
+let reading = args.count == 6 && ["narrow", "restore", "roundtrip"].contains(args[3])
 guard ProcessInfo.processInfo.environment["GLANCY_BENCH_DRAG"] == "1",
       CGPreflightPostEventAccess(), args.count == 6,
       let pid = Int32(args[1]), let id = UInt32(args[2]),
@@ -12,14 +13,17 @@ guard ProcessInfo.processInfo.environment["GLANCY_BENCH_DRAG"] == "1",
       info[kCGWindowIsOnscreen as String] as? Bool == true,
       let bounds = info[kCGWindowBounds as String] as? NSDictionary,
       let frame = CGRect(dictionaryRepresentation: bounds),
-      let wide = Int(args[4]), let narrow = Int(args[5]), wide > 900, narrow >= 360,
+      let wide = Int(args[4]), let narrow = Int(args[5]), wide > narrow, wide <= 1600,
+      wide > (reading ? 459 : 900), narrow >= 360,
       NSEvent.pressedMouseButtons == 0 else { exit(2) }
 
 _ = NSApplication.shared
 let screen = CGDisplayBounds(CGMainDisplayID())
 let left = args[3] == "left"
 let start = CGPoint(x: left ? frame.minX + 1 : frame.maxX - 2, y: frame.midY)
-let path = [wide, narrow, left ? 1000 : 920].map {
+let stops = reading ? (args[3] == "roundtrip" ? [narrow, wide] : [args[3] == "restore" ? wide : narrow])
+    : [wide, narrow, left ? 1000 : 920]
+let path = stops.map {
     start.x + (CGFloat($0) - frame.width) * (left ? -1 : 1)
 }
 guard ([start.x] + path).allSatisfy({ screen.insetBy(dx: 8, dy: 8).contains(CGPoint(x: $0, y: start.y)) }),
@@ -43,7 +47,7 @@ func drag() -> Bool {
     usleep(50000)
     for target in path {
         let from = current.x
-        let steps = max(1, Int(ceil(abs(target - from) / 12)))
+        let steps = max(1, Int(ceil(abs(target - from) / (reading ? 6 : 12))))
         for i in 1...steps {
             guard owner.isActive else { return false }
             current.x = (from + (target - from) * CGFloat(i) / CGFloat(steps)).rounded()
@@ -51,8 +55,9 @@ func drag() -> Bool {
             usleep(18000)
         }
         // Also sample a stationary edge with the mouse still down.
-        usleep(160000)
+        if !reading { usleep(160000) }
     }
     return true
 }
-exit(drag() ? 0 : 4)
+guard drag() else { exit(4) }
+if reading { print(DispatchTime.now().uptimeNanoseconds) }

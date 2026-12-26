@@ -157,3 +157,92 @@ def live_resize(d):
             durations[reflow].append(elapsed)
     d.check("timed centering and wrapping", all(len(values) >= 8 for values in durations),
             calls=list(map(len, durations)))
+    d.stop()
+    reading_resize(d, sender)
+
+
+def reading_resize(d, sender):
+    """Actual edge tracking and immediate local momentum without a chapter jump."""
+    os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal")
+    last = "本站观测已归档。"
+
+    def open_at(name, blocks, action):
+        (d.data / name).write_text("\n\n".join([*blocks, last]) + "\n")
+        d.launch(name, True, foreground=True)
+        setup = d.send("resizeEdge", name, "right")
+        d.send("scrollSeries", name, action)
+        first = d.send("scrollLog", name)
+        assert first["column"] == 750 and not d.state(name)["memory"]
+        d.record("approach", action=action, log=first)
+        return [sender, str(d.pid), str(setup["window"])]
+
+    # One blue local link in otherwise plain wrapping text. Capture the
+    # actual composite first. A correct final layout cannot hide a blank frame.
+    name = "Stations.md"
+    notes = [f"站点 {i:03d}  " + "天文台值班员在清晨完成了气温和湿度记录。" * (2 + i % 4)
+             + "沿岸海浪平缓，海面无结冰。" for i in range(230)]
+    notes[-5] = "[潮汐记录](#tide)" + notes[-5]
+    sender_args = open_at(name, notes, "readDown")
+
+    def marker():
+        frame = d.send("resizeFrame", name)
+        width, height = frame["pixels"]
+        data = (d.tmp / "window.rgba").read_bytes()
+        assert len(data) == 4 * width * height
+        ys = []
+        for y in range(60, height):
+            start = (y * width + 20) * 4
+            red = data[start:start + 112 * 4:12]
+            blue = data[start + 2:start + 112 * 4:12]
+            if sum(b > r + 45 for r, b in zip(red, blue)) >= 2:
+                ys.append(y)
+        return [frame["live"] and frame["textLive"], width, ys[0] if ys else None]
+
+    initial = marker()[2]
+    assert initial is not None
+    for leg in ("narrow", "restore"):
+        samples = []
+        with subprocess.Popen([*sender_args, leg, "854", "580"], stdout=subprocess.PIPE) as drag:
+            while drag.poll() is None:
+                live, width, y = marker()
+                if live:
+                    samples.append([width, y])
+            assert drag.returncode == 0
+        final = marker()[2]
+        d.record("ink", leg=leg, samples=samples, initial=initial, final=final)
+        points = [initial, *(y for _, y in samples), final]
+        # One additional wrapped line per paragraph before the marker is normal.
+        d.check("Visible reading line during " + leg, len(set(w for w, _ in samples)) >= 8
+                and None not in points and max(points) - min(points) <= 60
+                and (leg != "restore" or abs(final - initial) <= 1),
+                frames=len(samples), missing=points.count(None), initial=initial, final=final)
+    d.stop()
+
+    name = "Estuary.md"
+    table = "| 东侧 | 西侧 | 南侧 | 北侧 |\n|---|---|---|---|\n| 正常 | 正常 | 平稳 | 安全 |\n| 复查 | 复查 | 完毕 | 完毕 |"
+    blocks = [part for i in range(115) for part in (f"潮汐监测 {i}。", table)]
+    sender_args = open_at(name, blocks, "lower")
+    # A slightly different wrap width must work even without a measured cache entry.
+    release = int(subprocess.check_output([*sender_args, "roundtrip", "790", "580"]))
+    d.send("scrollSeries", name, "readUp")
+    d.send("scrollSeries", name, "readDown")
+    log = d.send("scrollLog", name)
+    inputs = [f for f in log["frames"] if f[6]]
+    split, = [i for i, f in enumerate(inputs) if i and f[6] == 1]
+    up, down = inputs[:split], inputs[split:]
+    spans = log["spans"]
+    d.record("directReread", log=log, releaseToUpMs=(log["originNS"] - release) / 1e6 + up[0][0])
+    assert len(spans["dragBegin"]) == len(spans["dragEnd"]) == 1 and log["column"] == 736
+    assert all({1, 2, 4, 11, 12, 13} <= {f[6] for f in group} for group in (up, down))
+    d.check("Up takes control and reaches top", up[0][1] > up[0][3] and abs(down[0][1]) <= 1
+            and all(b[1] <= a[1] + 1 for a, b in zip(up, up[1:])))
+    d.check("Unmeasured column recovers after overtaking", bool(spans.get("overtaken"))
+            and any(up[0][0] <= t <= down[0][0] for t, _, _ in spans.get("seed", [])))
+    back = max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+    end = log["frames"][-1]
+    point = d.send("measure", name, last)
+    d.check("No range collapse or thumb jump on reread",
+            all(f[2] > f[3] for f in down) and all(b[1] >= a[1] - 1 for a, b in zip(down, down[1:]))
+            and back < 1 and abs(end[1] + end[3] - end[2]) <= 1 and point.get("visible")
+            and 0 <= point["y"] < end[3], back=back, end=end[1:4], marker=point.get("y"))
+    d.stop()

@@ -330,6 +330,12 @@ final class ReadingText: LinkedText {
 
     override func viewWillStartLiveResize() {
         beginResize()
+        #if GLANCY_BENCH
+        if let trace = ScrollProbe.active {
+            trace.note("dragBegin", nil, visibleRect.minY)
+            trace.stages?.record("dragAnchor", resizeAnchor?.index ?? -1, resizeAnchor?.viewportOffset ?? 0)
+        }
+        #endif
         super.viewWillStartLiveResize()
     }
 
@@ -348,6 +354,9 @@ final class ReadingText: LinkedText {
             reader.scroll(y: y)
         }
         endResize()
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("dragEnd", nil, visibleRect.minY)
+        #endif
         reader?.prepareGeometry()
         if let reader { reader.geometry?.schedule(in: reader) }
     }
@@ -689,6 +698,10 @@ final class ReadingText: LinkedText {
         if let reader { reader.geometry?.schedule(in: reader) }
         #if GLANCY_BENCH
         draws += 1
+        if inLiveResize, let stages = ScrollProbe.active?.stages {
+            stages.record("livePaint", Int(frame.width), visibleRect.minY)
+            stages.record("liveExtent", Int(frame.width), frame.height)
+        }
         // Observe a draw of the first network image's laid-out area. No
         // ensureLayout, forced paint or viewport change on this path.
         if let stages = ScrollProbe.active?.stages, let reader,
@@ -1436,6 +1449,12 @@ final class MarkdownReader {
         }
         let target = viewportOffset ?? headingInset
         if let y = anchorY() {
+            #if GLANCY_BENCH
+            if text.inLiveResize, let stages = ScrollProbe.active?.stages {
+                stages.record("anchorOrigin", range.location, y)
+                stages.record("beforeCorrection", Int(text.frame.width), text.visibleRect.minY)
+            }
+            #endif
             // Keep a new destination below the fade and inside the topPosition
             // sample. Restoring a saved position always retains its exact offset.
             scroll(y: y - target)

@@ -109,8 +109,10 @@ final class ScrollProbe {
         let clip = md.view.contentView
         let reverse = command == "reverse", flick = command == "flick"
         let middle = command == "middle"
+        let lower = command == "lower", nearEnd = command == "lastScreen"
+        let read = command == "readUp" || command == "readDown"
         var n = 0, lifted = false
-        let direction: Int32 = command == "up" ? 1 : -1
+        let direction: Int32 = command == "up" || command == "readUp" ? 1 : -1
         let tick: UInt64 = 16_667_000
         let id = OSSignpostID(log: points)
         func done() {
@@ -121,21 +123,34 @@ final class ScrollProbe {
             let time = DispatchTime.now()
             let y = clip.bounds.minY
             let edge = direction > 0 ? y < 1 : clip.bounds.maxY >= md.text.frame.height - 1
+            let rest = md.text.frame.height - clip.bounds.maxY
+            let remaining = direction > 0 ? y : rest
+            let reached = (lower && y >= 0.70 * (md.text.frame.height - clip.bounds.height))
+                || (nearEnd && rest <= clip.bounds.height)
             let phase, coast: Int64
             let dy: Int32
-            if lifted {
+            if lifted && read {
+                // A local finger lift, decaying momentum, then a reversal
+                // without waiting for the document to finish preparation.
+                guard n <= 28 else { done(); return }
+                phase = 0
+                coast = n == 0 ? 1 : n == 28 ? 3 : 2
+                dy = coast == 3 ? 0 : direction * Int32(min(max(remaining, 0).rounded(.up),
+                                                            195 * pow(0.85, Double(n))))
+            } else if lifted {
                 guard flick, n <= 45 else { done(); return }
                 phase = 0
                 coast = n == 0 ? 1 : n == 45 ? 3 : 2
                 dy = coast == 3 ? 0 : -Int32(240 * pow(0.91, Double(n)))
-            } else if n >= (flick ? 9 : reverse ? 42 : 550) || (n > 1 && (edge || (middle && clip.bounds.midY >= md.text.frame.height / 2)) && !reverse && !flick) {
+            } else if n >= (flick ? 9 : reverse ? 42 : 550) || (n > 1 && !reverse && !flick &&
+                       (edge || reached || (read && remaining <= 970) || (middle && clip.bounds.midY >= md.text.frame.height / 2))) {
                 (phase, coast, dy) = (4, 0, 0)
                 lifted = true
                 n = -1
             } else {
                 phase = n == 0 ? 1 : 2
                 coast = 0
-                dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * step
+                dy = reverse ? (n < 24 ? -165 : 165) : flick ? -240 : direction * (read || lower || nearEnd ? 200 : step)
             }
             let x = marginInput ? clip.bounds.minX + 8 : clip.bounds.midX
             let point = clip.convert(NSPoint(x: x, y: clip.bounds.midY), to: nil)

@@ -458,10 +458,14 @@ final class ReadingText: LinkedText {
     // Between consecutive resizes TextKit hit testing can report a distant
     // fragment even though the same line is still at the top of the clip.
     // Reuse that line only while the rendered width and scroll origin match.
+    private var unchangedAnchor: ReadingDocument.Anchor? {
+        guard let lastReflow, lastReflow.width == frame.width,
+              abs(lastReflow.y - visibleRect.minY) <= 0.5 else { return nil }
+        return lastReflow.anchor
+    }
+
     private func anchorForResize(live: Bool = false) -> ReadingDocument.Anchor? {
-        if let lastReflow, lastReflow.width == frame.width,
-           abs(lastReflow.y - visibleRect.minY) <= 0.5 { return lastReflow.anchor }
-        return reader?.captureAnchor(forResize: live)
+        unchangedAnchor ?? reader?.captureAnchor(forResize: live)
     }
 
     func beginResize(live: Bool = false) {
@@ -667,7 +671,16 @@ final class ReadingText: LinkedText {
         let heading = reposition ? reader.headingIndex : nil
         let anchor = reposition && heading == nil ? resizeAnchor ?? anchorForResize() : nil
         let follow = reposition && heading == nil && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
-        if reposition && !inLiveResize { discardColumn() }
+        if reposition && !inLiveResize {
+            // AppKit can deliver the last width after viewDidEndLiveResize.
+            // Only the temporary column rewraps. Keep the original while
+            // the same line is still in place and no other target took over.
+            if savedColumn != nil, wrap, resizeAnchor == nil, heading == nil, !follow,
+               unchangedAnchor != nil, savedColumn?.layout.textContainer?.size.width != width {
+                // Bounds changes during position() belong to this reflow.
+                lastReflow = nil
+            } else { discardColumn() }
+        }
         if wrap, liveMinimum != nil, inLiveResize { chooseLayout(width: width) }
         if reposition {
             reader.geometry = nil
@@ -708,6 +721,7 @@ final class ReadingText: LinkedText {
             else if !inLiveResize, let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
                 lastReflow = (anchor, frame.width, visibleRect.minY)
             }
+            if !inLiveResize, lastReflow == nil { discardColumn() }
         }
         // Reuse fragments when entering the fixed inset. After reflow TextKit
         // occasionally leaves an empty viewport at a scrolled anchor.

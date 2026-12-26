@@ -3,7 +3,8 @@ import argparse
 import base64
 from clean import result_dir
 from attachments import attachments
-from live_resize import live_resize
+import live_resize
+import validation
 from decorations import decorations
 from tables import tables
 from syntax import syntax
@@ -2127,8 +2128,33 @@ def pdf_range(d):
         d.stop()
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+def environment(driver):
+    driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
+                  macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
+                  modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
+                  executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
+
+
+def finish(driver):
+    for pattern in ("*.png", "*.log"):
+        for path in driver.tmp.glob(pattern):
+            shutil.copy(path, driver.output)
+    driver.record("end", power=info(["pmset", "-g", "batt"]), failedChecks=driver.failures)
+
+
+def prepare_resize(driver):
+    environment(driver)
+    live_resize.prepare(driver)
+
+
+def finish_resize(driver):
+    subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme"],
+                   capture_output=True)
+    finish(driver)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "pointer": lambda d: typography(d, scenario=pointer), "live-resize": live_resize,
@@ -2143,13 +2169,19 @@ if __name__ == "__main__":
               "anchors": anchors, "session": session, "session-events": session_events, "pdf": pdf_range,
               "pdf-anchors": pdf_anchors}
     parser.add_argument("group", choices=groups)
-    args = parser.parse_args()
+    validation.options(parser)
+    args = parser.parse_args(argv)
+    if args.group == "live-resize":
+        plan = validation.select(parser, args, args.group, live_resize.cases(), ["wrap-boundary"],
+                                 ["plain-end", "direct-reread", "partial-hold", "partial-split", "wrap-boundary"])
+        if os.getenv("GLANCY_BENCH_DRAG") != "1":
+            parser.error("阻塞，系统拖窗需要显式设置 GLANCY_BENCH_DRAG=1，未启动应用")
+        return validation.execute(plan, prepare_resize, finish_resize)
+    if args.list or args.plan or args.case or args.level or args.reuse:
+        parser.error("这些选项仅适用于 live-resize 组")
     with result_dir(args.group) as output, workspace(output) as tmp:
         driver = Driver(Path(tmp), output)
-        driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
-                      macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
-                      modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
-                      executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
+        environment(driver)
         try:
             groups[args.group](driver)
         except Exception as exc:
@@ -2157,18 +2189,16 @@ if __name__ == "__main__":
             raise
         finally:
             driver.stop()
-            if args.group == "live-resize":
-                subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme"],
-                               capture_output=True)
             if args.group in ("decorations", "tables", "attachments"):
                 subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.layout"],
                                capture_output=True)
             if args.group == "links":
                 subprocess.run(["defaults", "delete", "org.glancy.reader.bench", driver.tmp.name + ".theme.markdownApp"],
                                capture_output=True)
-            for pattern in ("*.png", "*.log"):
-                for path in driver.tmp.glob(pattern):
-                    shutil.copy(path, output)
-            driver.record("end", power=info(["pmset", "-g", "batt"]), failedChecks=driver.failures)
+            finish(driver)
         if driver.failures:
             raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

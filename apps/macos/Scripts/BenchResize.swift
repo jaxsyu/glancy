@@ -2,7 +2,8 @@
 import AppKit
 
 let args = CommandLine.arguments
-let reading = args.count == 6 && ["narrow", "restore", "roundtrip"].contains(args[3])
+let boundary = args.count == 6 && args[3] == "boundary"
+let reading = args.count == 6 && ["narrow", "restore", "roundtrip", "boundary"].contains(args[3])
 guard ProcessInfo.processInfo.environment["GLANCY_BENCH_DRAG"] == "1",
       CGPreflightPostEventAccess(), args.count == 6,
       let pid = Int32(args[1]), let id = UInt32(args[2]),
@@ -21,7 +22,7 @@ _ = NSApplication.shared
 let screen = CGDisplayBounds(CGMainDisplayID())
 let left = args[3] == "left"
 let start = CGPoint(x: left ? frame.minX + 1 : frame.maxX - 2, y: frame.midY)
-let stops = reading ? (args[3] == "roundtrip" ? [narrow, wide] : [args[3] == "restore" ? wide : narrow])
+let stops = reading ? (boundary || args[3] == "roundtrip" ? [narrow, wide] : [args[3] == "restore" ? wide : narrow])
     : [wide, narrow, left ? 1000 : 920]
 let path = stops.map {
     start.x + (CGFloat($0) - frame.width) * (left ? -1 : 1)
@@ -35,8 +36,9 @@ func send(_ type: CGEventType, _ point: CGPoint) {
 }
 
 func drag() -> Bool {
+    guard owner.isActive else { return false }
     send(.mouseMoved, start)
-    defer { send(.mouseMoved, original) }
+    defer { if owner.isActive { send(.mouseMoved, original) } }
     usleep(70000)
     let point = NSPoint(x: start.x, y: screen.height - start.y)
     guard owner.isActive, NSEvent.pressedMouseButtons == 0,
@@ -47,7 +49,8 @@ func drag() -> Bool {
     usleep(50000)
     for target in path {
         let from = current.x
-        let steps = max(1, Int(ceil(abs(target - from) / (reading ? 6 : 12))))
+        let stride: CGFloat = boundary ? 2 : (reading ? 6 : 12)
+        let steps = max(1, Int(ceil(abs(target - from) / stride)))
         for i in 1...steps {
             guard owner.isActive else { return false }
             current.x = (from + (target - from) * CGFloat(i) / CGFloat(steps)).rounded()
@@ -57,7 +60,7 @@ func drag() -> Bool {
         // Also sample a stationary edge with the mouse still down.
         if !reading { usleep(160000) }
     }
-    return true
+    return owner.isActive
 }
 guard drag() else { exit(4) }
 if reading { print(DispatchTime.now().uptimeNanoseconds) }

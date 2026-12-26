@@ -1,11 +1,13 @@
 """Opt-in WindowServer drag. Geometry alone cannot detect cached glyphs at the old origin."""
+from functools import partial
 import os
 import re
 import subprocess
 import time
 
 from bench import ROOT
-from resize_checks import coverage as reading_coverage, reversal, thumb_back
+from resize_checks import coverage as reading_coverage, first_wrap, reversal, thumb_back
+import validation
 
 SAMPLE = """## Horizon 09
 
@@ -65,12 +67,42 @@ def edges(pixels, width, capped):
     return result
 
 
-def live_resize(d):
+def cases():
+    return [validation.Case("horizontal", 18, "左右边缘、居中、换行及独立计时", horizontal),
+            *[validation.Case(name, seconds, reason, partial(reading_resize, case=name), optional)
+              for name, seconds, reason, optional in [
+                  ("marked-end", 7, "贴底两抓和标记画面", False),
+                  ("plain-end", 7, "纯文贴底覆盖和末行", False),
+                  ("direct-reread", 9, "混排异宽回顶复读", False),
+                  ("partial-hold", 5, "按住往返、中段折返", False),
+                  ("partial-split", 5, "两抓恢复、中段折返", False),
+                  ("wrap-boundary", 5, "同窗仅移动边距和跨换行临界点", True),
+              ]]]
+
+
+def prepare(d):
     if os.getenv("GLANCY_BENCH_DRAG") != "1":
-        raise SystemExit("此组会移动系统指针，请在空闲桌面显式设置 GLANCY_BENCH_DRAG=1")
+        raise validation.Blocked("此组会移动系统指针，请在空闲桌面显式设置 GLANCY_BENCH_DRAG=1")
     sender = d.tmp / "BenchResize"
     subprocess.run(["swiftc", "-module-cache-path", ROOT / ".build/modules",
                     ROOT / "Scripts/BenchResize.swift", "-o", sender], check=True)
+
+
+def check_drag(process):
+    if process.returncode in (2, 3, 4):
+        raise validation.Blocked(f"系统拖窗未完成，请检查已有事件权限、窗口位置和前台状态 ({process.returncode})")
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, process.args)
+
+
+def run_drag(command):
+    process = subprocess.run(command, stdout=subprocess.PIPE)
+    check_drag(process)
+    return process.stdout
+
+
+def horizontal(d):
+    sender = d.tmp / "BenchResize"
     name = "Horizon.md"
     (d.data / name).write_text("前言。\n\n" * 90 + SAMPLE + "\n" + "田" * 43 + "\n\nEnd.\n\n" * 40)
     d.launch(name, True, foreground=True)
@@ -133,8 +165,7 @@ def live_resize(d):
                 if info["live"] and info["textLive"]:
                     samples.append(info["pixels"][0])
                     check(info, positions)
-            if drag.returncode:
-                raise RuntimeError(f"系统拖窗未完成，请检查现有事件权限及 Bench 前台状态 ({drag.returncode})")
+            check_drag(drag)
         time.sleep(.15)
         final, positions = capture(label)
         check(final, positions)
@@ -149,7 +180,7 @@ def live_resize(d):
     # Repeat the last sweep with no capture or inspection during the drag.
     # Each sample is [start ms, elapsed ms, width, reflow, live] in setFrameSize.
     d.send("resizeTiming", name, "start")
-    subprocess.run(command, check=True)
+    run_drag(command)
     timed = d.send("resizeTiming", name, "stop")
     d.record("timing", data=timed)
     durations = [[], []]
@@ -159,7 +190,6 @@ def live_resize(d):
     d.check("timed centering and wrapping", all(len(values) >= 8 for values in durations),
             calls=list(map(len, durations)))
     d.stop()
-    reading_resize(d, sender)
 
 
 def check_reading_frames(d, log):
@@ -167,10 +197,11 @@ def check_reading_frames(d, log):
     d.check("Painted viewport contains the reading character", passed, **details)
 
 
-def reading_resize(d, sender):
+def reading_resize(d, case):
     """Actual edge tracking and immediate local momentum without a chapter jump."""
     os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal",
                       GLANCY_SCROLL_DETAIL="1")
+    sender = d.tmp / "BenchResize"
     last = "本站观测已归档。"
 
     def open_at(name, blocks, action):
@@ -187,7 +218,7 @@ def reading_resize(d, sender):
             d.check("Finger and momentum reach the last screen before dragging",
                     {1, 2, 4, 11, 12, 13} <= phases and end[1] > end[3]
                     and abs(end[1] + end[3] - end[2]) <= 1, end=end[1:4])
-        return [sender, str(d.pid), str(setup["window"])]
+        return [sender, str(d.pid), str(setup["window"])], first
 
     def check_between_drags(log):
         begins, ends = (log["spans"][k] for k in ("dragBegin", "dragEnd"))
@@ -195,14 +226,19 @@ def reading_resize(d, sender):
                 len(begins) == len(ends) == 2 and abs(begins[1][2] - ends[0][2]) <= 1,
                 begins=begins, ends=ends)
 
-    # One blue local link in otherwise plain wrapping text. Capture the
-    # actual composite first. A correct final layout cannot hide a blank frame.
-    name = "Stations.md"
     notes = [f"站点 {i:03d}  " + "天文台值班员在清晨完成了气温和湿度记录。" * (2 + i % 4)
              + "沿岸海浪平缓，海面无结冰。" for i in range(230)]
     plain = notes.copy()
     notes[-5] = "[潮汐记录](#tide)" + notes[-5]
-    sender_args = open_at(name, notes, "approachEnd")
+
+    if case in ("partial-hold", "partial-split"):
+        legs = ("roundtrip",) if case == "partial-hold" else ("narrow", "restore")
+        return partial_reread(d, sender, plain, last, legs)
+
+    if case == "wrap-boundary":
+        name = "Boundary.md"
+        sender_args, approach = open_at(name, plain, "lower")
+        return wrap_boundary(d, name, plain, sender_args, approach)
 
     def composite():
         frame = d.send("resizeFrame", name)
@@ -218,80 +254,77 @@ def reading_resize(d, sender):
                 live, width, height, data = composite()
                 if live:
                     samples.append([width, measure(width, height, data)])
-            assert drag.returncode == 0
+            check_drag(drag)
         return samples
 
-    def marker(width, height, data):
-        ys = []
-        for y in range(60, height):
-            start = (y * width + 20) * 4
-            red = data[start:start + 112 * 4:12]
-            blue = data[start + 2:start + 112 * 4:12]
-            if sum(b > r + 45 for r, b in zip(red, blue)) >= 2:
-                ys.append(y)
-        return ys[0] if ys else None
+    if case == "marked-end":
+        # One blue local link in otherwise plain wrapping text. Capture the
+        # actual composite first. A correct final layout cannot hide a blank frame.
+        name = "Stations.md"
+        sender_args, _ = open_at(name, notes, "approachEnd")
 
-    initial = marker(*composite()[1:])
-    assert initial is not None
-    for leg in ("narrow", "restore"):
-        samples = sample_drag(leg, marker)
-        final = marker(*composite()[1:])
-        d.record("ink", leg=leg, samples=samples, initial=initial, final=final)
-        points = [initial, *(y for _, y in samples), final]
-        # One additional wrapped line per paragraph before the marker is normal.
-        d.check("Visible reading line during " + leg, len(set(w for w, _ in samples)) >= 8
-                and None not in points and max(points) - min(points) <= 60
-                and (leg != "restore" or abs(final - initial) <= 1),
-                frames=len(samples), missing=points.count(None), initial=initial, final=final)
-        # Compare the last composite with the released one at the same
-        # width. A last step across a line break can otherwise add one row.
-        width = 580 if leg == "narrow" else 854
-        d.check("No snap on release after " + leg, bool(samples) and final is not None
-                and samples[-1][1] is not None
-                and abs(final - samples[-1][1]) <= (1 if samples[-1][0] == width else 30),
-                last=samples[-1:] or None, final=final)
-    log = d.send("scrollLog", name)
-    d.record("markedLastScreen", log=log)
-    check_between_drags(log)
-    d.stop()
+        def marker(width, height, data):
+            ys = []
+            for y in range(60, height):
+                start = (y * width + 20) * 4
+                red = data[start:start + 112 * 4:12]
+                blue = data[start + 2:start + 112 * 4:12]
+                if sum(b > r + 45 for r, b in zip(red, blue)) >= 2:
+                    ys.append(y)
+            return ys[0] if ys else None
 
-    # A link can change the line breaks and the invalidation region.
-    # Exercise unadorned text separately, including the last screen.
-    name = "Coast.md"
-    sender_args = open_at(name, plain, "approachEnd")
-    dark = bytes(int(value < 150) for value in range(256))
+        initial = marker(*composite()[1:])
+        assert initial is not None
+        for leg in ("narrow", "restore"):
+            samples = sample_drag(leg, marker)
+            final = marker(*composite()[1:])
+            d.record("ink", leg=leg, samples=samples, initial=initial, final=final)
+            points = [initial, *(y for _, y in samples), final]
+            # One additional wrapped line per paragraph before the marker is normal.
+            d.check("Visible reading line during " + leg, len(set(w for w, _ in samples)) >= 8
+                    and None not in points and max(points) - min(points) <= 60
+                    and (leg != "restore" or abs(final - initial) <= 1),
+                    frames=len(samples), missing=points.count(None), initial=initial, final=final)
+            # Compare the last composite with the released one at the same
+            # width. A last step across a line break can otherwise add one row.
+            width = 580 if leg == "narrow" else 854
+            d.check("No snap on release after " + leg, bool(samples) and final is not None
+                    and samples[-1][1] is not None
+                    and abs(final - samples[-1][1]) <= (1 if samples[-1][0] == width else 30),
+                    last=samples[-1:] or None, final=final)
+        log = d.send("scrollLog", name)
+        d.record("markedLastScreen", log=log)
+        check_between_drags(log)
+        d.stop()
+        return
 
-    def coverage(width, height, data):
-        # Sample three bands, excluding title bar, corners and scroller.
-        rows = (height - 100) // 3
-        ink = []
-        for band in range(3):
-            first = 80 + band * rows
-            pixels = b"".join(data[(y * width + 60) * 4:((y + 1) * width - 60) * 4:16]
-                              for y in range(first, first + rows, 4))
-            ink.append(pixels.translate(dark).count(1) / len(pixels))
-        return min(ink)
+    if case == "plain-end":
+        # A link can change the line breaks and the invalidation region.
+        # Exercise unadorned text separately, including the last screen.
+        name = "Coast.md"
+        sender_args, _ = open_at(name, plain, "approachEnd")
+        for leg in ("narrow", "restore"):
+            samples = sample_drag(leg, body_coverage)
+            d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
+                    and all(ink >= 0.01 for _, ink in samples), samples=samples)
+        log = d.send("scrollLog", name)
+        d.record("plainLastScreen", log=log)
+        check_between_drags(log)
+        check_reading_frames(d, log)
+        end = log["frames"][-1]
+        point = d.send("measure", name, last)
+        d.check("Restored last screen ends at the last line", abs(end[1] + end[3] - end[2]) <= 1
+                and point.get("visible") and 0 <= point["y"] < end[3], end=end[1:4], marker=point.get("y"))
+        d.stop()
+        return
 
-    for leg in ("narrow", "restore"):
-        samples = sample_drag(leg, coverage)
-        d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
-                and all(ink >= 0.01 for _, ink in samples), samples=samples)
-    log = d.send("scrollLog", name)
-    d.record("plainLastScreen", log=log)
-    check_between_drags(log)
-    check_reading_frames(d, log)
-    end = log["frames"][-1]
-    point = d.send("measure", name, last)
-    d.check("Restored last screen ends at the last line", abs(end[1] + end[3] - end[2]) <= 1
-            and point.get("visible") and 0 <= point["y"] < end[3], end=end[1:4], marker=point.get("y"))
-    d.stop()
-
+    assert case == "direct-reread"
     name = "Estuary.md"
     table = "| 东侧 | 西侧 | 南侧 | 北侧 |\n|---|---|---|---|\n| 正常 | 正常 | 平稳 | 安全 |\n| 复查 | 复查 | 完毕 | 完毕 |"
     blocks = [part for i in range(115) for part in (f"潮汐监测 {i}。", table)]
-    sender_args = open_at(name, blocks, "lower")
+    sender_args, _ = open_at(name, blocks, "lower")
     # A slightly different wrap width must work even without a measured cache entry.
-    release = int(subprocess.check_output([*sender_args, "roundtrip", "790", "580"]))
+    release = int(run_drag([*sender_args, "roundtrip", "790", "580"]))
     d.send("scrollSeries", name, "readUp")
     d.send("scrollSeries", name, "readDown")
     log = d.send("scrollLog", name)
@@ -317,8 +350,6 @@ def reading_resize(d, sender):
             and back < 1 and abs(end[1] + end[3] - end[2]) <= 1 and point.get("visible")
             and 0 <= point["y"] < end[3], back=back, end=end[1:4], marker=point.get("y"))
     d.stop()
-    for legs in (("roundtrip",), ("narrow", "restore")):
-        partial_reread(d, sender, plain, last, legs)
 
 
 def partial_reread(d, sender, paragraphs, last, legs):
@@ -334,8 +365,7 @@ def partial_reread(d, sender, paragraphs, last, legs):
     before = approach["frames"][-1]
     assert approach["column"] == 750 and before[3] * 3 < before[1] < before[2] - before[3]
     for leg in legs:
-        subprocess.run([sender, str(d.pid), str(setup["window"]), leg, "854", "580"],
-                       check=True, stdout=subprocess.PIPE)
+        run_drag([sender, str(d.pid), str(setup["window"]), leg, "854", "580"])
     # Read back a couple of screens. Never jump to the top or pre-read the end.
     for _ in range(10):
         d.send("mdScroll", name, "-125")
@@ -366,3 +396,91 @@ def partial_reread(d, sender, paragraphs, last, legs):
             and abs(end[1] + end[3] - end[2]) <= 1 and point.get("visible")
             and 0 <= point["y"] < end[3], back=back, end=end[1:4], marker=point.get("y"))
     d.stop()
+
+
+DARK = bytes(int(value < 150) for value in range(256))
+
+
+def body_coverage(width, height, data):
+    # Sample three bands, excluding title bar, corners and scroller.
+    rows = (height - 100) // 3
+    ink = []
+    for band in range(3):
+        first = 80 + band * rows
+        pixels = b"".join(data[(y * width + 60) * 4:((y + 1) * width - 60) * 4:16]
+                          for y in range(first, first + rows, 4))
+        ink.append(pixels.translate(DARK).count(1) / len(pixels))
+    return min(ink)
+
+
+def wrap_boundary(d, name, paragraphs, args, approach):
+    """Same anchor and window. Compare inset movement with a small real reflow."""
+    before = approach["frames"][-1]
+    assert 3 * before[3] < before[1] < before[2] - before[3]
+    # Find an actually visible line in this uniformly generated sample, without jumping to it.
+    middle = round(len(paragraphs) * (before[1] + before[3] / 2) / before[2])
+    for paragraph in paragraphs[middle - 3:middle + 4]:
+        target = paragraph.split("  ")[0]
+        initial = d.send("measure", name, target)
+        if initial.get("visible") and 0 <= initial["y"] < before[3]:
+            break
+    else:
+        raise AssertionError("No visible reading line before resizing")
+
+    head = d.send("resizeFrame", name)
+    wide = round(head["window"])
+    # Same default wide-window insets as the horizontal test, including any non-overlay gutter.
+    boundary = round(head["column"] + 54 + head["window"] - head["clip"])
+    assert wide > boundary + 6
+    for cross in (False, True):
+        narrow = boundary + (-6 if cross else 6)
+        samples = []
+        with subprocess.Popen([*args, "boundary", str(wide), str(narrow)], stdout=subprocess.PIPE) as drag:
+            while drag.poll() is None:
+                frame = d.send("resizeFrame", name)
+                if not frame["live"] or not frame["textLive"]:
+                    continue
+                w, h = frame["pixels"]
+                data = (d.tmp / "window.rgba").read_bytes()
+                assert len(data) == 4 * w * h
+                bar = [y for y in range(62, h - 8) if data[4 * ((y + 1) * w - 6) + 1] < 216]
+                ends = [bar[0], bar[-1]] if bar and bar[0] > 61 and bar[-1] < h - 10 and bar[-1]-bar[0] > 4 else None
+                samples.append(dict(width=w, column=frame["column"], bar=ends, ink=body_coverage(w, h, data)))
+            check_drag(drag)
+        if cross:
+            # Immediately take over and reverse, without reading to either edge.
+            for step in ("-125", "125"):
+                d.send("mdScroll", name, step)
+                time.sleep(.012)
+        until = time.monotonic() + 1
+        while d.send("resizeFrame", name)["live"]:
+            assert time.monotonic() < until, "Missing release"
+        log = d.send("scrollLog", name)
+        after = d.send("measure", name, target)
+        spans, end = log["spans"], log["frames"][-1]
+        pairs = first_wrap(log)
+        d.record("wrap-boundary" if cross else "margin-control", log=log, samples=samples,
+                 initial=initial, final=after, boundary=boundary, pairs=pairs)
+        d.check("Cross the column limit" if cross else "Only move margins",
+                len(spans.get("dragBegin", [])) == len(spans.get("dragEnd", [])) == 1
+                and bool(spans.get("retained")) == cross and bool(spans.get("recovered")) == cross
+                and log["column"] == head["column"] and len({s["width"] for s in samples}) >= 8
+                and (min(s["column"] for s in samples) < head["column"]) == cross
+                and all(s["ink"] >= .01 for s in samples), boundary=boundary, pairs=pairs)
+        d.check("Same line and range after release", after.get("visible")
+                and abs(initial["windowY"] - after["windowY"]) <= 1 and abs(before[1] - end[1]) <= 1
+                and abs(before[2] - end[2]) <= 1, before=before[1:3], after=end[1:3])
+        if cross:
+            check_reading_frames(d, log)
+            steps = log["stages"]["mdDelta"]
+            d.check("Short reversal takes over at the restored position", [s[2] for s in steps] == [-125, 125]
+                    and abs(steps[0][3] - before[1]) <= 1 and abs(steps[1][3] - before[1] + 125) <= 1,
+                    steps=steps)
+            print("切列读数", pairs or "无可靠配对", "可辨滑块采样", sum(bool(s["bar"]) for s in samples))
+    d.stop()
+
+
+if __name__ == "__main__":
+    import sys
+    from followup import main
+    main(["live-resize", *(sys.argv[1:] or ["--help"])])

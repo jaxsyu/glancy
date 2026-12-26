@@ -181,14 +181,28 @@ def reading_resize(d, sender):
     name = "Stations.md"
     notes = [f"站点 {i:03d}  " + "天文台值班员在清晨完成了气温和湿度记录。" * (2 + i % 4)
              + "沿岸海浪平缓，海面无结冰。" for i in range(230)]
+    plain = notes.copy()
     notes[-5] = "[潮汐记录](#tide)" + notes[-5]
     sender_args = open_at(name, notes, "readDown")
 
-    def marker():
+    def composite():
         frame = d.send("resizeFrame", name)
         width, height = frame["pixels"]
         data = (d.tmp / "window.rgba").read_bytes()
         assert len(data) == 4 * width * height
+        return frame["live"] and frame["textLive"], width, height, data
+
+    def sample_drag(leg, measure):
+        samples = []
+        with subprocess.Popen([*sender_args, leg, "854", "580"], stdout=subprocess.PIPE) as drag:
+            while drag.poll() is None:
+                live, width, height, data = composite()
+                if live:
+                    samples.append([width, measure(width, height, data)])
+            assert drag.returncode == 0
+        return samples
+
+    def marker(width, height, data):
         ys = []
         for y in range(60, height):
             start = (y * width + 20) * 4
@@ -196,19 +210,13 @@ def reading_resize(d, sender):
             blue = data[start + 2:start + 112 * 4:12]
             if sum(b > r + 45 for r, b in zip(red, blue)) >= 2:
                 ys.append(y)
-        return [frame["live"] and frame["textLive"], width, ys[0] if ys else None]
+        return ys[0] if ys else None
 
-    initial = marker()[2]
+    initial = marker(*composite()[1:])
     assert initial is not None
     for leg in ("narrow", "restore"):
-        samples = []
-        with subprocess.Popen([*sender_args, leg, "854", "580"], stdout=subprocess.PIPE) as drag:
-            while drag.poll() is None:
-                live, width, y = marker()
-                if live:
-                    samples.append([width, y])
-            assert drag.returncode == 0
-        final = marker()[2]
+        samples = sample_drag(leg, marker)
+        final = marker(*composite()[1:])
         d.record("ink", leg=leg, samples=samples, initial=initial, final=final)
         points = [initial, *(y for _, y in samples), final]
         # One additional wrapped line per paragraph before the marker is normal.
@@ -216,6 +224,29 @@ def reading_resize(d, sender):
                 and None not in points and max(points) - min(points) <= 60
                 and (leg != "restore" or abs(final - initial) <= 1),
                 frames=len(samples), missing=points.count(None), initial=initial, final=final)
+    d.stop()
+
+    # A link can change the line breaks and the invalidation region.
+    # Exercise unadorned text separately, including the last screen.
+    name = "Coast.md"
+    sender_args = open_at(name, plain, "readDown")
+    dark = bytes(int(value < 150) for value in range(256))
+
+    def coverage(width, height, data):
+        # Sample three bands, excluding title bar, corners and scroller.
+        rows = (height - 100) // 3
+        ink = []
+        for band in range(3):
+            first = 80 + band * rows
+            pixels = b"".join(data[(y * width + 60) * 4:((y + 1) * width - 60) * 4:16]
+                              for y in range(first, first + rows, 4))
+            ink.append(pixels.translate(dark).count(1) / len(pixels))
+        return min(ink)
+
+    for leg in ("narrow", "restore"):
+        samples = sample_drag(leg, coverage)
+        d.check("Plain body painted during " + leg, len(set(w for w, _ in samples)) >= 8
+                and all(ink >= 0.01 for _, ink in samples), samples=samples)
     d.stop()
 
     name = "Estuary.md"

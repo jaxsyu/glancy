@@ -205,7 +205,10 @@ final class ScrollProbe {
                                    wheel1: dy, wheel2: 0, wheel3: 0) else { done(); return }
             cg.timestamp = time.uptimeNanoseconds
             cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
-            if phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
+            // Keep the pre-drag approach discrete throughout. Starting a
+            // precise gesture for just the first step leaves AppKit tracking
+            // the old origin until mouse-up. Preserve the actual read series.
+            if lower || nearEnd || phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
             guard let event = NSEvent(cgEvent: cg) else { done(); return }

@@ -1373,7 +1373,9 @@ final class Probe {
             }
         case "mdScroll":
             if let md, let delta = Double(arg) {
-                ScrollProbe.active?.stages?.record("mdDelta", Int(delta), md.view.contentView.bounds.minY)
+                if let step = Int(exactly: delta) {
+                    ScrollProbe.active?.stages?.record("mdDelta", step, md.view.contentView.bounds.minY)
+                }
                 md.cancelHeading()
                 r.session.history.userAction()
                 let clip = md.view.contentView

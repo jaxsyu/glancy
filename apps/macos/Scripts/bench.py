@@ -115,6 +115,11 @@ class Driver:
         self.failures = 0
         self.last_ping = 0
 
+    @property
+    def executable_sha256(self):
+        # The output bundle may already have been replaced by another build.
+        return hashlib.sha256((self.app / "Contents/MacOS/Glancy").read_bytes()).hexdigest()
+
     def record(self, name, **fields):
         with (self.output / "raw.jsonl").open("a") as log:
             print(json.dumps(dict(test=name, **fields), ensure_ascii=False, sort_keys=True), file=log)
@@ -469,11 +474,11 @@ if __name__ == "__main__":
         parser.error("--checkpoints requires stability and --rounds in multiples of 20")
     with result_dir(args.group) as output, workspace(output) as temp:
         driver = Driver(Path(temp), output)
-        driver.record("environment", build=APP.name, checkpoints=args.checkpoints,
+        driver.record("environment", build=driver.app.name, checkpoints=args.checkpoints,
                       skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
                       macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       power=info(["pmset", "-g", "batt"]), modes=info(["pmset", "-g", "custom"]),
-                      samples=fingerprint(driver.data), executable=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest())
+                      samples=fingerprint(driver.data), executable=driver.executable_sha256)
         try:
             if args.group in ["functional", "all"]:
                 driver.functional()

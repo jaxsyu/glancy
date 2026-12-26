@@ -1,9 +1,11 @@
 """Exercise selection, grouping and failure publication without running any app."""
 from contextlib import redirect_stderr, redirect_stdout, nullcontext
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -179,6 +181,97 @@ for stop in 0...6 {
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS Bench")
+class StagingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.root = base / "apps/macos"
+        self.out = self.root / "out"
+        self.app = self.out / "GlancyBench.app"
+        self.binary = self.app / "Contents/MacOS/Glancy"
+        self.fixture = self.root / "fixtures/sample.md"
+        self.docs = base / "docs"
+        for path in (self.binary, self.fixture, self.out/"Glancy.app/data", self.root/"Scripts/test.py",
+                     self.docs/"Glancy_架构设计.md", self.docs/"design/samples"/scroll.NAME):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"original")
+        self.tmp = base / "workspace"
+        self.tmp.mkdir()
+        self.plan = v.Plan("scroll-selected", [v.Case("reread", 1, "test", lambda d: d.check("ok", True))], [])
+        for context in (patch.object(clean, "OUT", self.out), patch.object(v, "ROOT", self.root),
+                        patch.object(bench, "ROOT", self.root), patch.object(bench, "APP", self.app),
+                        patch.object(scroll, "APP", self.app, create=True),
+                        patch.object(followup, "APP", self.app, create=True),
+                        patch.object(scroll, "DOCS", self.docs), patch.object(v, "info", return_value="fixture"),
+                        patch.object(followup, "info", return_value="fixture"),
+                        patch.object(v, "workspace", return_value=nullcontext(self.tmp)),
+                        patch.object(bench.sp, "run", side_effect=self.after_copy),
+                        patch.object(bench, "bench_copy", side_effect=lambda tmp: shutil.copytree(self.app, tmp/self.app.name)),
+                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        self.change = None
+
+    def after_copy(self, *args, **kwargs):
+        if self.change:
+            self.change.write_bytes(b"replacement")
+
+    def run_case(self, prepare):
+        v.execute(self.plan, prepare, lambda d: None)
+        folder = self.out / "tests/scroll-selected"
+        self.rows = list(map(json.loads, (folder / "raw.jsonl").read_text().splitlines()))
+        return json.loads((folder / "validation.json").read_text())
+
+    def test_replaced_bundle_recorded_from_private_copy(self):
+        self.change = self.binary
+        summary = self.run_case(lambda d: (followup.environment(d), scroll.samples(d)))
+        original = hashlib.sha256(b"original").hexdigest()
+        self.assertEqual(self.rows[0]["executable"], original)
+        self.assertEqual(self.rows[1]["binary"], original)
+        self.assertEqual(summary["staged"]["bench"], v.digest(self.tmp / self.app.name))
+        self.assertNotEqual(summary["staged"]["bench"], v.digest(self.app))
+        self.assertIsNone(summary["identity"])
+        with self.assertRaises(SystemExit) as result:
+            scroll.main(["--case", "reread", "--reuse"])
+        self.assertEqual(result.exception.code, 2)
+
+    def test_input_changes_after_staging(self):
+        def prepare(d):
+            self.fixture.write_bytes(b"replaced")
+            followup.environment(d)
+        summary = self.run_case(prepare)
+        self.assertEqual(self.rows[0]["samples"]["sample.md"][2], hashlib.sha256(b"original").hexdigest())
+        self.assertIsNone(summary["identity"])
+
+    def test_only_staged_input_differs(self):
+        self.change = self.fixture
+
+        def prepare(d):
+            self.fixture.write_bytes(b"original")
+            followup.environment(d)
+
+        summary = self.run_case(prepare)
+        self.assertNotEqual(summary["staged"]["fixtures"], v.digest(self.fixture.parent))
+        self.assertIsNone(summary["identity"])
+
+    def test_temporary_sample_swap_during_prepare(self):
+        source = self.docs / "design/samples" / scroll.NAME
+
+        def prepare(d):
+            source.write_bytes(b"other")
+            scroll.samples(d)
+            source.write_bytes(b"original")
+
+        self.assertIsNone(self.run_case(prepare)["identity"])
+
+    def test_stable_inputs_allow_reuse_despite_generated_samples(self):
+        summary = self.run_case(scroll.samples)
+        self.assertIsNotNone(summary["identity"])
+        self.assertEqual(summary["identity"], v.identity(self.plan))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS Bench")
 class ResultsTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -196,6 +289,7 @@ class ResultsTests(unittest.TestCase):
                         patch.object(v, "workspace", side_effect=lambda _: nullcontext(self.path)),
                         patch.object(bench.Driver, "__init__", fake_init),
                         patch.object(bench.Driver, "launch", return_value={}),
+                        patch.object(v, "file_inputs", return_value=self.key),
                         patch.object(v, "identity", return_value=self.key)):
             context.__enter__()
             self.addCleanup(context.__exit__, None, None, None)

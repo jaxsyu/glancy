@@ -1,10 +1,9 @@
 """Immediate, locally dispatched scroll events in an isolated Bench window."""
-import hashlib
 import math
 import os
 import subprocess
 
-from bench import APP, Driver, workspace
+from bench import Driver, workspace
 from clean import result_dir
 from image_compatibility import strip
 from mermaid import wait_diagram
@@ -403,7 +402,7 @@ def main():
         try:
             strip(d.data / "sample.png", 4, 640, 240)
             doc = fixture(d)
-            d.record("build", binary=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest())
+            d.record("build", binary=d.executable_sha256)
             for width in (854, 1160, 580):
                 logs = exercise(d, doc, "synthetic", width=width, plan="full" if width == 854 else "switch")
                 check(d, logs, width)

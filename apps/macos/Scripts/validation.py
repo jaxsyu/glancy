@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -88,9 +89,24 @@ def digest(path):
     return value.hexdigest()
 
 
+def file_inputs(driver=None):
+    """Hash staged Bench and fixtures before the cases add generated samples."""
+    docs = ROOT.parents[1] / "docs"
+    try:
+        return dict(release=digest(ROOT / "out/Glancy.app"),
+                    bench=digest(driver.app if driver else ROOT / "out/GlancyBench.app"),
+                    fixtures=digest(driver.data if driver else ROOT / "fixtures"),
+                    scripts=digest(ROOT / "Scripts"), samples=digest(docs / "design/samples"),
+                    architecture=digest(docs / "Glancy_架构设计.md"))
+    except (ValueError, OSError):
+        return None
+
+
 def identity(plan):
     """Conservative exact match only. Never store environment values or device identifiers."""
-    docs = ROOT.parents[1] / "docs"
+    inputs = file_inputs()
+    if not inputs:
+        return None
     try:
         env = {k: v for k, v in os.environ.items()
                if (k.startswith("GLANCY_") and k != "GLANCY_BENCH_DRAG") or k in ("DEVELOPER_DIR", "SDKROOT", "LANG", "LC_ALL")}
@@ -98,10 +114,7 @@ def identity(plan):
                       info(["sw_vers", "-buildVersion"]), info(["swiftc", "-version"]),
                       info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       info(["pmset", "-g", "custom"]), info(["pmset", "-g", "batt"]).splitlines()[:1]]
-        return dict(release=digest(ROOT / "out/Glancy.app"), bench=digest(ROOT / "out/GlancyBench.app"),
-                    scripts=digest(ROOT / "Scripts"), fixtures=digest(ROOT / "fixtures"),
-                    samples=digest(docs / "design/samples"), architecture=digest(docs / "Glancy_架构设计.md"),
-                    conditions=hashlib.sha256(json.dumps(conditions, sort_keys=True).encode()).hexdigest())
+        return dict(**inputs, conditions=hashlib.sha256(json.dumps(conditions, sort_keys=True).encode()).hexdigest())
     except (ValueError, OSError, subprocess.CalledProcessError):
         return None  # Losing reuse eligibility must not prevent a fresh Bench measurement.
 
@@ -146,6 +159,21 @@ class TimedDriver(Driver):
     foreground = 0.0
     since = None
     opens = trips = legs = 0
+
+    def __init__(self, tmp, output):
+        super().__init__(tmp, output)
+        self.copies = {}
+
+    def copy_sample(self, source, name):
+        shutil.copyfile(source, self.data / name)
+        self.copies[name] = source
+
+    def copies_match(self):
+        # A source may change just for the copy and be restored before the final check.
+        try:
+            return all(digest(self.data / name) == digest(source) for name, source in self.copies.items())
+        except (ValueError, OSError):
+            return False
 
     def launch(self, *args, **kwargs):
         self.legs = 0
@@ -193,12 +221,14 @@ def execute(plan, prepare, finish):
     with clean.result_dir(plan.group) as output:
         d = None
         status = "blocked"
-        key = None
+        key = staged = None
         try:
             with workspace(output) as tmp:
+                selected = plan.group.endswith("-selected")
+                expected = identity(plan) if selected else None
                 d = TimedDriver(tmp, output)
-                if plan.group.endswith("-selected"):
-                    key = identity(plan)
+                if selected:
+                    staged = file_inputs(d)
                 try:
                     prepare(d)
                     status = "failed"
@@ -227,12 +257,18 @@ def execute(plan, prepare, finish):
                     finish(d)
                 if d.failures:
                     raise SystemExit(1)
+                # Keep the run's own fingerprints even when concurrent changes
+                # prevent attribution to the current checkout. Never reuse on doubt.
+                if (expected and staged and all(expected[k] == v for k, v in staged.items())
+                        and staged == file_inputs() and d.copies_match()):
+                    key = expected
             status = "passed"
         except Blocked as exc:
             status = "blocked"
             raise SystemExit(f"阻塞，{exc}") from exc
         finally:
             summary = dict(group=plan.group, status=status, cases=results, omitted=plan.omitted, identity=key,
+                           staged=staged,
                            wall=time.monotonic()-start, foreground=d.foreground if d else 0,
                            opens=d.opens if d else 0, trips=d.trips if d else 0)
             # Keep raw.jsonl unchanged, in particular the terminal followup "end" record.

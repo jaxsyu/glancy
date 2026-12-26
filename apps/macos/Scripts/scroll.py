@@ -4,11 +4,10 @@ from functools import partial
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import time
 
-from bench import APP, ROOT, MD
+from bench import ROOT, MD
 import validation
 from mermaid import FLOW, NAME, wait_diagram
 from mixed_scroll import metrics
@@ -22,10 +21,10 @@ XY = "17.3 XY 混合图 · 月度分析"
 
 
 def samples(d):
-    shutil.copyfile(DOCS / "Glancy_架构设计.md", d.data / ARCH)
-    shutil.copyfile(DOCS / "design/samples" / NAME, d.data / NAME)
+    d.copy_sample(DOCS / "Glancy_架构设计.md", ARCH)
+    d.copy_sample(DOCS / "design/samples" / NAME, NAME)
     source = (d.data / ARCH).read_text()
-    d.record("input", binary=hashlib.sha256((APP / "Contents/MacOS/Glancy").read_bytes()).hexdigest(),
+    d.record("input", binary=d.executable_sha256,
              architecture=hashlib.sha256(source.encode()).hexdigest(), lines=len(source.splitlines()),
              bytes=len(source.encode()))
     no_charts = re.sub(r"```mermaid[\s\S]*?```", "", source)
@@ -199,10 +198,10 @@ def first_tables(d):
     # The initial TextKit estimate can fit in two screens even with several
     # more tables to come. Do not wait for pictures or ask for layout first.
     samples = DOCS / "design/samples"
-    shutil.copyfile(samples / TABLES, d.data / TABLES)
+    d.copy_sample(samples / TABLES, TABLES)
     picture = "图件 样本/座位分布.png"
     (d.data / picture).parent.mkdir(exist_ok=True)
-    shutil.copyfile(samples / picture, d.data / picture)
+    d.copy_sample(samples / picture, picture)
     launch(d, TABLES, "854x700")
     for step, action in enumerate(("down", "up", "down")):
         d.send("scrollSeries", TABLES, action)

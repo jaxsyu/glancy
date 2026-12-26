@@ -33,7 +33,7 @@ import subprocess
 import time
 import unicodedata
 
-from bench import APP, ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
+from bench import ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
 from history import history, history_startup, rows
 from history_input import history_input
 from followup_fixtures import create, create_text_pdfs, sizes
@@ -2129,10 +2129,10 @@ def pdf_range(d):
 
 
 def environment(driver):
-    driver.record("environment", build=APP.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
+    driver.record("environment", build=driver.app.name, hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                   macOS=info(["sw_vers"]), power=info(["pmset", "-g", "batt"]),
                   modes=info(["pmset", "-g", "custom"]), samples=fingerprint(driver.data),
-                  executable=hashlib.sha256((APP/"Contents/MacOS/Glancy").read_bytes()).hexdigest())
+                  executable=driver.executable_sha256)
 
 
 def finish(driver):

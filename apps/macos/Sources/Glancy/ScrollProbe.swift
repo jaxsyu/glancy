@@ -154,7 +154,8 @@ final class ScrollProbe {
         let reverse = command == "reverse", flick = command == "flick"
         let middle = command == "middle"
         let lower = command == "lower", nearEnd = command == "lastScreen"
-        let read = command == "readUp" || command == "readDown"
+        let approachEnd = command == "approachEnd"
+        let read = command == "readUp" || command == "readDown" || approachEnd
         var n = 0, lifted = false
         let direction: Int32 = command == "up" || command == "readUp" ? 1 : -1
         let tick: UInt64 = 16_667_000
@@ -208,7 +209,9 @@ final class ScrollProbe {
             // Keep the pre-drag approach discrete throughout. Starting a
             // precise gesture for just the first step leaves AppKit tracking
             // the old origin until mouse-up. Preserve the actual read series.
-            if lower || nearEnd || phase != 1 { cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0) }
+            if lower || nearEnd || approachEnd || phase != 1 {
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+            }
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
             guard let event = NSEvent(cgEvent: cg) else { done(); return }

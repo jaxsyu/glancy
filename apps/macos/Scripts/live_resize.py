@@ -188,7 +188,19 @@ def reading_resize(d, sender):
         first = d.send("scrollLog", name)
         assert first["column"] == 750 and not d.state(name)["memory"]
         d.record("approach", action=action, log=first)
+        if action == "approachEnd":
+            end = first["frames"][-1]
+            phases = {f[6] for f in first["frames"]}
+            d.check("Finger and momentum reach the last screen before dragging",
+                    {1, 2, 4, 11, 12, 13} <= phases and end[1] > end[3]
+                    and abs(end[1] + end[3] - end[2]) <= 1, end=end[1:4])
         return [sender, str(d.pid), str(setup["window"])]
+
+    def check_between_drags(log):
+        begins, ends = (log["spans"][k] for k in ("dragBegin", "dragEnd"))
+        d.check("Reading position holds between grips",
+                len(begins) == len(ends) == 2 and abs(begins[1][2] - ends[0][2]) <= 1,
+                begins=begins, ends=ends)
 
     # One blue local link in otherwise plain wrapping text. Capture the
     # actual composite first. A correct final layout cannot hide a blank frame.
@@ -197,7 +209,7 @@ def reading_resize(d, sender):
              + "沿岸海浪平缓，海面无结冰。" for i in range(230)]
     plain = notes.copy()
     notes[-5] = "[潮汐记录](#tide)" + notes[-5]
-    sender_args = open_at(name, notes, "readDown")
+    sender_args = open_at(name, notes, "approachEnd")
 
     def composite():
         frame = d.send("resizeFrame", name)
@@ -245,13 +257,15 @@ def reading_resize(d, sender):
                 and samples[-1][1] is not None
                 and abs(final - samples[-1][1]) <= (1 if samples[-1][0] == width else 30),
                 last=samples[-1:] or None, final=final)
-    d.record("markedLastScreen", log=d.send("scrollLog", name))
+    log = d.send("scrollLog", name)
+    d.record("markedLastScreen", log=log)
+    check_between_drags(log)
     d.stop()
 
     # A link can change the line breaks and the invalidation region.
     # Exercise unadorned text separately, including the last screen.
     name = "Coast.md"
-    sender_args = open_at(name, plain, "readDown")
+    sender_args = open_at(name, plain, "approachEnd")
     dark = bytes(int(value < 150) for value in range(256))
 
     def coverage(width, height, data):
@@ -271,6 +285,7 @@ def reading_resize(d, sender):
                 and all(ink >= 0.01 for _, ink in samples), samples=samples)
     log = d.send("scrollLog", name)
     d.record("plainLastScreen", log=log)
+    check_between_drags(log)
     check_reading_frames(d, log)
     end = log["frames"][-1]
     point = d.send("measure", name, last)

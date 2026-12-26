@@ -350,6 +350,16 @@ def reading_resize(d, case):
             and all(b[1] <= a[1] + 1 for a, b in zip(up, up[1:])))
     passed, details = table_continuity(approach, log)
     d.check("Visible tables stay in sequence on the first ascent", passed, **details)
+    # These equal-height tables keep their line breaks throughout the drag.
+    # Consistent knob/extent ratios alone can hide a collapse of both.
+    reference = approach["frames"][-1]
+    bars = [(r[6], r[7]) for r in log["stages"]["liveGeometry"]]
+    bars.append((up[0][5], up[0][4]))
+    position = max(abs(value - reference[5]) for value, _ in bars)
+    length = max(abs(knob - reference[4]) for _, knob in bars)
+    d.check("Equal-height tables keep the thumb through release",
+            len(bars) > 1 and position < .01 and length * reference[3] <= 1,
+            maxPositionPP=position * 100, maxLengthPt=length * reference[3])
     d.check("Unmeasured column recovers after overtaking", bool(spans.get("overtaken"))
             and any(up[0][0] <= t <= down[0][0] for t, _, _ in spans.get("seed", [])))
     back = thumb_back(down)

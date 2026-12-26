@@ -182,8 +182,9 @@ private final class ReadingClip: NSClipView {
     override var documentRect: NSRect {
         var rect = super.documentRect
         if let text = documentView as? ReadingText, let height = text.liveDocumentHeight {
-            // AppKit can still report the previous frame while shrinking.
-            rect.size.height = min(rect.height, text.frame.height, max(bounds.maxY, height))
+            // The cached document rect can refer to the previous frame.
+            // Only expose what the current drawing view actually backs.
+            rect.size.height = min(text.frame.height, max(bounds.maxY, height))
         }
         return rect
     }
@@ -222,6 +223,7 @@ final class ReadingText: LinkedText {
 
     fileprivate func discardColumn() {
         guard let layout = savedColumn?.layout else { return }
+        setPrefixOffset(0)
         savedColumn = nil
         liveMinimum?.estimate = nil
         if layout !== textLayoutManager { layout.textContentManager?.removeTextLayoutManager(layout) }
@@ -248,7 +250,10 @@ final class ReadingText: LinkedText {
         container.textView = nil
         content.primaryTextLayoutManager = next
         next.textContainer?.textView = self
-        if returning { content.removeTextLayoutManager(layout) }
+        if returning {
+            setPrefixOffset(0)
+            content.removeTextLayoutManager(layout)
+        }
         #if GLANCY_BENCH
         ScrollProbe.active?.note(returning ? "recovered" : "retained", nil, width)
         #endif
@@ -261,6 +266,8 @@ final class ReadingText: LinkedText {
     // at very different scales. Keep the actual rewrapped span and estimate
     // only the tail beyond the last fragment laid out in both columns.
     fileprivate func estimateLiveHeight(at anchor: NSTextLocation) {
+        var offset: CGFloat = 0
+        defer { setPrefixOffset(offset) }
         guard liveMinimum != nil, resizeAnchor != nil, let savedColumn,
               let layout = textLayoutManager, layout !== savedColumn.layout,
               let manager = layout.textContentManager, manager === savedColumn.layout.textContentManager,
@@ -286,8 +293,37 @@ final class ReadingText: LinkedText {
         guard let old = span(in: savedColumn.layout), old.head >= visibleRect.height, old.head > 0,
               let new = span(in: layout), new.head > 0 else { return }
         let tail = savedColumn.height - savedColumn.inset - old.bottom
-        let height = textContainerOrigin.y + new.bottom + tail * (new.head / old.head)
-        if tail > 0, height.isFinite { liveMinimum?.estimate = height }
+        // A temporary column can lose several screens of unmeasured prefix.
+        // In that case keep the original prefix and tail on the same scale,
+        // still using the actual rewrapped distance between the two fragments.
+        let missing = old.head - new.head
+        let correction = missing > visibleRect.height ? missing : 0
+        let scale = (new.head + correction) / old.head
+        let height = super.textContainerOrigin.y + correction + new.bottom + tail * scale
+        guard tail > 0, height.isFinite else { return }
+        liveMinimum?.estimate = height
+        offset = correction
+    }
+
+    // Translate the text and clip together. The offset belongs only to the
+    // live column and must be gone before normal scrolling or measurement.
+    private var prefixOffset: CGFloat = 0
+
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x, y: origin.y + prefixOffset)
+    }
+
+    private func setPrefixOffset(_ offset: CGFloat) {
+        if offset > 0, let height = liveMinimum?.estimate, height > frame.height {
+            // This is backing coverage, not a new proposal from TextKit.
+            super.setFrameSize(NSSize(width: frame.width, height: ceil(height)))
+        }
+        guard offset != prefixOffset, let reader else { return }
+        let y = reader.view.contentView.bounds.minY + offset - prefixOffset
+        prefixOffset = offset
+        invalidateTextContainerOrigin()
+        reader.scroll(y: y)
     }
 
     private var alignOnLayout = false
@@ -464,6 +500,7 @@ final class ReadingText: LinkedText {
         #endif
         // NSTextView can snap to a line on mouse-up. Preserve the actual
         // scroll position. Full-screen animation can crop visibleRect.
+        setPrefixOffset(0)
         let y = reader?.view.contentView.bounds.minY
         let offset = frame.minX
         if offset != 0 {
@@ -546,7 +583,8 @@ final class ReadingText: LinkedText {
         guard let liveMinimum, let column, column > 0 else { return proposed }
         if let originalHeight { return NSSize(width: proposed.width, height: originalHeight) }
         let height = liveMinimum.height * max(1, liveMinimum.column / column)
-        return NSSize(width: proposed.width, height: max(proposed.height, height))
+        let extent = prefixOffset > 0 ? liveMinimum.estimate ?? 0 : 0
+        return NSSize(width: proposed.width, height: max(proposed.height, height, extent))
     }
 
     // Return to TextKit's own proposal for this column. Only an actual
@@ -723,6 +761,7 @@ final class ReadingText: LinkedText {
         #if GLANCY_BENCH
         if let resizeAnchor { ScrollProbe.active?.note("cancelResize", nil, Double(resizeAnchor.index)) }
         #endif
+        setPrefixOffset(0)
         liveMinimum?.estimate = nil
         resizeAnchor = nil
         alignOnLayout = false

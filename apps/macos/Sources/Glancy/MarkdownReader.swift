@@ -1398,16 +1398,21 @@ final class MarkdownReader {
 
     fileprivate func prepareGeometry(afterDrag: Bool = false) {
         geometry = nil
+        // Rewrapping at the first block cannot move the target by laying out
+        // earlier text. Allow the usual top-of-document estimate even when
+        // the previous traversal didn't cover enough text to cache a height.
+        let atStart = !afterDrag && headingIndex == 0 && text.visibleRect.minY <= 1
+        let skipHeading = headingIndex != nil && measured.isEmpty && !atStart
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active, let count = text.model?.blocks.count {
             if count == 0 { trace.note("skipSize", nil, Double(count)) }
             if !query.isEmpty { trace.note("skipFind") }
             if text.inLiveResize { trace.note("skipResize") }
-            if headingIndex != nil && measured.isEmpty { trace.note("skipHeading") }
+            if skipHeading { trace.note("skipHeading") }
         }
         #endif
         guard let count = text.model?.blocks.count, count > 0,
-              query.isEmpty, !text.inLiveResize, headingIndex == nil || !measured.isEmpty else { return }
+              query.isEmpty, !text.inLiveResize, !skipHeading else { return }
         // A code listing or table can be a single character in the initial
         // viewport estimate. Defer its actual layout until after first paint.
         guard text.frame.height > 2 * view.contentSize.height ||

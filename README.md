@@ -77,9 +77,10 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/scroll.py --list
 /usr/bin/python3 -B Scripts/scroll.py --case nav-narrow --case delayed-target-cancel --plan
 /usr/bin/python3 -B Scripts/followup.py live-resize --level L2 --plan
+/usr/bin/python3 -B Scripts/followup.py live-resize --case partial-split --case partial-late --plan
 ```
 
-`--case` 接受精确名称，多次指定按原组顺序执行，空名、重复、未知或冲突选项直接报错。`--list` 含可选项，`--plan` 只列本次选择，秒数为粗估。`--level` 只选择当前组。省略选择器与 `--level L3` 都保留原默认行为，`scroll.py` 默认 24 项，加 `--controls` 共 32 项，`followup.py live-resize` 默认 6 项。单个纯文对照用 `--case control-plain`。其他 `followup.py` 组继续按原组名调用。
+`--case` 接受精确名称，多次指定按原组顺序执行，空名、重复、未知或冲突选项直接报错。`--list` 含可选项，`--plan` 只列本次选择，秒数为粗估。`--level` 只选择当前组。省略选择器与 `--level L3` 都保留原默认行为，`scroll.py` 默认 24 项，加 `--controls` 共 32 项，`followup.py live-resize` 默认 6 项。单个纯文对照用 `--case control-plain`。两抓恢复可加选 `partial-late`，在松手后用程序追加一次宽度变化，再实际抓边恢复原宽。其他 `followup.py` 组继续按原组名调用。
 
 **历史复核**使用本地已有记录。以下归档示例需保留第十轮数据，也可用 `--archive` 指定有 `SHA256SUMS` 的同格式目录。工具仅解析校验过的数据，不运行归档脚本。
 

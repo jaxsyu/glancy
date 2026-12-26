@@ -88,7 +88,10 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/resize_replay.py --case P04:lower:hold --case P04:lower:split mainK quickK
 /usr/bin/python3 -B Scripts/resize_replay.py framesK
 /usr/bin/python3 -B Scripts/resize_replay.py --local live-resize-selected
+/usr/bin/python3 -B Scripts/resize_replay.py --archive out/tests/d11-16/round11 --case directReread live-resize-selected revised-live-resize-selected
 ```
+
+`directReread` 在受控等高表格中另查松手后首次上滑。按同会话的视口起止偏移和输入分段，核对拖前、上滑、回读的可见表格和首次出现顺序。`shortReread` 只比较已经走过的区间。缺相位、溢出、跳转、跨屏或中途反向均不能判通过。滑块残差按每步结束时的滑块比例和视口高度扣除实际位移，仅作诊断。窗口收到首滚相对调窗结束回调入口和退出的时间由 Bench 详细记录给出，旧记录缺少边界时留空。可见记录不能代替上屏画面。上面最后一条需第十一轮归档，首版通过、修订版报缺口，合计预期退出 1。单测使用合成记录。
 
 `--local` 支持 `live-resize`、`live-resize-selected` 及各自的 `.failed`。用 `--list` 查看录制时的名称，筛选保留所有同名试次。复核目标字符绘制覆盖，按记录类型补算折返与恢复误差。切列前后分别显示绘制宽度、文档高度和滑块读数。独立画面只报告采样时可辨的滑块起止与正文墨点，不能据此断定正文闪动。未选中的同组历史失败仍报告。执行复核返回 0 表示所选复算通过且所读组无失败标记，1 表示复算或历史失败，2 表示缺证、损坏或选择错误。预览不判定。历史数据不能验证新构建。
 

@@ -70,6 +70,10 @@ class SelectTests(unittest.TestCase):
                 case.run(Mock(tmp=Path("/unused")))
             self.assertEqual([call.args[-1] for call in reread.call_args_list],
                              [("roundtrip",), ("narrow", "restore")])
+            self.assertTrue(all(not call.kwargs["late"] for call in reread.call_args_list))
+            self.plan("live-resize", "--case", "partial-late").cases[0].run(Mock(tmp=Path("/unused")))
+            self.assertEqual(reread.call_args.args[-1], ("narrow", "restore"))
+            self.assertTrue(reread.call_args.kwargs["late"])
 
     def test_tiers_and_repeated_case_selection(self):
         for prefix, expected in [((), "reread"), (("live-resize",), "wrap-boundary")]:

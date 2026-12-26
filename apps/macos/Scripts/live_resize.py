@@ -77,6 +77,7 @@ def cases():
                   ("direct-reread", 9, "混排异宽回顶复读", False),
                   ("partial-hold", 5, "按住往返、中段折返", False),
                   ("partial-split", 5, "两抓恢复、中段折返", False),
+                  ("partial-late", 6, "两抓间补一次非实时换行，收尾后折返", True),
                   ("wrap-boundary", 5, "同窗仅移动边距和跨换行临界点", True),
               ]]]
 
@@ -238,9 +239,9 @@ def reading_resize(d, case):
     plain = notes.copy()
     notes[-5] = "[潮汐记录](#tide)" + notes[-5]
 
-    if case in ("partial-hold", "partial-split"):
+    if case in ("partial-hold", "partial-split", "partial-late"):
         legs = ("roundtrip",) if case == "partial-hold" else ("narrow", "restore")
-        return partial_reread(d, sender, plain, last, legs)
+        return partial_reread(d, sender, plain, last, legs, late=case == "partial-late")
 
     if case == "wrap-boundary":
         name = "Boundary.md"
@@ -372,7 +373,7 @@ def reading_resize(d, case):
     d.stop()
 
 
-def partial_reread(d, sender, paragraphs, last, legs):
+def partial_reread(d, sender, paragraphs, last, legs, *, late=False):
     """Reverse in the middle. A trip to either endpoint would repair the range."""
     name = "Sounding.md"
     (d.data / name).write_text("\n\n".join([*paragraphs, last]) + "\n")
@@ -386,19 +387,43 @@ def partial_reread(d, sender, paragraphs, last, legs):
     assert approach["column"] == 750 and before[3] * 3 < before[1] < before[2] - before[3]
     for leg in legs:
         run_drag([sender, str(d.pid), str(setup["window"]), leg, "854", "580"])
+        if late:
+            # Reproduce a width arriving outside the live callback without
+            # depending on the order of mouse-up and the last real frame.
+            until = time.monotonic() + 1
+            while True:
+                frame = d.send("resizeFrame", name)
+                if not frame["live"] and not frame["textLive"]:
+                    break
+                assert time.monotonic() < until
+            if leg == "narrow":
+                d.send("width", name, str(int(frame["window"]) - 8))
+                final = d.send("resizeFrame", name)
+                d.check("Late width rewraps the temporary column only",
+                        not final["live"] and not final["textLive"] and final["column"] < frame["column"]
+                        and d.state(name)["columns"] == 2, before=frame, after=final)
     # Read back a couple of screens. Never jump to the top or pre-read the end.
     for _ in range(10):
         d.send("mdScroll", name, "-125")
         time.sleep(.012)
     d.send("scrollSeries", name, "readDown")
     log = d.send("scrollLog", name)
-    d.record("partialReread", approach=approach, log=log, legs=legs)
+    d.record("partialReread", approach=approach, log=log, legs=legs, late=late)
     assert len(log["spans"]["dragBegin"]) == len(log["spans"]["dragEnd"]) == len(legs)
     assert log["column"] == approach["column"]
     released = log["spans"]["dragEnd"][-1]
     down = [f for f in log["frames"] if f[6]]
     assert down
     steps = log["stages"]["mdDelta"]
+    if late:
+        spans = log["spans"]
+        anchors = log["stages"]["dragAnchor"]
+        d.check("Original column and line recovered before input",
+                len(anchors) == 2 and anchors[0][2] == anchors[1][2]
+                and abs(anchors[0][3] - anchors[1][3]) <= 1
+                and any(r[2] == approach["column"] and spans["dragBegin"][1][0] <= r[0] <= released[0]
+                        for r in spans.get("recovered", []))
+                and steps[0][0] >= spans["resizeFinish"][-1][0], anchors=anchors)
     starts, restores, early = reversal(before, released, steps, down)
     d.check("Reversal starts away from both endpoints", starts, steps=steps, start=down[0][1])
     d.check("Same column restores the measured position and range", restores,

@@ -16,6 +16,29 @@ import resize_checks as checks
 import resize_replay as replay
 
 
+class ReadingLegTests(unittest.TestCase):
+    def test_mixed_height_hole_and_return_over_the_same_blocks(self):
+        # The table at 37 and ordinary paragraphs on either side all fit
+        # between consecutive viewport ranges, even with a small clip step.
+        up = [(62, 100), (12, 27), (0, 18)]
+        down = [(0, 18), (12, 37), (37, 39), (38, 65), (62, 100)]
+        self.assertEqual(checks.viewport_gaps(up), [(27, 62)])
+        self.assertEqual(checks.viewport_gaps(down), [])
+        self.assertEqual(checks.viewport_gaps(down[::-1]), [])
+        self.assertEqual(checks.viewport_gaps([(20, 50), (25, 30), (4, 20)]), [])
+        for bad in [up[:2], [up[0], (-1, -1), up[-1]], [up[0], (15, 15), up[-1]]]:
+            with self.assertRaises(ValueError):
+                checks.viewport_gaps(bad)
+
+    def test_attachment_at_start_does_not_need_another_entry(self):
+        changes = [(1, 95, 1, 1), (2, 55, 3, 1), (3, 55, 0, 0), (5, 95, 1, 2),
+                   (6, 37, 1, 1), (7, 37, 1, -1), (8, 9, 3, 1)]
+        self.assertEqual(checks.visible_attachments(changes, 4, 7), {95, 37})
+        self.assertEqual(checks.visible_attachments(changes, 5, 8), {37, 9})
+        with self.assertRaises(ValueError):
+            checks.visible_attachments(changes[::-1], 1, 9)
+
+
 class ReplayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

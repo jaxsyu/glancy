@@ -3,6 +3,46 @@ from bisect import bisect_right
 from math import isfinite
 
 
+def viewport_gaps(ranges):
+    """Unobserved half-open intervals on one leg, including both endpoints.
+
+    Supply one revision, column and event kind at a time. A missing draw
+    callback can mean cached scrolling, so gaps need visual corroboration.
+    """
+    if len(ranges) < 3 or any(type(a) is not int or type(b) is not int or not 0 <= a < b
+                              for a, b in ranges):
+        raise ValueError("缺少首尾、途中样本或有效视口范围")
+    left = min(ranges[0][0], ranges[-1][0])
+    right = max(ranges[0][1], ranges[-1][1])
+    gaps = []
+    for start, end in sorted(ranges):
+        if start >= right:
+            break
+        if start > left:
+            gaps.append((left, start))
+        left = max(left, end)
+    return gaps
+
+
+def visible_attachments(changes, start, end):
+    """Recover the initial visible set before counting entries during the leg."""
+    if not 0 <= start < end:
+        raise ValueError("无效的滚动时间段")
+    visible = set()
+    previous = 0
+    for time, offset, _, zone, *_ in changes:
+        if not previous <= time or zone not in (-1, 0, 1, 2):
+            raise ValueError("附件状态或时序无效")
+        previous = time
+        if time > end:
+            break
+        if zone == 1:
+            visible.add(offset)
+        elif time <= start:
+            visible.discard(offset)
+    return visible
+
+
 def coverage(log):
     # An aligned scroll offset is insufficient if TextKit is still painting
     # the preceding paragraphs. These samples keep the same reading line.

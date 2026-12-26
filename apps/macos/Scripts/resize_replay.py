@@ -73,6 +73,15 @@ class Archive:
 
 def recordings(raw):
     rows = [decode(line) for line in raw.splitlines() if line.strip()]
+    kinds = [row["test"] for row in rows]
+    # Bench streams have a terminal summary. Older build/route captures do not.
+    if "environment" in kinds:
+        if (kinds[0] != "environment" or kinds.count("environment") != 1
+                or kinds[-1] != "end" or kinds.count("end") != 1):
+            raise ValueError("environment 记录不完整，需要唯一的开头和末行 end 汇总")
+        count = rows[-1].get("failedChecks")
+        if type(count) is not int or count < 0:
+            raise ValueError("end 汇总缺少有效的 failedChecks")
     cases, builds, failures = [], set(), []
     for row in rows:
         kind = row["test"]
@@ -130,7 +139,8 @@ def diagnose(row):
             if len(sample) != 4 or any(type(v) not in (int, float) for v in sample):
                 raise ValueError(f"无效 {key} 读数")
     ok, counts = coverage(log)
-    text = (f"绘制 {counts['frames']} 范围 {counts['ranges']} 缺失 {counts['misses']}  "
+    verdict = "绘制覆盖复核通过" if ok else "绘制覆盖复核失败"
+    text = (f"{verdict}  绘制 {counts['frames']} 范围 {counts['ranges']} 缺失 {counts['misses']}  "
             + (" → ".join(f"{w:g}pt/{h:g}pt/{bar*100:.2f}%" for w, h, bar in first_wrap(log))
                or "缺少可靠切列配对"))
     if row["test"] == "partialReread":
@@ -138,8 +148,10 @@ def diagnose(row):
         before = row["approach"]["frames"][-1]
         starts, restores, _ = reversal(before, log["spans"]["dragEnd"][-1], log["stages"]["mdDelta"], down)
         back = thumb_back(down)
-        text += f" 折返 {starts} 恢复 {restores} 滑块回退 {back:.3f}pp"
-        ok = ok and starts and restores and back < 1
+        reversed_ok = starts and restores and back < 1
+        text += " 折返复核" + ("通过" if reversed_ok else "失败")
+        text += f"（起点 {starts} 恢复 {restores} 滑块回退 {back:.3f}pp）"
+        ok = ok and reversed_ok
     return ok, counts["frames"], text
 
 
@@ -170,7 +182,8 @@ def run(args):
         print(f"只读预览 {len(selected)} 条，未判定。前台 0 秒，打开 0 次。")
         return 0
     failed = frames = composites = 0
-    print("绘制读数为视图宽度/文档高度/滑块位置。画面独立采样，只读历史，不判定新构建或真人体验。")
+    print("绘制读数为视图宽度/文档高度/滑块位置。明细只复算所列指标，原用例整体结论以原始验收为准。"
+          "画面独立采样，只读历史，不判定新构建或真人体验。")
     for group, label, row in selected:
         if "composite" in row:
             print(group, label, pixels(row))
@@ -179,7 +192,7 @@ def run(args):
             ok, count, detail = diagnose(row)
             failed += int(not ok)
             frames += count
-            print(group, label, "复核通过" if ok else "复核失败", detail)
+            print(group, label, detail)
     print(f"离线轨迹 {len(selected)-composites} 条，绘制 {frames} 次，画面 {composites} 组，"
           f"复核失败 {failed} 条，历史失败标记 {prior} 项，耗时 {time.perf_counter()-start:.3f} 秒。")
     return int(bool(prior or failed))

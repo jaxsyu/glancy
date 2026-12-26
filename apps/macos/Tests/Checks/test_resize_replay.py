@@ -92,6 +92,31 @@ class ReplayTests(unittest.TestCase):
         self.add("d/raw.jsonl")
         self.invoke(2, "d")
 
+    def test_environment_requires_one_final_end_and_build_stays_compatible(self):
+        self.add("legacy/raw.jsonl")
+        self.invoke(0, "legacy")
+        self.rows[0] = dict(test="environment", executable="1" * 64)
+        body = self.rows.copy()
+        end = dict(test="end", failedChecks=0)
+        for i, tail in enumerate([[], [end, end], [end, dict(test="more")],
+                                  [dict(test="end", failedChecks=-1)], [dict(test="end", failedChecks=False)],
+                                  [dict(test="end")], [body[0], end]]):
+            self.rows = body + tail
+            self.add(f"bad{i}/raw.jsonl")
+            self.invoke(2, f"bad{i}")
+        self.rows = body + [end]
+        self.add("complete/raw.jsonl")
+        self.invoke(0, "complete")
+
+    def test_coverage_is_not_an_overall_verdict(self):
+        self.rows[0] = dict(test="environment", executable="1" * 64)
+        self.rows.extend([dict(test="release", passed=False), dict(test="end", failedChecks=1)])
+        self.add("a/raw.jsonl")
+        detail = self.invoke(1, "a")
+        self.assertIn("绘制覆盖复核通过", detail)
+        self.assertIn("保留历史失败 release", detail)
+        self.assertNotIn("用例整体通过", detail)
+
     def test_coverage_and_unpaired_clock(self):
         self.assertEqual(checks.first_wrap(self.log)[0], [818, 2000, .7])
         self.stages["liveScrollRange"][3][0] += 1

@@ -181,8 +181,9 @@ private final class ReadingClip: NSClipView {
     // Extra drawing coverage during a drag is not scrollable content.
     override var documentRect: NSRect {
         var rect = super.documentRect
-        if let height = (documentView as? ReadingText)?.liveDocumentHeight {
-            rect.size.height = min(rect.height, max(bounds.maxY, height))
+        if let text = documentView as? ReadingText, let height = text.liveDocumentHeight {
+            // AppKit can still report the previous frame while shrinking.
+            rect.size.height = min(rect.height, text.frame.height, max(bounds.maxY, height))
         }
         return rect
     }
@@ -206,7 +207,14 @@ final class ReadingText: LinkedText {
     // Rewrapping invalidates every fragment above the viewport, even if
     // the user returns to the original width. Share the content storage
     // and keep at most one previous column during consecutive edge drags.
-    private var savedColumn: (layout: NSTextLayoutManager, height: CGFloat, geometry: MarkdownGeometry?)?
+    private struct Column {
+        let layout: NSTextLayoutManager
+        let height: CGFloat
+        let geometry: MarkdownGeometry?
+        let viewport: NSTextRange?
+        let inset: CGFloat
+    }
+    private var savedColumn: Column?
     private var originalHeight: CGFloat? {
         guard let savedColumn, savedColumn.layout === textLayoutManager else { return nil }
         return savedColumn.height
@@ -215,6 +223,7 @@ final class ReadingText: LinkedText {
     fileprivate func discardColumn() {
         guard let layout = savedColumn?.layout else { return }
         savedColumn = nil
+        liveMinimum?.estimate = nil
         if layout !== textLayoutManager { layout.textContentManager?.removeTextLayoutManager(layout) }
     }
 
@@ -245,9 +254,44 @@ final class ReadingText: LinkedText {
         #endif
     }
 
-    private var liveMinimum: (height: CGFloat, column: CGFloat, proposed: CGFloat?)?
-    fileprivate var liveDocumentHeight: CGFloat? { originalHeight ?? liveMinimum?.proposed }
+    private var liveMinimum: (height: CGFloat, column: CGFloat, proposed: CGFloat?, estimate: CGFloat?)?
+    fileprivate var liveDocumentHeight: CGFloat? { originalHeight ?? liveMinimum?.estimate ?? liveMinimum?.proposed }
+
+    // TextKit's temporary column may estimate the unseen prefix and suffix
+    // at very different scales. Keep the actual rewrapped span and estimate
+    // only the tail beyond the last fragment laid out in both columns.
+    fileprivate func estimateLiveHeight(at anchor: NSTextLocation) {
+        guard liveMinimum != nil, resizeAnchor != nil, let savedColumn,
+              let layout = textLayoutManager, layout !== savedColumn.layout,
+              let manager = layout.textContentManager, manager === savedColumn.layout.textContentManager,
+              let current = layout.textViewportLayoutController.viewportRange,
+              let previous = savedColumn.viewport,
+              anchor.compare(previous.location) != .orderedAscending else { return }
+        // If either column already sees the last fragment, use its native
+        // end constraint. Never ask TextKit to lay out a missing fragment.
+        let end = manager.documentRange.endLocation
+        let commonEnd = current.endLocation.compare(previous.endLocation) == .orderedAscending
+            ? current.endLocation : previous.endLocation
+        guard current.endLocation.compare(end) == .orderedAscending,
+              previous.endLocation.compare(end) == .orderedAscending,
+              anchor.compare(commonEnd) == .orderedAscending,
+              let last = manager.location(commonEnd, offsetBy: -1) else { return }
+
+        func span(in column: NSTextLayoutManager) -> (head: CGFloat, bottom: CGFloat)? {
+            guard let first = column.textLayoutFragment(for: anchor), first.state == .layoutAvailable,
+                  let final = column.textLayoutFragment(for: last), final.state == .layoutAvailable else { return nil }
+            return (first.layoutFragmentFrame.minY, final.layoutFragmentFrame.maxY)
+        }
+        // A short prefix is not a useful scale reference.
+        guard let old = span(in: savedColumn.layout), old.head >= visibleRect.height, old.head > 0,
+              let new = span(in: layout), new.head > 0 else { return }
+        let tail = savedColumn.height - savedColumn.inset - old.bottom
+        let height = textContainerOrigin.y + new.bottom + tail * (new.head / old.head)
+        if tail > 0, height.isFinite { liveMinimum?.estimate = height }
+    }
+
     private var alignOnLayout = false
+    private var reflectingLiveRange = false
     fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
     private var lastReflow: (anchor: ReadingDocument.Anchor, width: CGFloat, y: CGFloat)?
@@ -392,9 +436,15 @@ final class ReadingText: LinkedText {
         beginResize(live: true)
         if let anchor = resizeAnchor, anchor.fraction > 0, reader?.headingIndex == nil, !followResizeMatch,
            let width = textContainer?.containerSize.width {
-            liveMinimum = (visibleRect.maxY, width, nil)
+            // On a second grip TextKit can shorten the temporary column
+            // before the first rewrap. Retain the already backed area up to
+            // the original height, independently of the scrollable extent.
+            let covered = savedColumn.map { min(frame.height, $0.height) } ?? 0
+            liveMinimum = (max(visibleRect.maxY, covered), width, nil, nil)
             if savedColumn == nil, let layout = textLayoutManager {
-                savedColumn = (layout, frame.height, reader?.geometry)
+                savedColumn = Column(layout: layout, height: frame.height, geometry: reader?.geometry,
+                                     viewport: layout.textViewportLayoutController.viewportRange,
+                                     inset: textContainerOrigin.y)
             }
         } else { discardColumn() }
         #if GLANCY_BENCH
@@ -578,6 +628,7 @@ final class ReadingText: LinkedText {
         if reposition {
             reader.geometry = nil
             liveMinimum?.proposed = nil
+            liveMinimum?.estimate = nil
             alignOnLayout = false
         }
         super.setFrameSize(coveringResize(newSize, column: width))
@@ -664,6 +715,7 @@ final class ReadingText: LinkedText {
 
     fileprivate func cancelLiveAnchor() {
         guard inLiveResize else { return }
+        liveMinimum?.estimate = nil
         resizeAnchor = nil
         alignOnLayout = false
     }
@@ -699,7 +751,8 @@ final class ReadingText: LinkedText {
         let timing = ScrollProbe.active?.start()
         #endif
         super.layout()
-        if alignOnLayout, let reader, let anchor = resizeAnchor, let model {
+        let align = alignOnLayout
+        if align, let reader, let anchor = resizeAnchor, let model {
             alignOnLayout = false
             #if GLANCY_BENCH
             ScrollProbe.active?.stages?.record("liveLayout", Int(frame.width), visibleRect.minY)
@@ -714,6 +767,16 @@ final class ReadingText: LinkedText {
         schedulePointerUpdate()
         if let markView, markView.frame != visibleRect { syncHighlights() }
         reader?.imageBatch?.viewportChanged()
+
+        // scroll(y:) reflected the pre-layout range. A changed clip range
+        // alone need not trigger AppKit's frame notification. Once the user
+        // takes over, cancelLiveAnchor has already cleared resizeAnchor.
+        if align, !alignOnLayout, !reflectingLiveRange, resizeAnchor != nil,
+           liveMinimum != nil, inLiveResize, let view = reader?.view {
+            reflectingLiveRange = true
+            view.reflectScrolledClipView(view.contentView)
+            reflectingLiveRange = false
+        }
     }
 
     // AppKit reserves attachment space on macOS 15 but can leave a generic
@@ -1663,7 +1726,10 @@ final class MarkdownReader {
             ScrollProbe.active?.stages?.record("liveAligned", Int(text.frame.width), text.visibleRect.minY)
             #endif
             if containsAnchor() {
-                if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 { return }
+                if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 {
+                    text.estimateLiveHeight(at: start)
+                    return
+                }
             } else if attempt == 0 {
                 _ = viewport.relocateViewport(to: start)
             }

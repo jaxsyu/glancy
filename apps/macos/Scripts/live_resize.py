@@ -530,6 +530,12 @@ def wrap_boundary(d, name, paragraphs, args, approach):
             check_scroll_range(d, log)
         else:
             check_reading_frames(d, log)
+            # Only the small boundary sweep of this stationary reading line.
+            # A synchronized scroller alone can still jump on a bad estimate.
+            values = [row[6] for row in log["stages"].get("liveGeometry", [])]
+            spread = 100 * (max(values) - min(values)) if values else None
+            d.check("Small reflow keeps the thumb within one percentage point",
+                    bool(pairs) and spread is not None and spread < 1, spread=spread)
             steps = log["stages"]["mdDelta"]
             d.check("Short reversal takes over at the restored position", [s[2] for s in steps] == [-125, 125]
                     and abs(steps[0][3] - before[1]) <= 1 and abs(steps[1][3] - before[1] + 125) <= 1,

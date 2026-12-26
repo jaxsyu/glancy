@@ -494,6 +494,7 @@ def reading_ink(gray, pixels, column, rows, *, scale, ambiguous=False):
         return None, {}
     left, right = round(x * scale), round((x + w) * scale)
     counts = {}
+    missing_line = False
     for kind, start, end in rows:
         top = round((y + max(0, start)) * scale)
         bottom = round((y + min(h, end)) * scale)
@@ -502,9 +503,13 @@ def reading_ink(gray, pixels, column, rows, *, scale, ambiguous=False):
         ink = sum(gray[i * width + left:i * width + right].translate(DARK).count(1)
                   for i in range(top, bottom))
         counts[kind] = counts.get(kind, 0) + ink
+        # A clipped line can show just its leading. A complete nonblank
+        # line must have ink of its own, even if its neighbours do too.
+        if kind in ("heading", "paragraph") and start >= 0 and end <= h and not ink:
+            missing_line = True
     if ambiguous or not {"heading", "paragraph", "table"} <= counts.keys():
         return None, counts
-    return all(counts[k] for k in ("heading", "paragraph", "table")), counts
+    return not missing_line and all(counts[k] for k in ("heading", "paragraph", "table")), counts
 
 
 def body_coverage(width, height, data):

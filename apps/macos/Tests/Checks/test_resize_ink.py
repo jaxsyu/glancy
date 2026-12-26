@@ -39,14 +39,18 @@ class ReadingInkTests(unittest.TestCase):
             mark(40, 13)
             self.assertFalse(check()[0])
             mark(40, 28)
+            self.assertEqual(check(), (False, dict(heading=4, paragraph=4, table=4)))
+            self.assertIsNone(check(ambiguous=True)[0])
+            mark(40, 23)
             self.assertTrue(check()[0])
+            self.assertTrue(check(rows + [("paragraph", 44, 52)])[0])
             self.assertIsNone(check(ambiguous=True)[0])
             self.assertIsNone(check(rows[:-1])[0])
             self.assertIsNone(reading_ink(gray, (width, height), (70, 10, 45, 45),
                                           rows, scale=scale)[0])
             offset = 42 * scale * width + 45 * scale
             gray[offset:offset + 4] = bytes([255]) * 4
-            self.assertEqual(check(), (False, dict(heading=4, paragraph=4, table=0)))
+            self.assertEqual(check(), (False, dict(heading=4, paragraph=8, table=0)))
 
 
 class StationInkTests(unittest.TestCase):

@@ -721,8 +721,12 @@ final class ReadingText: LinkedText {
                     liveAlignment = hadCommonSpan && originalHeight == nil ? .beforeLayout : .afterLayout
                     needsLayout = true
                 } else {
+                    // A rewrap can clamp the anchor to a temporary bottom.
+                    // Verify it before revealMatch measures a still-mounted
+                    // hit against an empty or outdated viewport.
                     reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
-                                    viewportOffset: anchor.viewportOffset)
+                                    viewportOffset: anchor.viewportOffset,
+                                    verifyPosition: follow && reader.hasAttachmentMatch)
                 }
             }
             lastReflow = nil
@@ -2022,6 +2026,8 @@ final class MarkdownReader {
               bounds.minY < text.visibleRect.maxY else { return nil }
         return bounds
     }
+
+    fileprivate var hasAttachmentMatch: Bool { highlighted != nil }
 
     // Never bring back a hit the reader has scrolled away from or selected over.
     fileprivate var matchIsVisible: Bool {

@@ -277,9 +277,17 @@ final class BlockAttachment: NSTextAttachment {
         return rect.maxX <= pinnedWidth ? rect.offsetBy(dx: scroll.contentView.bounds.minX, dy: 0) : rect
     }
 
+    // A different selection takes precedence during passive reflow. When
+    // the selection is the hit itself, keeping it visible serves both.
+    private var followedMatchRect: NSRect? {
+        guard let match, let content, !content.hasExplicitSelection || content.selectedRange() == match,
+              reader?.text.hasExplicitSelection != true else { return nil }
+        return logicalRect
+    }
+
     // Vertical scrolling can hide the entire view. Only compare the inner horizontal viewport.
     private func followsMatch(in clip: NSRect) -> Bool {
-        guard let rect = logicalRect else { return false }
+        guard let rect = followedMatchRect else { return false }
         return visibleHorizontally(rect, in: clip)
     }
 
@@ -289,7 +297,7 @@ final class BlockAttachment: NSTextAttachment {
     }
 
     var isMatchVisible: Bool {
-        guard let content, let clip = scroll?.contentView, let rect = logicalRect,
+        guard let content, let clip = scroll?.contentView, let rect = followedMatchRect,
               visibleHorizontally(rect, in: clip.bounds) else { return false }
         return rect.maxY > content.visibleRect.minY && rect.minY < content.visibleRect.maxY
     }

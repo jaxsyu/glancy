@@ -49,7 +49,12 @@ final class MarkdownGeometry {
     // Only start on forward motion. While reading the first two screens,
     // resolve a small number of unknown heights where the thumb is still
     // close to the top. Keep the controls on the shorter viewport horizon.
-    func scrolled(in reader: MarkdownReader) {
+    func scrolled(in reader: MarkdownReader, aligning: Bool = false) {
+        // A change of fragment coordinates is not a reversal of user input.
+        if aligning {
+            previousY = reader.view.contentView.bounds.minY
+            return
+        }
         if estimateOnly {
             if provisionalHeight != nil { reader.text.needsLayout = true }
             let y = reader.view.contentView.bounds.minY

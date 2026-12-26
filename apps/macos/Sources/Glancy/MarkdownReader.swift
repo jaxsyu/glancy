@@ -788,13 +788,20 @@ final class ReadingText: LinkedText {
         reader?.cancelHeading()
     }
 
+    private var liveScrollY: CGFloat?
+    private var aligningScroll = false
+
+    @objc fileprivate func didScroll() {
+        liveScrollY = reader?.view.contentView.bounds.minY
+    }
+
     @objc fileprivate func viewportChanged() {
         #if GLANCY_BENCH
         ScrollProbe.active?.live?.snapshot(reader)
         #endif
         if savedColumn != nil, !inLiveResize, let lastReflow,
            abs(lastReflow.y - visibleRect.minY) > 0.5 { discardColumn() }
-        if let reader { reader.geometry?.scrolled(in: reader) }
+        if let reader { reader.geometry?.scrolled(in: reader, aligning: aligningScroll) }
         schedulePointerUpdate()
         if hasLines || markView != nil || !embedded.isEmpty || reader?.disclosures != nil { needsLayout = true }
         reader?.math?.schedule()
@@ -808,11 +815,54 @@ final class ReadingText: LinkedText {
         }
     }
 
+    // After a distant jump, TextKit can replace estimates above the clip
+    // while laying out an upward step. Walk back from the last known fragment
+    // only through the strip the user actually exposed, before origins move.
+    private func exposedTop() -> (NSTextLocation, CGFloat)? {
+        defer { liveScrollY = nil }
+        guard let liveScrollY, !inLiveResize, !aligningScroll, let reader,
+              liveScrollY == reader.view.contentView.bounds.minY, liveScrollY > 0,
+              reader.headingIndex == nil, let layout = textLayoutManager else { return nil }
+        let viewport = layout.textViewportLayoutController
+        let top = liveScrollY - textContainerOrigin.y
+        let delta = viewport.viewportBounds.minY - top
+        guard delta > 0, delta < visibleRect.height, let range = viewport.viewportRange, !range.isEmpty,
+              let first = layout.textLayoutFragment(for: range.location), first.state == .layoutAvailable else { return nil }
+        var remaining = first.layoutFragmentFrame.minY - top
+        guard remaining > 0 else { return nil }
+        var start = range.location
+        layout.enumerateTextLayoutFragments(from: start, options: [.reverse, .ensuresLayout]) { fragment in
+            start = fragment.rangeInElement.location
+            remaining -= fragment.layoutFragmentFrame.height
+            return remaining > 0
+        }
+        return (start, remaining)
+    }
+
+    // Finish the same layout transaction before mounting attachments or
+    // painting. An intervening tall fragment can refine the origin again.
+    fileprivate func alignTop(_ start: NSTextLocation, offset: CGFloat) {
+        guard let layout = textLayoutManager, let view = reader?.view else { return }
+        let clip = view.contentView
+        aligningScroll = true
+        defer { aligningScroll = false }
+        for _ in 0..<3 {
+            guard let fragment = layout.textLayoutFragment(for: start), fragment.state == .layoutAvailable else { break }
+            let y = fragment.layoutFragmentFrame.minY + textContainerOrigin.y - offset
+            guard abs(y - clip.bounds.minY) > 0.5, y >= 0, y + clip.bounds.height <= frame.height else { break }
+            clip.setBoundsOrigin(NSPoint(x: 0, y: y))
+            layout.textViewportLayoutController.layoutViewport()
+            view.reflectScrolledClipView(clip)
+        }
+    }
+
     override func layout() {
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
         #endif
+        let top = exposedTop()
         super.layout()
+        if let (start, offset) = top { alignTop(start, offset: offset) }
         let align = alignOnLayout
         if align, let reader, let anchor = resizeAnchor, let model {
             alignOnLayout = false
@@ -1101,6 +1151,8 @@ final class MarkdownReader {
             name: NSView.boundsDidChangeNotification, object: view.contentView)
         NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.beginLiveScroll),
             name: NSScrollView.willStartLiveScrollNotification, object: view)
+        NotificationCenter.default.addObserver(text, selector: #selector(ReadingText.didScroll),
+            name: NSScrollView.didLiveScrollNotification, object: view)
         NSWorkspace.shared.notificationCenter.addObserver(text, selector: #selector(ReadingText.updateColorContrast),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         search.maxConcurrentOperationCount = 1
@@ -1366,11 +1418,27 @@ final class MarkdownReader {
             text.textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
         if manualSwitch { cancelHeading() }
-        let belowTop = (item.content?.enclosingScrollView?.frame.minY ?? -.infinity) >= y
+        let frame = item.content?.enclosingScrollView?.frame
+        let belowTop = (frame?.minY ?? -.infinity) >= y
         if manualSwitch || (belowTop && headingIndex == nil) {
             // A manual toggle must not reveal a clipped preceding diagram.
             layout()
             if text.visibleRect.minY != y { scroll(y: y) }
+        } else if item.diagram != nil, headingIndex == nil, !follow, !text.inLiveResize,
+                  let frame, frame.maxY <= y,
+                  let manager = text.textLayoutManager, let content = manager.textContentManager,
+                  let start = content.location(content.documentRange.location,
+                                               offsetBy: text.mathMap.display(item.block.range.location)),
+                  let graphic = manager.textLayoutFragment(for: start), graphic.state == .layoutAvailable,
+                  let next = manager.textLayoutFragment(for: graphic.rangeInElement.endLocation),
+                  next.state == .layoutAvailable {
+            // A diagram mounted just above the clip can finish before the
+            // next scroll step. Keep the following fragment in place without
+            // hit testing the still estimated prefix.
+            let location = next.rangeInElement.location
+            let offset = next.layoutFragmentFrame.minY + text.textContainerOrigin.y - y
+            layout()
+            text.alignTop(location, offset: offset)
         } else {
             preservePosition(during: layout)
         }

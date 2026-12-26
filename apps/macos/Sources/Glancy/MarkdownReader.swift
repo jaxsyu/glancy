@@ -191,6 +191,8 @@ final class ReadingText: LinkedText {
         didSet { lastReflow = nil }
     }
     private var resizeAnchor: ReadingDocument.Anchor?
+    private var liveMinimum: (height: CGFloat, column: CGFloat, proposed: CGFloat?)?
+    private var alignOnLayout = false
     fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
     private var lastReflow: (anchor: ReadingDocument.Anchor, width: CGFloat, y: CGFloat)?
@@ -245,6 +247,8 @@ final class ReadingText: LinkedText {
             lines.removeAll()
             hasLines = model?.blocks.contains { $0.kind == .quote } ?? false
             resizeAnchor = nil
+            alignOnLayout = false
+            liveMinimum = nil
             for block in embedded where !block.spans.isEmpty && !mathMap.isHidden(block.range.location) {
                 let value = textStorage?.attribute(.attachment, at: mathMap.display(block.range.location), effectiveRange: nil)
                 (value as? BlockAttachment)?.releaseImages()
@@ -317,19 +321,23 @@ final class ReadingText: LinkedText {
     // Between consecutive resizes TextKit hit testing can report a distant
     // fragment even though the same line is still at the top of the clip.
     // Reuse that line only while the rendered width and scroll origin match.
-    private func anchorForResize() -> ReadingDocument.Anchor? {
+    private func anchorForResize(live: Bool = false) -> ReadingDocument.Anchor? {
         if let lastReflow, lastReflow.width == frame.width,
            abs(lastReflow.y - visibleRect.minY) <= 0.5 { return lastReflow.anchor }
-        return reader?.captureAnchor()
+        return reader?.captureAnchor(forResize: live)
     }
 
-    func beginResize() {
-        resizeAnchor = anchorForResize()
+    func beginResize(live: Bool = false) {
+        resizeAnchor = anchorForResize(live: live)
         followResizeMatch = reader?.matchIsVisible == true
     }
 
     override func viewWillStartLiveResize() {
-        beginResize()
+        beginResize(live: true)
+        if let anchor = resizeAnchor, anchor.fraction > 0, reader?.headingIndex == nil, !followResizeMatch,
+           let width = textContainer?.containerSize.width {
+            liveMinimum = (visibleRect.maxY, width, nil)
+        }
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active {
             trace.note("dragBegin", nil, visibleRect.minY)
@@ -350,8 +358,22 @@ final class ReadingText: LinkedText {
             textContainerInset.width += offset
         }
         super.viewDidEndLiveResize()
-        if let reader, let y, abs(reader.view.contentView.bounds.minY - y) > 0.5 {
+        let coverage = liveMinimum
+        liveMinimum = nil
+        alignOnLayout = false
+        if coverage != nil, let reader, let anchor = resizeAnchor, let model {
+            // AppKit can snap to a different wrapped line on mouse-up.
+            // Finish synchronously, before a wheel event can take over.
+            reader.view.layoutSubtreeIfNeeded()
+            reader.placeLive(anchor, block: model.blocks[anchor.index])
+        } else if let reader, let y, abs(reader.view.contentView.bounds.minY - y) > 0.5 {
             reader.scroll(y: y)
+        }
+        if let coverage, let reader {
+            finishLiveHeight(coverage.proposed, in: reader)
+            if let anchor = resizeAnchor, visibleRect.minY > 0 {
+                lastReflow = (anchor, frame.width, visibleRect.minY)
+            }
         }
         endResize()
         #if GLANCY_BENCH
@@ -387,6 +409,32 @@ final class ReadingText: LinkedText {
         DispatchQueue.main.async(execute: check)
     }
 
+    // TextKit may shorten the backing area a layout ahead of the glyphs.
+    // Keep the visible prefix covered during a drag, allowing for narrower
+    // lines. This temporary extent never enters the measured height cache.
+    private func coveringResize(_ proposed: NSSize, column: CGFloat?) -> NSSize {
+        guard let liveMinimum, let column, column > 0 else { return proposed }
+        let height = liveMinimum.height * max(1, liveMinimum.column / column)
+        return NSSize(width: proposed.width, height: max(proposed.height, height))
+    }
+
+    // Return to TextKit's own proposal for this column. Only an actual
+    // final fragment permits clamping the anchor against the document end.
+    private func finishLiveHeight(_ proposed: CGFloat?, in reader: MarkdownReader) {
+        var height = proposed
+        if let layout = textLayoutManager, let manager = layout.textContentManager,
+           let range = layout.textViewportLayoutController.viewportRange, !range.isEmpty,
+           manager.offset(from: range.endLocation, to: manager.documentRange.endLocation) == 0 {
+            let body = layout.usageBoundsForTextContainer.height
+            if body > 0 { height = reader.documentHeight(body) }
+        } else if let proposed, proposed < visibleRect.maxY {
+            return
+        }
+        if let height, height.isFinite, height != frame.height {
+            setFrameSize(NSSize(width: frame.width, height: height))
+        }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         guard newSize.width != frame.width, let container = textContainer, let reader else {
             #if GLANCY_BENCH
@@ -411,6 +459,8 @@ final class ReadingText: LinkedText {
                     size.height = max(size.height, provisional)
                 }
             }
+            if liveMinimum != nil, size.height > visibleRect.height { liveMinimum?.proposed = size.height }
+            size = coveringResize(size, column: textContainer?.containerSize.width)
             #if GLANCY_BENCH
             if frame.height != size.height { ScrollProbe.active?.note("height", nil, size.height) }
             #endif
@@ -447,8 +497,12 @@ final class ReadingText: LinkedText {
         let heading = reposition ? reader.headingIndex : nil
         let anchor = reposition && heading == nil ? resizeAnchor ?? anchorForResize() : nil
         let follow = reposition && heading == nil && (resizeAnchor == nil ? reader.matchIsVisible : followResizeMatch)
-        if reposition { reader.geometry = nil }
-        super.setFrameSize(newSize)
+        if reposition {
+            reader.geometry = nil
+            liveMinimum?.proposed = nil
+            alignOnLayout = false
+        }
+        super.setFrameSize(coveringResize(newSize, column: width))
         if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
         let insetChanged = inset != textContainerInset
         if insetChanged { textContainerInset = inset }
@@ -467,14 +521,18 @@ final class ReadingText: LinkedText {
                 if resizeAnchor == nil, !inLiveResize { checkHeadingAfterResize() }
             } else if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
-                else {
+                else if liveMinimum != nil, resizeAnchor != nil {
+                    // Align only after AppKit has laid out the new column.
+                    alignOnLayout = true
+                    needsLayout = true
+                } else {
                     reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
                                     viewportOffset: anchor.viewportOffset)
                 }
             }
             lastReflow = nil
             if follow { reader.revealMatch() }
-            else if let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
+            else if !inLiveResize, let anchor, visibleRect.minY > 0, visibleRect.maxY < frame.height {
                 lastReflow = (anchor, frame.width, visibleRect.minY)
             }
         }
@@ -526,6 +584,12 @@ final class ReadingText: LinkedText {
         if pointerUpdatePending { trackedPoint = (point, cursor) }
     }
 
+    fileprivate func cancelLiveAnchor() {
+        guard inLiveResize else { return }
+        resizeAnchor = nil
+        alignOnLayout = false
+    }
+
     // AppKit may scroll the clip directly without a wheel event in sendEvent.
     @objc fileprivate func beginLiveScroll() {
         reader?.cancelHeading()
@@ -554,6 +618,13 @@ final class ReadingText: LinkedText {
         let timing = ScrollProbe.active?.start()
         #endif
         super.layout()
+        if alignOnLayout, let reader, let anchor = resizeAnchor, let model {
+            alignOnLayout = false
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("liveLayout", Int(frame.width), visibleRect.minY)
+            #endif
+            reader.placeLive(anchor, block: model.blocks[anchor.index])
+        }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("layout", timing)
         #endif
@@ -710,6 +781,11 @@ final class ReadingText: LinkedText {
         if inLiveResize, let stages = ScrollProbe.active?.stages {
             stages.record("livePaint", Int(frame.width), visibleRect.minY)
             stages.record("liveExtent", Int(frame.width), frame.height)
+            if let layout = textLayoutManager, let manager = layout.textContentManager,
+               let range = layout.textViewportLayoutController.viewportRange {
+                stages.record("liveRange", manager.offset(from: manager.documentRange.location, to: range.location),
+                              Double(manager.offset(from: manager.documentRange.location, to: range.endLocation)))
+            }
         }
         // Observe a draw of the first network image's laid-out area. No
         // ensureLayout, forced paint or viewport change on this path.
@@ -918,6 +994,7 @@ final class MarkdownReader {
     private var imageFallback: (fraction: Double, viewport: CGRect)?
 
     func cancelHeading() {
+        text.cancelLiveAnchor()
         imageFallback = nil
         guard headingIndex != nil else { return }
         text.headingCheck?.cancel()
@@ -999,13 +1076,18 @@ final class MarkdownReader {
             #endif
             layout.ensureLayout(for: span)
         }
-        var line = rect
+        return segmentRect(in: layout, span: span) ?? (rect.height > 0 ? rect : nil)
+    }
+
+    // Unlike firstRect, this gives the actual row even when it is clipped.
+    private func segmentRect(in layout: NSTextLayoutManager, span: NSTextRange) -> NSRect? {
+        var line: NSRect?
         layout.enumerateTextSegments(in: span, type: .standard, options: .rangeNotRequired) { _, part, _, _ in
             let origin = self.text.textContainerOrigin
-            line = part.offsetBy(dx: origin.x, dy: origin.y)
+            if part.height > 0 { line = part.offsetBy(dx: origin.x, dy: origin.y) }
             return false
         }
-        return line.height > 0 ? line : nil
+        return line
     }
 
     func backToTop() { scroll(y: 0) }
@@ -1180,7 +1262,7 @@ final class MarkdownReader {
         return fragment.layoutFragmentFrame.minY + frame.minY + text.textContainerOrigin.y
     }
 
-    func captureAnchor() -> ReadingDocument.Anchor? {
+    func captureAnchor(forResize: Bool = false) -> ReadingDocument.Anchor? {
         guard let model = text.model, !model.blocks.isEmpty else { return nil }
         if let anchor = text.tableAnchor(in: model, fraction: fraction) { return anchor }
         let point = topPosition
@@ -1189,7 +1271,13 @@ final class MarkdownReader {
         // The insertion point can land on the separator after a wrapped line or attachment.
         let location = min(point, NSMaxRange(block) - 1)
         let range = NSRange(location: text.mathMap.display(location), length: 1)
-        guard let y = attachmentTop(range) ?? rect(for: range)?.minY else { return nil }
+        var lineY = attachmentTop(range)
+        if lineY == nil, forResize, let layout = text.textLayoutManager, let manager = layout.textContentManager,
+           let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+           let end = manager.location(start, offsetBy: 1), let span = NSTextRange(location: start, end: end) {
+            lineY = segmentRect(in: layout, span: span)?.minY
+        }
+        guard let y = lineY ?? rect(for: range)?.minY else { return nil }
         return model.anchor(at: index, localOffset: location - block.location,
                             viewportOffset: y - text.visibleRect.minY, fraction: fraction)
     }
@@ -1440,6 +1528,49 @@ final class MarkdownReader {
             return
         }
         position(model.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
+    }
+
+    // Relocate the viewport once instead of making the character visible
+    // and then moving the clip a second time. A newly reached fragment
+    // can refine its origin, so verify once within this same layout.
+    fileprivate func placeLive(_ anchor: ReadingDocument.Anchor, block: Block) {
+        func fallback() {
+            position(block, localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
+        }
+        let offset = block.range.location + min(anchor.localOffset, block.range.length - 1)
+        guard !text.mathMap.isHidden(offset), let layout = text.textLayoutManager,
+              let manager = layout.textContentManager else { return fallback() }
+        let range = NSRange(location: text.mathMap.display(offset), length: 1)
+        guard let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+              let end = manager.location(start, offsetBy: 1),
+              let span = NSTextRange(location: start, end: end) else { return fallback() }
+        func positionY() -> CGFloat? {
+            if let top = attachmentTop(range) {
+                if block.kind == .table, let table = attachment(block)?.metrics.table {
+                    return top + table.y(for: anchor.localOffset)
+                }
+                return top
+            }
+            return segmentRect(in: layout, span: span)?.minY
+        }
+        let viewport = layout.textViewportLayoutController
+        _ = viewport.relocateViewport(to: start)
+        for _ in 0..<2 {
+            guard let y = positionY() else { return fallback() }
+            let wanted = max(0, y - anchor.viewportOffset)
+            if wanted + view.contentSize.height > text.frame.height {
+                text.setFrameSize(NSSize(width: text.frame.width, height: wanted + view.contentSize.height))
+            }
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("anchorOrigin", range.location, y)
+            #endif
+            scroll(y: wanted)
+            viewport.layoutViewport()
+            #if GLANCY_BENCH
+            ScrollProbe.active?.stages?.record("liveAligned", Int(text.frame.width), text.visibleRect.minY)
+            #endif
+            if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 { break }
+        }
     }
 
     func position(_ block: Block, localOffset: Int = 0, viewportOffset: Double? = nil,

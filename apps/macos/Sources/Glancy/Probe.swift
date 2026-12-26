@@ -660,6 +660,8 @@ final class Probe {
             result["finished"] = md?.geometry?.exhaustAfterMeasurement() == true
         case "clickChapter":
             result = ScrollProbe.active?.click(arg, in: r) ?? [:]
+        case "clickBoundary":
+            result = ScrollProbe.active?.clickBoundary(arg, in: r) ?? [:]
         case "chapterTarget":
             result = ScrollProbe.active?.target(arg, in: r) ?? [:]
         case "holdDiagram":

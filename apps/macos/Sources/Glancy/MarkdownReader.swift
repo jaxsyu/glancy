@@ -1195,6 +1195,9 @@ final class MarkdownReader {
         guard headingIndex != nil else { return }
         text.headingCheck?.cancel()
         text.headingCheck = nil
+        #if GLANCY_BENCH
+        ScrollProbe.active?.live?.finish("dropHeading", nil, Double(headingIndex ?? -1))
+        #endif
         headingIndex = nil
     }
 
@@ -1227,6 +1230,10 @@ final class MarkdownReader {
     private var headingInset: CGFloat { view.bounds.width < 460 ? 18 : text.textContainerOrigin.y }
 
     func navigate(to entry: MarkdownOutline.Entry) {
+        #if GLANCY_BENCH
+        let started = ScrollProbe.active?.live?.start()
+        defer { ScrollProbe.active?.live?.finish("navigate", started, Double(entry.block)) }
+        #endif
         geometry = nil
         guard let model = text.model, model.blocks.indices.contains(entry.block) else { return }
         cancelHeading()

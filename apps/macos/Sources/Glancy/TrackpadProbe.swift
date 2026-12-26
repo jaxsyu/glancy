@@ -17,6 +17,7 @@ final class TrackpadProbe {
     private var ready: (() -> Void)?
     private var inputs: [[Double]] = []
     private var viewport: [[Double]] = []
+    private let reading = ProcessInfo.processInfo.environment["GLANCY_BENCH_READING"] == "1"
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
     private var wheelTap: CFMachPort?
@@ -92,6 +93,19 @@ final class TrackpadProbe {
                          bar?.knobProportion ?? -1, bar?.doubleValue ?? -1, cpu,
                          md.text.textContainer?.containerSize.width ?? 0,
                          reader?.surface?.visibleSidebar == nil ? 0 : 1])
+        // Optional reading diagnostics. Use the existing viewport, without
+        // asking TextKit to lay out or resolve a fragment offscreen.
+        guard reading else { return }
+        let rect = md.view.contentView.documentRect
+        var start = -1, end = -1
+        if let layout = md.text.textLayoutManager, let manager = layout.textContentManager,
+           let visible = layout.textViewportLayoutController.viewportRange {
+            start = manager.offset(from: manager.documentRange.location, to: visible.location)
+            end = manager.offset(from: manager.documentRange.location, to: visible.endLocation)
+        }
+        let extra = [Double(rect.minY), Double(rect.height), Double(start), Double(end),
+                     Double(md.headingIndex ?? -1), md.geometry == nil ? 0 : 1]
+        viewport[viewport.count - 1].append(contentsOf: extra)
     }
 
     func begin(_ event: NSEvent, in window: NSWindow) -> Input? {

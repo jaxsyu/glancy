@@ -16,12 +16,23 @@ from clean import locked
 from image_compatibility import strip
 from mixed_scroll import preferences
 
+P04 = Path("out/tests/d11-16/round7/P04-长文验收副本.md")
+P04_SHA256 = "ab1c56bebdeb9a357434bff218a0138629af5b0885f614cbcc00d38801171cc1"
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def stage(driver, sample, package=None):
+    if sample == "p04":
+        source = ROOT / P04
+        if source.is_symlink() or not source.is_file() or digest(source) != P04_SHA256:
+            raise ValueError("P04 未找到或与验收副本不符")
+        target = Path(shutil.copyfile(source, driver.data / source.name))
+        if digest(target) != P04_SHA256:
+            raise ValueError("P04 副本校验失败")
+        return target
     strip(driver.data / "sample.png", 4, 640, 240)
     if sample == "compat":
         if not package or not package.is_dir() or package.is_symlink():
@@ -174,6 +185,10 @@ def command(seconds):
 
 def run(d, sample, doc):
     configure()
+    if sample == "p04":
+        os.environ["GLANCY_BENCH_READING"] = "1"
+        print("不调窗。正文滑到底 → 展开目录点第一项 → 收栏立即下读。"
+              "感觉停顿时按 M，结束后回终端输入 save。", flush=True)
     if sample != "check":
         print("STAGED. start to open, cancel to discard.", flush=True)
         if command(900) != "start":
@@ -204,7 +219,7 @@ def interrupt(*_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sample", choices=("compat", "architecture", "check", "calibrate"))
+    parser.add_argument("sample", choices=("compat", "architecture", "p04", "check", "calibrate"))
     parser.add_argument("--package", type=Path)
     parser.add_argument("--trial", type=int, default=1)
     args = parser.parse_args()

@@ -245,8 +245,30 @@ final class ScrollProbe {
 
     func click(_ title: String, in reader: ReaderWindow) -> [String: Any] {
         if reader.surface?.visibleSidebar == nil { reader.showOutline(nil) }
-        guard let window = reader.window, let panel = reader.surface?.visibleSidebar,
-              let item = panel.tree.items.first(where: { $0.title == title }) else { return [:] }
+        guard let item = reader.surface?.visibleSidebar?.tree.items.first(where: { $0.title == title }) else { return [:] }
+        return click(item, in: reader)
+    }
+
+    // Resolve the endpoint on the current revision. A title alone can
+    // identify a different chapter, including when validating the result.
+    func clickBoundary(_ edge: String, in reader: ReaderWindow) -> [String: Any] {
+        guard edge == "first" || edge == "last", let md = reader.markdown,
+              let entries = md.outline?.entries, let entry = edge == "first" ? entries.first : entries.last,
+              let tree = reader.surface?.visibleSidebar?.tree, tree.revision == reader.session.revision,
+              let item = tree.items.first(where: { $0.heading == entry }) else { return [:] }
+        var result = click(item, in: reader)
+        guard !result.isEmpty else { return [:] }
+        result["revision"] = tree.revision
+        result["entries"] = entries.count
+        result["occurrence"] = entry.occurrence
+        result["block"] = entry.block
+        result["range"] = [entry.range.location, entry.range.length]
+        result["selectedBlock"] = md.headingIndex
+        return result
+    }
+
+    private func click(_ item: NavigationTree.Item, in reader: ReaderWindow) -> [String: Any] {
+        guard let window = reader.window, let panel = reader.surface?.visibleSidebar else { return [:] }
         let list = panel.outline
         let row = list.row(forItem: item)
         guard row >= 0 else { return [:] }

@@ -17,6 +17,22 @@ def row(t, phase=4, momentum=0, age=2, body=True, precise=True):
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS Bench capture")
 class TrackpadTests(unittest.TestCase):
+    def test_p04_copies_only_verified_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(trackpad, "ROOT", Path(tmp)):
+            source = Path(tmp) / trackpad.P04
+            source.parent.mkdir(parents=True)
+            source.write_text("# 相同标题\n\n" * 4)
+            driver = SimpleNamespace(data=Path(tmp) / "copy")
+            driver.data.mkdir()
+            with self.assertRaises(ValueError):
+                trackpad.stage(driver, "p04")
+            self.assertFalse(list(driver.data.iterdir()))
+            with patch.object(trackpad, "P04_SHA256", trackpad.digest(source)):
+                doc = trackpad.stage(driver, "p04")
+                self.assertEqual(doc.read_bytes(), source.read_bytes())
+                self.assertFalse(doc.samefile(source))
+                self.assertEqual(list(driver.data.iterdir()), [doc])
+
     def test_intervals_split_direct_momentum_and_gestures(self):
         rows = [row(15, 1), row(25, age=5), row(32, 8), row(75, 0, 1), row(91, 0, 4),
                 row(107, 0, 8), row(300, 1), row(314, body=False), row(321, precise=False), row(375)]

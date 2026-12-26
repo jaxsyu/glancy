@@ -244,6 +244,40 @@ def first_diagrams(d):
     d.stop()
 
 
+def late_chart_height(d):
+    # Finish an ordinary layout before the first diagram is requested.
+    # Leave no budget to walk the document again after it grows.
+    name, last = "forecast.md", "预报记录已归档。"
+    notes = [f"第 {i} 天的水位与风力记录已核实。" for i in range(112)]
+    chart = fence("mermaid", FLOW)
+    (d.data / name).write_text("\n\n".join([*notes[:24], chart, *notes[24:], last]))
+    launch(d, name, "854x700")
+    until = time.monotonic() + 3
+    while not d.send("exhaustAfterMeasurement", name)["finished"]:
+        assert time.monotonic() < until, "Initial pass did not complete"
+        time.sleep(.03)
+    d.send("scrollSeries", name, "down")
+    time.sleep(.2)
+    log = d.send("scrollLog", name)
+    d.record("lateChart", **log)
+    spans = log["spans"]
+    initial = spans["measured"][0][2]
+    changes = spans.get("diagram", []) + spans.get("diagramAhead", [])
+    end = log["frames"][-1]
+    tail = [f for f in log["frames"] if f[6] and f[1] >= 2 * end[2] / 3]
+    line = d.send("measure", name, last)
+    d.check("Diagram growth reaches the scroll range before the last third",
+            len(changes) == 1 and changes[0][2] > 0 and bool(tail)
+            and abs(end[2] - initial - changes[0][2]) <= 1
+            and max(abs(f[2] - end[2]) for f in tail) <= 1,
+            changes=changes, first=initial, heights=sorted({f[2] for f in tail}), end=end[2])
+    d.check("Budget stop preserves final line without more preparation",
+            len(spans["measured"]) == 1 and bool(changes) and not any(t > changes[0][0] for t, _, _ in spans["prepare"])
+            and abs(end[1] + end[3] - end[2]) <= 1 and line.get("visible") and 0 <= line["y"] < end[3],
+            point=line)
+    d.stop()
+
+
 def navigation(d, name, width=920, idle=0, *, height=790):
     launch(d, name, width)
     if height != 790:
@@ -388,6 +422,7 @@ def main():
             rewrapped_charts(d)
             first_tables(d)
             first_diagrams(d)
+            late_chart_height(d)
             for width, delay in [(920, 0), (580, 0), (920, 3)]:
                 navigation(d, ARCH, width, delay)
             navigation(d, NAME)

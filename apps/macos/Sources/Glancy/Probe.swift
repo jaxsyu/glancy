@@ -656,6 +656,8 @@ final class Probe {
             return
         case "scrollLog":
             if let md { result = ScrollProbe.active?.take(md) ?? [:] }
+        case "exhaustAfterMeasurement":
+            result["finished"] = md?.geometry?.exhaustAfterMeasurement() == true
         case "clickChapter":
             result = ScrollProbe.active?.click(arg, in: r) ?? [:]
         case "chapterTarget":

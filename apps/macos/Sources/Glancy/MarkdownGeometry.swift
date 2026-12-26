@@ -29,6 +29,16 @@ final class MarkdownGeometry {
     private var ahead: DiagramRenderer.Ticket?
     private var readingFirstScreens = false
 
+    #if GLANCY_BENCH
+    // Exercise a late attachment change without relying on the machine
+    // landing exactly on the budget at the end of the initial pass.
+    func exhaustAfterMeasurement() -> Bool {
+        guard finished else { return false }
+        spent = Self.budget
+        return true
+    }
+    #endif
+
     // Only start on forward motion. While reading the first two screens,
     // resolve a small number of unknown heights where the thumb is still
     // close to the top. Keep the controls on the shorter viewport horizon.

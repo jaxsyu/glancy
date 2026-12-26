@@ -415,6 +415,7 @@ final class ReadingText: LinkedText {
     }
 
     fileprivate private(set) var embedded: [Block] = []
+    var embeddedCount: Int { embedded.count }
     private var mounted: [Int: BlockProvider] = [:]
     // A single empty panel can be rebound to the next diagram. Never keep
     // a detached drawing, text view, scroll view or source alive for reuse.

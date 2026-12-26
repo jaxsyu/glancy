@@ -353,24 +353,64 @@ final class MarkdownGeometry {
         }
     }
 
+    // The reader already counted embedded blocks. A stratum's representative
+    // may give them too much or too little weight. Use the two capped means
+    // to correct just that difference, without another pass over the document.
+    private struct SampleMix {
+        var weight = 0
+        var items: CGFloat = 0
+        var text: CGFloat = 0
+
+        mutating func add(_ value: CGFloat, embedded: Bool, count: Int) {
+            if embedded {
+                weight += count
+                items += CGFloat(count) * value
+            } else {
+                text += CGFloat(count) * value
+            }
+        }
+
+        func correction(embedded: Int, total: Int) -> CGFloat {
+            guard weight > 0, weight < total else { return 0 }
+            let difference = items / CGFloat(weight) - text / CGFloat(total - weight)
+            return CGFloat(embedded - weight) * difference
+        }
+    }
+
     // Limit the cost of the initial estimate, not the length of the document.
     // Sample one block per stratum. Never replicate a single unusually tall
     // attachment or paragraph at every unsampled position.
-    static func estimate(_ blocks: [Block], storage: NSAttributedString, map: MathProjection,
+    static func estimate(_ blocks: [Block], embeddedCount: Int, storage: NSAttributedString, map: MathProjection,
                          bodySize: CGFloat, images: [Int: Illustration], width: CGFloat, viewportHeight: CGFloat,
                          recordStart: ((CGFloat) -> Void)? = nil) -> CGFloat? {
         guard !blocks.isEmpty, width > 0 else { return nil }
         var height: CGFloat = 0
         var remainingBytes = 64 * 1024
         let samples = min(sampleLimit, blocks.count)
+        let mixed = samples < blocks.count && embeddedCount > 0 && embeddedCount < blocks.count
+        var content = SampleMix(), gaps = SampleMix()
         for i in 0..<samples {
             // A sampled stratum cannot locate an individual block.
             if samples == blocks.count { recordStart?(height) }
             let lower = i * blocks.count / samples
             let count = (i + 1) * blocks.count / samples - lower
-            let block = blocks[lower + i % count]
+            // A fixed cycle can miss every listing in a repeating document.
+            // i + 2i(i + 1) permutes the power-of-two slots, keeping both ends.
+            let slot = i * (2 * i + 3) % sampleLimit
+            let position = mixed ? slot * count / samples : i % count
+            let index = lower + position
+            let block = blocks[index]
             let offset = block.range.location
-            if map.isHidden(offset) { continue }
+            // MarkdownStyle charges the margin before a listing or table
+            // to the preceding paragraph. Hidden samples contribute zero.
+            let precedesItem = mixed && index + 1 < blocks.count && blocks[index + 1].embedded
+            if map.isHidden(offset) {
+                if mixed {
+                    content.add(0, embedded: block.embedded, count: count)
+                    gaps.add(0, embedded: precedesItem, count: count)
+                }
+                continue
+            }
             let display = map.display(offset)
             guard display < storage.length else { return nil }
             let before = height
@@ -424,7 +464,18 @@ final class MarkdownGeometry {
                     height += line * max(1, ceil(units * size / area))
                 }
             }
-            height += CGFloat(count - 1) * min(height - before, max(bodySize, viewportHeight))
+            let capped = min(height - before, max(bodySize, viewportHeight))
+            height += CGFloat(count - 1) * capped
+            if mixed {
+                let gap = min(capped, style.paragraphSpacing)
+                content.add(capped - gap, embedded: block.embedded, count: count)
+                gaps.add(gap, embedded: precedesItem, count: count)
+            }
+        }
+        if mixed {
+            let preceded = embeddedCount - (blocks[0].embedded ? 1 : 0)
+            height += content.correction(embedded: embeddedCount, total: blocks.count)
+            height += gaps.correction(embedded: preceded, total: blocks.count)
         }
         return height
     }
@@ -509,7 +560,8 @@ final class MarkdownGeometry {
                 projectedBody = body
                 apply(body, in: reader, provisional: true)
             } else if afterDrag || text.visibleRect.minY <= 1, let storage = text.textStorage,
-                      let body = Self.estimate(blocks, storage: storage, map: text.mathMap,
+                      let body = Self.estimate(blocks, embeddedCount: text.embeddedCount,
+                                               storage: storage, map: text.mathMap,
                                                bodySize: text.style.settings.bodySize,
                                                images: reader.inlineImages, width: width,
                                                viewportHeight: reader.view.contentSize.height,

@@ -295,13 +295,11 @@ final class ReadingText: LinkedText {
         guard let old = span(in: savedColumn.layout), old.head >= visibleRect.height, old.head > 0,
               let new = span(in: layout), new.head > 0 else { return }
         let tail = savedColumn.height - savedColumn.inset - old.bottom
-        // A temporary column can lose several screens of unmeasured prefix.
-        // In that case keep the original prefix and tail on the same scale,
-        // still using the actual rewrapped distance between the two fragments.
+        // A temporary prefix can grow or shrink by several screens.
+        // Keep the line within the original drawing area in either case,
+        // retaining the real rewrapped distance to the common fragment.
         let missing = old.head - new.head
-        // Once the temporary offset is gone, the suffix must use the
-        // same scale as the remaining, partially measured prefix.
-        let correction = live && missing > visibleRect.height ? missing : 0
+        let correction = live && abs(missing) > visibleRect.height ? missing : 0
         let scale = (new.head + correction) / old.head
         let height = super.textContainerOrigin.y + correction + new.bottom + tail * scale
         guard tail > 0, height.isFinite else { return }
@@ -334,7 +332,8 @@ final class ReadingText: LinkedText {
         reader.scroll(y: y)
     }
 
-    private var alignOnLayout = false
+    private enum LiveAlignment { case none, beforeLayout, afterLayout }
+    private var liveAlignment = LiveAlignment.none
     private var reflectingLiveRange = false
     fileprivate var headingCheck: DispatchWorkItem?
     private var followResizeMatch = false
@@ -391,7 +390,7 @@ final class ReadingText: LinkedText {
             lines.removeAll()
             hasLines = model?.blocks.contains { $0.kind == .quote } ?? false
             resizeAnchor = nil
-            alignOnLayout = false
+            liveAlignment = .none
             liveMinimum = nil
             for block in embedded where !block.spans.isEmpty && !mathMap.isHidden(block.range.location) {
                 let value = textStorage?.attribute(.attachment, at: mathMap.display(block.range.location), effectiveRange: nil)
@@ -528,7 +527,7 @@ final class ReadingText: LinkedText {
         }
         let coverage = liveMinimum
         liveMinimum = nil
-        alignOnLayout = false
+        liveAlignment = .none
         if let coverage, let reader {
             if let originalHeight {
                 reader.geometry = savedColumn?.geometry
@@ -689,12 +688,13 @@ final class ReadingText: LinkedText {
                 lastReflow = nil
             } else { discardColumn() }
         }
+        let hadCommonSpan = liveMinimum?.estimate != nil
         if wrap, liveMinimum != nil, inLiveResize { chooseLayout(width: width) }
         if reposition {
             reader.geometry = nil
             liveMinimum?.proposed = nil
             liveMinimum?.estimate = nil
-            alignOnLayout = false
+            liveAlignment = .none
         }
         super.setFrameSize(coveringResize(newSize, column: width))
         if frame.minX != offset { setFrameOrigin(NSPoint(x: offset, y: 0)) }
@@ -716,8 +716,9 @@ final class ReadingText: LinkedText {
             } else if let anchor, let model {
                 if anchor.fraction == 0 { reader.backToTop() }
                 else if liveMinimum != nil, resizeAnchor != nil {
-                    // Align after AppKit has laid out the new column.
-                    alignOnLayout = true
+                    // A new column may already have a viewport that misses
+                    // the anchor. Only reuse a previously aligned span.
+                    liveAlignment = hadCommonSpan && originalHeight == nil ? .beforeLayout : .afterLayout
                     needsLayout = true
                 } else {
                     reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
@@ -787,7 +788,7 @@ final class ReadingText: LinkedText {
         setPrefixOffset(0)
         liveMinimum?.estimate = nil
         resizeAnchor = nil
-        alignOnLayout = false
+        liveAlignment = .none
     }
 
     // AppKit may scroll the clip directly without a wheel event in sendEvent.
@@ -869,16 +870,22 @@ final class ReadingText: LinkedText {
         let timing = ScrollProbe.active?.start()
         #endif
         let top = exposedTop()
-        super.layout()
-        if let (start, offset) = top { alignTop(start, offset: offset) }
-        let align = alignOnLayout
+        // While rewrapping the same temporary column, the clip still
+        // describes the previous width. Resolve the reading line first
+        // so AppKit doesn't lay out an unrelated part of the document.
+        // A fresh or restored column still needs its native layout first.
+        let continuing = liveAlignment == .beforeLayout
+        if !continuing { super.layout() }
+        let align = liveAlignment != .none
         if align, let reader, let anchor = resizeAnchor, let model {
-            alignOnLayout = false
+            liveAlignment = .none
             #if GLANCY_BENCH
             ScrollProbe.active?.stages?.record("liveLayout", Int(frame.width), visibleRect.minY)
             #endif
             reader.placeLive(anchor, block: model.blocks[anchor.index])
         }
+        if continuing { super.layout() }
+        if let (start, offset) = top { alignTop(start, offset: offset) }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("layout", timing)
         #endif
@@ -891,7 +898,7 @@ final class ReadingText: LinkedText {
         // scroll(y:) reflected the pre-layout range. A changed clip range
         // alone need not trigger AppKit's frame notification. Once the user
         // takes over, cancelLiveAnchor has already cleared resizeAnchor.
-        if align, !alignOnLayout, !reflectingLiveRange, resizeAnchor != nil,
+        if align, liveAlignment == .none, !reflectingLiveRange, resizeAnchor != nil,
            liveMinimum != nil, inLiveResize, let view = reader?.view {
             reflectingLiveRange = true
             view.reflectScrolledClipView(view.contentView)

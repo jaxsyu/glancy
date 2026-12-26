@@ -139,6 +139,28 @@ def typography(d, *, scenario=None):
             d.check("tall code " + word, all(s.get("fullyVisible") and s.get("selection") == word
                     and s["focused"] and s["outerX"] == 0 for s in (wide, narrow, back)),
                     wide=wide, narrow=narrow, back=back)
+
+        # The block stays mounted when only the matched row scrolls out.
+        d.send("mdScroll", MD, -900)
+        away = d.state(condition=lambda s: s.get("visible") is False)
+        narrow = resize(MD, 580)
+        d.check("do not follow an offscreen code row", all(
+            s.get("mounted") and s.get("visible") is False and s.get("currentMarkdown") == "Token096"
+            and s["outerX"] == 0 for s in (away, narrow)), away=away, narrow=narrow)
+
+        # Explicit navigation may reveal the tail, but resizing must leave
+        # the reader's separate selection and horizontal position alone.
+        resize(MD, 920)
+        d.send("find", MD, "line096")
+        d.state(condition=lambda s: s.get("currentMarkdown") == "line096" and s.get("fullyVisible"))
+        assert d.send("overlap", MD)["explicit"]
+        d.send("find", MD, "Token096")
+        wide = d.state(condition=lambda s: s.get("currentMarkdown") == "Token096" and s.get("fullyVisible"))
+        narrow = resize(MD, 580)
+        d.check("explicit code selection wins on resize", wide.get("fullyVisible") and wide["offset"] > 0
+                and narrow.get("currentMarkdown") == "Token096" and narrow["count"] == "1 / 1"
+                and narrow["outerX"] == 0 and abs(narrow["offset"] - wide["offset"]) < 1
+                and d.send("copySelection", MD, "block")["copy"] == "line096", wide=wide, narrow=narrow)
     finally:
         d.stop()
         if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:

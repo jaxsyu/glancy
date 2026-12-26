@@ -180,6 +180,10 @@ def syntax(d, resize, capture):
     small = resize(name, 580)
     d.check("horizontal scroll", all(s.get("fullyVisible") and s["offset"] > 0 and s["outerX"] == 0
             and s.get("selection") == "NIGHT-ROW-END" for s in (tail, small)), wide=tail, narrow=small)
+    d.check("same active code hit after resize",
+            all(s.get("mounted") and s["focused"] and s["count"] == "1 / 1" and s["index"] == 0
+                and s.get("currentMarkdown") == "NIGHT-ROW-END" for s in (tail, small))
+            and (tail["block"], tail["local"]) == (small["block"], small["local"]), wide=tail, narrow=small)
     capture(name, "深色", "tail")
     d.send("find", name)
     resize(name, 880)

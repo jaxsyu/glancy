@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -131,6 +132,41 @@ class SelectTests(unittest.TestCase):
                 live_resize.check_drag(Mock(returncode=code))
         with self.assertRaises(live_resize.subprocess.CalledProcessError):
             live_resize.check_drag(Mock(returncode=-9))
+
+    def test_drag_focus_loss_with_synthetic_events(self):
+        # Compile out all WindowServer access. Run the actual main-loop scheduler.
+        source = (bench.ROOT / "Scripts/BenchResize.swift").read_text()
+        checks = """
+let start = CGPoint(x: 5, y: 6), now = CGPoint(x: 14, y: 17)
+let steps: [DragStep] = [(.mouseMoved, start, 0.001), (.leftMouseDown, start, 0.001),
+                         (.leftMouseDragged, start, 0.005), (.leftMouseUp, start, 0),
+                         (.mouseMoved, .zero, 0)]
+// Lose focus before each step, finish normally, or cancel asynchronously mid-drag.
+for stop in 0...6 {
+    var events: [CGEventType] = []
+    var points: [CGPoint] = []
+    var drag: Drag!
+    drag = Drag(steps, allowed: { _ in events.count != stop }, pointer: { now }) { type, point in
+        events.append(type)
+        points.append(point)
+        if type == .leftMouseDragged && stop == 6 {
+            RunLoop.main.perform { drag.cancel(); drag.cancel() }
+        }
+    }
+    precondition(drag.run() == (stop == 5))
+    let cut = stop == 6 ? 3 : stop
+    var expected = steps.prefix(cut).map { $0.type }
+    if cut == 2 || cut == 3 {
+        expected.append(.leftMouseUp)
+        precondition(points.last == now)
+    }
+    precondition(events == expected)
+    drag = nil
+}
+"""
+        subprocess.run(["swift", "-module-cache-path", bench.ROOT / ".build/modules",
+                        "-D", "BENCH_RESIZE_TEST", "-"], text=True, input=source + checks,
+                       env=dict(os.environ, GLANCY_BENCH_DRAG="0"), check=True, timeout=30)
 
     def test_non_resize_artifacts_and_end_preserved(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(followup, "info", return_value="power"):

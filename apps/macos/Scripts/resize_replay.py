@@ -11,7 +11,7 @@ import time
 import zlib
 
 from clean import OUT, verified
-from resize_checks import adjacent, coverage, first_wrap, reversal, table_continuity, thumb_back
+from resize_checks import adjacent, coverage, first_wrap, release_tail, reversal, table_continuity, thumb_back
 
 
 def number(text):
@@ -101,7 +101,7 @@ def recordings(raw):
         elif kind in ("directReread", "shortReread"):
             label = kind
             row.setdefault("approach", approach)
-        elif kind in ("markedLastScreen", "plainLastScreen", "wrap-boundary"):
+        elif kind in ("markedLastScreen", "plainLastScreen", "wrap-boundary", "release-tail"):
             label = kind
         else:
             continue
@@ -158,6 +158,10 @@ def diagnose(row):
     if row["test"] == "directReread":
         text += " " + tables
         ok = ok and tables_ok
+    if row["test"] == "release-tail":
+        holds, details = release_tail(log)
+        text += " 松手距底复核" + ("通过" if holds else "失败") + " " + json.dumps(details, ensure_ascii=False)
+        ok = ok and holds
     if row["test"] == "partialReread":
         down = [f for f in log["frames"] if f[6]]
         before = row["approach"]["frames"][-1]

@@ -59,6 +59,32 @@ def thumb_back(down):
     return max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
 
 
+def release_tail(log):
+    """Compare the last live draw with the idle sample before any wheel input."""
+    stages, spans = log["stages"], log["spans"]
+    draws = stages.get("liveGeometry", [])
+    begin = spans.get("dragBegin", [])
+    finish = spans.get("resizeFinish", [])
+    if not draws or len(begin) != 1 or len(finish) != 1 or stages.get("mdDelta"):
+        return False, dict(reason="缺少单次拖动或存在正文输入")
+    # The initial window observation also samples the idle scroller.
+    frames = [f for f in log["frames"] if f[0] >= begin[0][0]]
+    if len(frames) != 1:
+        return False, dict(reason="缺少单次松手前后的无输入配对")
+    t, y, h, _, height, _, value, _ = draws[-1]
+    stamp, top, _, viewport, knob, thumb, phase = frames[0][:7]
+    if not (begin[0][0] <= t <= finish[0][0] <= stamp and not phase and h == viewport > 0
+            and 0 < knob < 1 and 0 <= thumb <= 1 and 0 <= value <= 1):
+        return False, dict(reason="时序、视口或滑块读数无效")
+    # The document frame can exceed the scroll range. Infer the released
+    # range from the system knob and independently check it against the clip.
+    extent = viewport / knob - viewport
+    before, after = height - h - y, extent - top
+    back = (value - thumb) * 100
+    return (abs(top - thumb * extent) <= 1e-5 and -1e-5 <= before <= h and -1e-5 <= after <= h
+            and back < 1, dict(before=before, after=after, back=back))
+
+
 def thumb_residual(a, b):
     """Signed thumb motion after subtracting clip travel on the destination range."""
     return (b[5] - a[5]) - (b[1] - a[1]) / (b[3] / b[4] - b[3])

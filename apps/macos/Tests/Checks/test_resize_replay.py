@@ -17,6 +17,27 @@ import resize_replay as replay
 
 
 class ReadingLegTests(unittest.TestCase):
+    def test_release_can_move_a_consistent_thumb_before_any_input(self):
+        # The document origin changes at the same heading. Both scrollers
+        # report correct fractions, but only one preserves the nearby end.
+        log = dict(stages=dict(liveGeometry=[[2, 9700, 200, 0, 10000, 10001, 9700 / 9800, .02]]),
+                   spans=dict(dragBegin=[[1]], resizeFinish=[[3, 1]]),
+                   frames=[[4, 11700, 12001, 200, 200 / 12000, 11700 / 11800, 0]])
+        self.assertTrue(checks.release_tail(log)[0])
+        opening = [0, 0, 8000, 200, .025, 0, 0]
+        self.assertTrue(checks.release_tail(dict(log, frames=[opening, *log["frames"]]))[0])
+        self.assertFalse(checks.release_tail(dict(log, frames=log["frames"] * 2))[0])
+        log["frames"][0][4:6] = [200 / 20000, 11700 / 19800]
+        holds, detail = checks.release_tail(log)
+        self.assertFalse(holds)
+        self.assertEqual((detail["before"], detail["after"]), (100, 8100))
+        log["frames"][0][4:6] = [200 / 12000, 11700 / 11800]
+        for index, value in [(0, 2), (3, 100), (4, 0), (5, 1), (6, 1)]:
+            frame = log["frames"][0].copy()
+            frame[index] = value
+            self.assertFalse(checks.release_tail(dict(log, frames=[frame]))[0])
+        self.assertFalse(checks.release_tail(dict(log, frames=[]))[0])
+
     def test_mixed_height_hole_and_return_over_the_same_blocks(self):
         # The table at 37 and ordinary paragraphs on either side all fit
         # between consecutive viewport ranges, even with a small clip step.

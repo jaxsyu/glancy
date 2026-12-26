@@ -6,7 +6,7 @@ import subprocess
 import time
 
 from bench import ROOT, now
-from resize_checks import (coverage as reading_coverage, first_wrap, reversal, scroll_range,
+from resize_checks import (coverage as reading_coverage, first_wrap, release_tail, reversal, scroll_range,
                            table_continuity, thumb_back)
 import validation
 
@@ -78,6 +78,7 @@ def cases():
                   ("partial-hold", 5, "按住往返、中段折返", False),
                   ("partial-split", 5, "两抓恢复、中段折返", False),
                   ("partial-late", 6, "两抓间补一次非实时换行，收尾后折返", True),
+                  ("release-tail", 4, "目录直达末节后拖窄，核对首滚前的剩余距离", True),
                   ("wrap-boundary", 5, "同窗仅移动边距和跨换行临界点", True),
               ]]]
 
@@ -206,7 +207,7 @@ def check_scroll_range(d, log):
 
 
 def reading_resize(d, case):
-    """Actual edge tracking and immediate local momentum without a chapter jump."""
+    """Actual edge tracking with a reading position set by the selected case."""
     os.environ.update(GLANCY_SCROLL="854x700", GLANCY_SCROLL_LIGHT="1", GLANCY_SCROLL_NETWORK="normal",
                       GLANCY_SCROLL_DETAIL="1")
     sender = d.tmp / "BenchResize"
@@ -327,9 +328,41 @@ def reading_resize(d, case):
         d.stop()
         return
 
+    table = "| 东侧 | 西侧 | 南侧 | 北侧 |\n|---|---|---|---|\n| 正常 | 正常 | 平稳 | 安全 |\n| 复查 | 复查 | 完毕 | 完毕 |"
+    if case == "release-tail":
+        # A long, unvisited prefix and a short tail. Do not scroll through
+        # the prefix or wait for background measurement before the drag.
+        name, title = "Headland.md", "末站记录"
+        entries = [part for note in plain for part in (note, table, note)]
+        blocks = ["# 沿岸观测", *entries, "# " + title, *plain[:8], table, last]
+        (d.data / name).write_text("\n\n".join(blocks) + "\n")
+        d.launch(name, True, foreground=True)
+        setup = d.send("resizeEdge", name, "right")
+        click = d.send("clickChapter", name, title)
+        start = d.send("chapterTarget", name, title)
+        assert not click["floating"] and start["open"] and start["visible"] and start["model"] == title
+        run_drag([sender, str(d.pid), str(setup["window"]), "narrow", "854", "640"])
+        until = time.monotonic() + 1
+        while True:
+            frame = d.send("resizeFrame", name)
+            if not frame["live"] and not frame["textLive"]:
+                break
+            assert time.monotonic() < until
+        log = d.send("scrollLog", name)
+        end = d.send("chapterTarget", name, title)
+        d.record("release-tail", log=log, start=start, end=end, frame=frame)
+        check_reading_frames(d, log)
+        d.check("Same heading after folding with an unfinished prefix",
+                bool(log["spans"].get("prefixBudget")) and not end["open"] and end.get("visible")
+                and end["block"] == start["block"] and abs(end["y"] - start["y"]) <= 1
+                and log["stages"]["livePaint"][-1][2] == frame["clip"], start=start, end=end)
+        passed, details = release_tail(log)
+        d.check("Last screen stays within reach before first input", passed, **details)
+        d.stop()
+        return
+
     assert case == "direct-reread"
     name = "Estuary.md"
-    table = "| 东侧 | 西侧 | 南侧 | 北侧 |\n|---|---|---|---|\n| 正常 | 正常 | 平稳 | 安全 |\n| 复查 | 复查 | 完毕 | 完毕 |"
     blocks = [part for i in range(115) for part in (f"潮汐监测 {i}。", table)]
     sender_args, approach = open_at(name, blocks, "lower")
     # A slightly different wrap width must work even without a measured cache entry.

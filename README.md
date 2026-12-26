@@ -78,6 +78,7 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 /usr/bin/python3 -B Scripts/scroll.py --case nav-narrow --case delayed-target-cancel --plan
 /usr/bin/python3 -B Scripts/followup.py live-resize --level L2 --plan
 /usr/bin/python3 -B Scripts/followup.py live-resize --case partial-split --case partial-late --plan
+/usr/bin/python3 -B Scripts/followup.py live-resize --case release-tail --plan
 ```
 
 `--case` 接受精确名称，多次指定按原组顺序执行，空名、重复、未知或冲突选项直接报错。`--list` 含可选项，`--plan` 只列本次选择，秒数为粗估。`--level` 只选择当前组。省略选择器与 `--level L3` 都保留原默认行为，`scroll.py` 默认 24 项，加 `--controls` 共 32 项，`followup.py live-resize` 默认 6 项。单个纯文对照用 `--case control-plain`。两抓恢复可加选 `partial-late`，在松手后用程序追加一次宽度变化，再实际抓边恢复原宽。其他 `followup.py` 组继续按原组名调用。
@@ -104,6 +105,8 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --case wrap-boundary
 GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level L2
 ```
+
+`release-tail` 在自制混排长文中点击目录末项，拖窄至自然收栏。核对前文测量用尽同步预算后标题仍在原位，松手前后距底均在一屏内，滑块回退小于 1 个百分点。只比较末次实时绘制与松手后首滚前的系统读数，不滚动正文。
 
 `wrap-boundary` 在自制纯文中后段先只移动边距，再以 2 pt 步进跨过根据实际列宽和滚动槽算出的换行点 6 pt，恢复后立即短程折返。两次拖动共用一个窗口，核对同一行、总高度、渲染覆盖和位移。用拖前画面中的站点编号逐张核对合成图，记录缺测、歧义和纵坐标。单独记录本窗口可辨的滑块与墨点，未识别到滑块时保留空值。不会跳目录、读到底或回顶。
 

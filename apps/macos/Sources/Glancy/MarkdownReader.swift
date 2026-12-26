@@ -1019,11 +1019,11 @@ final class MarkdownReader {
         ScrollProbe.active?.note(item.math == nil ? "diagramAhead" : "mathAhead", nil, delta)
         #endif
         guard delta != 0, let storage = text.textStorage else { return }
-        invalidateGeometry(at: item.block.range.location)
+        invalidateGeometry(at: item.block.range.location, heightChange: delta)
         storage.edited(.editedAttributes, range: text.mathMap.display(item.block.range), changeInLength: 0)
     }
 
-    func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false) {
+    func reflowBlock(_ item: BlockAttachment, manualSwitch: Bool = false, previousHeight: CGFloat? = nil) {
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
         let previous = text.frame.height
@@ -1035,7 +1035,7 @@ final class MarkdownReader {
         guard let storage = text.textStorage, !text.mathMap.isHidden(item.block.range.location),
               text.mathMap.display(item.block.range.location) < storage.length,
               attachment(item.block) === item else { return }
-        invalidateGeometry(at: item.block.range.location)
+        invalidateGeometry(at: item.block.range.location, heightChange: previousHeight.map { item.blockHeight - $0 })
         let follow = !manualSwitch && headingIndex == nil && matchIsVisible
         let y = text.visibleRect.minY
         func layout() {
@@ -1071,10 +1071,10 @@ final class MarkdownReader {
         measured.append((width, body))
     }
 
-    private func invalidateGeometry(at offset: Int) {
+    private func invalidateGeometry(at offset: Int, heightChange: CGFloat? = nil) {
         measured.removeAll()
         if let geometry, let index = text.model?.index(at: offset) {
-            geometry.invalidate(index, in: self)
+            geometry.invalidate(index, in: self, heightChange: heightChange)
         }
     }
 

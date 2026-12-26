@@ -21,6 +21,11 @@ final class MarkdownGeometry {
     private var initial = true
     private(set) var provisionalHeight: CGFloat?
 
+    // An interrupted pass can still account for known block height changes.
+    // This projection is never a reusable column measurement.
+    private var projectedBody: CGFloat?
+    private var estimatedStarts: [CGFloat] = []
+
     private var clock: CVDisplayLink?
     private var graphics: [(index: Int, y: CGFloat, equation: Bool)] = []
     private var previousY: CGFloat = 0
@@ -226,9 +231,30 @@ final class MarkdownGeometry {
         clock = link
     }
 
-    // The estimate is only a floor. Even after the pass ends the viewport
-    // can still supply the missing measurements as the reader moves forward.
-    private func stopMeasuring(in reader: MarkdownReader) {
+    // Count only a continuous, unedited prefix. The last ensured fragment
+    // gives its actual start without laying out any of the remaining text.
+    private func prefixGrowth(in text: ReadingText) -> CGFloat {
+        guard next > 0, next < estimatedStarts.count,
+              let block = text.model?.blocks[next - 1], !text.mathMap.isHidden(block.range.location),
+              let layout = text.textLayoutManager, let manager = layout.textContentManager,
+              let from = manager.location(manager.documentRange.location,
+                                          offsetBy: text.mathMap.display(block.range.location)),
+              let fragment = layout.textLayoutFragment(for: from), fragment.state == .layoutAvailable
+        else { return 0 }
+        return max(0, fragment.layoutFragmentFrame.minY - estimatedStarts[next - 1])
+    }
+
+    // Reserve known growth now rather than leaving TextKit to report all
+    // earlier chart changes together as the last tables enter the viewport.
+    private func stopMeasuring(in reader: MarkdownReader, atBudget: Bool = false) {
+        if atBudget, !hasGap, reader.headingIndex == nil, let body = projectedBody {
+            let adjusted = body + prefixGrowth(in: reader.text)
+            projectedBody = adjusted
+            apply(adjusted, in: reader, provisional: true)
+        } else {
+            projectedBody = nil
+        }
+        estimatedStarts = []
         guard provisionalHeight != nil else { reader.geometry = nil; return }
         graphics.removeAll()
         ahead?.receive = nil
@@ -266,14 +292,21 @@ final class MarkdownGeometry {
         if provisionalHeight != nil { apply(body, in: reader) }
     }
 
-    func invalidate(_ index: Int, in reader: MarkdownReader) {
+    func invalidate(_ index: Int, in reader: MarkdownReader, heightChange: CGFloat? = nil) {
         // An edit above the viewport can invalidate already visited text.
         // Rewind in the old projection before an inline formula replaces it.
         if coveredThrough > 0, let block = reader.text.model?.blocks[index] {
             coveredThrough = min(coveredThrough, reader.text.mathMap.display(block.range.location))
         }
-        // Attachment edits invalidate exact sizes, not the coarse estimate
-        // of the rest of the document. A projection change drops both.
+        // An edit invalidates the starting positions. Only a known block
+        // delta can carry the provisional total through the edit.
+        estimatedStarts = []
+        if let heightChange, let body = projectedBody {
+            projectedBody = body + heightChange
+            if estimateOnly, provisionalHeight != nil, heightChange > 0 {
+                apply(body + heightChange, in: reader, provisional: true)
+            }
+        } else { projectedBody = nil }
         if estimateOnly { return }
         #if GLANCY_BENCH
         ScrollProbe.active?.note("invalidate", nil, Double(index))
@@ -301,12 +334,15 @@ final class MarkdownGeometry {
     // Sample one block per stratum. Never replicate a single unusually tall
     // attachment or paragraph at every unsampled position.
     static func estimate(_ blocks: [Block], storage: NSAttributedString, map: MathProjection,
-                         bodySize: CGFloat, images: [Int: Illustration], width: CGFloat, viewportHeight: CGFloat) -> CGFloat? {
+                         bodySize: CGFloat, images: [Int: Illustration], width: CGFloat, viewportHeight: CGFloat,
+                         recordStart: ((CGFloat) -> Void)? = nil) -> CGFloat? {
         guard !blocks.isEmpty, width > 0 else { return nil }
         var height: CGFloat = 0
         var remainingBytes = 64 * 1024
         let samples = min(sampleLimit, blocks.count)
         for i in 0..<samples {
+            // A sampled stratum cannot locate an individual block.
+            if samples == blocks.count { recordStart?(height) }
             let lower = i * blocks.count / samples
             let count = (i + 1) * blocks.count / samples - lower
             let block = blocks[lower + i % count]
@@ -415,11 +451,18 @@ final class MarkdownGeometry {
         guard !text.inLiveResize, let window = text.window, window.isVisible, !window.isMiniaturized,
               let blocks = text.model?.blocks, let layout = text.textLayoutManager,
               let manager = layout.textContentManager, let width = text.textContainer?.containerSize.width,
-              next < blocks.count, spent < Self.budget else {
+              next < blocks.count else {
             #if GLANCY_BENCH
-            ScrollProbe.active?.note(spent >= Self.budget ? "budget" : "inactive")
+            ScrollProbe.active?.note("inactive")
             #endif
             reader.geometry = nil
+            return false
+        }
+        if spent >= Self.budget {
+            #if GLANCY_BENCH
+            ScrollProbe.active?.note("budget")
+            #endif
+            stopMeasuring(in: reader, atBudget: true)
             return false
         }
         let document = manager.documentRange
@@ -435,15 +478,18 @@ final class MarkdownGeometry {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("reuse", nil, body)
                 #endif
+                projectedBody = body
                 apply(body, in: reader, provisional: true)
             } else if text.visibleRect.minY <= 1, let storage = text.textStorage,
                       let body = Self.estimate(blocks, storage: storage, map: text.mathMap,
                                                bodySize: text.style.settings.bodySize,
                                                images: reader.inlineImages, width: width,
-                                               viewportHeight: reader.view.contentSize.height) {
+                                               viewportHeight: reader.view.contentSize.height,
+                                               recordStart: { self.estimatedStarts.append($0) }) {
                 #if GLANCY_BENCH
                 ScrollProbe.active?.note("seed", nil, body)
                 #endif
+                if !estimatedStarts.isEmpty { projectedBody = body }
                 apply(body, in: reader, provisional: true)
             }
         }
@@ -514,11 +560,12 @@ final class MarkdownGeometry {
                     return false
                 }
             } else if elapsed >= 0.002 {
+                if spent + elapsed < Self.budget { return true }
                 #if GLANCY_BENCH
-                if spent + elapsed >= Self.budget { ScrollProbe.active?.note("budget") }
+                ScrollProbe.active?.note("budget")
                 #endif
-                if spent + elapsed >= Self.budget { stopMeasuring(in: reader); return false }
-                return true
+                stopMeasuring(in: reader, atBudget: true)
+                return false
             }
         }
         // A partial pass improves TextKit's estimates around the gap. Never
@@ -535,6 +582,8 @@ final class MarkdownGeometry {
         ScrollProbe.active?.note("measured", nil, body + 2 * text.textContainerInset.height)
         #endif
         finished = true
+        estimatedStarts = []
+        projectedBody = body
         reader.rememberHeight(body, for: width)
         apply(body, in: reader)
         return false

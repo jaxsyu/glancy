@@ -107,6 +107,7 @@ final class DiagramBlock {
         #endif
         ticket = nil
         guard let reader, let owner, panel != nil else { return }
+        let previousHeight = owner.blockHeight
         let needsReflow: Bool
         switch result {
         case .success(let svg):
@@ -121,7 +122,7 @@ final class DiagramBlock {
             needsReflow = true
         }
         update()
-        if needsReflow { reader.reflowBlock(owner) }
+        if needsReflow { reader.reflowBlock(owner, previousHeight: previousHeight) }
     }
 
     func choose(_ showSource: Bool) {

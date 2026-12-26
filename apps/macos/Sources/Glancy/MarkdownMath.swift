@@ -133,7 +133,7 @@ final class MarkdownMath {
                     item.mathControls?.update()
                 } else {
                     item.updateMath()
-                    if previous != item.blockHeight { reader.reflowBlock(item) }
+                    if previous != item.blockHeight { reader.reflowBlock(item, previousHeight: previous) }
                 }
             } else {
                 add.append(InlineMath(run, drawing: drawing, size: reader.settings.bodySize))

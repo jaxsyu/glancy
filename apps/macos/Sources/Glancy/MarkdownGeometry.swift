@@ -522,8 +522,14 @@ final class MarkdownGeometry {
         }
     }
 
-    // A different column cannot reuse the previous fragments. Reserve its
-    // range now. Only resolve a prefix if the user hasn't taken over.
+    // Never shrink TextKit's current extent to fit a projected suffix.
+    func reserveTail(to height: CGFloat, in reader: MarkdownReader) {
+        guard waitingForTop, height > reader.text.frame.height else { return }
+        apply(height - 2 * reader.text.textContainerInset.height, in: reader, provisional: true)
+    }
+
+    // Reuse a measured column immediately. Only resolve a prefix if
+    // the user hasn't taken over.
     func reserveAfterDrag(through index: Int?, in reader: MarkdownReader) {
         _ = advance(in: reader, through: index, afterDrag: true)
     }
@@ -555,6 +561,7 @@ final class MarkdownGeometry {
         let timing = ScrollProbe.active?.start()
         defer { ScrollProbe.active?.note("prepare", timing, Double(next)) }
         #endif
+        var rewrappedEstimate: CGFloat?
         if initial {
             initial = false
             didLayout(in: reader)
@@ -575,7 +582,11 @@ final class MarkdownGeometry {
                 ScrollProbe.active?.note("seed", nil, body)
                 #endif
                 if !estimatedStarts.isEmpty { projectedBody = body }
-                apply(body, in: reader, provisional: true)
+                // An unresolved prefix shortens the anchor coordinate too.
+                // Applying a full column estimate now would put all of the
+                // missing distance below a reader already near the end.
+                if afterDrag, index != nil { rewrappedEstimate = body }
+                else { apply(body, in: reader, provisional: true) }
             }
         }
         if afterDrag && index == nil { return false }
@@ -623,7 +634,10 @@ final class MarkdownGeometry {
             }
             if next == blocks.count { break }
             if let index {
-                if next > index { return true }
+                if next > index {
+                    if let rewrappedEstimate { apply(rewrappedEstimate, in: reader, provisional: true) }
+                    return true
+                }
                 // Reserve at least half the total for later, interruptible
                 // work. A large prefix falls back to ordinary viewport layout.
                 if elapsed >= Self.budget / 2 {
@@ -637,7 +651,8 @@ final class MarkdownGeometry {
                         pendingPrefix = index
                         return true
                     }
-                    stopMeasuring(in: reader)
+                    if rewrappedEstimate != nil { waitForTop(in: reader) }
+                    else { stopMeasuring(in: reader) }
                     return false
                 }
             } else if elapsed >= 0.002 {

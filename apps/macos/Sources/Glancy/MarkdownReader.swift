@@ -265,10 +265,12 @@ final class ReadingText: LinkedText {
     // TextKit's temporary column may estimate the unseen prefix and suffix
     // at very different scales. Keep the actual rewrapped span and estimate
     // only the tail beyond the last fragment laid out in both columns.
-    fileprivate func estimateLiveHeight(at anchor: NSTextLocation) {
+    fileprivate func estimateColumnHeight(at anchor: NSTextLocation) {
         var offset: CGFloat = 0
         defer { setPrefixOffset(offset) }
-        guard liveMinimum != nil, resizeAnchor != nil, let savedColumn,
+        let live = liveMinimum != nil
+        guard live || reader?.geometry?.waitingForTop == true,
+              resizeAnchor != nil, let savedColumn,
               let layout = textLayoutManager, layout !== savedColumn.layout,
               let manager = layout.textContentManager, manager === savedColumn.layout.textContentManager,
               let current = layout.textViewportLayoutController.viewportRange,
@@ -297,12 +299,18 @@ final class ReadingText: LinkedText {
         // In that case keep the original prefix and tail on the same scale,
         // still using the actual rewrapped distance between the two fragments.
         let missing = old.head - new.head
-        let correction = missing > visibleRect.height ? missing : 0
+        // Once the temporary offset is gone, the suffix must use the
+        // same scale as the remaining, partially measured prefix.
+        let correction = live && missing > visibleRect.height ? missing : 0
         let scale = (new.head + correction) / old.head
         let height = super.textContainerOrigin.y + correction + new.bottom + tail * scale
         guard tail > 0, height.isFinite else { return }
-        liveMinimum?.estimate = height
-        offset = correction
+        if live {
+            liveMinimum?.estimate = height
+            offset = correction
+        } else if missing > visibleRect.height, let reader {
+            reader.geometry?.reserveTail(to: height, in: reader)
+        }
     }
 
     // Translate the text and clip together. The offset belongs only to the
@@ -1869,7 +1877,7 @@ final class MarkdownReader {
             #endif
             if containsAnchor() {
                 if let current = positionY(), abs(current - anchor.viewportOffset - text.visibleRect.minY) <= 0.5 {
-                    text.estimateLiveHeight(at: start)
+                    text.estimateColumnHeight(at: start)
                     return
                 }
             } else if attempt == 0 {

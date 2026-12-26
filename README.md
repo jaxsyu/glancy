@@ -58,6 +58,64 @@ open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pd
 
 ## 测试
 
+### 本地分级验证
+
+以下命令在 `apps/macos` 运行。先确定本次要回答的问题，再选最小有效范围。时间为整次任务的前台占用目标，包含必要的其他组，不设硬超时。
+
+| 层级 | 适用时机 | 选组原则 |
+| --- | --- | --- |
+| L1 日常，0–90 秒 | 修改中、诊断单个问题 | 先离线，必要时一个复现加一个反例。滚动预设跑一次首读回顶复读，拖窗预设在一个窗口比较边距和跨换行点 |
+| L2 候选，3–5 分钟 | 准备交付一组修改 | 按影响选择原复现和相邻边界。滚动预设覆盖预排、附件、定位取消、往返与换向，拖窗预设覆盖贴底、异宽、两种折返和临界点。按风险另补混排、查找、释放或性能组 |
+| L3 完整验收 | 合并前、阶段收尾、重大改造、发布 | 使用下方原有入口与[验收清单](docs/design/05-acceptance.md)补齐相应范围，维持标准冷热启动轮数、压力与失败边界、真人和 CI 要求 |
+
+单类附件改动先测本类回填、失效和一份短混排。共用挂载或正文测量变化再补其他受影响类型。交换布局管理器须检查选区、查找和释放。只改统计工具时优先用同一份录制比较新旧判定，事件或采样语义有变再做对应窗口校准。
+
+**只读计划和离线检查**不打开应用。脚本单测使用合成记录和临时目录，不依赖本机有第十轮归档。
+
+```sh
+/usr/bin/python3 -B -m unittest discover -s Tests/Checks -p 'test_*.py'
+/usr/bin/python3 -B Scripts/scroll.py --list
+/usr/bin/python3 -B Scripts/scroll.py --case nav-narrow --case delayed-target-cancel --plan
+/usr/bin/python3 -B Scripts/followup.py live-resize --level L2 --plan
+```
+
+`--case` 接受精确名称，多次指定按原组顺序执行，空名、重复、未知或冲突选项直接报错。`--list` 含可选项，`--plan` 只列本次选择，秒数为粗估。`--level` 只选择当前组。省略选择器与 `--level L3` 都保留原默认行为，`scroll.py` 默认 24 项，加 `--controls` 共 31 项，`followup.py live-resize` 默认 6 项。单个纯文对照用 `--case control-plain`。其他 `followup.py` 组继续按原组名调用。
+
+**历史复核**使用本地已有记录。以下归档示例需保留第十轮数据，也可用 `--archive` 指定有 `SHA256SUMS` 的同格式目录。工具仅解析校验过的数据，不运行归档脚本。
+
+```sh
+/usr/bin/python3 -B Scripts/resize_replay.py --list mainK quickK
+/usr/bin/python3 -B Scripts/resize_replay.py --case P04:lower:hold --case P04:lower:split mainK quickK
+/usr/bin/python3 -B Scripts/resize_replay.py framesK
+/usr/bin/python3 -B Scripts/resize_replay.py --local live-resize-selected
+```
+
+`--local` 支持 `live-resize`、`live-resize-selected` 及各自的 `.failed`。用 `--list` 查看录制时的名称，筛选保留所有同名试次。复核目标字符绘制覆盖，按记录类型补算折返与恢复误差。切列前后分别显示绘制宽度、文档高度和滑块读数。独立画面只报告采样时可辨的滑块起止与正文墨点，不能据此断定正文闪动。未选中的同组历史失败仍报告。执行复核返回 0 表示所选复算通过且所读组无失败标记，1 表示复算或历史失败，2 表示缺证、损坏或选择错误。预览不判定。历史数据不能验证新构建。
+
+**窗口实测**按需从下列示例选一条。实际运行需要既有 GlancyBench、样本和可见桌面。`--plan` 可在执行前预览同一命令。
+
+```sh
+/usr/bin/python3 -B Scripts/scroll.py --level L1
+/usr/bin/python3 -B Scripts/scroll.py --case first-tables --case first-diagrams
+GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --case wrap-boundary
+GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level L2
+```
+
+`wrap-boundary` 在自制纯文中后段先只移动边距，再以 2 pt 步进跨过根据实际列宽和滚动槽算出的换行点 6 pt，恢复后立即短程折返。两次拖动共用一个窗口，核对同一行、总高度、渲染覆盖和位移，单独记录本窗口可辨的滑块与墨点。不会跳目录、读到底或回顶。未识别到滑块时保留空值。实拖、可见排版、键盘焦点、系统输入和合成画面各自依赖前台，禁止用隐藏窗口替代。启动和独立生命周期测量仍需真实开关应用。新旧版本、参考应用或重复试次只在有明确比较目的时安排。
+
+**定向结果**写入 `out/tests/scroll-selected/` 或 `out/tests/live-resize-selected/`，适用于单选、多选、L1 和 L2，与原完整组分开。同一目录按[结果与清理](#结果与清理)分别保留最新成功和失败。`validation.json` 记录已选、未选、各项结果及计时，保留原 `raw.jsonl` 格式。墙钟包含准备和收尾，前台流程按请求前台启动至进程退出累计，含启动等待，不等同于精确焦点时间。完整往返按同窗两次完整端到端滚动计，短折返单列在用例中。
+
+```sh
+/usr/bin/python3 -B Scripts/validation.py scroll-selected live-resize-selected
+/usr/bin/python3 -B Scripts/followup.py live-resize --case wrap-boundary --reuse
+```
+
+汇总只读指定组最近完成的记录，按组显示历史状态，任一失败、阻塞或缺少有效分级记录返回非零。跨组执行另须保留本批次每条命令的退出码，避免用旧结果填补未执行项。
+
+`--reuse` 仅供定向功能复核。使用前核对同机、显示环境、字号、列宽、侧栏和操作条件等价。脚本再校验结果清单、两份完整应用包、脚本、样本、用例顺序、系统与工具链等指纹。包指纹与可执行文件哈希口径不同。只接受该定向组最近一次完全匹配的成功记录，无匹配返回非零，不自动启动或覆盖结果。采集方式变化、偶发问题和要求同期的性能测量均须重新实测。
+
+### 完整入口与专项检查
+
 窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh

@@ -357,7 +357,7 @@ final class ReadingText: LinkedText {
         #if GLANCY_BENCH
         ScrollProbe.active?.note("dragEnd", nil, visibleRect.minY)
         #endif
-        reader?.prepareGeometry()
+        reader?.prepareGeometry(afterDrag: true)
         if let reader { reader.geometry?.schedule(in: reader) }
     }
 
@@ -393,6 +393,15 @@ final class ReadingText: LinkedText {
             if frame.height != newSize.height { ScrollProbe.active?.note("proposed", nil, newSize.height) }
             #endif
             var size = newSize
+            // A transient empty viewport after mouse-up can otherwise
+            // clamp the clip to zero before the first user input.
+            if let reader, reader.geometry?.waitingForTop == true, visibleRect.minY > 1,
+               newSize.height <= reader.view.contentSize.height {
+                #if GLANCY_BENCH
+                ScrollProbe.active?.note("emptyProposal", nil, frame.height)
+                #endif
+                size.height = frame.height
+            }
             if let reader, let provisional = reader.geometry?.provisionalHeight {
                 // A known measurement for this width supersedes TextKit's
                 // transient estimate from the outgoing column in either direction.
@@ -1091,7 +1100,13 @@ final class MarkdownReader {
         }
     }
 
-    fileprivate func prepareGeometry() {
+    func documentHeight(_ body: CGFloat) -> CGFloat {
+        let scale = text.window?.backingScaleFactor ?? 1
+        let height = body + 2 * text.textContainerInset.height
+        return max(view.contentSize.height, ceil(height * scale) / scale)
+    }
+
+    fileprivate func prepareGeometry(afterDrag: Bool = false) {
         geometry = nil
         #if GLANCY_BENCH
         if let trace = ScrollProbe.active, let count = text.model?.blocks.count {
@@ -1118,6 +1133,10 @@ final class MarkdownReader {
         ScrollProbe.active?.note("prepareStart", nil, Double(count))
         #endif
         geometry = MarkdownGeometry()
+        if afterDrag && view.contentView.bounds.minY > 1 {
+            geometry?.waitForTop(in: self)
+            return
+        }
         if text.didShowContent { geometry?.schedule(in: self) }
     }
 

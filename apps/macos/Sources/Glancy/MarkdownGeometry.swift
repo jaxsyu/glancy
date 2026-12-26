@@ -12,6 +12,7 @@ final class MarkdownGeometry {
     private var hasGap = false
     private var estimateOnly = false
     private var overtaken = false
+    var waitingForTop: Bool { estimateOnly && overtaken && provisionalHeight == nil }
     private var coveredThrough = 0
     private var pendingPrefix: Int?
     private var next = 0
@@ -49,15 +50,15 @@ final class MarkdownGeometry {
     // close to the top. Keep the controls on the shorter viewport horizon.
     func scrolled(in reader: MarkdownReader) {
         if estimateOnly {
-            if provisionalHeight != nil {
-                reader.text.needsLayout = true
-            } else if overtaken, reader.view.contentView.bounds.minY <= 0, spent < Self.budget,
-                      reader.headingIndex == nil, reader.query.isEmpty, !reader.text.inLiveResize {
-                // A jump left a gap before the first trip to the end. Back
-                // at the top, use the remaining budget and a fresh estimate.
+            if provisionalHeight != nil { reader.text.needsLayout = true }
+            if overtaken, reader.view.contentView.bounds.minY <= 1, spent < Self.budget,
+               reader.headingIndex == nil, reader.query.isEmpty, !reader.text.inLiveResize {
+                // Rewrapping in the middle can leave an unmeasured prefix.
+                // Resume on returning to the top, even without a trip to EOF.
                 overtaken = false
                 estimateOnly = false
                 initial = true
+                hasGap = false
                 next = 0
                 schedule(in: reader)
             }
@@ -255,12 +256,22 @@ final class MarkdownGeometry {
             projectedBody = nil
         }
         estimatedStarts = []
-        guard provisionalHeight != nil else { reader.geometry = nil; return }
+        guard provisionalHeight != nil || overtaken else { reader.geometry = nil; return }
         graphics.removeAll()
         ahead?.receive = nil
         ahead = nil
         estimateOnly = true
-        reader.text.needsLayout = true
+        if provisionalHeight != nil { reader.text.needsLayout = true }
+    }
+
+    // A live rewrap may temporarily have no viewport range. Do not start a
+    // pass at block zero behind the reader, or discard the chance to resume.
+    func waitForTop(in reader: MarkdownReader) {
+        #if GLANCY_BENCH
+        ScrollProbe.active?.note("overtaken", nil, Double(next))
+        #endif
+        overtaken = true
+        stopMeasuring(in: reader)
     }
 
     func didLayout(in reader: MarkdownReader) {
@@ -274,7 +285,7 @@ final class MarkdownGeometry {
             }
             if manager.offset(from: range.endLocation, to: document.endLocation) > 0 { return }
         }
-        guard estimateOnly else { return }
+        guard estimateOnly, provisionalHeight != nil || viewport?.isEmpty == false else { return }
         let body = layout.usageBoundsForTextContainer.height
         guard body > 0, body.isFinite else { reader.geometry = nil; return }
         // Neither a jump to the end nor an empty viewport proves a full read.
@@ -424,9 +435,7 @@ final class MarkdownGeometry {
 
     private func apply(_ body: CGFloat, in reader: MarkdownReader, provisional: Bool = false) {
         let text = reader.text
-        let height = body + 2 * text.textContainerInset.height
-        let scale = text.window?.backingScaleFactor ?? 1
-        let measured = max(reader.view.contentSize.height, ceil(height * scale) / scale)
+        let measured = reader.documentHeight(body)
         guard measured.isFinite else { return }
         provisionalHeight = provisional ? measured : nil
         // The opening viewport may already contain an entire long paragraph.
@@ -467,6 +476,7 @@ final class MarkdownGeometry {
         }
         let document = manager.documentRange
         let start = ProcessInfo.processInfo.systemUptime
+        defer { spent += ProcessInfo.processInfo.systemUptime - start }
         #if GLANCY_BENCH
         let timing = ScrollProbe.active?.start()
         defer { ScrollProbe.active?.note("prepare", timing, Double(next)) }
@@ -502,14 +512,9 @@ final class MarkdownGeometry {
         }
         if index == nil, pendingPrefix == nil, let visible = layout.textViewportLayoutController.viewportRange,
            !visible.isEmpty, manager.offset(from: document.location, to: visible.location) > map.display(blocks[next].range.location) {
-            #if GLANCY_BENCH
-            ScrollProbe.active?.note("overtaken", nil, Double(next))
-            #endif
-            overtaken = true
-            stopMeasuring(in: reader)
+            waitForTop(in: reader)
             return false
         }
-        defer { spent += ProcessInfo.processInfo.systemUptime - start }
         if index == nil, ProcessInfo.processInfo.systemUptime - start >= 0.002 { return true }
         while next < blocks.count {
             let first = next

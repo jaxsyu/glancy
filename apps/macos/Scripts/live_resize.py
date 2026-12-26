@@ -5,6 +5,7 @@ import subprocess
 import time
 
 from bench import ROOT
+from resize_checks import coverage as reading_coverage, reversal, thumb_back
 
 SAMPLE = """## Horizon 09
 
@@ -162,16 +163,8 @@ def live_resize(d):
 
 
 def check_reading_frames(d, log):
-    # An aligned scroll offset is insufficient if TextKit is still painting
-    # the preceding paragraphs. These samples keep the same reading line.
-    stages = log["stages"]
-    offsets = {p[2] for p in stages.get("anchorOrigin", [])}
-    ranges = stages.get("liveRange", [])
-    paints = stages.get("livePaint", [])
-    misses = sum(not start <= offset < end for _, _, start, end in ranges for offset in offsets)
-    d.check("Painted viewport contains the reading character",
-            len(offsets) == 1 and len(ranges) == len(paints) >= 8 and misses == 0,
-            frames=len(paints), ranges=len(ranges), misses=misses)
+    passed, details = reading_coverage(log)
+    d.check("Painted viewport contains the reading character", passed, **details)
 
 
 def reading_resize(d, sender):
@@ -316,7 +309,7 @@ def reading_resize(d, sender):
             and all(b[1] <= a[1] + 1 for a, b in zip(up, up[1:])))
     d.check("Unmeasured column recovers after overtaking", bool(spans.get("overtaken"))
             and any(up[0][0] <= t <= down[0][0] for t, _, _ in spans.get("seed", [])))
-    back = max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+    back = thumb_back(down)
     end = log["frames"][-1]
     point = d.send("measure", name, last)
     d.check("No range collapse or thumb jump on reread",
@@ -355,22 +348,16 @@ def partial_reread(d, sender, paragraphs, last, legs):
     released = log["spans"]["dragEnd"][-1]
     down = [f for f in log["frames"] if f[6]]
     assert down
-    # WindowServer may deliver the mouse-up callback after the first
-    # command. Account for every already applied delta on both sides of it.
     steps = log["stages"]["mdDelta"]
-    assert len(steps) == 10 and all(f[2] == -125 for f in steps)
-    early = sum(f[2] for f in steps if f[0] < released[0])
-    d.check("Reversal starts away from both endpoints", down[0][1] > before[3]
-            and all(abs(f[3] - (before[1] - 125 * i)) <= 1 for i, f in enumerate(steps))
-            and abs(before[1] - down[0][1] - 1250) <= 1, steps=steps, start=down[0][1])
-    d.check("Same column restores the measured position and range",
-            abs(released[2] - (before[1] + early)) <= 1 and abs(down[0][2] - before[2]) <= 1,
+    starts, restores, early = reversal(before, released, steps, down)
+    d.check("Reversal starts away from both endpoints", starts, steps=steps, start=down[0][1])
+    d.check("Same column restores the measured position and range", restores,
             before=before[1:3], released=released[2], input=early, height=down[0][2])
     state = d.state(name)
     d.check("Reflow preserves the selection and releases the temporary layout",
             state["afterTK2"] and state["columns"] == 1 and d.send("copySelection", name)["copy"] == selected)
     check_reading_frames(d, log)
-    back = max((a[5] - b[5]) * 100 for a, b in zip(down, down[1:]))
+    back = thumb_back(down)
     end = log["frames"][-1]
     point = d.send("measure", name, last)
     d.check("Mid-page reversal preserves the range and reaches the last line",

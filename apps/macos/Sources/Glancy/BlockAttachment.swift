@@ -277,11 +277,11 @@ final class BlockAttachment: NSTextAttachment {
         return rect.maxX <= pinnedWidth ? rect.offsetBy(dx: scroll.contentView.bounds.minX, dy: 0) : rect
     }
 
-    // A different selection takes precedence during passive reflow. When
-    // the selection is the hit itself, keeping it visible serves both.
+    // The reader handles the outer selection. Only a different selection
+    // inside this block should suppress its own horizontal adjustment.
     private var followedMatchRect: NSRect? {
-        guard let match, let content, !content.hasExplicitSelection || content.selectedRange() == match,
-              reader?.text.hasExplicitSelection != true else { return nil }
+        guard let match, let content,
+              !content.hasExplicitSelection || content.selectedRange() == match else { return nil }
         return logicalRect
     }
 

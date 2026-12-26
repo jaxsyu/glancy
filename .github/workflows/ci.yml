@@ -61,7 +61,7 @@ jobs:
 
       - name: Build Release
         if: steps.scope.outputs.docs != 'true'
-        run: ./Scripts/build.sh
+        run: ./Scripts/build.sh --clean
 
       - name: Run ReaderCore checks
         if: steps.scope.outputs.docs != 'true'

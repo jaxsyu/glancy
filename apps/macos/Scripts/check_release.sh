@@ -6,6 +6,30 @@ release=$app/Contents/MacOS/Glancy
 bench=out/GlancyBench.app/Contents/MacOS/Glancy
 fail() { echo "Release verification failed: $*" >&2; exit 1; }
 
+# Compare against sources, not objects left in the build directory.
+sources=(.build/swift-cmark/{src,extensions}/*.c .build/swift-markdown/Sources/CAtomic/*.c)
+objects=("${sources[@]##*/}")
+expected=$(printf '%s\n' "${objects[@]/%.c/.o}" Markdown.o ReaderCore.o | LC_ALL=C sort)
+actual=$(ar -t .build/release/libReader.a | sed '/^__\.SYMDEF/d' | LC_ALL=C sort)
+[[ $actual == "$expected" ]] || fail "unexpected libReader.a members"
+
+# Neither a valid signature nor agreement between two bundles rules out
+# an obsolete file shared by both. Check the complete payload as well.
+for bundle in out/Glancy{,Bench}.app; do
+    [[ -z $(find "$bundle" -type l -print) ]] || fail "symlink in $bundle"
+    # Host, plist, signature, three helpers, six notices and two font files.
+    [[ $(find "$bundle" -type f | wc -l) -eq 14 ]] || fail "unexpected files in $bundle"
+    for helper in GlancySyntax GlancyDiagram GlancyMath; do
+        [[ -x $bundle/Contents/Helpers/$helper ]] || fail "missing $helper in $bundle"
+        codesign --verify --strict "$bundle/Contents/Helpers/$helper"
+    done
+done
+bench_plist=out/GlancyBench.app/Contents/Info.plist
+[[ $(plutil -extract CFBundleIdentifier raw "$bench_plist") == org.glancy.reader.bench ]] || fail "Bench ID"
+for key in CFBundleDocumentTypes UTImportedTypeDeclarations; do
+    if plutil -extract "$key" xml1 -o - "$bench_plist" >/dev/null 2>&1; then fail "Bench declares $key"; fi
+done
+
 plutil -lint "$app/Contents/Info.plist"
 cmp Info.plist "$app/Contents/Info.plist"
 [[ -x $release ]] || fail "missing executable: $release"
@@ -14,6 +38,12 @@ for resource in LICENSE.txt NOTICE.txt COPYING SwiftMath-LICENSE.txt Prism-LICEN
 done
 cmp ThirdParty/Mermaid/Mermaid-LICENSE.txt "$app/Contents/Resources/Mermaid-LICENSE.txt"
 cmp ThirdParty/Prism/Prism-LICENSE.txt "$app/Contents/Resources/Prism-LICENSE.txt"
+for file in .build/swift-markdown/{LICENSE,NOTICE}.txt .build/swift-cmark/COPYING; do
+    cmp "$file" "$app/Contents/Resources/${file##*/}"
+done
+cat ThirdParty/SwiftMath/README.md .build/SwiftMath/LICENSE \
+    .build/SwiftMath/Sources/SwiftMath/mathFonts.bundle/{LICENSE,GUST-FONT-LICENSE.txt} |
+    cmp - "$app/Contents/Resources/SwiftMath-LICENSE.txt"
 diff -r "$app/Contents/Resources" out/GlancyBench.app/Contents/Resources
 fonts="$app/Contents/Resources/mathFonts.bundle"
 [[ $(find "$fonts" -type f | wc -l) -eq 2 ]] || fail "unexpected math fonts"

@@ -131,7 +131,8 @@ def reuse(plan, parser):
     try:
         with clean.locked() as root:
             ok, saved = latest(root, plan.group)
-            if (not ok or [c["case"] for c in saved["cases"]] != plan.names
+            if (not ok or not clean.reusable(root / plan.group)
+                    or [c["case"] for c in saved["cases"]] != plan.names
                     or not saved.get("identity") or saved["identity"] != identity(plan)):
                 raise ValueError("最近结果未通过、条件不符或缺少指纹")
     except (OSError, KeyError, TypeError, ValueError) as exc:

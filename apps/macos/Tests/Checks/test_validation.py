@@ -233,6 +233,54 @@ class ResultsTests(unittest.TestCase):
             scroll.main(["--case", "reread", "--reuse"])
         self.assertEqual(exc.exception.code, 2)
 
+    def test_cleaning_failure_cannot_revive_old_pass(self):
+        def reuse_status():
+            with self.assertRaises(SystemExit) as result:
+                scroll.main(["--case", "reread", "--reuse"])
+            return result.exception.code
+
+        self.execute(lambda d: d.check("same", True))
+        self.assertEqual(reuse_status(), 0)
+        saved = self.root / "scroll-selected"
+        original = clean.verified(saved, "passed")
+        with self.assertRaises(SystemExit):
+            self.execute(lambda d: d.check("same", False))
+        self.assertEqual(reuse_status(), 2)
+        with clean.locked() as root:
+            self.assertTrue(clean.clear(root / "scroll-selected.failed", True, include_failed=True))
+        self.assertEqual(clean.verified(saved, "passed"), original)
+        self.assertEqual(reuse_status(), 2)
+        self.execute(lambda d: d.check("same", True))
+        self.assertEqual(reuse_status(), 0)
+
+    def test_clearing_older_failure_keeps_newer_success(self):
+        with self.assertRaises(SystemExit):
+            self.execute(lambda d: d.check("same", False))
+        self.execute(lambda d: d.check("same", True))
+        with clean.locked() as root:
+            self.assertTrue(clean.clear(root / "scroll-selected.failed", True, include_failed=True))
+        with self.assertRaises(SystemExit) as result:
+            scroll.main(["--case", "reread", "--reuse"])
+        self.assertEqual(result.exception.code, 0)
+        saved = self.root / "scroll-selected"
+        self.assertTrue(clean.clear(saved, False))
+        self.assertTrue(clean.reusable(saved))
+        self.assertTrue(clean.clear(saved, True))
+        self.assertFalse(clean.reuse_receipt(saved).exists())
+
+    def test_reuse_receipt_never_follows_links(self):
+        self.execute(lambda d: d.check("same", True))
+        saved = self.root / "scroll-selected"
+        receipt = clean.reuse_receipt(saved)
+        other = self.root / "unrelated"
+        receipt.rename(other)
+        receipt.symlink_to(other)
+        self.assertFalse(clean.reusable(saved))
+        with self.assertRaises(SystemExit):
+            self.execute(lambda d: self.fail("unexpected run"))
+        self.assertTrue(other.is_file())
+        self.assertTrue(receipt.is_symlink())
+
     def test_setup_and_abort_stop_dependents(self):
         skipped = Mock()
         for exc, first in [(v.Blocked("foreground lost"), "blocked"), (AssertionError("bad"), "failed")]:

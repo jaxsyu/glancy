@@ -74,6 +74,24 @@ def verified(folder, status):
     return files if saved == dict(status=status, files=files) else None
 
 
+def reuse_receipt(folder):
+    return folder.with_name(f".{folder.name}.reuse")
+
+
+def reusable(folder):
+    receipt = reuse_receipt(folder)
+    return (not receipt.is_symlink() and receipt.is_file()
+            and receipt.read_bytes() == hashlib.sha256((folder / MARK).read_bytes()).digest())
+
+
+def revoke(folder):
+    receipt = reuse_receipt(folder)
+    if receipt.is_symlink() or receipt.exists():
+        if not reusable(folder):
+            raise SystemExit(f"保留未识别的复用凭据 {receipt}")
+        receipt.unlink()
+
+
 def clear(folder, apply, include_failed=False):
     files = verified(folder, "failed" if include_failed else "passed")
     if files is None:
@@ -83,6 +101,8 @@ def clear(folder, apply, include_failed=False):
     size = sum(p.stat().st_blocks * 512 for p in paths)
     print("清理" if apply else "预计清理", folder, f"{size / 1024:.1f} KiB")
     if apply:
+        if folder.name in TIMED_GROUPS and folder.name.endswith("-selected"):
+            revoke(folder)
         for path in paths:
             path.unlink()
         folder.rmdir()
@@ -135,6 +155,11 @@ def result_dir(group):
                 clear(latest, True, include_failed=True)
         if failure.exists() and verified(failure, "failed") is None:
             raise SystemExit(f"保留已变动的失败证据，请检查 {failure}")
+        # A new attempt consumes the previous success's eligibility, independently
+        # of the lifetime of either archive. Only a published pass renews it.
+        selected = group.endswith("-selected")
+        if selected:
+            revoke(latest)
         pending.mkdir(mode=0o700)
         status = "failed"
         try:
@@ -150,6 +175,9 @@ def result_dir(group):
                 clear(pending, True, status == "failed")
             else:
                 publish(pending, latest if status == "passed" else failure, status)
+                if selected and status == "passed":
+                    with reuse_receipt(latest).open("xb") as receipt:
+                        receipt.write(hashlib.sha256((latest / MARK).read_bytes()).digest())
 
 
 if __name__ == "__main__":

@@ -15,10 +15,22 @@ final class ScrollStages {
     func record(_ name: String, _ offset: Int = -1, _ value: Double = 0,
                 since: Double? = nil, at: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         let end = (Double(at) - Double(zero)) / 1e6
+        append(name, [end, since.map { end - $0 } ?? 0, Double(offset), value])
+    }
+
+    func recordRange(_ view: NSScrollView, frameHeight: CGFloat) {
+        let now = Double(DispatchTime.now().uptimeNanoseconds - zero) / 1e6
+        let clip = view.contentView, bounds = clip.bounds, rect = clip.documentRect
+        let bar = view.verticalScroller
+        append("liveGeometry", [now, bounds.minY, bounds.height, rect.minY, rect.height,
+                                frameHeight, bar?.doubleValue ?? -1, bar?.knobProportion ?? -1])
+    }
+
+    private func append(_ name: String, _ row: [Double]) {
         lock.withLock {
             count += 1
             guard count <= 32000 else { return }
-            events[name, default: []].append([end, since.map { end - $0 } ?? 0, Double(offset), value])
+            events[name, default: []].append(row)
         }
     }
 

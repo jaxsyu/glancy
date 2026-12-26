@@ -49,3 +49,22 @@ def first_wrap(log):
             return []
         pairs.append([draw[2], bar[2], bar[3]])
     return pairs
+
+
+def scroll_range(log):
+    """One coherent NSClipView/NSScroller sample per live draw, in points."""
+    stages = log["stages"]
+    rows = stages.get("liveGeometry", [])
+    # ReadingClip is flipped and has no scroll insets. The drawing frame
+    # can be larger than the scroll range and must not enter either ratio.
+    errors = []
+    for row in rows:
+        _, y, viewport, origin, height, frame, value, knob = row
+        if not (0 < viewport < height <= frame and origin == 0 and 0 <= y <= height - viewport + 1e-6
+                and 0 <= value <= 1 and 0 < knob <= 1
+                and abs(y - value * (height - viewport)) <= 1e-5
+                and abs(viewport - knob * height) <= 1e-5):
+            errors.append(row)
+    return (not errors and not stages.get("overflow")
+            and len(rows) == len(stages.get("livePaint", [])) > 0,
+            dict(samples=len(rows), mismatches=len(errors), first=errors[:1]))

@@ -161,3 +161,17 @@ class ReplayTests(unittest.TestCase):
             (self.root / "tests/live-resize.failed/raw.jsonl").write_text("changed")
             with self.assertRaises(ValueError):
                 replay.local("live-resize.failed")
+
+
+class RangeTests(unittest.TestCase):
+    def test_physical_extent_and_scroller_are_sampled_together(self):
+        row = [1, 500, 200, 0, 1200, 1600, .5, 1/6]
+        stages = dict(liveGeometry=[row], livePaint=[[1, 0, 760, 500]])
+        self.assertTrue(checks.scroll_range(dict(stages=stages))[0])
+        for index, value in [(3, -15), (4, 1250), (5, 1199), (6, .6), (7, .2)]:
+            changed = row.copy()
+            changed[index] = value
+            stages["liveGeometry"] = [changed]
+            self.assertFalse(checks.scroll_range(dict(stages=stages))[0])
+        stages["liveGeometry"] = []
+        self.assertFalse(checks.scroll_range(dict(stages=stages))[0])

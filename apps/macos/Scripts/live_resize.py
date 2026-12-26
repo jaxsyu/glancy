@@ -5,8 +5,8 @@ import re
 import subprocess
 import time
 
-from bench import ROOT
-from resize_checks import coverage as reading_coverage, first_wrap, reversal, thumb_back
+from bench import ROOT, now
+from resize_checks import coverage as reading_coverage, first_wrap, reversal, scroll_range, thumb_back
 import validation
 
 SAMPLE = """## Horizon 09
@@ -195,6 +195,12 @@ def horizontal(d):
 def check_reading_frames(d, log):
     passed, details = reading_coverage(log)
     d.check("Painted viewport contains the reading character", passed, **details)
+    check_scroll_range(d, log)
+
+
+def check_scroll_range(d, log):
+    passed, details = scroll_range(log)
+    d.check("System scroller follows the live document range", passed, **details)
 
 
 def reading_resize(d, case):
@@ -295,6 +301,7 @@ def reading_resize(d, case):
         log = d.send("scrollLog", name)
         d.record("markedLastScreen", log=log)
         check_between_drags(log)
+        check_scroll_range(d, log)
         d.stop()
         return
 
@@ -413,6 +420,43 @@ def body_coverage(width, height, data):
     return min(ink)
 
 
+def station_template(data, frame, top, size, length):
+    # One standard line of the generated label in the pre-drag composite.
+    width, height = frame["pixels"]
+    x = round((frame["clip"] - frame["column"]) / 2)
+    y = round(top)
+    w, h = min(round(frame["column"]), round(size * length)), round(1.7 * size)
+    if x < 0 or y < 0 or x + w > width or y + h > height or len(data) != 4 * width * height:
+        return None
+    start = (y * width + x) * 4 + 1
+    rows = [data[i:i + 4 * w:4].translate(DARK) for i in range(start, start + h * width * 4, width * 4)]
+    # The window only narrows and returns. Allow an extra em past the widest inset.
+    return x + w + round(size), rows
+
+
+def station_matches(data, width, marker):
+    # Search the entire height of the label band using the actual capture
+    # width. Verify the whole label and stop once a second match is found.
+    if marker is None:
+        return []
+    right, rows = marker
+    stride = min(right, width)
+    k = max(range(len(rows)), key=lambda j: sum(rows[j]))
+    if not any(rows[k]):
+        return []
+    pixels = b"".join(data[i:i + 4 * stride:4] for i in range(1, len(data), 4 * width)).translate(DARK)
+    hits = []
+    pos = pixels.find(rows[k], k * stride)
+    while pos >= 0 and len(hits) < 2:
+        start = pos - k * stride
+        y, x = divmod(start, stride)
+        offsets = range(start, start + len(rows) * stride, stride)
+        if x + len(rows[k]) <= stride and all(pixels[i:i + len(row)] == row for i, row in zip(offsets, rows)):
+            hits.append(y)
+        pos = pixels.find(rows[k], pos + 1)
+    return hits
+
+
 def wrap_boundary(d, name, paragraphs, args, approach):
     """Same anchor and window. Compare inset movement with a small real reflow."""
     before = approach["frames"][-1]
@@ -428,6 +472,10 @@ def wrap_boundary(d, name, paragraphs, args, approach):
         raise AssertionError("No visible reading line before resizing")
 
     head = d.send("resizeFrame", name)
+    image = (d.tmp / "window.rgba").read_bytes()
+    marker = station_template(image, head, initial["windowY"], approach["layout"]["size"], len(target))
+    reference = station_matches(image, head["pixels"][0], marker)
+    d.check("Unique station label before resizing", reference == [round(initial["windowY"])], rows=reference)
     wide = round(head["window"])
     # Same default wide-window insets as the horizontal test, including any non-overlay gutter.
     boundary = round(head["column"] + 54 + head["window"] - head["clip"])
@@ -437,6 +485,7 @@ def wrap_boundary(d, name, paragraphs, args, approach):
         samples = []
         with subprocess.Popen([*args, "boundary", str(wide), str(narrow)], stdout=subprocess.PIPE) as drag:
             while drag.poll() is None:
+                start = now()
                 frame = d.send("resizeFrame", name)
                 if not frame["live"] or not frame["textLive"]:
                     continue
@@ -445,7 +494,8 @@ def wrap_boundary(d, name, paragraphs, args, approach):
                 assert len(data) == 4 * w * h
                 bar = [y for y in range(62, h - 8) if data[4 * ((y + 1) * w - 6) + 1] < 216]
                 ends = [bar[0], bar[-1]] if bar and bar[0] > 61 and bar[-1] < h - 10 and bar[-1]-bar[0] > 4 else None
-                samples.append(dict(width=w, column=frame["column"], bar=ends, ink=body_coverage(w, h, data)))
+                samples.append(dict(width=w, column=frame["column"], bar=ends, ink=body_coverage(w, h, data),
+                                    requestNS=start, replyNS=frame["time"], stationY=station_matches(data, w, marker)))
             check_drag(drag)
         if cross:
             # Immediately take over and reverse, without reading to either edge.
@@ -461,6 +511,12 @@ def wrap_boundary(d, name, paragraphs, args, approach):
         pairs = first_wrap(log)
         d.record("wrap-boundary" if cross else "margin-control", log=log, samples=samples,
                  initial=initial, final=after, boundary=boundary, pairs=pairs)
+        missing = [i for i, s in enumerate(samples) if not s["stationY"]]
+        ambiguous = [i for i, s in enumerate(samples) if len(s["stationY"]) > 1]
+        d.check("Unique station label during " + ("reflow" if cross else "margin change"),
+                bool(samples) and not missing and not ambiguous and all(
+                    abs(s["stationY"][0] - initial["windowY"]) <= 1 for s in samples),
+                frames=len(samples), missing=missing, ambiguous=ambiguous)
         d.check("Cross the column limit" if cross else "Only move margins",
                 len(spans.get("dragBegin", [])) == len(spans.get("dragEnd", [])) == 1
                 and bool(spans.get("retained")) == cross and bool(spans.get("recovered")) == cross
@@ -470,7 +526,9 @@ def wrap_boundary(d, name, paragraphs, args, approach):
         d.check("Same line and range after release", after.get("visible")
                 and abs(initial["windowY"] - after["windowY"]) <= 1 and abs(before[1] - end[1]) <= 1
                 and abs(before[2] - end[2]) <= 1, before=before[1:3], after=end[1:3])
-        if cross:
+        if not cross:
+            check_scroll_range(d, log)
+        else:
             check_reading_frames(d, log)
             steps = log["stages"]["mdDelta"]
             d.check("Short reversal takes over at the restored position", [s[2] for s in steps] == [-125, 125]

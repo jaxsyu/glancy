@@ -864,6 +864,7 @@ final class ReadingText: LinkedText {
             stages.record("liveExtent", Int(frame.width), frame.height)
             if let reader {
                 let clip = reader.view.contentView
+                stages.recordRange(reader.view, frameHeight: frame.height)
                 stages.record("liveScrollRange", Int(clip.documentRect.height), reader.view.verticalScroller?.doubleValue ?? -1)
             }
             if let layout = textLayoutManager, let manager = layout.textContentManager,

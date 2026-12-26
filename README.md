@@ -8,20 +8,35 @@
 
 ## 构建和阅读
 
-安装 Apple Command Line Tools。已验证 Apple Silicon、Swift 5.8.1 和 macOS 13.3 SDK。首次构建用 Git 从 GitHub 获取固定版本的 Swift Markdown、swift-cmark 和 [SwiftMath 1.8.1](apps/macos/ThirdParty/SwiftMath/README.md)，之后可复用缓存。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
+安装 Apple Command Line Tools 或 Xcode。正式构建入口为 `Scripts/build.sh`，使用 `xcrun` 选定的 clang、swiftc 和 macOS SDK，编译本机架构，部署目标取自 Info.plist（13.0）。最低支持系统仍待实机验证。以下命令从仓库根目录开始，后续示例均在 `apps/macos` 执行。
 
-同时安装 Xcode 时，可在当前终端用 `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` 选择已安装的独立工具链。用 `swiftc --version` 和 `xcrun --show-sdk-version` 核对版本。比较不同 Swift 或 SDK 时要隔离 `.build`、测试发送器和应用输出。D11.16 的 Xcode 26.3 对照见 [MD-16](docs/TECH_DEBT.md#md-16--markdown-首次滚动的高度修正与停顿)。
+默认跟随系统选择。复现阶段 D 的 Apple Silicon 基线时，在装有对应 CLT 的终端执行 `export DEVELOPER_DIR=/Library/Developer/CommandLineTools`（Swift 5.8.1、SDK 13.3），构建、检查和测量沿用同一设置。用 `unset DEVELOPER_DIR` 恢复默认。对比工具链时仍应隔离测试发送器、构建和输出。Xcode 26.3 对照见 [MD-16](docs/TECH_DEBT.md#md-16--markdown-首次滚动的高度修正与停顿)。
+
+首次构建从 GitHub 获取 Swift Markdown、swift-cmark（均为 0.3.0）及 [SwiftMath 1.8.1](apps/macos/ThirdParty/SwiftMath/README.md)。之后只要 `.build` 下三份源码齐全就可以离线构建。每次核对固定提交和工作树，发现本地改动、未跟踪或忽略的文件会停止。请先检查提示的依赖目录，有需要时将它移出后重新构建。无需清空整个 `.build` 或 `out`。
 
 ```sh
 cd apps/macos
-./Scripts/build.sh
+./Scripts/build.sh                 # 日常增量构建普通 Release
 .build/release/Checks
 ./Scripts/fixtures.sh
 # 以下会启动普通版，成功打开的文件默认会记入系统最近文档。
 open -a "$PWD/out/Glancy.app" "$PWD/fixtures/sample.md" "$PWD/fixtures/sample.pdf"
 ```
 
-脚本用 clang 和 swiftc 编译本机架构的 Release 并本地签名。构建时校验仓库内的 [Prism 1.30.0 与 MIT 许可](apps/macos/ThirdParty/Prism/README.md)和 [Mermaid 13.0.0 与第三方声明](apps/macos/ThirdParty/Mermaid/README.md)。固定脚本分别编入 GlancySyntax 和 GlancyDiagram，使用系统 JavaScriptCore，日常构建及运行均无需 Node.js。公式排版由 GlancyMath 提供，脚本核对提交及 SHA-256，仅随包提供 Latin Modern Math、对应排版数据和声明。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
+**干净构建和隔离检查**可独立执行，无需启动应用或生成样本。
+
+```sh
+./Scripts/build.sh --clean          # 重编普通版及全部依赖、辅助程序，重建模块缓存
+.build/release/Checks
+./Scripts/build.sh --bench          # 生成独立 GlancyBench，也可加 --clean
+./Scripts/check_release.sh
+cat .build/release/Glancy.build-info
+cat .build/release/GlancyBench.build-info
+```
+
+日常构建按工具链、SDK、目标、编译参数、脚本、依赖和辅助程序源码核对缓存，并校验缓存文件的 SHA-256。匹配时复用 C 对象、Markdown 模块与三个辅助程序。ReaderCore、Checks 和所选宿主每次重编。静态库及应用包在空目录重建，ad hoc 签名和深度验证通过后再替换对应的 `out/Glancy.app` 或 `out/GlancyBench.app`。两种构建串行执行，互不覆盖应用。各自的 `.build-info` 在包外记录构建输入和签名后二进制摘要，包含本机路径，仅供本地核对。
+
+构建时校验仓库内的 [Prism 1.30.0 与 MIT 许可](apps/macos/ThirdParty/Prism/README.md)和 [Mermaid 13.0.0 与第三方声明](apps/macos/ThirdParty/Mermaid/README.md)。固定脚本分别编入 GlancySyntax 和 GlancyDiagram，使用系统 JavaScriptCore，日常构建及运行均无需 Node.js。公式排版由 GlancyMath 提供，脚本核对提交及 SHA-256，仅随包提供 Latin Modern Math、对应排版数据和声明。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
 - 通过「Glancy → 设置…」或 ⌘, 打开设置，空窗口也可使用。Tab、⇧Tab 按顺序移动焦点，页签上用左右键切换分区。Esc 逐层退出，关闭后回到原窗口。「关于」显示构建版本和随附的开源声明，项目与反馈链接经确认后交给浏览器。手动检查更新暂不可用。
 - 在「设置 → 通用」、Aa 或「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
@@ -293,7 +308,7 @@ D11.3、D11.4 的[普通版实机验收](docs/design/05-acceptance.md)由 Yu 完
 [GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR 自动触发或手动运行时，在 macOS 15 Apple Silicon 上执行构建和测试。同一 PR 的新提交会取消旧运行。汇总检查 **Glancy CI** 在 Ubuntu 上读取 macOS 任务结果，仅当该任务成功时通过。
 
 - 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
-- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、构建 GlancyBench，再检查普通包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
+- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文干净构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、增量构建 GlancyBench，再检查静态库、包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
 - 仅缓存构建脚本固定版本的依赖源码，不上传应用或采样数据。窗口交互与性能验收在本地单独进行。Codex 原生审查独立于 CI，遵循[审查规则](AGENTS.md#code-review-rules)。
 
 ## 结果与清理

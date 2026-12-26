@@ -479,6 +479,34 @@ def partial_reread(d, sender, paragraphs, last, legs, *, late=False):
 DARK = bytes(int(value < 150) for value in range(256))
 
 
+def reading_ink(gray, pixels, column, rows, *, scale, ambiguous=False):
+    """Check a light composite with known visible heading, prose and table.
+
+    Column is (left, top, width, viewport height) in window points from
+    the upper left. Supply only expected nonblank rows relative to that
+    viewport. A capture spanning competing layouts retains its counts but
+    cannot establish visibility for one layout.
+    """
+    width, height = pixels
+    x, y, w, h = column
+    if not (scale > 0 and w > 0 and h > 0 and 0 <= x < x + w <= width / scale
+            and 0 <= y < y + h <= height / scale and len(gray) == width * height):
+        return None, {}
+    left, right = round(x * scale), round((x + w) * scale)
+    counts = {}
+    for kind, start, end in rows:
+        top = round((y + max(0, start)) * scale)
+        bottom = round((y + min(h, end)) * scale)
+        if bottom <= top or right <= left:
+            continue
+        ink = sum(gray[i * width + left:i * width + right].translate(DARK).count(1)
+                  for i in range(top, bottom))
+        counts[kind] = counts.get(kind, 0) + ink
+    if ambiguous or not {"heading", "paragraph", "table"} <= counts.keys():
+        return None, counts
+    return all(counts[k] for k in ("heading", "paragraph", "table")), counts
+
+
 def body_coverage(width, height, data):
     # Sample three bands, excluding title bar, corners and scroller.
     rows = (height - 100) // 3

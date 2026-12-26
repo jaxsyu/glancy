@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
-from live_resize import station_matches, station_template
+from live_resize import reading_ink, station_matches, station_template
 
 
 def image(width, size, *positions):
@@ -14,6 +14,39 @@ def image(width, size, *positions):
             for j in (0, size, 2 * size):
                 pixels[4 * ((y + i) * width + x + j + i % 2) + 1] = 60
     return pixels
+
+
+class ReadingInkTests(unittest.TestCase):
+    def test_docked_outline_and_visible_table_cannot_mask_blank_text(self):
+        rows = [("heading", 2, 8), ("paragraph", 12, 16), ("paragraph", 16, 21), ("table", 28, 60)]
+        for scale in (1, 2):
+            width, height = 100 * scale, 60 * scale
+            gray = bytearray([255]) * (width * height)
+
+            def mark(x, y):
+                pos = y * scale * width + x * scale
+                gray[pos:pos + 4] = bytes(4)
+
+            def check(lines=rows, **kwargs):
+                return reading_ink(gray, (width, height), (35, 10, 50, 45), lines, scale=scale, **kwargs)
+
+            for y in range(60):
+                mark(10, y)  # Outline
+                mark(95, y)  # Scroller
+            for y in (3, 20, 42):  # Toolbar, whitespace, visible table
+                mark(45, y)
+            self.assertEqual(check(), (False, dict(heading=0, paragraph=0, table=4)))
+            mark(40, 13)
+            self.assertFalse(check()[0])
+            mark(40, 28)
+            self.assertTrue(check()[0])
+            self.assertIsNone(check(ambiguous=True)[0])
+            self.assertIsNone(check(rows[:-1])[0])
+            self.assertIsNone(reading_ink(gray, (width, height), (70, 10, 45, 45),
+                                          rows, scale=scale)[0])
+            offset = 42 * scale * width + 45 * scale
+            gray[offset:offset + 4] = bytes([255]) * 4
+            self.assertEqual(check(), (False, dict(heading=4, paragraph=4, table=0)))
 
 
 class StationInkTests(unittest.TestCase):

@@ -24,7 +24,8 @@ internal static class MarkdownPath
         }
 
         var text = path.Trim().Replace('/', '\\');
-        if (text.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        if (text.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

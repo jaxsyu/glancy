@@ -12,6 +12,9 @@ public sealed class MarkdownPathTests
     [InlineData(@"\\?\UNC\fileserver\share\方案.md")]
     [InlineData(@"\\?\unc\fileserver\share\方案.md")]
     [InlineData("//?/UNC/fileserver/share/方案.md")]
+    [InlineData(@"\\.\UNC\server\share\方案.md")]
+    [InlineData(@"\\.\unc\server\share\方案.md")]
+    [InlineData("//./UNC/server/share/方案.md")]
     public void RejectsExplicitNetworkSharePaths(string path)
     {
         Assert.True(MarkdownPath.IsNetworkSharePath(path));

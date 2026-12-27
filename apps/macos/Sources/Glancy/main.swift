@@ -176,11 +176,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if self.preferredReader === controller { self.preferredReader = nil }
             self.updateTitles(for: key.lastPathComponent)
         }
-        controller.start(opener: self, received: received)
+        let cascade = readers.count > 1 ? cascadePoint : nil
+        controller.start(opener: self, received: received, cascadeFrom: cascade)
         if let window = controller.window {
-            if readers.count > 1 {
+            if let cascade {
                 updateTitles(for: key.lastPathComponent)
-                window.cascadeTopLeft(from: cascadePoint)
+                window.cascadeTopLeft(from: cascade)
             }
             cascadePoint = NSPoint(x: window.frame.minX + 22, y: window.frame.maxY - 22)
         }

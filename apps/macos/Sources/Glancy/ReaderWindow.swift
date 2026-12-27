@@ -230,7 +230,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         super.init(window: nil)
     }
 
-    func start(opener: AppDelegate, received: UInt64?) {
+    func start(opener: AppDelegate, received: UInt64?, cascadeFrom: NSPoint?) {
         self.opener = opener
         session.beginOpen = { [weak opener] in opener?.recent.begin($0) }
         session.didChange = { [weak self] state in self?.present(state) }
@@ -252,9 +252,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         // Keep Markdown layout available for restoration without painting the
         // empty text view while the window is still off screen.
         let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
-        let size = ReadingPreferences.windowFrame(ReadingPreferences.windowSize, fitting: NSScreen.main?.visibleFrame.size)
+        // The last window may have moved to another display since the cascade point was set.
+        let screen = cascadeFrom.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
+        let size = ReadingPreferences.windowFrame(ReadingPreferences.windowSize, fitting: screen?.visibleFrame.size)
         let content = DocumentWindow.contentRect(forFrameRect: NSRect(origin: .zero, size: size), styleMask: style)
-        let w = DocumentWindow(contentRect: content, styleMask: style, backing: .buffered, defer: markdown != nil)
+        let w = DocumentWindow(contentRect: content, styleMask: style, backing: .buffered,
+                               defer: markdown != nil, screen: screen)
         window = w
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true

@@ -17,14 +17,23 @@ fail() { echo "Build failed: $*" >&2; exit 1; }
 release=$root/.build/release
 modules=$release/GlancyModuleCache
 dest=$root/out/$name.app
+info=$release/$name.build-info
 for dir in .build "$release" "$modules" out "$dest" .build/.build.lock; do
     [[ ! -L $dir ]] || fail "unexpected symlink: $dir"
 done
 mkdir -p "$release" out
 exec 9>>.build/.build.lock
 /usr/bin/lockf -t 0 9 || fail "another build is running"
+[[ ! -L $info && ( ! -e $info || -f $info ) ]] || fail "unexpected build record: $info"
 work=$(mktemp -d "$root/.build/.build.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+    if [[ $? -ne 0 && -e $work/.publishing ]]; then
+        echo "Check interrupted publication: $work" >&2
+    else
+        rm -rf "$work"
+    fi
+}
+trap cleanup EXIT
 app=$work/$name.app
 
 fetch() {
@@ -154,8 +163,7 @@ codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 helpers_executable "$app/Contents/Helpers" || fail "invalid or non-executable helper in $name.app"
 
-# Preserve the last signed app on error. Darwin can exchange nonempty
-# directories in one operation. The old bundle then leaves with the workdir.
+# Prepare both outputs before publishing either one.
 cp inputs "$name.build-info"
 echo "Product: $name" >> "$name.build-info"
 (cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
@@ -165,14 +173,6 @@ if [[ -e $dest ]]; then
     expected=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
     [[ -n $expected && $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") == "$expected" ]] ||
         fail "unexpected bundle: $dest"
-    /usr/bin/python3 - "$app" "$dest" <<'PY'
-import ctypes, os, sys
-rename = ctypes.CDLL(None, use_errno=True).renamex_np
-if rename(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 2):  # RENAME_SWAP
-    raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
-PY
-else
-    mv "$app" "$dest"
 fi
-mv "$name.build-info" "$release/"
+/usr/bin/python3 -B "$root/Scripts/publish_build.py" "$app" "$dest" "$info"
 echo "$dest"

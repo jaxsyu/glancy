@@ -4,7 +4,11 @@ English · [简体中文](macos-install.md) · [Glancy](../README.md)
 
 Glancy has not been released to the public. This guide covers internal test builds for **Macs with Apple silicon** provided directly by the maintainer. The app uses an ad hoc signature and has not been notarized by Apple. macOS may block it. If you are unsure about the source or uncomfortable with the risk, stop here.
 
-The current app uses Simplified Chinese. This guide includes the Chinese labels so you can find each control. Press **⌘,** to open Settings (设置…).
+## Choose the interface language
+
+Current development builds follow the macOS language for Glancy by default. If neither supported language matches, Glancy uses English. Press **⌘,** and open **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English** or **简体中文**. Choose **System Default** (跟随系统) to follow macOS again. Glancy saves the choice immediately. Quit with **⌘Q** and reopen Glancy to apply it. Closing the Settings window alone keeps the current language.
+
+The earlier internal A/B test packages, 0.1.0 (1) and 0.1.0 (2), have a Chinese interface and no language picker. Chinese labels in parentheses below help identify controls in those builds.
 
 ## First installation
 
@@ -17,7 +21,7 @@ If you already have Glancy, start with [Update or reinstall](#update-or-reinstal
 3. **Install the whole app.** Double-click the ZIP in Finder. If you know the browser already extracted the app from this exact archive, you can use that copy. Drag the complete `Glancy.app` from Downloads to Applications. If asked for authorization, check that the request is for writing to Applications.
 4. **Open Glancy from Applications.** Double-click the app. If macOS blocks it, [check the warning](#if-macos-blocks-glancy). The app already includes the helpers for syntax highlighting, diagrams and math.
 
-**Before opening a document**, decide whether you want to allow remote images. They load by default, sometimes before you scroll to them. Image hosts may learn your IP address and access time. To disable requests, open **Glancy → 设置… → 隐私** (Settings → Privacy) and turn off **自动加载远程图片**.
+**Before opening a document**, decide whether you want to allow remote images. They load by default, sometimes before you scroll to them. Image hosts may learn your IP address and access time. To disable requests, open **Glancy → Settings… → Privacy** (设置… → 隐私) and turn off **Automatically Load Remote Images** (自动加载远程图片).
 
 Press **⌘O** or drop a Markdown or PDF file into the window. Earlier test builds could reopen local samples offline after an online first launch. A first launch without a connection remains unverified.
 
@@ -41,13 +45,13 @@ After an update, File → Open Recent (文件 → 打开最近使用) may be emp
 
 ### Reading positions
 
-Check that the file path is unchanged. In Settings → Privacy (隐私), Remember Reading Position (记住阅读位置) is **off by default**. Once enabled, it starts recording the next time you scroll, turn a page or navigate. If Glancy cannot restore your place, you can keep reading. **Do not turn off 记住阅读位置 or clear saved positions to troubleshoot.**
+Check that the file path is unchanged. In Settings → Privacy (隐私), Remember Reading Position (记住阅读位置) is **off by default**. Once enabled, it starts recording the next time you scroll, turn a page or navigate. If Glancy cannot restore your place, you can keep reading. **Do not turn off Remember Reading Position or clear saved positions to troubleshoot.**
 
 | Message | What to do |
 | --- | --- |
 | Clear incomplete (清除未完成) | **Retry (重试) repeats the deletion without asking again.** Read [Remove the app or clear history](#remove-the-app-or-clear-history) first. |
-| Key access denied (未获准读取钥匙串中的阅读位置密钥) | Choose Request Access (请求访问…) and confirm to request read access to the existing key only. macOS may ask for permission. You can cancel. You may need to authorize access again later. |
-| Keychain locked (钥匙串已锁定) or local records unavailable (无法读写本机记录) | Unlock the keychain or check disk space and permissions, then choose Retry (重试). If you see 无法开启位置记忆, Retry will try to turn on Remember Reading Position again. |
+| Access to the key in your keychain was denied (未获准读取钥匙串中的阅读位置密钥) | Choose Request Access… (请求访问…) and confirm to request read access to the existing key only. macOS may ask for permission. You can cancel. You may need to authorize access again later. |
+| Keychain locked (钥匙串已锁定) or Can’t read or write records (无法读写本机记录) | Unlock the keychain or check disk space and permissions, then choose Retry (重试). If you see Can’t turn on Remember Reading Position (无法开启位置记忆), Retry will try to turn on Remember Reading Position again. |
 | Original key missing (未找到原密钥) | Glancy keeps your records and pauses saving and restoring positions. Choose Retry (重试) once the original key is available. Glancy cannot recover a lost key. The early test packages 0.1.0 (1) and 0.1.0 (2) shipped before Glancy added this safeguard. |
 
 If there is no pending operation to enable the setting or clear saved positions, Retry checks local storage. When Remember Reading Position is on, it also tries to read the key without prompting. Once access returns, close the document window and reopen the original file to try restoring your place. The open window stays on its current page.
@@ -66,10 +70,10 @@ To remove the app only, quit with **⌘Q** and move Glancy from Applications to 
 
 To remove history as well, open Settings → Privacy (隐私) before uninstalling. You can handle each kind of record separately. **Clearing cannot be undone.**
 
-- **Recent documents.** Recording (记录最近打开的文档) is on by default. Turning it off stops new entries. Clear Recent Documents (清除最近文档) clears Glancy’s list and leaves the setting and reading positions unchanged.
-- **Reading positions.** Clear Reading Positions (清除阅读位置…) leaves the setting unchanged. To stop saving positions, turn off 记住阅读位置. If you have records, confirm Turn Off and Clear (关闭并清除). Clearing positions leaves recent documents and the Keychain key in place.
+- **Recent documents.** Record Recent Documents (记录最近打开的文档) is on by default. Turning it off stops new entries. Clear Recent Documents (清除最近文档) clears Glancy’s list and leaves the setting and reading positions unchanged.
+- **Reading positions.** Clear Reading Positions… (清除阅读位置…) leaves the setting unchanged. To stop saving positions, turn off Remember Reading Position. If you have records, confirm Turn Off and Clear (关闭并清除). Clearing positions leaves recent documents and the Keychain key in place.
 
-**If you see Clear incomplete (清除未完成), old records may remain.** Retry (重试) repeats the action you confirmed earlier, either Clear Reading Positions (清除阅读位置…) or Turn Off and Clear (关闭并清除), without asking again. Choose it only if you still want to delete those records.
+**If you see Clear incomplete (清除未完成), old records may remain.** Retry (重试) repeats the previous action, either Clear Reading Positions… (清除阅读位置…) or Turn Off and Clear (关闭并清除), without asking again. Choose it only if you still want to delete those records.
 
 ## Report a problem
 

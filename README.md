@@ -6,7 +6,9 @@ English · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md) · [Buil
 
 Open a Markdown document, follow a link to a PDF, and come back to the paragraph you were reading. Glancy keeps each document in its own window. It opens local files directly and leaves the originals untouched.
 
-> **In development.** There is no public download yet. The macOS interface is in Simplified Chinese. You can read and search English text. If the maintainer sent you a test build, see the [installation and update guide](docs/macos-install.en.md).
+> **In development.** There is no public download yet. If the maintainer sent you a test build, see the [installation and update guide](docs/macos-install.en.md).
+
+**Interface language.** Glancy follows the macOS language for this app by default and uses English if no supported language matches. Press **⌘,** and go to **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English**, **简体中文** or **System Default**. Glancy saves the choice immediately. Quit with **⌘Q** and reopen Glancy to apply it. Document text stays in its original language.
 
 ## Read a report alongside its sources
 
@@ -27,14 +29,14 @@ Glancy respects PDF copying restrictions. Use another reader for PDFs that requi
 
 ## Privacy and reading history
 
-You can read local documents offline. Glancy does not upload your documents, file paths or reading history. **Remote images load automatically by default.** An image host may see your IP address and the time of the request, even before you scroll to the image. To prevent these requests, turn off **自动加载远程图片** in **Glancy → 设置… → 隐私** before opening a document.
+You can read local documents offline. Glancy does not upload your documents, file paths or reading history. **Remote images load automatically by default.** An image host may see your IP address and the time of the request, even before you scroll to the image. To prevent these requests, turn off **Automatically Load Remote Images** in **Glancy → Settings… → Privacy** before opening a document.
 
 Glancy uses two independent settings for history.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Recent documents (记录最近打开的文档) | On | Adds documents to the macOS recent-items list for Glancy. Turning it off stops new entries. You can clear existing entries separately. |
-| Remember reading position (记住阅读位置) | Off | Saves your place locally after you scroll, navigate or turn a page. Reopen the same file at the same path to resume. Turning this off asks for confirmation before deleting any saved positions. |
+| Record Recent Documents | On | Adds documents to the macOS recent-items list for Glancy. Turning it off stops new entries. You can clear existing entries separately. |
+| Remember Reading Position | Off | Saves your place locally after you scroll, navigate or turn a page. Reopen the same file at the same path to resume. Turning this off asks for confirmation before deleting any saved positions. |
 
 If Glancy stops restoring your place after an update, leave the setting on and follow the [recovery steps](docs/macos-install.en.md#reading-positions). Avoid clearing your saved positions while troubleshooting.
 
@@ -82,6 +84,6 @@ Copyright (c) 2026 Yu (jaxsyu)
 | [Mermaid 13.0.0](apps/macos/ThirdParty/Mermaid/README.md) | MIT for 11 diagram modules, core, mermaid-base and shared, with notices for Braintree and mermaid-ascii | `Mermaid-LICENSE.txt` |
 | [SwiftMath 1.8.1 and Latin Modern Math 1.959](apps/macos/ThirdParty/SwiftMath/README.md) | MIT notices for SwiftMath and MathChat, GUST Font License for the font | `SwiftMath-LICENSE.txt` |
 
-Read or copy all seven notices offline in **Glancy → 设置… → 关于 → 开源声明**. The build copies the root `LICENSE` into `Contents/Resources/Glancy-LICENSE.txt` unchanged. The release check compares the bundled notices with their sources.
+Read or copy all seven notices offline in **Glancy → Settings… → About → Open Source Notices**. The build copies the root `LICENSE` into `Contents/Resources/Glancy-LICENSE.txt` unchanged. The release check compares the bundled notices with their sources.
 
 The [prototype icon notices](docs/design/prototype/THIRD-PARTY-NOTICES.txt) cover Lucide (ISC) and icons derived from Feather (MIT). The prototype, its icon notices and the [test samples](docs/design/README.md) stay outside the app. Third-party sample materials retain their original terms.

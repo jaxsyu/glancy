@@ -54,6 +54,7 @@ cat .build/release/GlancyBench.build-info
 构建时校验仓库内的 [Prism 1.30.0 与 MIT 许可](apps/macos/ThirdParty/Prism/README.md)和 [Mermaid 13.0.0 与第三方声明](apps/macos/ThirdParty/Mermaid/README.md)。固定脚本分别编入 GlancySyntax 和 GlancyDiagram，使用系统 JavaScriptCore，日常构建及运行均无需 Node.js。公式排版由 GlancyMath 提供，脚本核对提交及 SHA-256，仅随包提供 Latin Modern Math、对应排版数据和声明。已有完整样本可跳过生成。在 Finder 选“打开方式”即可直接阅读，无需更改默认程序。空启动时可按回车或点「打开文件」。也可按 ⌘O 或将多个文件拖入空窗口或阅读窗口。
 
 - 通过「Glancy → 设置…」或 ⌘, 打开设置，空窗口也可使用。Tab、⇧Tab 按顺序移动焦点，页签上用左右键切换分区。Esc 逐层退出，关闭后回到原窗口。「关于」可选中版本号与构建号并按 ⌘C 复制，也可查看随附的开源声明。项目与反馈链接经确认后交给浏览器。手动检查更新暂不可用。
+- **界面语言**默认跟随 macOS 为 Glancy 匹配的语言，无匹配时用英文。按 ⌘, 打开「Glancy → 设置… → 通用 → 语言」（Settings… → General → Language），选择「简体中文」「English」或「跟随系统」。选择立即保存，按 ⌘Q 退出并重新打开后生效。原文、文件名和书签不变。
 - 在「设置 → 通用」、Aa 或「Glancy → 主题」中选择「跟随系统」（默认）、「浅色」或「深色」。所有窗口共用主题，重启后保留。切换时 PDF 页面和图片保持原色，清除阅读记录不会重置主题。
 - 在「设置 → 阅读」、Aa 或「排版」菜单调整所有 Markdown 窗口的正文字体、默认字号（12–32 pt）、行距和正文宽度上限（420–900 pt）。Aa 中拖动滑杆或输入整数后按回车，输入错误时按 Esc 撤销。窗口较窄时另列当前可用宽度。临时字号标为「本窗口暂用」。「恢复默认排版」恢复苹方 + SF Pro、17 pt、标准行高 1.7 倍和 750 pt 上限，保留主题、阅读记录和 PDF 缩放。新安装使用同一组默认值，升级保留已保存的设置。菜单仍可选 630 pt。
 - 在「文件 → 打开最近使用」重开 Markdown 或 PDF。最近主动打开的排在最前，同名文件附带目录。菜单最多显示 10 项，AppKit 返回的限制更低时取更低值。点击已打开的文件会回到原窗口。Glancy 使用 macOS 的最近文档服务，Dock 右键菜单能否显示、显示多少项及退出后的呈现由系统决定。应用不另建书架或完整最近阅读列表。
@@ -171,7 +172,7 @@ GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level 
 
 ### 应用包结构与异地检查
 
-普通版和 Bench 都从 `Contents/MacOS/Glancy` 启动，身份和版本由 `Contents/Info.plist` 声明。宿主从当前应用包的 `Contents/Helpers/` 启动三个独立进程。GlancySyntax 用内置 Prism 返回着色范围，GlancyDiagram 用内置 Mermaid 生成图表，GlancyMath 用 SwiftMath 排版公式并读取 `Contents/Resources/mathFonts.bundle/` 中的 Latin Modern Math 字体和排版数据。构建时先签辅助程序，放入[项目许可与六份第三方声明](#许可与第三方声明)后再签整包。
+普通版和 Bench 都从 `Contents/MacOS/Glancy` 启动，身份和版本由 `Contents/Info.plist` 声明。宿主从当前应用包的 `Contents/Helpers/` 启动三个独立进程。GlancySyntax 用内置 Prism 返回着色范围，GlancyDiagram 用内置 Mermaid 生成图表，GlancyMath 用 SwiftMath 排版公式并读取 `Contents/Resources/mathFonts.bundle/` 中的 Latin Modern Math 字体和排版数据。构建时先签辅助程序，放入 `en.lproj` 与 `zh-Hans.lproj` 的 `Localizable.strings` 和[项目许可与六份第三方声明](#许可与第三方声明)后再签整包。
 
 单包静态检查使用 macOS 系统 Python 和 Apple 开发工具，不启动待检程序。在 `apps/macos` 执行以下命令，路径可替换为已移动或改名的包。离开仓库时只需将 `check_bundle.py` 和 `build_version.py` 放在同一目录，使用检查脚本和目标包的实际路径。
 
@@ -245,7 +246,7 @@ dist='替换为上一条命令末行的目录'
 
 ### 完整入口与专项检查
 
-窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
+窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，冷启动用进程参数模拟简中优先，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`localization`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。
 
 ```sh
 ./Scripts/build.sh --bench
@@ -290,6 +291,7 @@ GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize
 /usr/bin/python3 -B Scripts/followup.py workflow
 /usr/bin/python3 -B Scripts/followup.py recent
 /usr/bin/python3 -B Scripts/followup.py settings
+/usr/bin/python3 -B Scripts/followup.py localization
 /usr/bin/python3 -B Scripts/followup.py keyboard
 /usr/bin/python3 -B Scripts/followup.py sidebar
 /usr/bin/python3 -B Scripts/followup.py pointer
@@ -325,6 +327,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `history` 组验证 T04、T06，包括关窗重开、退出重启、使用原生菜单开关和清除、写锁失败提示、旧窗口迟到写入、被动更新和用户操作优先。检查实际数据库、测试样本及回环地址是否收到远程图片或脚本请求。
 
 `history-input` 组从隐私页主动开启，用本地 AppKit 事件检查滚轮、触控板、滚动条、键盘、目录、页码、查找和 ⌘Q。合成事件没有系统手势绑定，惯性续滚位移通过 AppKit 响应链送达，实际硬件另验。注入密钥拒绝、锁定和数据库读写锁，模拟用户取消、系统拒绝与允许，核对静默和主动请求次数、同进程与跨进程恢复及原件不变。该组不接触系统钥匙串。隐私页各状态截图和《阅读位置测试.md》在 `out/tests/history-input/`。配合 `fixtures/sample.pdf` 第 42 页复验。
+
+`test_localization.py` 离线核对两表、调用键、格式参数和启动语言匹配。`localization` 组在同一临时偏好域内从跟随系统切到英文再切回，核对三次启动的实际控件与可见窗口、键盘焦点、查找、图表、隐私和文件重试。旧版 A/B 归档不含语言资源，保留当时的校验记录，历史包按原提交的检查脚本核对。
 
 `theme` 组用 GlancyBench 的临时偏好键验证三种主题、空窗口和文档窗口、重启恢复、查找与选区、图片色卡、PDF 页内位置及历史清除隔离。脚本不改变系统设置。手动复核时，在 macOS「外观」中切换浅色与深色，确认仅「跟随系统」随之变化，完成后恢复系统原设置。
 

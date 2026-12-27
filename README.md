@@ -145,6 +145,28 @@ GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level 
 
 `--reuse` 仅供定向功能复核。使用前核对同机、显示环境、字号、列宽、侧栏和操作条件等价。脚本再校验结果清单、两份完整应用包、脚本、样本、用例顺序、系统与工具链等指纹。包指纹与可执行文件哈希口径不同。只接受该定向组最近一次完全匹配的成功记录，无匹配返回非零，不自动启动或覆盖结果。采集方式变化、偶发问题和要求同期的性能测量均须重新实测。
 
+### 应用包结构与异地检查
+
+普通版和 Bench 都从 `Contents/MacOS/Glancy` 启动，身份和版本由 `Contents/Info.plist` 声明。宿主从当前应用包的 `Contents/Helpers/` 启动三个独立进程。GlancySyntax 用内置 Prism 返回着色范围，GlancyDiagram 用内置 Mermaid 生成图表，GlancyMath 用 SwiftMath 排版公式并读取 `Contents/Resources/mathFonts.bundle/` 中的 Latin Modern Math 字体和排版数据。六份第三方声明也在 `Contents/Resources/`。构建时先签辅助程序，再签整包。
+
+单包静态检查使用 macOS 系统 Python 和 Apple 开发工具，不启动待检程序。在 `apps/macos` 执行以下命令，路径可替换为已移动或改名的包。离开仓库时只需将 `check_bundle.py` 和 `build_version.py` 放在同一目录，使用检查脚本和目标包的实际路径。
+
+```sh
+/usr/bin/python3 -B Scripts/check_bundle.py out/Glancy.app
+/usr/bin/python3 -B Scripts/check_bundle.py --bench out/GlancyBench.app
+```
+
+默认检查普通版，`--bench` 检查独立身份、无文档注册及测试探针。两种模式都核对目录与文件清单、执行权限、版本、ad hoc 签名及嵌套代码。当前验收基线为 arm64、macOS 13.0，四个可执行文件的部署目标须与包声明一致。动态库仅允许系统 Framework 和 `/usr/lib/` 路径，若有 RPATH 仅允许 `/usr/lib/swift`。SDK 版本随工具链选择。仓库内继续用 `./Scripts/check_release.sh` 复用两次单包检查，并对照源码、静态库、两份构建记录及双包资源与辅助程序。
+
+以下命令只用于本地可信构建。第一条从中文和空格路径下的改名普通版副本直接验证三个辅助程序。第二条需要本轮 Bench、已生成的样本和可见桌面，串行打开两个隔离测试窗口，记录保存在 `out/tests/relocation/`。
+
+```sh
+/usr/bin/python3 -B Scripts/check_relocation.py
+/usr/bin/python3 -B Scripts/check_relocation.py --windows
+```
+
+专用异地工作区只接受 `改名 阅读器.app`，其余工作区仍只接受 `GlancyBench.app`。第一窗核对实际进程路径、正文、高亮、图表及行内与独立公式绘制。第二窗只在临时副本中撤掉辅助程序执行权限，验签后核对源码回退。运行前后比对包内容与权限。以上验证限于本机，最低系统实测、干净设备安装与升级、分发签名及系统放行仍待分发阶段验证。
+
 ### 完整入口与专项检查
 
 窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。

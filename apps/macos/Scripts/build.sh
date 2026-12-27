@@ -182,6 +182,10 @@ build_app() (
     cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
     fonts=../SwiftMath/Sources/SwiftMath/mathFonts.bundle
     resources="$app/Contents/Resources"
+    for language in en zh-Hans; do
+        mkdir "$resources/$language.lproj"
+        cp "$root/Resources/$language.lproj/Localizable.strings" "$resources/$language.lproj/"
+    done
     cp "$root/../../LICENSE" "$resources/Glancy-LICENSE.txt"
     mkdir -p "$resources/mathFonts.bundle"
     cp "$fonts"/latinmodern-math.{otf,plist} "$resources/mathFonts.bundle/"

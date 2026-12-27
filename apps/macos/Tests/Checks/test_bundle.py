@@ -1,5 +1,6 @@
 """Offline bundle checks without the app, toolchain or a desktop session."""
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,18 @@ import clean
 
 
 class BundleTests(unittest.TestCase):
+    def test_localizations_and_development_region(self):
+        for language in ("en", "zh-Hans"):
+            self.assertIn(language + ".lproj/Localizable.strings", check_bundle.RESOURCES)
+        source = Path(__file__).resolve().parents[2] / "Info.plist"
+        info = dict(check_bundle.identity(source, False))
+        with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
+            plist = Path(folder) / "Info.plist"
+            info["CFBundleDevelopmentRegion"] = "fr"
+            plist.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(ValueError, "CFBundleDevelopmentRegion"):
+                check_bundle.identity(plist, False)
+
     def test_project_and_swift_markdown_notices_are_distinct(self):
         for name in ("Glancy-LICENSE.txt", "LICENSE.txt", "NOTICE.txt"):
             with self.subTest(resource=name):

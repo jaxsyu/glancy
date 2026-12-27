@@ -200,6 +200,23 @@ xcrun atos -arch arm64 -o "$dwarf" --offset "$offset"
 
 **自愿反馈**只需提供应用版本（含构建号）、macOS 版本、现象和复现步骤。可用自制最小样本。Glancy 沿用系统崩溃报告机制，不自动采集或上传。无需公开原始报告。若愿意补充定位信息，可私下提供脱敏的进程名、异常类型和相关映像的架构、UUID 与少量帧偏移。去掉个人路径、用户名、文件名、正文、网址、阅读历史、设备标识及其他无关信息。
 
+### 内部 ZIP 封装与回验
+
+在 `apps/macos` 执行，明确指定一份已有的可信私有归档。先提交封装脚本及其检查脚本的改动，以便准确记录来源。
+
+```sh
+archive='out/archives/替换为目标归档目录名'
+/usr/bin/python3 -B Scripts/package_zip.py "$archive"
+dist='替换为上一条命令末行的目录'
+(cd "$dist" && /usr/bin/shasum -a 256 -c ./*.zip.sha256)
+```
+
+入口只读验证归档，使用系统 `zip -X` 从其中的已签名 `Glancy.app` 封装，保留目录和权限，省去本地账户编号等附加字段。不重编、不重签、不选取日常应用。源应用带隔离属性时停止。脚本先逐条核对 ZIP，再用 `ditto --qtn` 在含中文和空格的临时目录解压，复查普通版身份、嵌套签名、路径、权限和文件摘要。全程不启动应用。
+
+成功后在 `out/dist/internal-Glancy-<版本>-macOS-<架构>-build<构建号>/` 一次性保存 ZIP、`.zip.sha256` 和内部核验记录 `verification.txt`。同名目录不会被覆盖。记录中分别列出归档源码提交、封装入口最近修改提交和封装时的 HEAD。ZIP 与校验文件可一同移到其他目录，在该目录执行 `/usr/bin/shasum -a 256 -c ./*.zip.sha256`。
+
+仅供内部静态验证。真实浏览器下载、系统解压后的隔离属性传递、Gatekeeper 提示及首次启动仍待单独实测。请保留系统安全设置与隔离属性。
+
 ### 完整入口与专项检查
 
 窗口测试需要可见的 macOS 桌面。使用独立签名的同优化级别 GlancyBench，普通 Release 不编入测试探针。所有 GlancyBench 构建都只用内存模拟最近文档，图片使用隔离的地址解析和 URLProtocol，不请求真实网站。窗口脚本统一通过 BenchOpen 指定 GlancyBench，禁止应用替换或加入系统最近项目。每组使用独立临时目录、位置库和 32 字节随机测试密钥，组内跨进程共用，结束后清理。先准备上述样本。`history-input`、`links`、`navigation`、`remote-images`、`slow-images`、`theme`、`typography`、`elements`、`attachments`、`decorations`、`syntax`、`mermaid`、`math`、`html`、`preferences`、`panel`、`workflow`、`recent`、`settings`、`keyboard`、`find` 和 `sidebar` 会在前台打开 GlancyBench，验证键盘焦点期间请勿切换应用或桌面。PDF 检查生成的辅助样本随临时目录自动清理。

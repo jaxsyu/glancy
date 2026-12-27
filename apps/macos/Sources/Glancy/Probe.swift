@@ -851,8 +851,10 @@ final class Probe {
                 result["title"] = item.title
             }
         case "close":
-            if arg == "columns" {
-                md?.text.textLayoutManager?.textContentManager?.textLayoutManagers.forEach { closedObjects.add($0) }
+            if arg == "columns" || arg == "layouts" {
+                let managers = md?.text.textLayoutManager?.textContentManager?.textLayoutManagers ?? []
+                managers.forEach { closedObjects.add($0) }
+                result["trackedLayouts"] = managers.count
             }
             if arg == "attachments" || arg == "columns", let md, let model = md.text.model {
                 md.text.lines.values.forEach { closedObjects.add($0) }

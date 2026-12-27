@@ -1573,15 +1573,15 @@ def session(d, system_open=False):
     d.check("PDF rapid", rapid["hits"] == 1 and rapid["selection"] == "维护成本", state=rapid)
 
     prepare(source.encode())
-    closed = d.send("close")
+    closed = d.send("close", MD, "layouts")
     path.write_text(source.replace("English", "Reopened"))
     open_sample(MD)
     find(MD, "Reopened")
     d.send("release")
     opened = d.state()
-    d.check("reopen before old commit", closed["detached"] and opened["windows"] == 2
+    d.check("reopen before old commit", closed["detached"] and closed["trackedLayouts"] > 0 and opened["windows"] == 2
             and opened["version"] == 1 and opened.get("selection") == "Reopened"
-            and d.state(PDF)["selection"] == "维护成本", state=opened)
+            and d.state(PDF)["selection"] == "维护成本", close=closed, state=opened)
 
     d.send("replayPDF", PDF)
     held(PDF)

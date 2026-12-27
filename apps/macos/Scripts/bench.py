@@ -1,6 +1,7 @@
 """External Launch Services driver. Only edits files in its own temporary tree."""
 import argparse
 from clean import result_dir
+from check_bundle import HELPERS
 from contextlib import contextmanager
 import ctypes
 import hashlib
@@ -240,9 +241,31 @@ class Driver:
     def rss(self):
         return int(info(["ps", "-p", str(self.pid), "-o", "rss="])) * 1024
 
+    def helper_rss(self):
+        # Point samples outside the timed intervals. A helper can exit between queries.
+        children = sp.run(["pgrep", "-P", str(self.pid)], capture_output=True, text=True)
+        if children.returncode == 1:
+            return {}
+        children.check_returncode()
+        samples = {}
+        for pid in children.stdout.split():
+            path = ctypes.create_string_buffer(4096)
+            if lib.proc_pidpath(int(pid), path, len(path)) <= 0:
+                continue
+            binary = Path(os.fsdecode(path.value))
+            if binary.name not in HELPERS or binary.parent != self.app / "Contents/Helpers":
+                raise RuntimeError("Unexpected Bench child executable")
+            rss = sp.run(["ps", "-p", pid, "-o", "rss="], capture_output=True, text=True)
+            if rss.returncode == 0:
+                samples[pid] = dict(helper=binary.name, bytes=int(rss.stdout) * 1024)
+            elif rss.returncode != 1:
+                rss.check_returncode()
+        return samples
+
     def functional(self):
         self.trace = True
-        self.record("first-md", **self.launch(MD, True))
+        first = self.launch(MD, True)
+        self.record("first-md", **first, helperRSS=self.helper_rss())
         state = self.images_ready()
         self.check("TK2 + image policy", state["beforeTK2"] and state["afterTK2"] and state["hasTable"]
                    and state["picture"] == [True, False], state=state)
@@ -359,15 +382,18 @@ class Driver:
         self.check("empty kept", blank["version"] == before["version"] and blank["warning"]
                    and blank["top"] == before["top"], state=blank, error=error)
         revised = "## Insert 1\n\nFirst.\n\n## Insert 2\n\nSecond.\n\n" + source
-        replace(revised + "\nolder\n")
+        replace(revised.replace("观测记录 3-7", "VISIBLE early · 观测记录 3-7") + "\nolder\n")
         time.sleep(.04)
+        revised = revised.replace("观测记录 3-7", "VISIBLE final · 观测记录 3-7")
         saved = replace(revised)
         ready = self.wait("updated")
         time.sleep(.25)
         current = self.state()
         duration = (ready["observed"] - saved) / 1e6
         self.check("refresh", current["top"].startswith("锚点段落") and current["version"] == before["version"] + 1
-                   and not current["warning"] and duration < 1000 and current["focused"] == before["focused"],
+                   and ready["version"] == current["version"] and ready.get("visibleMarker") == "VISIBLE final"
+                   and (self.tmp / ready["image"]).is_file() and current["top"] == before["top"]
+                   and not current["warning"] and 0 < duration < 1000 and current["focused"] and before["focused"],
                    saved=saved, ms=duration, ready=ready, before=before, after=current)
         reduced = "\n".join(row for row in revised.split("\n") if not row.startswith("锚点段落"))
         replace(reduced)
@@ -427,8 +453,8 @@ class Driver:
 
     def stability(self, count, checkpoints=False):
         for name, key in [("long.md", "EndMarker"), ("long.pdf", "LastPageToken")]:
-            self.launch(MD, True)
-            self.record("baseline", file=name, rss=self.rss())
+            main = self.launch(MD, True)
+            self.record("baseline", file=name, rss=self.rss(), ready=main)
             for trial in range(1, count + 1):
                 ready = self.launch(name)
                 self.last_ping = 0
@@ -443,12 +469,20 @@ class Driver:
                     jumped = found.get("visible", False) and found["fraction"] > .9
                 elapsed = (now() - start) / 1e6
                 used = self.rss()
-                closed = self.send("close", name)["time"]
+                close = self.send("close", name, "layouts")
+                closed = close["time"]
                 time.sleep(.35)
                 remaining = self.state()
-                ok = found.get("selection") == key and jumped and remaining["windows"] == 1
+                ok = (found.get("selection") == key and jumped and ready["windows"] == 2
+                      and ready["readerID"] == found["readerID"] == close["readerID"]
+                      and close["detached"] and close["windows"] == remaining["windows"] == 1
+                      and remaining["readerID"] == main["readerID"]
+                      and (name.endswith("pdf") or close["trackedLayouts"] > 0))
                 self.record("stability", file=name, trial=trial, ready=ready, state=found, rss=used,
-                            after=self.rss(), footprintAfter=remaining["footprint"], retained=remaining["retained"], passed=ok, searchJumpMs=elapsed, maxStateMs=self.last_ping)
+                            close=close, windowsAfter=remaining["windows"], readerAfter=remaining["readerID"],
+                            sinceCloseMs=(remaining["time"] - closed) / 1e6, jumped=jumped,
+                            after=self.rss(), footprintAfter=remaining["footprint"], retained=remaining["retained"],
+                            passed=ok, searchJumpMs=elapsed, maxStateMs=self.last_ping)
                 print(name, trial, ready["ms"], round(elapsed), ok, flush=True)
                 if not ok:
                     self.failures += 1
@@ -462,18 +496,21 @@ class Driver:
                 sp.run(["/usr/bin/sample", str(self.pid), "1", "-file", str(self.output / f"{name}.sample")])
             else:
                 time.sleep(3)
-                self.record("settled", file=name, rss=self.rss(), state=self.state())
+                rss, state = self.rss(), self.state()
+                self.record("settled", file=name, rss=rss, state=state,
+                            sinceCloseMs=(state["time"] - closed) / 1e6, helperRSS=self.helper_rss())
             self.stop()
 
     def idle(self):
         for name in [MD, PDF]:
-            self.launch(name, True)
+            ready = self.launch(name, True)
             time.sleep(2)
             before = self.state(name)
             time.sleep(5)
             after = self.state(name)
             pct = (after["cpuSeconds"] - before["cpuSeconds"]) * 1e11 / (after["time"] - before["time"])
-            self.record("idle", file=name, cpuPercent=pct, before=before, after=after, rss=self.rss())
+            self.record("idle", file=name, ready=ready, cpuPercent=pct, before=before, after=after,
+                        rss=self.rss(), helperRSS=self.helper_rss())
             self.stop()
 
 

@@ -1,0 +1,62 @@
+"""Read the two string fields shared by Glancy, GlancyBench and their records."""
+from pathlib import Path
+import plistlib
+import re
+import sys
+from xml.parsers.expat import ExpatError
+
+
+class PlistDict(dict):
+    # plistlib normally keeps the last occurrence, hiding accidental duplicates.
+    def __setitem__(self, key, value):
+        if key in self:
+            raise ValueError(f"duplicate key {key}")
+        super().__setitem__(key, value)
+
+
+def version(path):
+    try:
+        with path.open("rb") as stream:
+            info = plistlib.load(stream, dict_type=PlistDict)
+    except (plistlib.InvalidFileException, ExpatError, ValueError) as error:
+        raise ValueError(f"{path}: invalid property list ({error})") from error
+    fields = {}
+    for key, pattern, expected in (
+        ("CFBundleShortVersionString", r"[0-9]+\.[0-9]+\.[0-9]+", "three dot-separated numbers"),
+        ("CFBundleVersion", r"[1-9][0-9]*", "a positive integer without leading zeros"),
+    ):
+        if not isinstance(info, dict) or key not in info:
+            raise ValueError(f"{path}: missing {key}")
+        if not isinstance(info[key], str) or not re.fullmatch(pattern, info[key]):
+            raise ValueError(f"{path}: {key} must be a string containing {expected}")
+        fields[key] = info[key]
+    return fields
+
+
+def check_release(root):
+    source = version(root / "Info.plist")
+    for name in ("Glancy", "GlancyBench"):
+        plist = root / "out" / f"{name}.app/Contents/Info.plist"
+        if version(plist) != source:
+            raise ValueError(f"{plist}: version or build number differs from Info.plist")
+        record = root / ".build/release" / f"{name}.build-info"
+        if record.is_symlink() or not record.is_file():
+            raise ValueError(f"{record}: missing or invalid build record")
+        lines = record.read_text().splitlines()
+        for key, value in {"Product": name, **source}.items():
+            if [line for line in lines if line.startswith(key + ":")] != [f"{key}: {value}"]:
+                raise ValueError(f"{record}: expected exactly one '{key}: {value}'")
+        commits = [line for line in lines if line.startswith("Git commit:")]
+        if len(commits) != 1 or not re.fullmatch(r"Git commit: (unknown|[0-9a-f]{40}|[0-9a-f]{64})", commits[0]):
+            raise ValueError(f"{record}: missing, duplicate or invalid Git commit")
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1] == "--check":
+            check_release(Path.cwd())
+        else:
+            for key, value in version(Path(sys.argv[1])).items():
+                print(f"{key}: {value}")
+    except (ValueError, OSError) as error:
+        sys.exit(f"Version check failed: {error}")

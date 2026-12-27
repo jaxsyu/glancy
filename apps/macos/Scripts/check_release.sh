@@ -6,6 +6,8 @@ release=$app/Contents/MacOS/Glancy
 bench=out/GlancyBench.app/Contents/MacOS/Glancy
 fail() { echo "Release verification failed: $*" >&2; exit 1; }
 
+/usr/bin/python3 -B Scripts/build_version.py --check
+
 # Compare against sources, not objects left in the build directory.
 sources=(.build/swift-cmark/{src,extensions}/*.c .build/swift-markdown/Sources/CAtomic/*.c)
 objects=("${sources[@]##*/}")
@@ -23,6 +25,9 @@ for bundle in out/Glancy{,Bench}.app; do
         [[ -x $bundle/Contents/Helpers/$helper ]] || fail "missing $helper in $bundle"
         codesign --verify --strict "$bundle/Contents/Helpers/$helper"
     done
+    record=.build/release/$(basename "$bundle" .app).build-info
+    (cd "$bundle/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) |
+        cmp -s - <(tail -n 4 "$record") || fail "executable hashes differ from $record"
 done
 bench_plist=out/GlancyBench.app/Contents/Info.plist
 [[ $(plutil -extract CFBundleIdentifier raw "$bench_plist") == org.glancy.reader.bench ]] || fail "Bench ID"

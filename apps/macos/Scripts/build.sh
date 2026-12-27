@@ -25,6 +25,12 @@ mkdir -p "$release" out
 exec 9>>.build/.build.lock
 /usr/bin/lockf -t 0 9 || fail "another build is running"
 [[ ! -L $info && ( ! -e $info || -f $info ) ]] || fail "unexpected build record: $info"
+version_fields=$(/usr/bin/python3 -B Scripts/build_version.py Info.plist)
+revision=unknown
+# An unpacked source tree can sit inside an unrelated Git checkout.
+if git ls-files --error-unmatch -- Info.plist >/dev/null 2>&1; then
+    revision=$(git rev-parse --verify 'HEAD^{commit}' 2>/dev/null) || revision=unknown
+fi
 work=$(mktemp -d "$root/.build/.build.XXXXXX")
 cleanup() {
     if [[ $? -ne 0 && -e $work/.publishing ]]; then
@@ -164,8 +170,10 @@ codesign --verify --strict --deep "$app"
 helpers_executable "$app/Contents/Helpers" || fail "invalid or non-executable helper in $name.app"
 
 # Prepare both outputs before publishing either one.
+packaged=$(/usr/bin/python3 -B "$root/Scripts/build_version.py" "$app/Contents/Info.plist")
+[[ $packaged == "$version_fields" ]] || fail "version or build number changed while building $name"
 cp inputs "$name.build-info"
-echo "Product: $name" >> "$name.build-info"
+printf 'Product: %s\n%s\nGit commit: %s\n' "$name" "$packaged" "$revision" >> "$name.build-info"
 (cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
 mv "${cached[@]}" module.modulemap ReaderCore.{o,swiftmodule,swiftdoc,swiftsourceinfo} libReader.a Checks "$name" outputs "$release/"
 mv inputs "$modules/"

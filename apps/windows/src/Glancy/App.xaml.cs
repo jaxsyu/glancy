@@ -1,0 +1,36 @@
+using System.Windows;
+using Glancy.Files;
+
+namespace Glancy;
+
+public partial class App : Application
+{
+    private void OnStartup(object sender, StartupEventArgs e)
+    {
+        var path = StartupDocumentPath(e.Args);
+        var window = new ReaderWindow();
+        window.Show();
+        if (path is not null)
+        {
+            window.OpenFromPath(path);
+        }
+    }
+
+    internal static string? StartupDocumentPath(IReadOnlyList<string> args)
+    {
+        foreach (var arg in args)
+        {
+            if (string.IsNullOrWhiteSpace(arg) || arg.StartsWith('-'))
+            {
+                continue;
+            }
+
+            if (MarkdownPath.IsMarkdownFile(arg))
+            {
+                return arg;
+            }
+        }
+
+        return null;
+    }
+}

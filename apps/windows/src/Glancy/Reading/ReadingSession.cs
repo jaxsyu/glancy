@@ -1,0 +1,155 @@
+using Glancy.Files;
+
+namespace Glancy.Reading;
+
+internal sealed class SessionDocument
+{
+    public required string Path { get; init; }
+    public required string DisplayName { get; init; }
+    public required ReadingDocument Document { get; init; }
+    public required DocumentReadStatus Status { get; init; }
+}
+
+internal sealed class LoadResult
+{
+    public required int LoadId { get; init; }
+    public required bool Succeeded { get; init; }
+    public required string Feedback { get; init; }
+    public SessionDocument? Document { get; init; }
+}
+
+internal sealed class ReadingSession : IDisposable
+{
+    private readonly object _gate = new();
+    private CancellationTokenSource _cts = new();
+    private int _loadId;
+    private bool _disposed;
+
+    public int CurrentLoadId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _loadId;
+            }
+        }
+    }
+
+    public bool IsAlive
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_disposed;
+            }
+        }
+    }
+
+    public int BeginLoad()
+    {
+        CancellationTokenSource previous;
+        int loadId;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(ReadingSession));
+            }
+
+            previous = _cts;
+            _cts = new CancellationTokenSource();
+            loadId = ++_loadId;
+        }
+
+        previous.Cancel();
+        previous.Dispose();
+        return loadId;
+    }
+
+    public CancellationToken Token
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cts.Token;
+            }
+        }
+    }
+
+    public bool IsCurrent(int loadId)
+    {
+        lock (_gate)
+        {
+            return !_disposed && _loadId == loadId;
+        }
+    }
+
+    public static LoadResult LoadMarkdown(string path, int loadId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!MarkdownPath.IsMarkdownFile(path))
+        {
+            return new LoadResult
+            {
+                LoadId = loadId,
+                Succeeded = false,
+                Feedback = "请选择 Markdown 文件。",
+            };
+        }
+
+        var decoded = Utf8DocumentReader.ReadText(path);
+        token.ThrowIfCancellationRequested();
+        return decoded.Status switch
+        {
+            DocumentReadStatus.Read => Complete(path, loadId, MarkdownReader.Parse(decoded.Text), decoded.Status),
+            DocumentReadStatus.Empty => Complete(path, loadId, MarkdownReader.Parse(string.Empty), decoded.Status),
+            DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。"),
+            DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。"),
+            DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。"),
+            DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。"),
+            _ => Fail(loadId, "无法打开这份文件。"),
+        };
+    }
+
+    private static LoadResult Complete(string path, int loadId, ReadingDocument document, DocumentReadStatus status) =>
+        new()
+        {
+            LoadId = loadId,
+            Succeeded = true,
+            Feedback = status == DocumentReadStatus.Empty ? "这份文件是空的。" : string.Empty,
+            Document = new SessionDocument
+            {
+                Path = path,
+                DisplayName = MarkdownPath.DisplayName(path),
+                Document = document,
+                Status = status,
+            },
+        };
+
+    private static LoadResult Fail(int loadId, string feedback) =>
+        new()
+        {
+            LoadId = loadId,
+            Succeeded = false,
+            Feedback = feedback,
+        };
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _loadId++;
+            _cts.Cancel();
+            _cts.Dispose();
+        }
+    }
+}

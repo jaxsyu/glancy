@@ -1,0 +1,14 @@
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Pp]ublish/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.DotSettings.user
+*.rsuser
+project.lock.json
+artifacts/

@@ -1,0 +1,103 @@
+<Window x:Class="Glancy.ReaderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Glancy"
+        Width="860"
+        Height="710"
+        MinWidth="360"
+        MinHeight="320"
+        Background="{StaticResource PaperBrush}"
+        FontFamily="{StaticResource BodyFont}"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen">
+    <Window.InputBindings>
+        <KeyBinding Command="ApplicationCommands.Open" Gesture="Ctrl+O"/>
+    </Window.InputBindings>
+    <Window.CommandBindings>
+        <CommandBinding Command="ApplicationCommands.Open" Executed="OnOpen"/>
+    </Window.CommandBindings>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Padding="18,12,14,12"
+                BorderBrush="{StaticResource ChromeLineBrush}"
+                BorderThickness="0,0,0,1"
+                Background="{StaticResource PaperBrush}">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="OpenButton"
+                        DockPanel.Dock="Right"
+                        Content="打开"
+                        Margin="12,0,0,0"
+                        Command="ApplicationCommands.Open"
+                        ToolTip="打开 Markdown 文件 (Ctrl+O)"
+                        MinWidth="64"/>
+                <TextBlock x:Name="TitleLabel"
+                           Text="打开一份 Markdown 文件"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource ChromeTextBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="FeedbackBar"
+                Grid.Row="1"
+                Margin="18,8,18,8"
+                Padding="14,10"
+                Background="{StaticResource FeedbackFillBrush}"
+                CornerRadius="6"
+                Visibility="Collapsed">
+            <TextBlock x:Name="FeedbackText"
+                       FontSize="13"
+                       Foreground="{StaticResource FeedbackInkBrush}"
+                       TextWrapping="Wrap"/>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <StackPanel x:Name="OpenSurface"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        MaxWidth="420">
+                <TextBlock Text="从文件开始阅读"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource ChromeTextBrush}"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Margin="0,10,0,22"
+                           FontSize="14"
+                           LineHeight="22"
+                           Foreground="{StaticResource ChromeMutedBrush}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Text="选择一份本地 Markdown。阅读时可以缩窄窗口、拖选并复制正文。"/>
+                <Button Content="打开文件"
+                        HorizontalAlignment="Center"
+                        Padding="18,8"
+                        Command="ApplicationCommands.Open"/>
+                <TextBlock Margin="0,10,0,0"
+                           FontSize="12"
+                           Foreground="{StaticResource ChromeMutedBrush}"
+                           HorizontalAlignment="Center"
+                           Text="Ctrl+O"/>
+            </StackPanel>
+
+            <FlowDocumentScrollViewer x:Name="ReaderView"
+                                      Visibility="Collapsed"
+                                      IsToolBarVisible="False"
+                                      IsSelectionEnabled="True"
+                                      Zoom="100"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto"
+                                      Background="{StaticResource PaperBrush}"
+                                      Padding="0"
+                                      SizeChanged="OnReaderSizeChanged"/>
+        </Grid>
+    </Grid>
+</Window>

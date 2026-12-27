@@ -6,9 +6,15 @@ import Security
 /// The ad hoc build uses a local generic password in the default macOS keychain.
 struct ReadingHistoryKey {
     enum Access { case silent, requestExisting }
+    struct Request {
+        let access: Access
+        let hasRecords: Bool
+    }
+
     enum Failure: Error, Equatable {
         case locked
         case permission
+        case missing
         case unavailable(OSStatus)
     }
 
@@ -28,8 +34,8 @@ struct ReadingHistoryKey {
         return query
     }
 
-    func load(_ access: Access) throws -> SymmetricKey {
-        try load(access, from: {
+    func load(_ request: Request) throws -> SymmetricKey {
+        try load(request, from: {
             var chain: SecKeychain?
             let result = SecKeychainCopyDefault(&chain)
             guard result == errSecSuccess else { throw Failure.unavailable(result) }
@@ -37,7 +43,7 @@ struct ReadingHistoryKey {
         })
     }
 
-    func load(_ access: Access = .silent, from select: () throws -> SecKeychain?) throws -> SymmetricKey {
+    func load(_ request: Request, from select: () throws -> SecKeychain?) throws -> SymmetricKey {
         // Resolve once inside the scoped query and check the lock before each operation.
         var selected: SecKeychain?
         func unlocked() throws -> SecKeychain {
@@ -49,7 +55,7 @@ struct ReadingHistoryKey {
             guard status & UInt32(kSecUnlockStateStatus) != 0 else { throw Failure.locked }
             return chain
         }
-        return try load(access, copy: { query, value in
+        return try load(request, copy: { query, value in
             var lookup = query
             lookup[kSecMatchSearchList] = [try unlocked()]
             return SecItemCopyMatching(lookup as CFDictionary, &value)
@@ -60,7 +66,7 @@ struct ReadingHistoryKey {
         })
     }
 
-    func load(_ access: Access = .silent, copy: ([CFString: Any], inout CFTypeRef?) throws -> OSStatus,
+    func load(_ request: Request, copy: ([CFString: Any], inout CFTypeRef?) throws -> OSStatus,
               add: ([CFString: Any]) throws -> OSStatus) throws -> SymmetricKey {
         // LAContext alone doesn't cover file-based Keychain ACL prompts.
         // The legacy switch is process-wide. Never turn it on for an explicit request.
@@ -71,7 +77,7 @@ struct ReadingHistoryKey {
         guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess else {
             throw Failure.unavailable(errSecNotAvailable)
         }
-        switch access {
+        switch request.access {
         case .silent:
             guard let query, SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
                 throw Failure.unavailable(errSecNotAvailable)
@@ -81,14 +87,21 @@ struct ReadingHistoryKey {
             guard allowed.boolValue else { throw Failure.permission }
             fields = attributes
         }
-        defer { if access == .silent { SecKeychainSetUserInteractionAllowed(allowed.boolValue) } }
+        defer { if request.access == .silent { SecKeychainSetUserInteractionAllowed(allowed.boolValue) } }
+        return try Self.resolve(request, fields: fields, copy: copy, add: add)
+    }
 
+    static func resolve(_ request: Request, fields: [CFString: Any],
+                        copy: ([CFString: Any], inout CFTypeRef?) throws -> OSStatus,
+                        add: ([CFString: Any]) throws -> OSStatus) throws -> SymmetricKey {
         var lookup = fields
         lookup[kSecReturnData] = true
         var value: CFTypeRef?
         var status = try copy(lookup, &value)
-        // The confirmed access request is exactly one read. It cannot add a key.
-        if access == .silent && status == errSecItemNotFound {
+        if status == errSecItemNotFound {
+            guard !request.hasRecords else { throw Failure.missing }
+            // The confirmed access request is exactly one read, even for an empty store.
+            guard request.access == .silent else { throw Failure.unavailable(status) }
             let key = SymmetricKey(size: .bits256)
             var item = fields
             item[kSecValueData] = key.withUnsafeBytes { Data($0) }

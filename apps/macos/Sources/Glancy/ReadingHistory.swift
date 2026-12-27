@@ -10,17 +10,17 @@ actor ReadingHistory {
     static let identifier = "org.glancy.reader"
     #endif
     static let namespace = identifier + ".positions"
-    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace)) { access in
+    static let shared = ReadingHistory(directory: URL.applicationSupportDirectory.appendingPathComponent(namespace)) { request in
         #if GLANCY_BENCH
         throw ReadingHistoryKey.Failure.unavailable(errSecNotAvailable) // No default Keychain in Bench.
         #else
-        return try ReadingHistoryKey(service: namespace).load(access)
+        return try ReadingHistoryKey(service: namespace).load(request)
         #endif
     }
 
     private let identity = UUID()
     private let directory: URL
-    private let loadKey: (ReadingHistoryKey.Access) throws -> SymmetricKey
+    private let loadKey: (ReadingHistoryKey.Request) throws -> SymmetricKey
     private var key: SymmetricKey?
     private var keyFailure: Failure?
 
@@ -43,9 +43,9 @@ actor ReadingHistory {
     }
     private var database: ReadingHistoryDatabase?
     private var failedClear = false
-    private var pending: [Data: (update: ReadingTicket.Update, timer: Task<Void, Never>)] = [:]
+    private var pending: [Data: (update: ReadingTicket.Update, timer: Task<Void, Never>?)] = [:]
 
-    init(directory: URL, loadKey: @escaping (ReadingHistoryKey.Access) throws -> SymmetricKey) {
+    init(directory: URL, loadKey: @escaping (ReadingHistoryKey.Request) throws -> SymmetricKey) {
         self.directory = directory
         self.loadKey = loadKey
     }
@@ -78,22 +78,29 @@ actor ReadingHistory {
     var isEnabled: Bool { settings()?.enabled == true }
 
     private func requestKey(_ access: ReadingHistoryKey.Access = .silent) {
+        key = nil
+        // All callers have confirmed opt-in. Only a known empty store can start a new key.
+        guard let hasRecords else {
+            status = Status(enabled: true, failure: .storage)
+            return
+        }
         do {
-            key = try loadKey(access)
+            key = try loadKey(.init(access: access, hasRecords: hasRecords))
             keyFailure = nil
         } catch {
-            key = nil
             keyFailure = .key(error as? ReadingHistoryKey.Failure ?? .unavailable(errSecNotAvailable))
+        }
+        status = Status(enabled: true, failure: keyFailure)
+        if key != nil {
+            // Resume only writes whose debounce elapsed while access was paused.
+            for (id, item) in pending where item.timer == nil { commitPending(id) }
         }
     }
 
     // Visiting privacy can check an enabled service before the first open.
     // Only explicit retry or re-enabling may repeat a failed silent request.
     func checkAccess() {
-        if generation != nil, key == nil {
-            requestKey()
-            status.failure = keyFailure
-        }
+        if generation != nil, key == nil { requestKey() }
     }
 
     func retry(_ access: ReadingHistoryKey.Access = .silent) {
@@ -106,7 +113,7 @@ actor ReadingHistory {
             return
         }
         if state.enabled { requestKey(access) }
-        status = Status(enabled: state.enabled, failure: state.enabled ? keyFailure : nil)
+        else { status = Status(enabled: false) }
     }
 
     func isCurrent(_ ticket: ReadingTicket) -> Bool {
@@ -117,10 +124,7 @@ actor ReadingHistory {
     /// passive layout, delayed save, refresh or window close.
     func ticket(for url: URL) -> ReadingTicket? {
         guard url.isFileURL, let generation else { return nil }
-        if key == nil {
-            requestKey()
-            status.failure = keyFailure
-        }
+        if key == nil { requestKey() }
         guard let key else { return nil }
         return ReadingTicket(path: url.standardizedFileURL.path, owner: identity, generation: generation, master: key)
     }
@@ -144,7 +148,7 @@ actor ReadingHistory {
     func save(_ update: ReadingTicket.Update, immediately: Bool = false) -> Bool {
         let ticket = update.ticket
         guard isCurrent(ticket), update.position.isValid else { return false }
-        pending.removeValue(forKey: ticket.id)?.timer.cancel()
+        pending.removeValue(forKey: ticket.id)?.timer?.cancel()
         if immediately { return write(update) }
         let id = ticket.id
         let timer = Task { [weak self] in
@@ -157,14 +161,19 @@ actor ReadingHistory {
     }
 
     private func commitPending(_ id: Data) {
-        guard !Task.isCancelled, let item = pending.removeValue(forKey: id) else { return }
-        _ = write(item.update)
+        guard !Task.isCancelled else { return }
+        // Keep the record visible to hasRecords until recovery or a confirmed clear.
+        guard !status.unavailable else {
+            pending[id]?.timer = nil
+            return
+        }
+        if let item = pending.removeValue(forKey: id) { _ = write(item.update) }
     }
 
     @discardableResult
     func flush(_ ticket: ReadingTicket) -> Bool {
         guard isCurrent(ticket), let item = pending.removeValue(forKey: ticket.id) else { return false }
-        item.timer.cancel()
+        item.timer?.cancel()
         return write(item.update)
     }
 
@@ -202,12 +211,11 @@ actor ReadingHistory {
             return false
         }
         requestKey()
-        status = Status(enabled: true, failure: keyFailure)
         return true
     }
 
     private func clear(disable: Bool) -> Bool {
-        for item in pending.values { item.timer.cancel() }
+        for item in pending.values { item.timer?.cancel() }
         pending.removeAll()
         key = nil
         failedClear = true
@@ -221,6 +229,7 @@ actor ReadingHistory {
             status = Status(enabled: false)
         } else {
             // Clearing is independent of key access and never initiates a retry.
+            if keyFailure == .key(.missing) { keyFailure = nil }
             status.failure = keyFailure
         }
         return true

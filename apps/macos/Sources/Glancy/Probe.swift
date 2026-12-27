@@ -75,7 +75,8 @@ final class Probe {
     var linkSelection: URL?
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
-    lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] access in
+    lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] request in
+        let access = request.access
         let requests = dir.appendingPathComponent(access == .silent ? "key-requests" : "access-requests")
         if let count = (try? String(contentsOf: requests)).flatMap(Int.init) {
             try? String(count + 1).write(to: requests, atomically: true, encoding: .utf8)

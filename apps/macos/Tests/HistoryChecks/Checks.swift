@@ -73,6 +73,7 @@ func run(_ root: URL) async throws {
     try check(await history.ticket(for: report) == nil, "no PDF ticket by default")
     await history.retry(.requestExisting)
     try check(await history.hasRecords == false && requests == 0, "no records or key requests before opt-in")
+    try await missingKey(root.appendingPathComponent("missing-key"), report, md)
     try check(await history.setEnabled(true), "opt in")
     try check(await store().isEnabled && requests == 1, "enabled survives reopen")
     try await legacySettings(root, md, key)

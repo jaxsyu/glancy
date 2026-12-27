@@ -491,11 +491,14 @@ extension SettingsController {
                 case .storage: detail = "无法读写本机记录，请检查存储空间和权限。"
                 case .key(.locked): detail = "钥匙串已锁定，请解锁后重试。"
                 case .key(.permission): detail = "未获准读取钥匙串中的阅读位置密钥。"
+                case .key(.missing): detail = "未找到原密钥，旧记录已保留。请检查钥匙串后重试。"
                 case .key(.unavailable(let code)): detail = "无法使用钥匙串中的密钥（\(code)）。"
                 }
                 memoryError?.stringValue = "暂时无法保存或恢复阅读位置。\n" + detail
             }
             Task { @MainActor [weak self] in
+                // A completed clear invalidates this refresh before it can request a key.
+                guard self?.lookup == request else { return }
                 await HistoryWrites.store.checkAccess()
                 let saved = await HistoryWrites.store.hasRecords
                 guard let self, self.lookup == request else { return }

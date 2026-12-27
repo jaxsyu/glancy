@@ -105,6 +105,7 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     await history.retry()
     try check(await !history.status.unavailable, "writer available again")
     try check(page(await history.load(book))?.page == 42, "retry keeps existing page")
+    try check(await history.save(book.capture(pdf(7))), "queue position before failed clear")
     try check(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "lock before clear")
     try check(await !history.clear(), "failed clear reported")
     await history.retry()
@@ -114,6 +115,7 @@ func failures(_ dir: URL, _ history: ReadingHistory, _ plan: ReadingTicket, _ sa
     try check(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK, "release write lock")
     try check(try db.read(id: book.id, generation: book.generation) == other, "failed update preserves previous value")
     try check(await history.clear(), "retry clear")
+    try check(await !history.flush(book), "old queued position cannot return after retrying clear")
     try check(try db.read(id: plan.id, generation: plan.generation + 1) == nil, "retry removed record")
 }
 
@@ -181,6 +183,8 @@ func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) asy
     }
     try check(await transient.setEnabled(true), "store preference while key is unavailable")
     try check(await transient.status.unavailable && count == 1, "cannot silently save after denied enable")
+    try check(await transient.clear(), "clear despite denial")
+    try check(await transient.status.canRequestAccess && count == 1, "clear neither retries nor forgets denial")
     try check(await transient.disableIfEmpty() == true, "disable empty service without key")
     try check(await transient.setEnabled(true), "explicit re-enable rechecks key")
     try check(await transient.ticket(for: url) != nil && count == 2, "re-enable clears denial without restart")
@@ -200,6 +204,23 @@ func inaccessible(_ root: URL, _ docs: URL, _ url: URL, _ key: SymmetricKey) asy
     await unavailable.retry()
     try check(await unavailable.status.unavailable, "storage corruption stays visible on retry")
     try check(try Data(contentsOf: file) == bytes, "do not overwrite unrecognized data")
+
+    // Keep settings writable while making the positions query fail, including after reconnect.
+    let broken = root.appendingPathComponent("unknown-records")
+    var requests = 0
+    let history = ReadingHistory(directory: broken) { _ in requests += 1; return key }
+    try check(await !history.isEnabled, "create isolated settings before breaking the record query")
+    var connection: OpaquePointer?
+    let path = broken.appendingPathComponent("positions.sqlite").path
+    guard sqlite3_open(path, &connection) == SQLITE_OK else { throw CheckFailure("open isolated database") }
+    defer { sqlite3_close(connection) }
+    let sql = "DROP TABLE positions; CREATE VIEW positions AS SELECT * FROM absent"
+    try check(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK, "simulate unknown record state")
+    try check(await history.setEnabled(true), "preference remains writable")
+    try check(await history.status == .init(enabled: true, failure: .storage) && requests == 0,
+              "unknown records block key access and preserve storage failure on enable")
+    await history.retry()
+    try check(await history.status.failure == .storage && requests == 0, "retry cannot treat unknown as empty")
 }
 
 // D8 settings did not say whether enabled=1 was the default or an explicit choice.

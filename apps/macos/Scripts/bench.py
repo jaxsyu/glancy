@@ -73,9 +73,10 @@ def private_temp():
 
 
 @contextmanager
-def workspace(output):
+def workspace(output, *, relocated=False):
     # Only the driver writes the archive. The app never needs its path.
-    with tempfile.TemporaryDirectory(prefix="glancy-bench-", dir=private_temp()) as temp:
+    prefix = "glancy-bench-异地 " if relocated else "glancy-bench-"
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=private_temp()) as temp:
         folder = Path(temp)
         # One disposable key per group, shared across its launches only.
         with open(folder / "memory-key", "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as key:
@@ -88,7 +89,7 @@ def bench_copy(tmp):
             or tmp.resolve(strict=True) != tmp or tmp.stat().st_uid != os.getuid()
             or tmp.stat().st_mode & 0o077):
         raise RuntimeError("Invalid Bench workspace")
-    target = tmp / "GlancyBench.app"
+    target = tmp / ("改名 阅读器.app" if tmp.name.startswith("glancy-bench-异地 ") else "GlancyBench.app")
     if APP.is_symlink() or any(f.is_symlink() for f in APP.rglob("*")):
         raise RuntimeError("Unexpected link in Bench bundle")
     if plistlib.loads((APP / "Contents/Info.plist").read_bytes())["CFBundleIdentifier"] != BENCH_ID:

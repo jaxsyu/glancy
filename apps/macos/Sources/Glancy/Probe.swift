@@ -206,10 +206,12 @@ final class Probe {
         defer { free(physical) }
         dir = URL(fileURLWithPath: path, isDirectory: true)
         let resolved = dir.resolvingSymlinksInPath()
+        // Match BenchOpen's single permitted bundle name for each workspace.
+        let bundleName = dir.lastPathComponent.hasPrefix("glancy-bench-异地 ") ? "改名 阅读器.app" : "GlancyBench.app"
         guard String(cString: physical) == path, dir.lastPathComponent.hasPrefix("glancy-bench-"),
               resolved.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
               Bundle.main.bundleIdentifier == "org.glancy.reader.bench",
-              Bundle.main.bundleURL.resolvingSymlinksInPath().path == resolved.appendingPathComponent("GlancyBench.app").path
+              Bundle.main.bundleURL.resolvingSymlinksInPath().path == resolved.appendingPathComponent(bundleName).path
         else { return nil }
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent("deny-image").path) {
             deniedImage = DocumentDirectory.canonical(dir.appendingPathComponent("more/outside.png"))

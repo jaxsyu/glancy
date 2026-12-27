@@ -6,9 +6,10 @@ guard (4...5).contains(args.count),
       let path = ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"] else { exit(2) }
 let root = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
 let app = URL(fileURLWithPath: args[1], isDirectory: true).resolvingSymlinksInPath()
+let bundleName = root.lastPathComponent.hasPrefix("glancy-bench-异地 ") ? "改名 阅读器.app" : "GlancyBench.app"
 guard root.lastPathComponent.hasPrefix("glancy-bench-"),
       root.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
-      app.path == root.appendingPathComponent("GlancyBench.app").path,
+      app.path == root.appendingPathComponent(bundleName).path,
       Bundle(url: app)?.bundleIdentifier == "org.glancy.reader.bench" else { exit(2) }
 let options = NSWorkspace.OpenConfiguration()
 options.addsToRecentItems = false

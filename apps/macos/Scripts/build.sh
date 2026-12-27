@@ -74,7 +74,7 @@ flags=(-target "$target" -sdk "$SDKROOT" -O -whole-module-optimization -module-c
 md=../swift-markdown/Sources
 cm=../swift-cmark
 cflags=(-target "$target" -isysroot "$SDKROOT" -O3 -DNDEBUG -I"$cm/src/include" -I"$cm/extensions/include")
-{
+(
     echo "$swiftc"
     "$swiftc" --version 2>&1
     echo "$clang"
@@ -84,6 +84,8 @@ cflags=(-target "$target" -isysroot "$SDKROOT" -O3 -DNDEBUG -I"$cm/src/include" 
     xcrun --sdk macosx --show-sdk-version
     printf 'SDK build: '
     xcrun --sdk macosx --show-sdk-build-version
+    # Bash 3.2 can escape individual bytes of a UTF-8 path in a mixed locale.
+    export LC_ALL=C
     printf 'Swift flags: '
     printf '%q ' "${flags[@]}"
     printf '\nC flags: '
@@ -93,7 +95,7 @@ cflags=(-target "$target" -isysroot "$SDKROOT" -O3 -DNDEBUG -I"$cm/src/include" 
     head -n 1 ThirdParty/Mermaid/README.md
     shasum -a 256 Scripts/build{,_syntax,_diagram,_math}.sh ThirdParty/{Prism,Mermaid,SwiftMath}/SHA256SUMS \
         Sources/Syntax/{main.swift,Tokenizer.js} Sources/{Diagram,Math}/main.swift Sources/Glancy/MathRaster.swift
-} >> "$work/inputs"
+) >> "$work/inputs"
 
 # Only the dependencies and signed helpers are shared. Always compile the
 # host and ReaderCore in an empty directory, at the same depth as release.

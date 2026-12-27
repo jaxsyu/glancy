@@ -4,11 +4,11 @@ enum DiagramFailure: String, Error {
     case syntax, unsupported, limit, unsafe, failed
     var message: String {
         switch self {
-        case .syntax: return "图表语法有误，已显示源码"
-        case .unsupported: return "暂不支持此图表类型"
-        case .limit: return "图表过于复杂，已显示源码"
-        case .unsafe: return "无法安全显示图表，已显示源码"
-        case .failed: return "图表加载失败，已显示源码"
+        case .syntax: return L10n.text("diagram.error.syntax")
+        case .unsupported: return L10n.text("diagram.error.unsupported")
+        case .limit: return L10n.text("diagram.error.limit")
+        case .unsafe: return L10n.text("diagram.error.unsafe")
+        case .failed: return L10n.text("diagram.error.failed")
         }
     }
 }

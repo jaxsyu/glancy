@@ -15,7 +15,7 @@ extension ReaderWindow {
         if let bookmark = item.bookmark, let pdf {
             guard pdf.jump(bookmark: bookmark) else {
                 surface?.dismissOverlay()
-                showPageHint("此书签没有可用的文档内目标")
+                showPageHint(L10n.text("link.noDestination"))
                 return
             }
             showPageHint("")
@@ -39,7 +39,7 @@ extension ReaderWindow {
         }
         guard session.revision > 0 else { return }
         guard let entry = markdown?.outline?.heading(for: heading) else {
-            showMessage("未找到链接指向的标题")
+            showMessage(L10n.text("link.noHeading"))
             return
         }
         markdown?.navigate(to: entry)
@@ -53,14 +53,14 @@ extension ReaderWindow {
             navigateToHeading(heading)
         case .document(let relative, let heading):
             guard URL.supportsDocumentExtension((relative as NSString).pathExtension) else {
-                showMessage("仅支持链接到 Markdown 和 PDF 文档")
+                showMessage(L10n.text("link.unsupportedFile"))
                 return
             }
             openLinkedDocument(relative, heading: heading, generation: opener?.recent.currentGeneration)
         case .web(let url):
             confirmWebsite(url)
         case .unsupported:
-            showMessage("链接无效或不受支持")
+            showMessage(L10n.text("link.invalid"))
         }
     }
 
@@ -74,13 +74,14 @@ extension ReaderWindow {
                 opener.openDocuments([target], fromLink: true, heading: heading,
                                      recordRecent: generation != nil && generation == opener.recent.currentGeneration)
             case .failure(ImageFailure.missing):
-                self.showMessage("找不到链接指向的文件")
+                self.showMessage(L10n.text("link.missing"))
             case .failure(ImageFailure.unauthorized):
                 let alert = NSAlert()
-                alert.messageText = "没有读取权限"
-                alert.informativeText = "请选择链接指向的文件：\(path)"
-                alert.addButton(withTitle: "取消")
-                alert.addButton(withTitle: "选择文件…")
+                alert.messageText = L10n.text("error.permission")
+                let prompt = L10n.format("link.chooseTarget", path)
+                alert.informativeText = prompt
+                alert.addButton(withTitle: L10n.text("common.cancel"))
+                alert.addButton(withTitle: L10n.text("link.choose"))
                 alert.beginSheetModal(for: window) { [weak self, revision = self.session.revision] response in
                     guard response == .alertSecondButtonReturn, let self, self.opener != nil,
                           self.session.revision == revision, let window = self.window else { return }
@@ -93,7 +94,7 @@ extension ReaderWindow {
                     }
                     #endif
                     let panel = NSOpenPanel()
-                    panel.message = "请选择链接指向的文件：\(path)"
+                    panel.message = prompt
                     panel.allowedContentTypes = ["md", "markdown", "pdf"].compactMap { UTType(filenameExtension: $0) }
                     panel.resolvesAliases = false
                     panel.beginSheetModal(for: window) { [weak self] choice in
@@ -102,15 +103,15 @@ extension ReaderWindow {
                     }
                 }
             case .failure(ImageFailure.mismatch):
-                self.showMessage("所选文件与链接目标不符")
+                self.showMessage(L10n.text("link.mismatch"))
             case .failure(ImageFailure.unsupported):
-                self.showMessage("仅支持链接到 Markdown 和 PDF 文档")
+                self.showMessage(L10n.text("link.unsupportedFile"))
             case .failure(ImageFailure.unsafe), .failure(ImageFailure.loop):
-                self.showMessage("仅支持安全的本地普通文件", detail: "请检查符号链接或文件所在的卷。")
+                self.showMessage(L10n.text("link.unsafe"), detail: L10n.text("link.checkLocation"))
             case .failure(ImageFailure.offline):
-                self.showMessage("文件未下载到本机")
+                self.showMessage(L10n.text("link.offline"))
             case .failure:
-                self.showMessage("无法读取链接指向的本地文件")
+                self.showMessage(L10n.text("link.unreadable"))
             }
         }
     }
@@ -127,7 +128,7 @@ extension ReaderWindow {
         guard let window else { return }
         WebLink.confirm(target, in: window) { [weak self, revision = session.revision] browser in
             guard let self, self.opener != nil, self.session.revision == revision else { return }
-            guard let browser else { self.showMessage("未找到默认浏览器"); return }
+            guard let browser else { self.showMessage(L10n.text("link.noBrowser")); return }
             self.handoff(target, to: browser) { [weak self] success in
                 if !success { self?.handoffFailed() }
             }
@@ -169,16 +170,16 @@ extension ReaderWindow {
             openOriginal(with: preferred)
             return
         }
-        guard !choices.isEmpty else { showMessage("未找到能打开此文件的其他应用"); return }
+        guard !choices.isEmpty else { showMessage(L10n.text("external.noApplications")); return }
 
-        let menu = NSMenu(title: "用其他应用打开")
+        let menu = NSMenu(title: L10n.text("external.openWith"))
         menu.autoenablesItems = false
         menu.minimumWidth = 213
         func heading(_ title: String) {
             menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
         }
         heading(menu.title)
-        if id != nil && preferred == nil { heading("指定的应用不可用，请另选应用") }
+        if id != nil && preferred == nil { heading(L10n.text("external.missing")) }
         for choice in choices {
             let item = menu.addItem(withTitle: choice.name, action: #selector(selectApplication(_:)), keyEquivalent: "")
             item.target = self
@@ -222,7 +223,7 @@ extension ReaderWindow {
         // The file or the installed app may have changed during menu tracking.
         guard let current = applications().first(where: { $0.id == choice.id }) else {
             refreshExternalButton()
-            showMessage("所选应用已不可用，请另选应用")
+            showMessage(L10n.text("external.selectedUnavailable"))
             return
         }
         openOriginal(with: current)
@@ -244,7 +245,7 @@ extension ReaderWindow {
 
     private func handoffFailed() {
         guard window?.attachedSheet == nil else { return }
-        showMessage("无法使用所选应用打开，请重试或选择其他应用")
+        showMessage(L10n.text("external.failed"))
     }
 
     private func handoff(_ target: URL, to application: URL, completion: @escaping (Bool) -> Void) {
@@ -267,7 +268,7 @@ enum WebLink {
     static func confirm(_ target: URL, in window: NSWindow, open: @escaping (URL?) -> Void) {
         let alert = NSAlert()
         if window.windowController is SettingsController { alert.icon = GlancyMark.image() }
-        alert.messageText = "用默认浏览器打开此网页？"
+        alert.messageText = L10n.text("link.confirm")
         let address = target.absoluteString
         if address.utf8.count <= 240 {
             alert.informativeText = address
@@ -281,8 +282,8 @@ enum WebLink {
             text?.string = address
             alert.accessoryView = scroll
         }
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "打开网页")
+        alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("link.openPage"))
         alert.beginSheetModal(for: window) { response in
             guard response == .alertSecondButtonReturn else { return }
             // Resolve the default browser independently of the universal link's host.

@@ -151,7 +151,7 @@ final class ReadingPanel: ReaderPanel {
     init(reader: ReaderWindow, source: NSButton?) {
         controls = ReadingControls(app: reader.opener, reader: reader)
         self.reader = reader
-        super.init(reader: reader, source: source, title: "阅读偏好", content: controls.content)
+        super.init(reader: reader, source: source, title: L10n.text("reading.preferences"), content: controls.content)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -212,7 +212,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
     private let amount = ToolbarButton()
     private let exact = NSTextField()
     private let limit = NSTextField(labelWithString: "")
-    private let error = NSTextField(labelWithString: "请输入 420 至 900 之间的整数")
+    private let error = NSTextField(labelWithString: L10n.text("reading.widthError"))
     private let slider = NSSlider()
     private let local = NSTextField(labelWithString: "")
     private let reset = ToolbarButton()
@@ -228,7 +228,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
     private var labels: [NSTextField] = []
     private let unit = NSTextField(labelWithString: "pt")
     private let pdfTitle = NSTextField(labelWithString: "PDF")
-    private let pdfHint = NSTextField(labelWithString: "用于没有阅读记录的 PDF。已打开的窗口保留当前缩放。")
+    private let pdfHint = NSTextField(labelWithString: L10n.text("reading.pdfHint"))
 
     init(app: AppDelegate?, reader: ReaderWindow? = nil) {
         self.reader = reader
@@ -238,23 +238,24 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         error.isHidden = true
         if !isPDF { buildFontMenu() }
         let top: CGFloat = isPDF ? 17 : 60
-        label(isPDF ? "缩放比例" : "默认字号", top)
+        label(isPDF ? L10n.text("pdf.zoom") : L10n.text("reading.size"), top)
         content.wells.append(NSRect(x: 92, y: top, width: 201, height: 30))
-        for (button, symbol, title, x) in [(less, "minus", isPDF ? "缩小 PDF" : "默认字号减小 1 磅", 92),
-                                           (more, "plus", isPDF ? "放大 PDF" : "默认字号增大 1 磅", 237)] {
+        let minus = isPDF ? L10n.text("pdf.smaller") : L10n.text("reading.smaller")
+        let plus = isPDF ? L10n.text("pdf.larger") : L10n.text("reading.larger")
+        for (button, symbol, title, x) in [(less, "minus", minus, 92), (more, "plus", plus, 237)] {
             add(button, title, #selector(step(_:)), NSRect(x: CGFloat(x), y: top, width: 56, height: 30))
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
             button.imagePosition = .imageOnly
         }
-        add(amount, "固定当前缩放比例", #selector(manual), NSRect(x: 149, y: top, width: 87, height: 30))
+        add(amount, L10n.text("pdf.manual"), #selector(manual), NSRect(x: 149, y: top, width: 87, height: 30))
         amount.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         if !isPDF {
             amount.toolTip = nil
             amount.action = nil
             amount.setAccessibilityRole(.staticText)
         }
-        label(isPDF ? "显示模式" : "行距", top + 43)
-        modes = choices(isPDF ? ["适合宽度", "适合页面"] : ReadingPreferences.Spacing.allCases.map(\.title),
+        label(isPDF ? L10n.text("pdf.mode") : L10n.text("reading.spacing"), top + 43)
+        modes = choices(isPDF ? [L10n.text("pdf.fitWidth"), L10n.text("pdf.fitPage")] : ReadingPreferences.Spacing.allCases.map(\.title),
                         top + 43, #selector(mode(_:)))
         if !isPDF { buildWidth() }
         if inSettings {
@@ -279,7 +280,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
 
     private func label(_ title: String, _ top: CGFloat) {
         let label = NSTextField(labelWithString: title)
-        label.frame = NSRect(x: 17, y: top + 6, width: 72, height: 18)
+        label.frame = NSRect(x: 17, y: top + 6, width: inSettings ? 200 : 72, height: 18)
         labels.append(label)
         content.addSubview(label)
     }
@@ -310,19 +311,19 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
     }
 
     private func buildFontMenu() {
-        label("正文字体", 17)
+        label(L10n.text("reading.font"), 17)
         content.wells.append(NSRect(x: 92, y: 17, width: 201, height: 30))
         font.isBordered = false
         font.addItems(withTitles: ReadingPreferences.Typeface.allCases.map(\.title))
         font.frame = NSRect(x: 101, y: 20, width: 184, height: 24)
         font.target = self
         font.action = #selector(face)
-        font.setAccessibilityLabel("正文字体")
+        font.setAccessibilityLabel(L10n.text("reading.font"))
         content.addSubview(font)
     }
 
     private func buildWidth() {
-        label("正文宽度", 146)
+        label(L10n.text("reading.width"), 146)
         exact.frame = NSRect(x: 229, y: 151, width: 44, height: 19)
         exact.alignment = .right
         exact.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
@@ -332,7 +333,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         exact.cell?.isScrollable = true
         exact.delegate = self
         exact.toolTip = error.stringValue
-        exact.setAccessibilityLabel("正文宽度，单位为磅")
+        exact.setAccessibilityLabel(L10n.text("reading.widthLabel"))
         content.addSubview(exact)
         unit.font = .systemFont(ofSize: 12)
         unit.textColor = .secondaryLabelColor
@@ -353,14 +354,14 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         slider.isContinuous = true
         slider.target = self
         slider.action = #selector(slide)
-        slider.setAccessibilityLabel("正文宽度，单位为磅")
+        slider.setAccessibilityLabel(L10n.text("reading.widthLabel"))
         content.addSubview(slider)
         local.font = .systemFont(ofSize: 11.5)
         local.textColor = .secondaryLabelColor
         content.addSubview(local)
-        add(reset, "恢复默认排版", #selector(defaults), .zero)
-        reset.title = "恢复默认排版"
-        reset.toolTip = "恢复字体、字号、行距和正文宽度，保留当前外观"
+        add(reset, L10n.text("reading.reset"), #selector(defaults), .zero)
+        reset.title = L10n.text("reading.reset")
+        reset.toolTip = L10n.text("reading.resetHint")
         reset.font = .systemFont(ofSize: 12)
     }
 
@@ -383,10 +384,10 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
             note.textColor = MarkdownStyle.secondary
             if note.superview == nil { content.addSubview(note) }
         }
-        local.stringValue = "与阅读窗口的 Aa 共用这组排版设置。"
+        local.stringValue = L10n.text("reading.shared")
         reset.frame = NSRect(x: 435, y: 9, width: 102, height: 29)
-        label("默认缩放", 0)
-        pdfModes = choices(["适合宽度", "适合页面"], 0, #selector(defaultZoom(_:)))
+        label(L10n.text("reading.zoom"), 0)
+        pdfModes = choices([L10n.text("pdf.fitWidth"), L10n.text("pdf.fitPage")], 0, #selector(defaultZoom(_:)))
         for (i, label) in labels.prefix(4).enumerated() {
             label.frame.origin = NSPoint(x: 38, y: 58 + i * 46)
         }
@@ -421,7 +422,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         if content.window != nil { app?.settings?.fitPage() }
     }
 
-    private let appearanceLabel = NSTextField(labelWithString: "外观")
+    private let appearanceLabel = NSTextField(labelWithString: L10n.text("reading.theme"))
     private func arrange() {
         if inSettings { arrangeSettings(); return }
         let y: CGFloat = isPDF ? 120 : 232 + extra
@@ -438,10 +439,15 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         content.needsDisplay = true
     }
 
+    private var displayedLimit: Int?
+
     func showLimit() {
         guard let width = reader?.markdown?.text.textContainer?.containerSize.width else { return }
         let room = Int(width.rounded())
-        limit.stringValue = room > 0 && room < ReadingPreferences.layout.width ? "当前 \(room) pt" : ""
+        let current = room > 0 && room < ReadingPreferences.layout.width ? room : nil
+        guard displayedLimit != current else { return }
+        displayedLimit = current
+        limit.stringValue = current.map { L10n.format("reading.currentWidth", $0) } ?? ""
     }
 
     func refresh() {
@@ -464,9 +470,11 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         } else {
             let temporary = reader?.markdown?.temporarySize
             let value = ReadingPreferences.layout
-            font.selectItem(withTitle: value.font.title)
+            if let index = ReadingPreferences.Typeface.allCases.firstIndex(of: value.font) {
+                font.selectItem(at: index)
+            }
             amount.title = "\(value.size) pt"
-            amount.setAccessibilityLabel("默认字号 \(value.size) 磅")
+            amount.setAccessibilityLabel(L10n.format("reading.currentSize", value.size))
             less.isEnabled = value.size > ReadingPreferences.Layout.sizes.lowerBound
             more.isEnabled = value.size < ReadingPreferences.Layout.sizes.upperBound
             select(modes, ReadingPreferences.Spacing.allCases.firstIndex(of: value.spacing))
@@ -474,7 +482,10 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
             if slider.integerValue != value.width { slider.integerValue = value.width }
             showLimit()
             select(pdfModes, ReadingPreferences.pdfFitPage ? 1 : 0)
-            if !inSettings { local.stringValue = temporary.map { "本窗口暂用 \($0) pt" } ?? "排版用于所有 Markdown" }
+            if !inSettings {
+                local.stringValue = temporary.map { L10n.format("reading.temporarySize", $0) }
+                    ?? L10n.text("reading.allMarkdown")
+            }
             reset.isEnabled = value != .init() || temporary != nil
             reset.contentTintColor = reset.isEnabled ? .linkColor : .labelColor
         }
@@ -631,6 +642,31 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
 }
 
 #if GLANCY_BENCH
+extension PanelContent {
+    var clippedLabels: [String] {
+        subviews.compactMap { view in
+            guard !view.isHidden, let control = view as? NSControl, let font = control.font else { return nil }
+            if let label = control as? NSTextField, !label.isEditable {
+                let text = label.stringValue as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: font]
+                if label.maximumNumberOfLines > 1 {
+                    let size = NSSize(width: view.bounds.width - 4, height: .greatestFiniteMagnitude)
+                    let rect = text.boundingRect(with: size, options: .usesLineFragmentOrigin, attributes: attributes)
+                    if rect.height > view.bounds.height { return label.stringValue }
+                } else if text.size(withAttributes: attributes).width + 4 > view.bounds.width {
+                    return label.stringValue
+                }
+            } else if let button = control as? NSButton, button.imagePosition != .imageOnly {
+                if let picker = button as? NSPopUpButton, picker.selectedItem?.representedObject is URL { return nil }
+                let width = (button.title as NSString).size(withAttributes: [.font: font]).width
+                let extra = button is NSPopUpButton ? 24 : (button.image?.size.width ?? 0) + 4
+                if width + extra > view.bounds.width { return button.title }
+            }
+            return nil
+        }
+    }
+}
+
 extension ReadingControls {
     func inspect(_ action: String) -> [String: Any] {
         if action == "clickWidth", let window {
@@ -657,6 +693,7 @@ extension ReadingControls {
         let focus = order.first { $0 === window?.firstResponder || ($0 as? NSTextField)?.currentEditor() === window?.firstResponder }
         return ["open": true, "frame": [frame.minX, frame.minY, frame.width, frame.height],
                 "solid": panel?.solid ?? true, "mode": modes.first { $0.state == .on }?.title ?? "",
+                "clipped": content.clippedLabels,
                 "theme": themes.first { $0.state == .on }?.title ?? "",
                 "amount": amount.title, "scope": local.stringValue, "room": limit.stringValue,
                 "width": exact.stringValue, "invalid": !error.isHidden, "reset": reset.isEnabled,

@@ -52,19 +52,19 @@ extension AppDelegate {
             item.target = self
             item.representedObject = change
         }
-        let fonts = submenu("正文字体")
+        let fonts = submenu(L10n.text("reading.font"))
         for font in ReadingPreferences.Typeface.allCases { add(fonts, font.title, .font(font)) }
-        let sizes = submenu("全局字号")
+        let sizes = submenu(L10n.text("reading.globalSize"))
         for size in ReadingPreferences.Layout.sizes { add(sizes, "\(size) pt", .size(size)) }
-        let spacing = submenu("行距")
+        let spacing = submenu(L10n.text("reading.spacing"))
         for line in ReadingPreferences.Spacing.allCases { add(spacing, line.title, .spacing(line)) }
-        let widths = submenu("正文宽度上限")
+        let widths = submenu(L10n.text("reading.maxWidth"))
         for width in [420, 530, 630, 750, 900] { add(widths, "\(width) pt", .width(width)) }
         widths.addItem(.separator())
-        add(widths, "减小 1 pt", .step(-1))
-        add(widths, "增加 1 pt", .step(1))
+        add(widths, L10n.text("reading.narrow"), .step(-1))
+        add(widths, L10n.text("reading.widen"), .step(1))
         root.addItem(.separator())
-        add(root, "恢复默认排版", .reset)
+        add(root, L10n.text("reading.reset"), .reset)
     }
 }
 
@@ -73,7 +73,8 @@ extension AppDelegate: NSMenuItemValidation {
         guard let change = menuItem.representedObject as? LayoutChange else { return true }
         let value = ReadingPreferences.layout
         if case .step(let step) = change {
-            menuItem.title = (step > 0 ? "增加" : "减小") + " 1 pt（当前 \(value.width) pt）"
+            menuItem.title = step > 0 ? L10n.format("reading.widenFrom", value.width)
+                                      : L10n.format("reading.narrowFrom", value.width)
             return ReadingPreferences.Layout.widths.contains(value.width + step)
         }
         let checked: [LayoutChange] = [.font(value.font), .size(value.size), .spacing(value.spacing), .width(value.width)]

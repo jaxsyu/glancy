@@ -29,7 +29,7 @@ final class DiagramCanvas: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Mermaid 图表")
+        setAccessibilityLabel(L10n.text("diagram.title"))
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
@@ -206,11 +206,11 @@ final class DiagramView: NSView {
         mode.controlSize = .regular
         mode.trackingMode = .selectOne
         mode.segmentCount = 2
-        mode.setLabel("图表", forSegment: 0)
-        mode.setLabel("源码", forSegment: 1)
+        mode.setLabel(L10n.text("diagram.mode"), forSegment: 0)
+        mode.setLabel(L10n.text("source.title"), forSegment: 1)
         mode.target = self
         mode.action = #selector(toggle)
-        mode.setAccessibilityLabel("图表或源码")
+        mode.setAccessibilityLabel(L10n.text("diagram.modeLabel"))
         addSubview(mode)
         addSubview(hint)
         hint.font = .systemFont(ofSize: 12)
@@ -226,11 +226,11 @@ final class DiagramView: NSView {
             b.toolTip = label
             group.addSubview(b)
         }
-        configure(minus, "缩小图表", #selector(scale), in: zoomBar)
-        configure(percent, "恢复至 100%", #selector(scale), in: zoomBar)
-        configure(plus, "放大图表", #selector(scale), in: zoomBar)
-        configure(copyButton, "复制 Mermaid 源码", #selector(copySourceButton), in: actions)
-        configure(expand, "在窗口中打开", #selector(open), in: actions)
+        configure(minus, L10n.text("diagram.zoomOut"), #selector(scale), in: zoomBar)
+        configure(percent, L10n.text("diagram.resetZoom"), #selector(scale), in: zoomBar)
+        configure(plus, L10n.text("diagram.zoomIn"), #selector(scale), in: zoomBar)
+        configure(copyButton, L10n.text("diagram.copySource"), #selector(copySourceButton), in: actions)
+        configure(expand, L10n.text("diagram.openWindow"), #selector(open), in: actions)
         icon("doc.on.doc", on: copyButton)
         expand.isHidden = standalone
         percent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -263,7 +263,7 @@ final class DiagramView: NSView {
         expand.isHidden = canvas.standalone || canvas.isHidden
         if !canvas.isHidden { prepareSymbols() }
         mode.selectedSegment = source ? 1 : 0
-        mode.setToolTip(source && drawing == nil ? "重试加载图表" : "显示图表", forSegment: 0)
+        mode.setToolTip(source && drawing == nil ? L10n.text("diagram.retry") : L10n.text("diagram.show"), forSegment: 0)
         hint.stringValue = message
         hint.isHidden = message.isEmpty
         actions.isHidden = canvas.standalone && drawing == nil
@@ -286,7 +286,7 @@ final class DiagramView: NSView {
             feedback.cancel()
             self.feedback = nil
             copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-            copyButton.setAccessibilityLabel("复制 Mermaid 源码")
+            copyButton.setAccessibilityLabel(L10n.text("diagram.copySource"))
         }
         for button in [minus, percent, plus, copyButton, expand] { button.resetHover() }
     }
@@ -299,10 +299,10 @@ final class DiagramView: NSView {
         let ok = onCopy?(pasteboard) == true
         feedback?.cancel()
         copyButton.image = NSImage(systemSymbolName: ok ? "checkmark" : "exclamationmark", accessibilityDescription: nil)
-        copyButton.setAccessibilityLabel(ok ? "已复制" : "复制失败")
+        copyButton.setAccessibilityLabel(ok ? L10n.text("common.copied") : L10n.text("common.copyFailed"))
         let reset = DispatchWorkItem { [weak self] in
             self?.copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-            self?.copyButton.setAccessibilityLabel("复制 Mermaid 源码")
+            self?.copyButton.setAccessibilityLabel(L10n.text("diagram.copySource"))
         }
         feedback = reset
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: reset)
@@ -335,10 +335,11 @@ final class DiagramView: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        let wrapped = w < 298 && !mode.isHidden && !zoomBar.isHidden
-        let y: CGFloat = wrapped ? 44 : 9
+        let modeWidth = max(91, ceil(mode.intrinsicContentSize.width))
         let aw: CGFloat = expand.isHidden ? 34 : 64
-        mode.frame = NSRect(x: 9, y: 11, width: 91, height: 28)
+        let wrapped = w < modeWidth + aw + 143 && !mode.isHidden && !zoomBar.isHidden
+        let y: CGFloat = wrapped ? 44 : 9
+        mode.frame = NSRect(x: 9, y: 11, width: modeWidth, height: 28)
         actions.frame = NSRect(x: w - aw - 9, y: y, width: aw, height: 30)
         zoomBar.frame = NSRect(x: actions.frame.minX - 116, y: y, width: 110, height: 30)
         for (b, x, width) in [(minus, 2, 29), (percent, 31, 48), (plus, 79, 29),

@@ -73,7 +73,7 @@ final class InlineMath: NSTextAttachment {
             return drawing != nil
         }
         picture.cacheMode = .never
-        picture.accessibilityDescription = "数学公式 " + run.request.tex
+        picture.accessibilityDescription = L10n.format("math.label", run.request.tex)
         image = picture
     }
 

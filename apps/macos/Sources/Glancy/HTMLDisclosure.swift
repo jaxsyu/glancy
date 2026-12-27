@@ -104,7 +104,7 @@ final class DisclosureButton: NSButton {
         image = NSImage(systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
         setAccessibilityExpanded(open)
-        toolTip = open ? "收起" : "展开"
+        toolTip = open ? L10n.text("html.collapse") : L10n.text("html.expand")
     }
 
     @objc func toggle() { (superview as? ReadingText)?.reader?.toggleDisclosure(summary) }

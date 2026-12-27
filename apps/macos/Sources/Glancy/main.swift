@@ -22,8 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var rejectedWindow: NSWindow?
     let recent = RecentDocuments()
     private weak var preferredReader: ReaderWindow?
-    private(set) lazy var remember = NSMenuItem(title: "记住阅读位置", action: #selector(toggleMemory), keyEquivalent: "")
-    private(set) lazy var clearMemory = NSMenuItem(title: "清除阅读位置…", action: #selector(confirmClear), keyEquivalent: "")
+    private(set) lazy var remember = NSMenuItem(title: L10n.text("privacy.remember"), action: #selector(toggleMemory), keyEquivalent: "")
+    private(set) lazy var clearMemory = NSMenuItem(title: L10n.text("privacy.clearPositions"), action: #selector(confirmClear), keyEquivalent: "")
     var settings: SettingsController?
     var failedMemoryAction: MemoryAction?
     var memoryBusy = true
@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #if GLANCY_BENCH
         if ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"] != nil && Probe.shared == nil { exit(2) }
         #endif
+        L10n.start(ReadingPreferences.language)
         let theme = ReadingPreferences.theme
         NSApp.appearance = theme.appearance
         makeMenu(theme: theme)
@@ -60,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         let root = FileDropView(opener: self)
         window.contentView = root
-        let button = NSButton(title: "打开文件", target: self, action: #selector(choose))
+        let button = NSButton(title: L10n.text("open.file"), target: self, action: #selector(choose))
         button.keyEquivalent = "\r"
         button.controlSize = .large
         button.bezelColor = .controlAccentColor
@@ -70,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.widthAnchor.constraint(equalToConstant: 136).isActive = true
         let mark = NSImageView(image: GlancyMark.image())
         mark.setAccessibilityElement(false)
-        let hint = NSTextField(labelWithString: "将 Markdown 或 PDF 拖到这里")
+        let hint = NSTextField(labelWithString: L10n.text("open.drop"))
         hint.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [mark, button, hint])
         stack.spacing = 12
@@ -137,10 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         let root = FileDropView(opener: self)
         window.contentView = root
-        let button = NSButton(title: "重新选择…", target: self, action: #selector(choose))
+        let button = NSButton(title: L10n.text("open.chooseAgain"), target: self, action: #selector(choose))
         button.keyEquivalent = "\r"
-        let notice = OpeningNotice("暂不支持此格式", detail: "请选择 Markdown（.md、.markdown）或 PDF 文件。\n"
-            + names.joined(separator: "、"), symbol: "doc", buttons: [button])
+        let files = names.joined(separator: L10n.text("open.fileSeparator"))
+        let notice = OpeningNotice(L10n.text("open.unsupported"), detail: L10n.format("open.unsupportedDetail", files),
+                                   symbol: "doc", buttons: [button])
         notice.frame = root.bounds
         notice.autoresizingMask = [.width, .height]
         root.addSubview(notice)
@@ -219,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func choose() {
         let panel = NSOpenPanel()
-        panel.message = "可选择一个或多个 Markdown（.md、.markdown）或 PDF（.pdf）文件。"
+        panel.message = L10n.text("open.prompt")
         panel.allowsMultipleSelection = true
         panel.begin { [weak self] response in
             self?.finishChoosing(response == .OK ? panel.urls : [])
@@ -273,9 +275,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let application = menu("Glancy")
         application.autoenablesItems = false
-        application.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        application.addItem(withTitle: L10n.text("menu.settings"), action: #selector(showSettings), keyEquivalent: ",").target = self
         application.addItem(.separator())
-        let themes = NSMenu(title: "主题")
+        let themes = NSMenu(title: L10n.text("menu.theme"))
         application.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
         themeMenu = themes
         for value in ReadingPreferences.Theme.allCases {
@@ -292,28 +294,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         observeMemory()
         application.addItem(.separator())
-        application.addItem(withTitle: "退出 Glancy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = menu("文件")
-        file.addItem(withTitle: "打开…", action: #selector(choose), keyEquivalent: "o").target = self
+        application.addItem(withTitle: L10n.text("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = menu(L10n.text("menu.file"))
+        file.addItem(withTitle: L10n.text("menu.open"), action: #selector(choose), keyEquivalent: "o").target = self
         recent.install(in: file, opener: self)
-        file.addItem(withTitle: "选择文中图片…", action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")
-        file.addItem(withTitle: "用其他应用打开…", action: #selector(ReaderWindow.chooseApplication), keyEquivalent: "")
-        file.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = menu("编辑")
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        file.addItem(withTitle: L10n.text("menu.chooseImage"), action: #selector(ReaderWindow.chooseImage), keyEquivalent: "")
+        file.addItem(withTitle: L10n.text("menu.openWith"), action: #selector(ReaderWindow.chooseApplication), keyEquivalent: "")
+        file.addItem(withTitle: L10n.text("common.close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = menu(L10n.text("menu.edit"))
+        edit.addItem(withTitle: L10n.text("menu.cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L10n.text("common.copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L10n.text("menu.paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L10n.text("menu.selectAll"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "查找…", action: #selector(ReaderWindow.focusSearch), keyEquivalent: "f")
-        edit.addItem(withTitle: "下一个", action: #selector(ReaderWindow.nextMatch), keyEquivalent: "g")
-        edit.addItem(withTitle: "上一个", action: #selector(ReaderWindow.previous), keyEquivalent: "G")
-        makeDisplayMenu(menu("显示"))
-        makeReadingMenu(menu("排版"))
-        let windows = menu("窗口")
-        windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windows.addItem(withTitle: "缩放窗口", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        windows.addItem(withTitle: "进入全屏幕", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        edit.addItem(withTitle: L10n.text("menu.find"), action: #selector(ReaderWindow.focusSearch), keyEquivalent: "f")
+        edit.addItem(withTitle: L10n.text("find.next"), action: #selector(ReaderWindow.nextMatch), keyEquivalent: "g")
+        edit.addItem(withTitle: L10n.text("find.previous"), action: #selector(ReaderWindow.previous), keyEquivalent: "G")
+        makeDisplayMenu(menu(L10n.text("menu.view")))
+        makeReadingMenu(menu(L10n.text("menu.typography")))
+        let windows = menu(L10n.text("menu.window"))
+        windows.addItem(withTitle: L10n.text("menu.minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: L10n.text("menu.zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(withTitle: L10n.text("menu.fullScreen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]
         NSApp.windowsMenu = windows
         NSApp.mainMenu = main

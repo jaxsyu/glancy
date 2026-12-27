@@ -207,9 +207,9 @@ final class ReaderSurface: FileDropView {
             let handle = SidebarDivider()
             handle.setAccessibilityElement(true)
             handle.setAccessibilityRole(.splitter)
-            handle.setAccessibilityLabel("调整侧栏宽度")
-            handle.toolTip = "拖动调整宽度，双击还原"
-            handle.setAccessibilityHelp("左右方向键调整宽度，按住 Shift 每次调整 10 点，回车还原")
+            handle.setAccessibilityLabel(L10n.text("sidebar.resize"))
+            handle.toolTip = L10n.text("sidebar.resizeTip")
+            handle.setAccessibilityHelp(L10n.text("sidebar.resizeHelp"))
             addSubview(panel)
             addSubview(handle)
             sidebar = panel
@@ -274,7 +274,9 @@ final class ReaderSurface: FileDropView {
         bar.needsLayout = true
         let left = layoutSidebar(height: top)
         let space = banner?.place(left: left, right: width, top: top) ?? 0
-        let local = textNotice.isHidden ? 0 : textNotice.intrinsicContentSize.height + 10
+        let noticeWidth = max(1, width - left - 28)
+        let local = textNotice.isHidden ? 0 : ceil(textNotice.cell!.cellSize(forBounds:
+            NSRect(x: 0, y: 0, width: noticeWidth, height: .greatestFiniteMagnitude)).height) + 10
         // In mid-document the strip masks the scrolled edge, leaving the
         // window coordinates of the paper and its scroll clips untouched.
         // Reserve room at the beginning or if a visible hit needs protection.
@@ -284,7 +286,7 @@ final class ReaderSurface: FileDropView {
                 || owner?.matchFrame(in: self)?.intersects(banner.frame) == true
         }
         let h = max(0, top - (reservesBanner ? space : 0) - local)
-        textNotice.frame = NSRect(x: left + 14, y: h + 5, width: width - left - 28, height: max(0, local - 10))
+        textNotice.frame = NSRect(x: left + 14, y: h + 5, width: noticeWidth, height: max(0, local - 10))
         opening?.frame = NSRect(x: left, y: 0, width: width - left, height: h)
         reader.frame = NSRect(x: left, y: 0, width: width - left, height: h)
         #if GLANCY_BENCH

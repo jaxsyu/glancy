@@ -19,6 +19,9 @@ public final class HTMLLayout {
     let heading: Int?
     public internal(set) var alignment: Block.Alignment?
     public internal(set) var summary = false
+    // Existing position records identify an automatically titled summary by this text.
+    static let legacySummary = "详情"
+    var generatedSummary = false
     public internal(set) var box: HTMLStyle?
     public internal(set) var first = false
     public internal(set) var last = false
@@ -241,9 +244,11 @@ extension Builder {
                 localHeadings = wasLocal
                 if let level = Int(node.name.dropFirst()) { add(.heading(level), title) }
                 else {
-                    if title.text.isEmpty { title.text = "详情" }
+                    let generated = title.text.isEmpty
+                    if generated { title.text = defaultSummary }
                     add(.paragraph, title)
                     blocks[first].html?.summary = true
+                    blocks[first].html?.generatedSummary = generated
                 }
             case "details":
                 renderHTML(node.children, quote: quote, depth: depth)

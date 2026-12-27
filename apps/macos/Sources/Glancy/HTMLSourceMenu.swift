@@ -9,7 +9,7 @@ extension LinkedText {
     func htmlMenu(_ original: NSMenu?, raw: String, point: CGPoint) -> NSMenu {
         let menu = original ?? NSMenu()
         if !menu.items.isEmpty { menu.addItem(.separator()) }
-        for (title, action) in [("查看 HTML 源码", #selector(showHTML(_:))), ("复制 HTML 源码", #selector(copyHTML(_:)))] {
+        for (title, action) in [(L10n.text("html.showSource"), #selector(showHTML(_:))), (L10n.text("html.copySource"), #selector(copyHTML(_:)))] {
             let command = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             command.target = self
             command.representedObject = Context(raw: raw, point: point)
@@ -17,12 +17,12 @@ extension LinkedText {
         return menu
     }
 
-    @objc private func showHTML(_ sender: NSMenuItem) {
+    @objc func showHTML(_ sender: NSMenuItem) {
         guard let context = sender.representedObject as? Context, window != nil else { return }
         htmlPopover?.close()
         let panel = NSPopover()
         let width = min(500, max(220, visibleRect.width - 48))
-        let source = SourcePanel(context.raw, width: width, label: "HTML 源码")
+        let source = SourcePanel(context.raw, width: width, label: L10n.text("html.source"))
         source.onClose = { [weak panel] in panel?.performClose(nil) }
         panel.contentViewController = source
         panel.behavior = .transient
@@ -32,7 +32,7 @@ extension LinkedText {
         htmlPopover = panel
     }
 
-    @objc private func copyHTML(_ sender: NSMenuItem) {
+    @objc func copyHTML(_ sender: NSMenuItem) {
         guard let context = sender.representedObject as? Context else { return }
         #if GLANCY_BENCH
         let board = Probe.shared?.htmlPasteboard ?? NSPasteboard.general

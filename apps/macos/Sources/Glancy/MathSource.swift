@@ -16,7 +16,7 @@ extension ReadingText {
     func formulaMenu(at point: NSPoint) -> NSMenu? {
         guard let item = mathMap.items.first(where: { formulaFrame($0)?.contains(point) == true }) else { return nil }
         let menu = NSMenu()
-        for (title, selector) in [("查看源码", #selector(showFormula(_:))), ("复制源码", #selector(copyFormula(_:)))] {
+        for (title, selector) in [(L10n.text("source.show"), #selector(showFormula(_:))), (L10n.text("source.copy"), #selector(copyFormula(_:)))] {
             let command = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
             command.target = self
             command.representedObject = item
@@ -56,7 +56,7 @@ extension ReadingText {
             focusedFormula = visible.indices.contains(index) ? visible[index] : nil
             if let item = focusedFormula {
                 NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
-                    .announcement: "数学公式 " + item.run.request.tex + "，按回车查看源码",
+                    .announcement: L10n.format("math.announcement", item.run.request.tex),
                     .priority: NSAccessibilityPriorityLevel.medium.rawValue
                 ])
                 return true
@@ -76,7 +76,7 @@ final class SourcePanel: NSViewController {
     private let copyButton = NSButton()
     private let field = NSTextView.scrollableTextView()
 
-    init(_ source: String, width: CGFloat, label: String = "公式源码") {
+    init(_ source: String, width: CGFloat, label: String = L10n.text("math.source")) {
         self.source = source
         super.init(nibName: nil, bundle: nil)
         let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
@@ -96,11 +96,11 @@ final class SourcePanel: NSViewController {
         field.drawsBackground = false
         field.borderType = .noBorder
         view.addSubview(field)
-        let close = NSButton(title: "关闭", target: self, action: #selector(dismissPanel))
+        let close = NSButton(title: L10n.text("common.close"), target: self, action: #selector(dismissPanel))
         close.keyEquivalent = "\u{1b}"
         close.frame = NSRect(x: width - 76, y: 6, width: 68, height: 28)
         view.addSubview(close)
-        copyButton.title = "复制源码"
+        copyButton.title = L10n.text("source.copy")
         copyButton.target = self
         copyButton.action = #selector(copyAction)
         copyButton.frame = NSRect(x: 8, y: 6, width: 116, height: 28)
@@ -115,7 +115,7 @@ final class SourcePanel: NSViewController {
         board.clearContents()
         let copied = board.setString(source, forType: .string)
         if !copied { (field.documentView as? NSTextView)?.selectAll(nil) }
-        copyButton.title = copied ? "已复制" : "已选中，按 ⌘C"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in self?.copyButton.title = "复制源码" }
+        copyButton.title = copied ? L10n.text("common.copied") : L10n.text("common.copySelection")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in self?.copyButton.title = L10n.text("source.copy") }
     }
 }

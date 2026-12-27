@@ -6,9 +6,9 @@ enum ReadingPreferences {
 
         var title: String {
             switch self {
-            case .system: return "苹方 + SF Pro"
-            case .georgia: return "苹方 + Georgia"
-            case .song: return "宋体 + Georgia"
+            case .system: return L10n.text("reading.systemFont")
+            case .georgia: return L10n.text("reading.georgia")
+            case .song: return L10n.text("reading.song")
             }
         }
     }
@@ -25,9 +25,9 @@ enum ReadingPreferences {
         }
         var title: String {
             switch self {
-            case .compact: return "紧凑"
-            case .standard: return "标准"
-            case .loose: return "宽松"
+            case .compact: return L10n.text("reading.compact")
+            case .standard: return L10n.text("reading.standard")
+            case .loose: return L10n.text("reading.loose")
             }
         }
     }
@@ -89,9 +89,9 @@ enum ReadingPreferences {
 
         var title: String {
             switch self {
-            case .system: return "跟随系统"
-            case .light: return "浅色"
-            case .dark: return "深色"
+            case .system: return L10n.text("theme.system")
+            case .light: return L10n.text("theme.light")
+            case .dark: return L10n.text("theme.dark")
             }
         }
 
@@ -133,6 +133,15 @@ enum ReadingPreferences {
         if let probe = Probe.shared { return probe.themeKey + "." + suffix }
         #endif
         return "reading." + suffix
+    }
+
+    // Saved for the next launch. A missing override follows macOS for this app.
+    static var language: AppLanguage? {
+        get { UserDefaults.standard.string(forKey: key("language")).flatMap(AppLanguage.init(rawValue:)) }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue.rawValue, forKey: key("language")) }
+            else { UserDefaults.standard.removeObject(forKey: key("language")) }
+        }
     }
 
     static var loadsRemoteImages: Bool {

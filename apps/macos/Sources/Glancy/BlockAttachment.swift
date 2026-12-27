@@ -367,7 +367,7 @@ private final class HorizontalScroll: NSScrollView {
             canvas.item = attachment
             canvas.setAccessibilityElement(true)
             canvas.setAccessibilityRole(.image)
-            canvas.setAccessibilityLabel("数学公式 " + attachment.block.text)
+            canvas.setAccessibilityLabel(L10n.format("math.label", attachment.block.text))
             contentView.addSubview(canvas)
             mathCanvas = canvas
             let controls = MathControls(attachment, scroll: self)
@@ -403,13 +403,13 @@ private final class HorizontalScroll: NSScrollView {
         language.maximumNumberOfLines = 1
         addSubview(language)
         label = language
-        let copy = NSButton(title: "复制", target: self, action: #selector(copyBlock))
+        let copy = NSButton(title: L10n.text("common.copy"), target: self, action: #selector(copyBlock))
         copy.isBordered = false
         copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         copy.imagePosition = .imageLeading
         copy.font = .systemFont(ofSize: 12)
         copy.contentTintColor = MarkdownStyle.secondary
-        copy.setAccessibilityLabel("复制整块代码")
+        copy.setAccessibilityLabel(L10n.text("code.copyBlock"))
         addSubview(copy)
         button = copy
     }
@@ -436,10 +436,10 @@ private final class HorizontalScroll: NSScrollView {
 
     func showFeedback(_ copied: Bool) {
         feedback?.cancel()
-        button?.title = copied ? "已复制" : "已选中，按 ⌘C"
+        button?.title = copied ? L10n.text("common.copied") : L10n.text("common.copySelection")
         needsLayout = true
         let item = DispatchWorkItem { [weak self] in
-            self?.button?.title = "复制"
+            self?.button?.title = L10n.text("common.copy")
             self?.needsLayout = true
         }
         feedback = item

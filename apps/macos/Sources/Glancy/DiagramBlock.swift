@@ -151,7 +151,7 @@ final class DiagramBlock {
 
     private func update() {
         guard let panel else { return }
-        let message = error?.message ?? (drawing == nil && !showingSource ? "正在绘制图表…" : "")
+        let message = error?.message ?? (drawing == nil && !showingSource ? L10n.text("diagram.drawing") : "")
         panel.present(drawing, source: showingSource, message: message)
         owner?.updateDiagram()
     }

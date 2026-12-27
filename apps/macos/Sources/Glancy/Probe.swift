@@ -262,6 +262,11 @@ final class Probe {
     func empty(_ window: NSWindow) {
         let button = window.initialFirstResponder as? NSButton
         emit("empty", nil, ["visible": window.isVisible, "button": button?.title ?? "",
+                            "hint": button?.superview?.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.first ?? "",
+                            "menus": NSApp.mainMenu?.items.compactMap { $0.submenu?.title } ?? [],
+                            "commands": NSApp.mainMenu?.items.flatMap { $0.submenu?.items.map(\.title) ?? [] } ?? [],
+                            "systemLanguage": L10n.system.rawValue, "currentLanguage": L10n.current.rawValue,
+                            "language": ReadingPreferences.language?.rawValue ?? "system",
                             "keyboard": button?.keyEquivalent == "\r"])
     }
 
@@ -421,9 +426,14 @@ final class Probe {
         return rows
     }
 
+    private func mainCommand(_ action: Selector) -> NSMenuItem? {
+        NSApp.mainMenu?.items.lazy.compactMap { $0.submenu?.items.first { $0.action == action } }.first
+    }
+
     private func recentMenu(_ app: AppDelegate, reader: ReaderWindow?, action: String) {
-        guard let file = NSApp.mainMenu?.item(withTitle: "文件")?.submenu,
-              let menu = file.item(withTitle: "打开最近使用")?.submenu else { emit("missing", nil); return }
+        guard let file = mainCommand(#selector(AppDelegate.choose))?.menu,
+              let menu = file.items.compactMap(\.submenu).first(where: { $0.delegate === app.recent })
+        else { emit("missing", nil); return }
         let store = app.recent.store
         if action.hasPrefix("limit "), let count = Int(action.dropFirst(6)), count >= 0 {
             store.maximumRecentDocumentCount = count
@@ -626,7 +636,8 @@ final class Probe {
             return
         }
         if args[0] == "theme", let window = reader?.window ?? app.emptyWindow,
-           let menu = NSApp.mainMenu?.items.first?.submenu?.item(withTitle: "主题")?.submenu {
+           let menu = NSApp.mainMenu?.items.first?.submenu?.items.compactMap(\.submenu)
+            .first(where: { $0.items.first?.representedObject is ReadingPreferences.Theme }) {
             if let title = args.last, let item = menu.item(withTitle: title), item.isEnabled {
                 menu.performActionForItem(at: menu.index(of: item))
             }
@@ -1028,14 +1039,14 @@ final class Probe {
             case "main": r.bar.external.performClick(nil)
             case "arrow": r.bar.choose.performClick(nil)
             case "file":
-                if let menu = NSApp.mainMenu?.item(withTitle: "文件")?.submenu,
-                   let item = menu.item(withTitle: "用其他应用打开…") {
+                if let item = mainCommand(#selector(ReaderWindow.chooseApplication(_:))), let menu = item.menu {
                     menu.update()
                     if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
                 }
             case "more", "other":
                 let menu = r.moreMenu()
-                if let item = menu.item(withTitle: words.first == "more" ? "用其他应用打开…" : "另选应用…") {
+                let action = words.first == "more" ? #selector(r.openExternally) : #selector(r.chooseApplication(_:))
+                if let item = menu.items.first(where: { $0.action == action }) {
                     menu.performActionForItem(at: menu.index(of: item))
                 }
             case "error":
@@ -1237,8 +1248,7 @@ final class Probe {
             }
             result["ms"] = times
         case "settings":
-            if arg == "menu", let menu = NSApp.mainMenu?.items.first?.submenu,
-               let item = menu.item(withTitle: "设置…") {
+            if arg == "menu", let item = mainCommand(#selector(AppDelegate.showSettings)), let menu = item.menu {
                 menu.performActionForItem(at: menu.index(of: item))
             }
             if let settings = app.settings {
@@ -1269,7 +1279,9 @@ final class Probe {
             if arg == "close" { r.locationPanel?.closeButton.performClick(nil) }
             if arg == "more" {
                 let menu = r.moreMenu()
-                if let item = menu.item(withTitle: "显示完整路径") { menu.performActionForItem(at: menu.index(of: item)) }
+                if let item = menu.items.first(where: { $0.action == #selector(r.showPath) }) {
+                    menu.performActionForItem(at: menu.index(of: item))
+                }
             }
             root.layoutSubtreeIfNeeded()
             result["open"] = r.locationPanel != nil
@@ -1301,8 +1313,7 @@ final class Probe {
             }
         case "panel":
             if arg == "toolbar" { r.bar.preferences.performClick(nil) }
-            if arg == "menu", let menu = NSApp.mainMenu?.item(withTitle: "显示")?.submenu,
-               let item = menu.item(withTitle: "阅读偏好…") {
+            if arg == "menu", let item = mainCommand(#selector(ReaderWindow.showPreferences(_:))), let menu = item.menu {
                 menu.update()
                 if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
             }
@@ -1322,6 +1333,12 @@ final class Probe {
             result["aa"] = !bar.preferences.isHiddenOrHasHiddenAncestor
             result["external"] = !bar.external.isHiddenOrHasHiddenAncestor
             result["search"] = bar.searching
+            result["findLabel"] = bar.field.accessibilityLabel()
+            result["placeholder"] = bar.field.placeholderAttributedString?.string
+            result["pageLabel"] = bar.page.accessibilityLabel()
+            result["done"] = bar.done.title
+            result["countWidth"] = bar.count.frame.width
+            result["countNeeded"] = bar.count.intrinsicContentSize.width
             result["pageError"] = (root as? ReaderSurface)?.pageErrorFrame
             result["fade"] = (root as? ReaderSurface)?.showsFade
             var rects: [NSRect] = []
@@ -1356,9 +1373,10 @@ final class Probe {
                 result["caret"] = editor.selectedRange().location
             }
             var items: [String: Bool] = [:]
-            for item in NSApp.mainMenu?.items ?? [] where ["编辑", "显示"].contains(item.title) {
-                item.submenu?.update()
-                for entry in item.submenu?.items ?? [] where !entry.title.isEmpty {
+            for action in [#selector(ReaderWindow.focusSearch), #selector(ReaderWindow.showOutline(_:))] {
+                guard let menu = mainCommand(action)?.menu else { continue }
+                menu.update()
+                for entry in menu.items where !entry.title.isEmpty {
                     items[entry.title] = entry.isEnabled
                 }
             }
@@ -1698,7 +1716,7 @@ final class Probe {
                         if attachment?.loading == true { loading += 1 }
                         pictures.append(attachment?.attachment.image != nil && attachment?.failure == nil
                                         && attachment?.loading == false)
-                        reasons.append(attachment.map { $0.failure?.rawValue ?? "" } ?? "附件缺失")
+                        reasons.append(attachment.map { $0.failure?.message ?? "" } ?? "附件缺失")
                     }
                 }
                 result["imageSizes"] = imageSizes

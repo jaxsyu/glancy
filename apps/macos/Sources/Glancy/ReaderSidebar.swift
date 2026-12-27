@@ -95,18 +95,19 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     init(reader: ReaderWindow, tree: NavigationTree) {
         self.reader = reader
         self.tree = tree
-        heading = NSTextField(labelWithString: reader.pdf == nil ? "目录" : "书签")
+        heading = NSTextField(labelWithString: reader.pdf == nil ? L10n.text("sidebar.outline") : L10n.text("sidebar.bookmarks"))
         super.init(frame: NSRect(x: 0, y: 0, width: 222, height: 500))
         wantsLayer = true
         heading.font = .systemFont(ofSize: 12, weight: .medium)
         heading.textColor = .secondaryLabelColor
         addSubview(heading)
-        locate.image = NSImage(systemSymbolName: "scope", accessibilityDescription: "显示当前章节")
+        let revealLabel = L10n.text("sidebar.reveal")
+        locate.image = NSImage(systemSymbolName: "scope", accessibilityDescription: revealLabel)
         locate.contentTintColor = .secondaryLabelColor
         locate.imagePosition = .imageOnly
         locate.isBordered = false
-        locate.toolTip = "显示当前章节"
-        locate.setAccessibilityLabel("显示当前章节")
+        locate.toolTip = revealLabel
+        locate.setAccessibilityLabel(revealLabel)
         locate.target = self
         locate.action = #selector(reveal)
         addSubview(locate)
@@ -376,8 +377,10 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         label.font = font(item)
         let secondary = item.level > 2 && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         label.textColor = item === marked ? ChapterRow.accent : secondary ? Self.secondaryTitle : .labelColor
-        label.setAccessibilityLabel(item.title + (item.page.map { "，第 \($0) 页" } ?? "") +
-            (item === current ? "，当前章节" : item === marked ? "，包含当前章节" : ""))
+        let name = item.page.map { L10n.format("sidebar.page", item.title, $0) } ?? item.title
+        if item === current { label.setAccessibilityLabel(L10n.format("sidebar.current", name)) }
+        else if item === marked { label.setAccessibilityLabel(L10n.format("sidebar.ancestor", name)) }
+        else { label.setAccessibilityLabel(name) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
@@ -400,7 +403,7 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         let cell = outline.makeView(withIdentifier: id, owner: self) as? ChapterCell ?? ChapterCell(frame: .zero)
         cell.identifier = id
         cell.title.stringValue = node.title
-        cell.toolTip = node.title + (node.page.map { " · 第 \($0) 页" } ?? "")
+        cell.toolTip = node.page.map { L10n.format("sidebar.pageTip", node.title, $0) } ?? node.title
         style(cell.title, node)
         return cell
     }

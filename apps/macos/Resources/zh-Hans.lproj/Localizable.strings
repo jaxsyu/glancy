@@ -175,7 +175,9 @@
 "memory.later" = "稍后";
 "memory.turnOff.confirm" = "关闭并清除";
 "memory.turnOff.detail" = "将删除这台 Mac 上保存的所有阅读位置，并停止保存新位置。当前文档和最近文档菜单保持不变。";
+"memory.turnOff.failed" = "未能关闭位置记忆并清除记录";
 "memory.turnOff.question" = "关闭位置记忆并清除记录？";
+"memory.turnOff.retry" = "保存和恢复阅读位置已暂停。旧记录可能仍在本机。请检查磁盘空间和访问权限。重试将再次关闭记忆并清除记录，不再询问。";
 
 "menu.backToTop" = "回到文档开头";
 "menu.chooseApp" = "另选应用…";

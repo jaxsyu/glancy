@@ -88,12 +88,13 @@ extension MarkdownReader {
                     let point = CGPoint(x: frame.minX + 2, y: frame.midY)
                     let menu = target.menu(for: event(.rightMouseDown, in: target, at: point))
                     result["menu"] = menu?.items.map(\.title)
-                    if let menu, let item = menu.item(withTitle: "复制 HTML 源码") {
+                    if let menu, let item = menu.items.first(where: { $0.action == #selector(LinkedText.copyHTML(_:)) }) {
                         pasteboard.clearContents()
                         menu.performActionForItem(at: menu.index(of: item))
                         result["copy"] = pasteboard.string(forType: .string)
                     }
-                    if action == "show", let menu, let item = menu.item(withTitle: "查看 HTML 源码") {
+                    if action == "show", let menu,
+                       let item = menu.items.first(where: { $0.action == #selector(LinkedText.showHTML(_:)) }) {
                         menu.performActionForItem(at: menu.index(of: item))
                         result["popover"] = target.htmlPopover?.isShown
                     }

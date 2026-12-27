@@ -145,20 +145,21 @@ final class ReaderToolbar: NSView {
             return b
         }
         isPDF = reader.pdf != nil
-        outline = button("sidebar.left", isPDF ? "书签目录" : "目录", #selector(reader.showOutline(_:)))
-        previousPage = button("chevron.left", "上一页", #selector(reader.turnPageButton(_:)), size: 13)
-        nextPage = button("chevron.right", "下一页", #selector(reader.turnPageButton(_:)), size: 13)
-        previousHit = button("chevron.up", "上一个", #selector(reader.previous), size: 13)
-        nextHit = button("chevron.down", "下一个", #selector(reader.nextMatch), size: 13)
+        let outlineLabel = isPDF ? L10n.text("sidebar.bookmarkList") : L10n.text("sidebar.outline")
+        outline = button("sidebar.left", outlineLabel, #selector(reader.showOutline(_:)))
+        previousPage = button("chevron.left", L10n.text("pdf.previousPage"), #selector(reader.turnPageButton(_:)), size: 13)
+        nextPage = button("chevron.right", L10n.text("pdf.nextPage"), #selector(reader.turnPageButton(_:)), size: 13)
+        previousHit = button("chevron.up", L10n.text("find.previous"), #selector(reader.previous), size: 13)
+        nextHit = button("chevron.down", L10n.text("find.next"), #selector(reader.nextMatch), size: 13)
         filename = button(nil, reader.url.lastPathComponent, #selector(reader.showPath))
-        external = button("arrow.up.forward.square", "用其他应用打开", #selector(reader.openExternally), size: 15)
+        external = button("arrow.up.forward.square", L10n.text("external.openWith"), #selector(reader.openExternally), size: 15)
         neutralIcon = external.image
-        choose = button("chevron.down", "另选应用", #selector(reader.chooseApplication), size: 11)
-        preferences = button(nil, "阅读偏好", #selector(reader.showPreferences(_:)))
-        search = button("magnifyingglass", "查找", #selector(reader.focusSearch))
-        more = button("ellipsis", "更多", #selector(reader.showMore))
-        done = button(nil, "完成", #selector(reader.exitSearch))
-        clear = button("xmark.circle.fill", "清除查找", #selector(reader.clearSearch), size: 13)
+        choose = button("chevron.down", L10n.text("external.choose"), #selector(reader.chooseApplication), size: 11)
+        preferences = button(nil, L10n.text("reading.preferences"), #selector(reader.showPreferences(_:)))
+        search = button("magnifyingglass", L10n.text("find.action"), #selector(reader.focusSearch))
+        more = button("ellipsis", L10n.text("toolbar.more"), #selector(reader.showMore))
+        done = button(nil, L10n.text("common.done"), #selector(reader.exitSearch))
+        clear = button("xmark.circle.fill", L10n.text("find.clear"), #selector(reader.clearSearch), size: 13)
         super.init(frame: .zero)
         filename.alignment = .center
         filename.expanded = false
@@ -186,8 +187,8 @@ final class ReaderToolbar: NSView {
         page.alignment = .center
         page.cell?.isScrollable = true
         page.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        page.setAccessibilityLabel("当前页")
-        page.toolTip = "输入页码并回车"
+        page.setAccessibilityLabel(L10n.text("pdf.currentPage"))
+        page.toolTip = L10n.text("pdf.pagePrompt")
         pages.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         pages.textColor = .secondaryLabelColor
         let secondary = MarkdownStyle.color(0x565B64, 0xC5C9D1)
@@ -197,8 +198,9 @@ final class ReaderToolbar: NSView {
         field.font = .systemFont(ofSize: 13.5)
         field.focusRingType = .none
         field.cell?.isScrollable = true
-        field.placeholderAttributedString = NSAttributedString(string: "在文档中查找", attributes: [.foregroundColor: secondary])
-        field.setAccessibilityLabel("在文档中查找")
+        let placeholder = L10n.text("find.placeholder")
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: secondary])
+        field.setAccessibilityLabel(placeholder)
         lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         lens.contentTintColor = secondary
         clear.contentTintColor = secondary
@@ -245,14 +247,14 @@ final class ReaderToolbar: NSView {
         externalID = application?.id
         external.contentTintColor = application == nil ? .labelColor : nil
         external.image = application?.icon(size: 18) ?? neutralIcon
-        let title = application.map { "用 \($0.name) 打开" } ?? "用其他应用打开"
+        let title = application.map { L10n.format("external.openIn", $0.name) } ?? L10n.text("external.openWith")
         external.toolTip = title
         external.setAccessibilityLabel(title)
     }
 
     func updateName(_ url: URL) {
         filename.title = url.lastPathComponent
-        filename.setAccessibilityLabel("查看\(url.lastPathComponent) 的位置")
+        filename.setAccessibilityLabel(L10n.format("location.show", url.lastPathComponent))
         filename.setAccessibilityHelp(url.path)
         filename.toolTip = url.lastPathComponent
         needsLayout = true
@@ -365,28 +367,34 @@ final class ReaderToolbar: NSView {
         let label: String
         let spoken: String
         if searching {
-            label = "查找中…"
+            label = L10n.text("find.searching")
             spoken = label
         } else if total == 0 {
             label = empty
             spoken = empty
         } else if current < 0 {
-            label = "共 \(total) 处"
+            label = total == 1 ? L10n.format("find.one", total) : L10n.format("find.many", total)
             spoken = label
         } else {
             label = "\(current + 1) / \(total)"
-            spoken = "第 \(current + 1) 处，共 \(total) 处"
+            spoken = L10n.format("find.position", current + 1, total)
         }
         guard count.stringValue != label else { return }
         count.stringValue = label
         count.setAccessibilityLabel(spoken)
         count.setAccessibilityValue(spoken)
         if self.searching { layoutSearch() }
+        if self.searching, !searching, !spoken.isEmpty, let window, window.isKeyWindow,
+           window.firstResponder is SearchEditor || window.firstResponder === nextHit || window.firstResponder === previousHit {
+            NSAccessibility.post(element: count, notification: .announcementRequested,
+                                 userInfo: [.announcement: spoken, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
     }
 
     func layoutSearch() {
         let w = finder.bounds.width
-        let counter = min(max(0, w - 140), ceil(count.intrinsicContentSize.width) + 5)
+        // Keep at least 24 pt for the query when a longer result label needs room.
+        let counter = min(max(0, w - 28 - 24 - 22 - 54), ceil(count.intrinsicContentSize.width) + 5)
         let clearX = w - 54 - counter - 22
         clear.isHidden = field.stringValue.isEmpty
         lens.frame = NSRect(x: 9, y: 10, width: 15, height: 15)

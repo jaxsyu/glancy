@@ -3,24 +3,31 @@ import ImageIO
 import ReaderCore
 import UniformTypeIdentifiers
 
-enum ImageFailure: String, Error {
-    case unauthorized = "未授权 · 文件 → 选择文中图片…"
-    case missing = "图片已缺失"
-    case remote = "远程图片地址不符合安全要求"
-    case disabled = "已关闭远程图片加载"
-    case network = "当前网络不可用"
-    case timeout = "图片加载超时"
-    case tls = "无法建立安全连接"
-    case response = "图片服务器响应异常"
-    case invalid = "图片路径无效"
-    case unsafe = "仅支持本地普通文件"
-    case offline = "图片未下载到本机"
-    case loop = "图片链接循环或层级过深"
-    case unsupported = "不支持的图片格式"
-    case unreadable = "无法读取图片"
-    case limit = "图片超出安全加载限制"
-    case decode = "图片解码失败"
-    case mismatch = "所选文件与文中图片路径不符"
+enum ImageFailure: Error {
+    case unauthorized, missing, remote, disabled, network, timeout, tls, response
+    case invalid, unsafe, offline, loop, unsupported, unreadable, limit, decode, mismatch
+
+    var message: String {
+        switch self {
+        case .unauthorized: return L10n.text("image.error.unauthorized")
+        case .missing: return L10n.text("image.error.missing")
+        case .remote: return L10n.text("image.error.remote")
+        case .disabled: return L10n.text("image.error.disabled")
+        case .network: return L10n.text("image.error.network")
+        case .timeout: return L10n.text("image.error.timeout")
+        case .tls: return L10n.text("image.error.tls")
+        case .response: return L10n.text("image.error.response")
+        case .invalid: return L10n.text("image.error.invalid")
+        case .unsafe: return L10n.text("image.error.unsafe")
+        case .offline: return L10n.text("image.error.offline")
+        case .loop: return L10n.text("image.error.loop")
+        case .unsupported: return L10n.text("image.error.unsupported")
+        case .unreadable: return L10n.text("image.error.unreadable")
+        case .limit: return L10n.text("image.error.limit")
+        case .decode: return L10n.text("image.error.decode")
+        case .mismatch: return L10n.text("image.error.mismatch")
+        }
+    }
 
     var canRetry: Bool {
         switch self {

@@ -175,7 +175,9 @@
 "memory.later" = "Later";
 "memory.turnOff.confirm" = "Turn Off and Clear";
 "memory.turnOff.detail" = "Glancy will delete all reading positions on this Mac and stop saving new ones. Your open documents and recent documents list will stay the same.";
+"memory.turnOff.failed" = "Couldn’t turn off Remember Reading Position and clear saved positions";
 "memory.turnOff.question" = "Turn off Remember Reading Position and clear saved positions?";
+"memory.turnOff.retry" = "Saving and restoring positions is paused. Old records may remain on this Mac. Check disk space and permissions. Retry turns off saving and clears positions without asking again.";
 
 "menu.backToTop" = "Go to Beginning of Document";
 "menu.chooseApp" = "Choose Another App…";

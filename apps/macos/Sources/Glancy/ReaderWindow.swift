@@ -185,7 +185,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         return editor
     }()
     private var lastQuery = ""
-    private lazy var textNotice = NSTextField(labelWithString: "")
+    private lazy var textNotice = NSTextField(wrappingLabelWithString: "")
     private(set) weak var opener: AppDelegate?
     private var presented = false
     var pendingHeading: String?
@@ -283,7 +283,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             pageChanged()
             pdf.didNavigate = { [weak self] in self?.surface?.showDestination(clearance: $0) }
             pdf.changed = { [weak self] in self?.updateCount() }
-            pdf.copyFailed = { [weak self] in self?.showPageHint("无法复制所选文本") }
+            pdf.copyFailed = { [weak self] in self?.showPageHint(L10n.text("pdf.copyFailed")) }
             NotificationCenter.default.addObserver(self, selector: #selector(pdfPageChanged),
                                                    name: .PDFViewPageChanged, object: pdf.view)
             NotificationCenter.default.addObserver(self, selector: #selector(pdfScaleChanged),
@@ -377,8 +377,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     @objc func locateOriginal() {
         guard let window, window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
-        panel.message = "选择移动后的原文件。只有在读取成功后，才会替换当前内容。"
-        panel.prompt = "重新定位"
+        panel.message = L10n.text("locate.prompt")
+        panel.prompt = L10n.text("locate.confirm")
         panel.allowedContentTypes = pdf != nil ? [.pdf] : ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
         panel.beginSheetModal(for: window) { [weak self, revision = session.revision] result in
             guard result == .OK, let target = panel.url, let self, self.opener != nil,
@@ -390,7 +390,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     @objc private func selectAgain() {
         guard let window, window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
-        panel.message = "请选择 Markdown 或 PDF 文件。"
+        panel.message = L10n.text("open.choosePrompt")
         panel.beginSheetModal(for: window) { [weak self, revision = session.revision] result in
             guard result == .OK, let target = panel.url, let self, let opener = self.opener,
                   self.session.revision == revision else { return }
@@ -405,17 +405,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         }
         switch state {
         case .empty:
-            announcement = "此文件暂无内容"
-            return OpeningNotice(announcement, symbol: "doc", buttons: [button("打开其他文件…", #selector(selectAgain))])
+            announcement = L10n.text("open.empty")
+            return OpeningNotice(announcement, symbol: "doc", buttons: [button(L10n.text("open.other"), #selector(selectAgain))])
         case .loading:
-            announcement = "正在打开…"
-            return OpeningNotice(announcement, symbol: "hourglass", buttons: [button("取消", #selector(cancelReading))])
+            announcement = L10n.text("open.loading")
+            return OpeningNotice(announcement, symbol: "hourglass", buttons: [button(L10n.text("common.cancel"), #selector(cancelReading))])
         case .failed(let reason):
             let info = reason.explanation
-            announcement = info.title + "。" + info.detail
-            let retry = button("重试", #selector(retryReading))
-            let choose = button("重新选择…", #selector(selectAgain))
-            let external = button("用其他应用打开…", #selector(chooseApplication))
+            announcement = L10n.format("open.announcement", info.title, info.detail)
+            let retry = button(L10n.text("common.retry"), #selector(retryReading))
+            let choose = button(L10n.text("open.chooseAgain"), #selector(selectAgain))
+            let external = button(L10n.text("menu.openWith"), #selector(chooseApplication))
             let buttons: [NSButton]
             switch reason {
             case .permission: buttons = [choose, retry]
@@ -429,34 +429,31 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     private func updateWarning(_ state: ReaderSession.State, in root: ReaderSurface) {
-        var title = "重试"
+        var title = L10n.text("common.retry")
         var selector = #selector(retryReading)
-        var message: String
+        let message: String
         switch state {
         case .loading:
-            message = session.writing ? "文件正在写入" : "正在更新文档"
-            title = "取消"
+            message = session.writing ? L10n.text("refresh.writing") : L10n.text("refresh.updating")
+            title = L10n.text("common.cancel")
             selector = #selector(cancelReading)
         case .emptyUpdate:
-            message = "文件现在为空"
-            title = "查看空版本"
-        case .cancelled(false): message = "已取消更新"
+            message = L10n.text("refresh.empty")
+            title = L10n.text("refresh.showEmpty")
+        case .cancelled(false): message = L10n.text("refresh.cancelled")
         case .failed(.missing), .failed(.relocation), .cancelled(true):
-            message = "原文件已不可用"
-            title = "重新定位…"
-            selector = #selector(locateOriginal)
-        case .failed: message = "文件更新失败"
-        case .ready, .empty: return
-        }
-        message += "，当前显示上次读取的内容。"
-        if state == .cancelled(relocating: true) { message += "已取消重新定位。" }
-        if case .failed(let problem) = state {
-            switch problem {
-            case .permission: message += "没有读取权限。"
-            case .encoding: message += "无法识别 UTF-8 编码。"
-            case .relocation(let detail): message += detail
-            default: break
+            switch state {
+            case .cancelled: message = L10n.text("refresh.locateCancelled")
+            case .failed(.missing): message = L10n.text("refresh.missing")
+            case .failed(let problem): message = L10n.format("refresh.locateFailed", problem.explanation.detail)
+            default: return
             }
+            title = L10n.text("locate.action")
+            selector = #selector(locateOriginal)
+        case .failed(.permission): message = L10n.text("refresh.permission")
+        case .failed(.encoding): message = L10n.text("refresh.encoding")
+        case .failed: message = L10n.text("refresh.failed")
+        case .ready, .empty: return
         }
         announcement = message
         let banner = root.banner ?? UpdateBanner(owner: self)
@@ -502,13 +499,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
                     if case .heading = $0.kind { return true }
                     return false
                 } == true
-                outlineButton.toolTip = outlineButton.isEnabled ? "目录" : "此文档没有标题"
+                outlineButton.toolTip = outlineButton.isEnabled ? L10n.text("sidebar.outline") : L10n.text("sidebar.noHeadings")
             }
         }
         if state == .ready, let markdown {
             switch markdown.restoration {
-            case .section: showPageHint("原段落已变更，已回到原章节")
-            case .fraction: showPageHint("已恢复到接近上次阅读的位置（按阅读比例）")
+            case .section: showPageHint(L10n.text("restore.section"))
+            case .fraction: showPageHint(L10n.text("restore.fraction"))
             default: showPageHint("")
             }
         }
@@ -517,10 +514,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             updateCount()
             surface?.observe(pdf.view.documentView?.enclosingScrollView?.contentView)
             outlineButton.isEnabled = pdf.hasBookmarks
-            outlineButton.toolTip = outlineButton.isEnabled ? "书签目录" : "此 PDF 没有内嵌书签"
+            outlineButton.toolTip = outlineButton.isEnabled ? L10n.text("sidebar.bookmarkList") : L10n.text("sidebar.noBookmarks")
             switch pdf.restoration {
-            case .lastPage: showPageHint("原页已不存在，已移至最后一页")
-            case .approximate: showPageHint("无法精确恢复，已定位到原页附近")
+            case .lastPage: showPageHint(L10n.text("restore.lastPage"))
+            case .approximate: showPageHint(L10n.text("restore.approximate"))
             case .exact: showPageHint("")
             }
         }
@@ -580,7 +577,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         case #selector(backToTop), #selector(showPreferences(_:)): return session.revision > 0
         case #selector(chooseImage): return session.canChooseImage
         case #selector(showOutline(_:)):
-            menuItem.title = (surface?.visibleSidebar == nil ? "显示" : "隐藏") + (pdf == nil ? "目录" : "书签")
+            let hidden = surface?.visibleSidebar == nil
+            if pdf == nil {
+                menuItem.title = hidden ? L10n.text("menu.showOutline") : L10n.text("menu.hideOutline")
+            } else {
+                menuItem.title = hidden ? L10n.text("menu.showBookmarks") : L10n.text("menu.hideBookmarks")
+            }
             return outlineButton.isEnabled
         case #selector(focusSearch): return field.isEnabled && !searchEditor.hasMarkedText()
         case #selector(focusPage): return pdf != nil && page.isEnabled
@@ -588,7 +590,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         case #selector(enlarge): return canZoom(inward: true)
         case #selector(shrink): return canZoom(inward: false)
         case #selector(resetZoom):
-            menuItem.title = pdf == nil ? "还原字号" : "适合宽度"
+            menuItem.title = pdf == nil ? L10n.text("menu.resetSize") : L10n.text("pdf.fitWidth")
             return session.revision > 0
         default: return true
         }
@@ -598,7 +600,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         guard let window else { return }
         session.chooseImage { complete in
             let panel = NSOpenPanel()
-            panel.message = "选择文中引用的原图，仅在当前阅读窗口中授权。"
+            panel.message = L10n.text("open.chooseImage")
             panel.allowedContentTypes = [.png, .jpeg, .webP, .gif]
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
@@ -609,7 +611,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         } mismatch: { [weak window] in
             guard let window else { return }
             let alert = NSAlert()
-            alert.messageText = ImageFailure.mismatch.rawValue
+            alert.messageText = ImageFailure.mismatch.message
             alert.beginSheetModal(for: window)
         }
     }
@@ -679,7 +681,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         guard let pdf else { return }
         let jumped = pdf.jump(input: page.currentEditor()?.string ?? page.stringValue)
         if jumped { session.history.userAction() }
-        showPageHint(jumped ? "" : "请输入 1 到 \(pdf.pageCount) 之间的整数页码", invalidPage: !jumped)
+        showPageHint(jumped ? "" : L10n.format("pdf.pageRange", pdf.pageCount), invalidPage: !jumped)
         if !jumped, let editor = page.currentEditor() {
             editor.selectAll(nil)
             return
@@ -820,17 +822,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         if surface?.banner != nil { surface?.needsLayout = true }
         if let md = markdown {
             bar.setResults(md.hits.count, current: md.current, searching: md.searching,
-                           empty: md.query.isEmpty ? "" : "无匹配")
+                           empty: md.query.isEmpty ? "" : L10n.text("find.none"))
         } else if let pdf {
             var message = ""
             if pdf.view.document?.allowsCopying == false {
-                message = "此 PDF 限制复制，无法查找或复制文本。"
+                message = L10n.text("pdf.copyRestricted")
             } else if !pdf.query.isEmpty, !pdf.searching, pdf.hits.isEmpty {
-                if pdf.textLayer == .empty { message = "此文档没有可搜索的文本" }
-                else if pdf.textLayer == .failed { message = "文本提取失败，可继续阅读页面。" }
+                if pdf.textLayer == .empty { message = L10n.text("pdf.noText") }
+                else if pdf.textLayer == .failed { message = L10n.text("pdf.extractionFailed") }
             }
             bar.setResults(pdf.hits.count, current: pdf.current, searching: pdf.searching,
-                           empty: pdf.query.isEmpty || !message.isEmpty ? "" : "无匹配")
+                           empty: pdf.query.isEmpty || !message.isEmpty ? "" : L10n.text("find.none"))
             if textNotice.stringValue != message {
                 textNotice.stringValue = message
                 textNotice.isHidden = message.isEmpty

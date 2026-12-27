@@ -51,14 +51,14 @@ final class SearchEditor: NSTextView {
 
 extension AppDelegate {
     func makeDisplayMenu(_ menu: NSMenu) {
-        menu.addItem(withTitle: "目录或书签", action: #selector(ReaderWindow.showOutline(_:)), keyEquivalent: "O")
-        menu.addItem(withTitle: "前往页码…", action: #selector(ReaderWindow.focusPage), keyEquivalent: "l")
-        menu.addItem(withTitle: "阅读偏好…", action: #selector(ReaderWindow.showPreferences(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "回到文档开头", action: #selector(ReaderWindow.backToTop), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.text("menu.outlineOrBookmarks"), action: #selector(ReaderWindow.showOutline(_:)), keyEquivalent: "O")
+        menu.addItem(withTitle: L10n.text("menu.goToPage"), action: #selector(ReaderWindow.focusPage), keyEquivalent: "l")
+        menu.addItem(withTitle: L10n.text("menu.readingPreferences"), action: #selector(ReaderWindow.showPreferences(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.text("menu.backToTop"), action: #selector(ReaderWindow.backToTop), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "放大", action: #selector(ReaderWindow.enlarge), keyEquivalent: "+")
-        menu.addItem(withTitle: "缩小", action: #selector(ReaderWindow.shrink), keyEquivalent: "-")
-        menu.addItem(withTitle: "还原字号", action: #selector(ReaderWindow.resetZoom), keyEquivalent: "0")
+        menu.addItem(withTitle: L10n.text("menu.zoomIn"), action: #selector(ReaderWindow.enlarge), keyEquivalent: "+")
+        menu.addItem(withTitle: L10n.text("menu.zoomOut"), action: #selector(ReaderWindow.shrink), keyEquivalent: "-")
+        menu.addItem(withTitle: L10n.text("menu.resetSize"), action: #selector(ReaderWindow.resetZoom), keyEquivalent: "0")
     }
 }
 
@@ -89,18 +89,18 @@ extension ReaderWindow {
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
         }
-        if bar.filename.isHidden { add("显示完整路径", #selector(showPath)) }
+        if bar.filename.isHidden { add(L10n.text("menu.showPath"), #selector(showPath)) }
         if bar.external.isHiddenOrHasHiddenAncestor {
-            add("用其他应用打开…", #selector(openExternally))
-            add("另选应用…", #selector(chooseApplication))
+            add(L10n.text("menu.openWith"), #selector(openExternally))
+            add(L10n.text("menu.chooseApp"), #selector(chooseApplication))
         }
-        if bar.preferences.isHidden { add("阅读偏好…", #selector(showPreferences(_:))) }
+        if bar.preferences.isHidden { add(L10n.text("menu.readingPreferences"), #selector(showPreferences(_:))) }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
-        add("放大", #selector(enlarge), "+")
-        add("缩小", #selector(shrink), "-")
-        add(pdf == nil ? "还原字号" : "适合宽度", #selector(resetZoom), "0")
+        add(L10n.text("menu.zoomIn"), #selector(enlarge), "+")
+        add(L10n.text("menu.zoomOut"), #selector(shrink), "-")
+        add(pdf == nil ? L10n.text("menu.resetSize") : L10n.text("pdf.fitWidth"), #selector(resetZoom), "0")
         menu.addItem(.separator())
-        add("回到文档开头", #selector(backToTop))
+        add(L10n.text("menu.backToTop"), #selector(backToTop))
         return menu
     }
 }

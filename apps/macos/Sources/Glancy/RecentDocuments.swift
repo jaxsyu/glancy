@@ -69,7 +69,7 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
 
     func install(in file: NSMenu, opener: AppDelegate) {
         self.opener = opener
-        let menu = NSMenu(title: "打开最近使用")
+        let menu = NSMenu(title: L10n.text("menu.openRecent"))
         menu.autoenablesItems = false
         menu.delegate = self
         file.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
@@ -96,7 +96,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
                 while depth < folder.count && matches.contains(where: {
                     $0 != url && $0.deletingLastPathComponent().pathComponents.suffix(depth) == folder.suffix(depth)
                 }) { depth += 1 }
-                title += " — " + NSString.path(withComponents: Array(folder.suffix(depth)))
+                let suffix = NSString.path(withComponents: Array(folder.suffix(depth)))
+                title = L10n.format("menu.recentItem", name, suffix)
             }
             let item = menu.addItem(withTitle: title, action: #selector(openRecent(_:)), keyEquivalent: "")
             item.toolTip = url.path
@@ -104,7 +105,7 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
             item.target = self
         }
         if !visible.isEmpty { menu.addItem(.separator()) }
-        let clear = menu.addItem(withTitle: "清除菜单", action: #selector(clear), keyEquivalent: "")
+        let clear = menu.addItem(withTitle: L10n.text("menu.clearRecent"), action: #selector(clear), keyEquivalent: "")
         clear.target = self
         clear.isEnabled = !visible.isEmpty || !pending.isEmpty
     }

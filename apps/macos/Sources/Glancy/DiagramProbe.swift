@@ -70,6 +70,7 @@ extension MarkdownReader {
                 result["canvasHit"] = window.contentView?.hitTest(point) === canvas
             }
             result["label"] = panel.percent.title
+            result["modes"] = (0..<panel.mode.segmentCount).compactMap { panel.mode.label(forSegment: $0) }
             result["pan"] = [canvas.zoom.pan.x, canvas.zoom.pan.y]
             result["enabled"] = [panel.minus.isEnabled, panel.plus.isEnabled]
             result["source"] = panel.mode.selectedSegment == 1

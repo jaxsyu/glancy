@@ -59,6 +59,7 @@ public struct Block {
 
     public internal(set) var html: HTMLLayout?
     public var presentation: Kind { html?.heading.map(Kind.heading) ?? kind }
+    fileprivate var positionText: String { html?.generatedSummary == true ? HTMLLayout.legacySummary : text }
 
     public let inlineMath: [Formula]
     public let displayMath: Formula?
@@ -142,6 +143,7 @@ struct InlineText {
 
 struct Builder {
     let source: LiteralSource
+    let defaultSummary: String
     var blocks: [Block] = []
     var headingPath: [String] = []
     var position = 0
@@ -277,9 +279,10 @@ struct Builder {
 public struct ReadingDocument {
     public let blocks: [Block]
     public let disclosures: [HTMLDisclosure]
-    public init(markdown: String) {
+    public init(markdown: String, defaultSummary: String = "") {
         let markdown = markdown.utf8.starts(with: [0xef, 0xbb, 0xbf]) ? String(markdown.dropFirst()) : markdown
-        var builder = Builder(source: LiteralSource(markdown))
+        var builder = Builder(source: LiteralSource(markdown),
+                              defaultSummary: defaultSummary.isEmpty ? HTMLLayout.legacySummary : defaultSummary)
         builder.build(Document(parsing: markdown))
         blocks = builder.blocks
         disclosures = builder.disclosures
@@ -344,7 +347,7 @@ public struct ReadingDocument {
         public let fraction: Double
 
         public func position(digest: Digest) -> Position {
-            Position(block: digest(block.kind, block.text), path: block.headingPath.map { digest(nil, $0) },
+            Position(block: digest(block.kind, block.positionText), path: block.headingPath.map { digest(nil, $0) },
                      previous: previous.map { digest(nil, $0) }, next: next.map { digest(nil, $0) },
                      index: index, localOffset: localOffset, viewportOffset: viewportOffset, fraction: fraction)
         }
@@ -371,7 +374,7 @@ public struct ReadingDocument {
     }
 
     private func neighbor(_ index: Int) -> String? {
-        blocks.indices.contains(index) ? blocks[index].text : nil
+        blocks.indices.contains(index) ? blocks[index].positionText : nil
     }
 
     public func anchor(at index: Int, localOffset: Int = 0, viewportOffset: Double = 0, fraction: Double) -> Anchor {
@@ -473,7 +476,7 @@ public struct ReadingDocument {
 
     public func restore(_ anchor: Anchor) -> Destination {
         let reference = anchor.block
-        return restore(index: anchor.index, matches: { $0.kind == reference.kind && $0.text == reference.text },
+        return restore(index: anchor.index, matches: { $0.kind == reference.kind && $0.positionText == reference.positionText },
                        scope: { block in
             if block.headingPath == reference.headingPath { return 2 }
             return block.section == reference.section ? 1 : 0
@@ -487,7 +490,7 @@ public struct ReadingDocument {
     public func restore(_ position: Position, digest: Digest) -> Destination {
         guard position.index >= 0 else { return .fraction }
         func identify(_ text: String) -> Data { digest(nil, text) }
-        func matches(_ block: Block) -> Bool { digest(block.kind, block.text) == position.block }
+        func matches(_ block: Block) -> Bool { digest(block.kind, block.positionText) == position.block }
         func scope(_ block: Block) -> Int {
             let path = block.headingPath.map(identify)
             if path == position.path { return 2 }

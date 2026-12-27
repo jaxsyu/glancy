@@ -25,11 +25,6 @@ private final class SettingsSurface: NSView {
     private static let paper = MarkdownStyle.color(0xF3F4F6, 0x242528)
     private static let header = MarkdownStyle.color(0xE8F0FB, 0x323944)
 
-    override func layout() {
-        super.layout()
-        alignWindowButtons()
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         Self.paper.setFill()
         bounds.fill()
@@ -51,6 +46,10 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private var order: [NSControl] = []
     private var reading: ReadingControls?
     private var appearances: [NSButton] = []
+    private let languages: [AppLanguage?] = [nil, .simplifiedChinese, .english]
+    private weak var languagePicker: NSPopUpButton?
+    private weak var languageTitle: NSTextField?
+    private weak var languageHint: NSTextField?
     private var pickers: [NSPopUpButton] = []
     private weak var remoteSwitch: NSSwitch?
     private weak var recentSwitch: NSSwitch?
@@ -73,7 +72,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
                                     styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "Glancy 设置"
+        window.title = L10n.text("settings.title")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -83,8 +82,11 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         window.collectionBehavior = [.fullScreenAuxiliary]
         window.contentView = root
         window.delegate = self
-        for (i, item) in [("通用", "gearshape"), ("阅读", "textformat.size"),
-                          ("隐私", "lock.shield"), ("关于", "info.circle")].enumerated() {
+        // AppKit localizes textformat.size using the system language, even with an app override.
+        let readingSymbol = L10n.current == .english ? "book" : "textformat.size"
+        let sections = [(L10n.text("settings.general"), "gearshape"), (L10n.text("settings.reading"), readingSymbol),
+                        (L10n.text("settings.privacy"), "lock.shield"), (L10n.text("settings.about"), "info.circle")]
+        for (i, item) in sections.enumerated() {
             let tab = SettingsTab(frame: NSRect(x: 149 + 67*i, y: 10, width: 62, height: 54))
             tab.configure(item.0, symbol: item.1)
             tab.tag = i
@@ -136,6 +138,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         frame.origin.y = frame.maxY - height
         frame.size.height = height
         window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+        // During layout AppKit can still be using the previous page's title bar coordinates.
+        root.alignWindowButtons()
     }
 
     @objc private func selectTab(_ sender: NSButton) {
@@ -212,6 +216,14 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
             move(to: all[(i + (event.modifierFlags.contains(.shift) ? -1 : 1) + all.count) % all.count])
             return true
         }
+        if let picker = languagePicker, current === picker, key == 125 || key == 126 {
+            let index = picker.indexOfSelectedItem + (key == 125 ? 1 : -1)
+            if languages.indices.contains(index) {
+                picker.selectItem(at: index)
+                picker.sendAction(picker.action, to: picker.target)
+            }
+            return true
+        }
         if key == 123 || key == 124 {
             for buttons in [tabs, appearances] {
                 guard let i = buttons.firstIndex(where: { $0 === current }) else { continue }
@@ -257,7 +269,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
 
     private func toggle(_ title: String, _ hint: String, _ y: CGFloat, action: Selector) -> NSSwitch {
         label(title, y + 13)
-        label(hint, y + 35, width: 400, size: 12, note: true)
+        label(hint, y + 35, width: 434, size: 12, note: true)
         let control = NSSwitch(frame: NSRect(x: 484, y: y + 19, width: 38, height: 28))
         control.setAccessibilityLabel(title)
         control.target = self
@@ -273,10 +285,10 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
 
 extension SettingsController {
     private func general() {
-        form.frame.size.height = 369
-        form.cards = [NSRect(x: 23, y: 14, width: 514, height: 173), NSRect(x: 23, y: 234, width: 514, height: 92)]
-        form.separators = [119, 280]
-        label("外观", 56, width: 100)
+        form.frame.size.height = 437
+        form.cards = [NSRect(x: 23, y: 14, width: 514, height: 241), NSRect(x: 23, y: 302, width: 514, height: 92)]
+        form.separators = [119, 187, 348]
+        label(L10n.text("settings.appearance"), 56, width: 100)
         for (i, theme) in ReadingPreferences.Theme.allCases.enumerated() {
             let b = AppearanceButton(frame: NSRect(x: 242 + i*96, y: 26, width: 88, height: 84))
             b.configure(theme)
@@ -288,16 +300,33 @@ extension SettingsController {
             order.append(b)
         }
         refreshGeneral()
-        toggle("记住目录展开状态", "窄窗口临时收起目录，不改变你的选择。", 119,
+        let title = L10n.text("language.title")
+        languageTitle = label(title, 142, width: 160)
+        let language = NSPopUpButton(frame: NSRect(x: 335, y: 141, width: 180, height: 24))
+        language.isBordered = false
+        language.focusRingType = .none
+        language.setAccessibilityLabel(title)
+        language.addItems(withTitles: [L10n.text("language.system"), L10n.text("language.chinese"),
+                                       L10n.text("language.english")])
+        language.selectItem(at: languages.firstIndex(of: ReadingPreferences.language) ?? 0)
+        language.target = self
+        language.action = #selector(selectLanguage(_:))
+        form.addSubview(language)
+        form.wells.append(NSRect(x: 327, y: 139, width: 195, height: 28))
+        order.append(language)
+        languagePicker = language
+        languageHint = label(L10n.text("language.restart"), 154, width: 284, size: 12, note: true)
+        refreshLanguageHint()
+        toggle(L10n.text("settings.rememberSidebar"), L10n.text("settings.sidebarHint"), 187,
                action: #selector(sidebar(_:))).state = ReadingPreferences.remembersSidebar ? .on : .off
-        label("用其他应用打开", 206, x: 27, weight: .semibold)
+        label(L10n.text("external.openWith"), 274, x: 27, weight: .semibold)
         for (index, format) in ["Markdown", "PDF"].enumerated() {
-            let y = CGFloat(234 + index*46)
+            let y = CGFloat(302 + index*46)
             label(format, y + 14)
             let picker = NSPopUpButton(frame: NSRect(x: 335, y: y + 11, width: 180, height: 24))
             picker.isBordered = false
             picker.tag = index
-            picker.setAccessibilityLabel("用其他应用打开 " + format)
+            picker.setAccessibilityLabel(L10n.format("external.format", format))
             picker.target = self
             picker.focusRingType = .none
             picker.action = #selector(selectApplication(_:))
@@ -306,7 +335,20 @@ extension SettingsController {
             form.wells.append(NSRect(x: 327, y: y + 9, width: 195, height: 28))
             form.addSubview(picker)
         }
-        label("仅用于 Glancy 工具栏，不会更改 Mac 的默认打开方式。", 334, x: 27, width: 506, size: 12, note: true)
+        label(L10n.text("external.hint"), 402, x: 27, width: 506, size: 12, note: true)
+    }
+
+    @objc private func selectLanguage(_ sender: NSPopUpButton) {
+        guard languages.indices.contains(sender.indexOfSelectedItem) else { return }
+        ReadingPreferences.language = languages[sender.indexOfSelectedItem]
+        refreshLanguageHint()
+    }
+
+    private func refreshLanguageHint() {
+        let pending = (ReadingPreferences.language ?? L10n.system) != L10n.current
+        languageTitle?.frame.origin.y = pending ? 132 : 142
+        languageHint?.isHidden = !pending
+        languagePicker?.setAccessibilityHelp(pending ? languageHint?.stringValue : nil)
     }
 
     @objc private func sidebar(_ control: NSSwitch) { ReadingPreferences.remembersSidebar = control.state == .on }
@@ -337,7 +379,7 @@ extension SettingsController {
             let preferred = ReadingPreferences.externalID(pdf: pdf)
             picker.autoenablesItems = false
             picker.removeAllItems()
-            picker.addItem(withTitle: "未指定")
+            picker.addItem(withTitle: L10n.text("external.none"))
             let choices = ExternalApplication.choices(urls.sorted { $0.lastPathComponent < $1.lastPathComponent })
             for application in choices {
                 let item = NSMenuItem(title: application.name, action: nil, keyEquivalent: "")
@@ -347,7 +389,7 @@ extension SettingsController {
                 if preferred == application.id { picker.select(item) }
             }
             if let preferred, !choices.contains(where: { $0.id == preferred }) {
-                picker.addItem(withTitle: "指定的应用不可用")
+                picker.addItem(withTitle: L10n.text("external.unavailable"))
                 picker.selectItem(at: picker.numberOfItems - 1)
                 picker.lastItem?.isEnabled = false
             }
@@ -372,27 +414,31 @@ extension SettingsController {
 
     private func privacy() {
         form.separators = [110, 280]
-        label("最近文档", 14, x: 27, weight: .semibold)
-        recentSwitch = toggle("记录最近打开的文档", "最近文档可能显示在 Dock 等系统菜单中。", 42,
+        label(L10n.text("privacy.recent"), 14, x: 27, weight: .semibold)
+        recentSwitch = toggle(L10n.text("privacy.recordRecent"), L10n.text("privacy.recentHint"), 42,
                               action: #selector(toggleRecent))
-        label("关闭后停止新增，已有项目可单独清除。", 128, note: true)
-        button("清除最近文档", #selector(clearRecent), NSRect(x: 401, y: 122, width: 121, height: 30))
-        label("阅读位置", 184, x: 27, weight: .semibold)
-        memorySwitch = toggle("记住阅读位置", "重新打开文档时，回到上次读到的地方。", 212,
+        label(L10n.text("privacy.recentOff"), 128, width: 298, note: true)
+        button(L10n.text("privacy.clearRecent"), #selector(clearRecent),
+               NSRect(x: 346, y: 122, width: 176, height: 30))
+        label(L10n.text("privacy.positions"), 184, x: 27, weight: .semibold)
+        memorySwitch = toggle(L10n.text("privacy.remember"), L10n.text("privacy.rememberHint"), 212,
                               action: #selector(toggleMemory))
-        memoryStatus = label("", 298, note: true)
-        clearButton = button("清除阅读位置…", #selector(clear), NSRect(x: 401, y: 292, width: 121, height: 30))
+        memoryStatus = label("", 298, width: 298, note: true)
+        clearButton = button(L10n.text("privacy.clearPositions"), #selector(clear),
+                             NSRect(x: 346, y: 292, width: 176, height: 30))
         memoryError = label("", 357, width: 400, size: 12)
         memoryError?.textColor = MarkdownStyle.color(0xAD301E, 0xFF998B)
         memoryError?.maximumNumberOfLines = 2
         memoryError?.cell?.wraps = true
         memoryError?.frame.size.height = 40
-        retryButton = button("重试", #selector(retry), NSRect(x: 454, y: 358, width: 68, height: 29), link: true)
-        accessButton = button("请求访问…", #selector(requestAccess), NSRect(x: 429, y: 358, width: 93, height: 29), link: true)
-        let hint = label("关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。", 343,
+        retryButton = button(L10n.text("common.retry"), #selector(retry),
+                             NSRect(x: 470, y: 358, width: 52, height: 29), link: true)
+        accessButton = button(L10n.text("privacy.access"), #selector(requestAccess),
+                              NSRect(x: 393, y: 358, width: 129, height: 29), link: true)
+        let hint = label(L10n.text("privacy.rememberOff"), 343,
                          x: 27, width: 506, size: 12, note: true)
         let start = form.subviews.count
-        remoteSwitch = toggle("自动加载远程图片", "显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。", 378,
+        remoteSwitch = toggle(L10n.text("privacy.remote"), L10n.text("privacy.remoteHint"), 378,
                               action: #selector(toggleRemote))
         let remoteViews = form.subviews.dropFirst(start)
         let lock = NSImageView(frame: NSRect(x: 27, y: 480, width: 25, height: 25))
@@ -400,8 +446,8 @@ extension SettingsController {
         lock.imageScaling = .scaleProportionallyUpOrDown
         lock.contentTintColor = .secondaryLabelColor
         form.addSubview(lock)
-        let title = label("只保存在这台 Mac 上", 469, x: 65, weight: .semibold)
-        let note = label("Glancy 不保存正文副本或查找词，不上传文档、文件路径或阅读记录。清除最近文档不会影响阅读位置。",
+        let title = label(L10n.text("privacy.local"), 469, x: 65, weight: .semibold)
+        let note = label(L10n.text("privacy.localHint"),
                          492, x: 65, width: 462, size: 12, note: true)
         note.cell?.wraps = true
         note.maximumNumberOfLines = 2
@@ -436,10 +482,10 @@ extension SettingsController {
               accessButton?.isEnabled == true, HistoryWrites.status?.canRequestAccess == true else { return }
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
-        alert.messageText = "请求读取阅读位置密钥？"
-        alert.informativeText = "macOS 可能提示你授权 Glancy 访问钥匙串。只会请求读取已有密钥。取消会保留原有记录，不影响阅读。"
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "请求访问")
+        alert.messageText = L10n.text("privacy.accessTitle")
+        alert.informativeText = L10n.text("privacy.accessInfo")
+        alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("privacy.confirmAccess"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertSecondButtonReturn, let self, self.page == .privacy,
                   self.window?.isVisible == true else { return }
@@ -461,10 +507,10 @@ extension SettingsController {
         clearButton?.isEnabled = app.clearMemory.isEnabled && failure == nil
         retryButton?.isHidden = !failed
         retryButton?.isEnabled = ready && failed
-        retryButton?.frame.origin.x = canRequest ? 359 : 454
+        retryButton?.frame.origin.x = canRequest ? 334 : 470
         accessButton?.isHidden = !canRequest
         accessButton?.isEnabled = ready && canRequest
-        memoryError?.frame.size.width = canRequest ? 315 : 400
+        memoryError?.frame.size.width = canRequest ? 290 : 424
         memoryError?.isHidden = !failed
         let offset: CGFloat = failed ? 68 : 0
         form.frame.size.height = 550 + offset
@@ -477,24 +523,27 @@ extension SettingsController {
         lookup += 1
         let request = lookup
         if let failure {
-            memoryStatus?.stringValue = failure == .enable ? "无法开启位置记忆" : "清除未完成"
-            let message = failure == .disable ? "未能关闭记忆并清除记录。" : "无法写入本地存储。"
-            memoryError?.stringValue = message + "旧记录可能仍在本机。\n保存和恢复阅读位置已暂停。"
+            memoryStatus?.stringValue = failure == .enable ? L10n.text("privacy.enableFailed") : L10n.text("privacy.clearFailed")
+            switch failure {
+            case .enable: memoryError?.stringValue = L10n.text("privacy.enableError")
+            case .disable: memoryError?.stringValue = L10n.text("privacy.disableError")
+            case .clear: memoryError?.stringValue = L10n.text("privacy.clearError")
+            }
             if ready, let retryButton { move(to: retryButton) }
         } else if HistoryWrites.status?.enabled == nil {
-            memoryStatus?.stringValue = ready ? "暂时无法读取阅读位置设置" : "正在检查…"
-            memoryError?.stringValue = "请检查本机存储空间和访问权限后重试。"
+            memoryStatus?.stringValue = ready ? L10n.text("privacy.settingsUnavailable") : L10n.text("privacy.checking")
+            memoryError?.stringValue = L10n.text("privacy.checkStorage")
         } else if ready {
             if let reason = HistoryWrites.status?.failure {
                 let detail: String
                 switch reason {
-                case .storage: detail = "无法读写本机记录，请检查存储空间和权限。"
-                case .key(.locked): detail = "钥匙串已锁定，请解锁后重试。"
-                case .key(.permission): detail = "未获准读取钥匙串中的阅读位置密钥。"
-                case .key(.missing): detail = "未找到原密钥，旧记录已保留。请检查钥匙串后重试。"
-                case .key(.unavailable(let code)): detail = "无法使用钥匙串中的密钥（\(code)）。"
+                case .storage: detail = L10n.text("privacy.storage")
+                case .key(.locked): detail = L10n.text("privacy.locked")
+                case .key(.permission): detail = L10n.text("privacy.denied")
+                case .key(.missing): detail = L10n.text("privacy.missing")
+                case .key(.unavailable(let code)): detail = L10n.format("privacy.unavailable", Int(code))
                 }
-                memoryError?.stringValue = "暂时无法保存或恢复阅读位置。\n" + detail
+                memoryError?.stringValue = L10n.format("privacy.paused", detail)
             }
             Task { @MainActor [weak self] in
                 // A completed clear invalidates this refresh before it can request a key.
@@ -502,8 +551,8 @@ extension SettingsController {
                 await HistoryWrites.store.checkAccess()
                 let saved = await HistoryWrites.store.hasRecords
                 guard let self, self.lookup == request else { return }
-                self.memoryStatus?.stringValue = saved.map { $0 ? "本机保存的阅读位置" : "暂无保存的阅读位置" }
-                    ?? "暂时无法读取本地记录"
+                self.memoryStatus?.stringValue = saved.map { $0 ? L10n.text("privacy.saved") : L10n.text("privacy.empty") }
+                    ?? L10n.text("privacy.unreadable")
                 self.clearButton?.isEnabled = saved != false
             }
         }
@@ -513,7 +562,7 @@ extension SettingsController {
         guard page == .privacy else { return }
         if action != .enable {
             lookup += 1
-            memoryStatus?.stringValue = "已清除阅读位置"
+            memoryStatus?.stringValue = L10n.text("privacy.cleared")
             clearButton?.isEnabled = false
         }
         if let memorySwitch { move(to: memorySwitch) }
@@ -532,16 +581,18 @@ extension SettingsController {
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
         label("Glancy", 118, x: 0, width: 560, size: 25, weight: .semibold).alignment = .center
-        let versionText = label("版本 \(version)（\(build)）", 155, x: 0, width: 560, size: 12.5, note: true)
+        let versionText = label(L10n.format("about.version", version, build), 155,
+                                x: 0, width: 560, size: 12.5, note: true)
         versionText.alignment = .center
         versionText.isSelectable = true
-        label("免费的 Markdown 与 PDF 只读阅读器", 191, x: 0, width: 560).alignment = .center
-        button("检查更新", #selector(checkUpdates), NSRect(x: 234, y: 227, width: 92, height: 31))
+        label(L10n.text("about.description"), 191, x: 0, width: 560).alignment = .center
+        button(L10n.text("about.checkUpdates"), #selector(checkUpdates),
+               NSRect(x: 206, y: 227, width: 148, height: 31))
         updateStatus = label("", 268, x: 0, width: 560, size: 12, note: true)
         updateStatus?.alignment = .center
         form.separators = [285]
-        for (i, title) in ["GitHub 项目", "反馈问题", "开源声明"].enumerated() {
-            let b = button(title, #selector(aboutLink(_:)), NSRect(x: 124 + i*106, y: 297, width: 100, height: 27), link: true)
+        for (i, title) in [L10n.text("about.project"), L10n.text("about.report"), L10n.text("about.notices")].enumerated() {
+            let b = button(title, #selector(aboutLink(_:)), NSRect(x: 55 + i*152, y: 297, width: 146, height: 27), link: true)
             b.tag = i
             if i < 2 {
                 b.image = NSImage(systemSymbolName: "arrow.up.right", accessibilityDescription: nil)
@@ -551,7 +602,7 @@ extension SettingsController {
     }
 
     @objc private func checkUpdates() {
-        let message = "检查更新暂不可用，尚未接入更新服务。"
+        let message = L10n.text("about.unavailable")
         updateStatus?.stringValue = message
         form.frame.size.height = 365
         form.separators = [312]
@@ -587,16 +638,16 @@ extension SettingsController {
         guard let window, window.isVisible else { return }
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
-        alert.messageText = "无法用默认浏览器打开网页"
-        alert.addButton(withTitle: "完成").keyEquivalent = "\u{1b}"
+        alert.messageText = L10n.text("error.browser")
+        alert.addButton(withTitle: L10n.text("common.done")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window)
     }
 
     private func showNotices(in window: NSWindow) {
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
-        alert.messageText = "开源许可与第三方声明"
-        alert.informativeText = "Glancy 采用 MIT 许可证。第三方组件与字体沿用各自的许可。"
+        alert.messageText = L10n.text("about.noticeTitle")
+        alert.informativeText = L10n.text("about.noticeInfo")
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = NSRect(x: 0, y: 0, width: 415, height: 285)
         if let text = scroll.documentView as? NSTextView {
@@ -611,12 +662,12 @@ extension SettingsController {
                            ("SwiftMath 1.8.1 · Latin Modern Math 1.959", "SwiftMath-LICENSE.txt")]
                 .map { name, file in
                     let path = Bundle.main.url(forResource: file, withExtension: nil)
-                    let body = path.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "无法读取随附声明。"
+                    let body = path.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? L10n.text("about.noticeMissing")
                     return name + " · " + file + "\n\n" + body
                 }.joined(separator: "\n\n")
         }
         alert.accessoryView = scroll
-        alert.addButton(withTitle: "完成").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("common.done")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window)
     }
 }
@@ -627,7 +678,18 @@ extension SettingsController {
         guard let window else { return [:] }
         if let sheet = window.attachedSheet, ["dismiss", "confirm"].contains(action) {
             window.endSheet(sheet, returnCode: action == "confirm" ? .alertSecondButtonReturn : .cancel)
-        } else if !action.isEmpty, let button = (tabs + order.compactMap { $0 as? NSButton }).first(where: { $0.title == action && !$0.isHidden }) {
+        } else if let index = ["tab general", "tab reading", "tab privacy", "tab about"].firstIndex(of: action) {
+            tabs[index].performClick(nil)
+        } else if let picker = languagePicker,
+                  let index = languages.firstIndex(where: { "language " + ($0?.rawValue ?? "system") == action }) {
+            picker.selectItem(at: index)
+            picker.sendAction(picker.action, to: picker.target)
+        } else if let selector = ["clearPositions": #selector(clear), "clearRecent": #selector(clearRecent),
+                                  "retry": #selector(retry), "access": #selector(requestAccess)][action] {
+            order.first { $0.action == selector && !$0.isHidden }?.performClick(nil)
+        } else if !action.isEmpty, let button = (tabs + order.compactMap { $0 as? NSButton }).first(where: {
+            !($0 is NSPopUpButton) && $0.title == action && !$0.isHidden
+        }) {
             button.performClick(nil)
         } else if action == "remote" {
             remoteSwitch?.performClick(nil)
@@ -668,6 +730,20 @@ extension SettingsController {
             "access": accessButton?.isEnabled == true && accessButton?.isHidden == false,
             "update": updateStatus?.stringValue ?? "", "apps": pickers.map { $0.titleOfSelectedItem ?? "" },
             "choices": pickers.map { $0.numberOfItems }, "excludesSelf": popup.allSatisfy { ExternalApplication($0) != nil }]
+        result["language"] = ReadingPreferences.language?.rawValue ?? "system"
+        result["systemLanguage"] = L10n.system.rawValue
+        result["currentLanguage"] = L10n.current.rawValue
+        result["buttonCenters"] = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window.standardWindowButton($0) }.map { $0.convert($0.bounds, to: root).midY }
+        result["buttons"] = order.compactMap { $0 as? NSButton }.filter { !$0.isHidden }.map(\.title)
+        result["clipped"] = form.clippedLabels
+        if let picker = languagePicker {
+            result["languageItems"] = picker.itemTitles
+            result["languageTitle"] = picker.titleOfSelectedItem
+            result["languageHint"] = languageHint?.isHidden == false ? languageHint?.stringValue : ""
+            result["languageLabel"] = picker.accessibilityLabel()
+            result["languageFocused"] = focus === picker
+        }
         if let reading { result["controls"] = reading.inspect(action) }
         if let sheet = window.attachedSheet {
             func labels(_ node: NSView) -> [String] {

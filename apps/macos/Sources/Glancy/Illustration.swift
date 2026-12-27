@@ -12,11 +12,7 @@ final class Illustration {
     let failure: ImageFailure?
     let loading: Bool
     let standalone: Bool
-    var label: String {
-        let title = alt.isEmpty ? "图片" : alt
-        if loading { return "〔正在加载图片〕 " + title }
-        return failure.map { "〔" + $0.rawValue + "〕 " + title } ?? options.title ?? title
-    }
+    let label: String
 
     init(_ result: MarkdownImages.Bitmap?, alt: String, options: ImageOptions,
          inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
@@ -24,13 +20,16 @@ final class Illustration {
         self.standalone = standalone
         self.options = options
         loading = result == nil
-        let title = alt.isEmpty ? "图片" : alt
+        let title = alt.isEmpty ? L10n.text("image.title") : alt
         switch result {
         case let .success(decoded):
             failure = nil
+            label = options.title ?? title
             attachment = PictureAttachment(decoded: decoded, title: title, options: options, inTable: inTable)
         case .failure, .none:
             if case let .failure(reason) = result { failure = reason } else { failure = nil }
+            label = failure.map { L10n.format("image.failureLabel", $0.message, title) }
+                ?? L10n.format("image.loadingLabel", title)
             let card = ImageNotice(title: title, reason: failure, access: access, reservation: standalone ? options : nil)
             attachment = PictureAttachment(card: card, inTable: inTable)
         }
@@ -144,6 +143,8 @@ private struct ImageNotice {
     private let reservation: ImageOptions?
     private let title: NSAttributedString
     private let reason: NSAttributedString
+    private let action: NSAttributedString?
+    private let description: String
 
     init(title: String, reason: ImageFailure?, access: Illustration.Access?, reservation: ImageOptions?) {
         self.reservation = reservation
@@ -151,11 +152,18 @@ private struct ImageNotice {
         loading = reason == nil
         let message: String
         switch reason {
-        case nil: message = "正在加载图片…"
-        case .unauthorized: message = "没有这张图片的读取权限。"
-        case .missing: message = "找不到图片。"
-        case .decode: message = "图片损坏或解码失败。"
-        case let .some(reason): message = reason.rawValue + "。"
+        case nil: message = L10n.text("image.loading")
+        case .unauthorized: message = L10n.text("image.noPermission")
+        case .missing: message = L10n.text("image.notFound")
+        case .decode: message = L10n.text("image.damaged")
+        case let .some(reason): message = L10n.format("image.failureSentence", reason.message)
+        }
+        description = L10n.format("image.description", title, message)
+        action = access.map { access in
+            let caption = access == .denied ? L10n.text("image.chooseOriginal") : L10n.text("common.retry")
+            return NSAttributedString(string: caption, attributes: [
+                .font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: MarkdownStyle.link
+            ])
         }
         let size = CGFloat(14)
         self.title = NSAttributedString(string: title, attributes: [
@@ -230,22 +238,17 @@ private struct ImageNotice {
                        options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             reason.draw(with: NSRect(x: 54, y: top + text.height - 19, width: text.width, height: 19),
                         options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            if choose {
+            if let action {
                 let button = buttonFrame(in: rect)
                 MarkdownStyle.paper.setFill()
                 NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
-                let caption: String
-                if case .retry = access { caption = "重试" } else { caption = "选择原图…" }
-                let action = NSAttributedString(string: caption, attributes: [
-                    .font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: MarkdownStyle.link
-                ])
                 action.draw(at: NSPoint(x: button.midX - action.size().width / 2,
                                         y: button.midY - action.size().height / 2))
             }
             return true
         }
         image.cacheMode = .never
-        image.accessibilityDescription = title.string + "，" + reason.string
+        image.accessibilityDescription = description
         return image
     }
 }

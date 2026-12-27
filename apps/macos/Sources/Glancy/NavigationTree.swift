@@ -35,10 +35,11 @@ final class NavigationTree {
     init(_ reader: ReaderWindow) {
         revision = reader.session.revision
         if let pdf = reader.pdf {
+            let untitled = L10n.text("sidebar.untitled")
             var ancestors: [Item] = []
             pdf.forEachBookmark { bookmark, depth in
                 let name = bookmark.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let item = Item(revision, title: name.isEmpty ? "未命名书签" : name, level: depth + 1,
+                let item = Item(revision, title: name.isEmpty ? untitled : name, level: depth + 1,
                                 bookmark: bookmark, page: pdf.pageNumber(for: bookmark))
                 ancestors.removeLast(ancestors.count - depth)
                 append(item, parent: ancestors.last)

@@ -39,7 +39,7 @@ private enum Snapshot {
             #if GLANCY_BENCH
             let parsing = DispatchTime.now().uptimeNanoseconds
             #endif
-            let model = ReadingDocument(markdown: source)
+            let model = ReadingDocument(markdown: source, defaultSummary: L10n.text("html.defaultSummary"))
             #if GLANCY_BENCH
             let styling = DispatchTime.now().uptimeNanoseconds
             #endif
@@ -71,8 +71,9 @@ final class ReaderSession {
     }
 
     enum Problem: Equatable {
-        case missing, permission, encoding, locked, damaged, interactive(String), unknownPDF, unreadable
-        case relocation(String)
+        enum RelocationFailure { case conflict, unreadable }
+        case missing, permission, encoding, locked, damaged, interactive(ReadError.ActiveContent), unknownPDF, unreadable
+        case relocation(RelocationFailure)
     }
 
     private(set) var url: URL
@@ -262,7 +263,7 @@ final class ReaderSession {
         let key = selected.readerKey
         if key == url.readerKey { retryRead(); return }
         guard canMove?(key) == true else {
-            finish(.failed(.relocation("该文件已在其他窗口打开。")))
+            finish(.failed(.relocation(.conflict)))
             return
         }
         completeOpen = beginOpen?(selected)
@@ -321,7 +322,7 @@ final class ReaderSession {
                     do {
                         let moveKey = self.candidate?.readerKey
                         if let moveKey, self.canMove?(moveKey) != true {
-                            self.finish(.failed(.relocation("该文件已在其他窗口打开。")))
+                            self.finish(.failed(.relocation(.conflict)))
                             return
                         }
                         try self.display(snapshot, position: position, file: target)
@@ -389,7 +390,7 @@ final class ReaderSession {
             reason = .permission
         default: reason = pdf == nil ? .unreadable : .unknownPDF
         }
-        finish(.failed(candidate == nil ? reason : .relocation("无法打开所选文件。")))
+        finish(.failed(candidate == nil ? reason : .relocation(.unreadable)))
     }
 
     func resume(_ position: ResumePosition) {

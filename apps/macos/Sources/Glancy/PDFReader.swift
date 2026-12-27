@@ -2,15 +2,29 @@ import AppKit
 import PDFKit
 
 enum ReadError: LocalizedError {
-    case invalid, empty, locked, damaged, unsupported, active(String)
+    enum ActiveContent {
+        case forms, documentActions, scriptsOrFiles, pageActions
+
+        var title: String {
+            switch self {
+            case .forms: return L10n.text("pdf.content.forms")
+            case .documentActions: return L10n.text("pdf.content.documentActions")
+            case .scriptsOrFiles: return L10n.text("pdf.content.scriptsOrFiles")
+            case .pageActions: return L10n.text("pdf.content.pageActions")
+            }
+        }
+    }
+
+    case invalid, empty, locked, damaged, unsupported, active(ActiveContent)
+
     var errorDescription: String? {
         switch self {
-        case .locked: return "PDF 已加密，需要密码才能打开。"
-        case .damaged: return "PDF 结构损坏或文件不完整。"
-        case .unsupported: return "无法识别或暂不支持此 PDF 格式。"
-        case .active(let reason): return "PDF 含\(reason)，为防止执行主动内容，已停止打开。"
-        case .invalid: return "无法读取文档，请检查文件格式和权限。"
-        case .empty: return "文件暂时为空，等待更新。"
+        case .locked: return L10n.text("pdf.error.locked")
+        case .damaged: return L10n.text("pdf.error.damaged")
+        case .unsupported: return L10n.text("pdf.error.unsupported")
+        case .active(let reason): return L10n.format("pdf.error.active", reason.title)
+        case .invalid: return L10n.text("document.error.invalid")
+        case .empty: return L10n.text("document.error.empty")
         }
     }
 }
@@ -31,14 +45,14 @@ enum PassivePDF {
             keys.contains { CGPDFDictionaryGetObject(dict, $0, nil) }
         }
         var names: CGPDFDictionaryRef?
-        if contains(root, ["AcroForm"]) { throw ReadError.active("表单") }
-        if contains(root, ["AA", "OpenAction"]) { throw ReadError.active("文档动作") }
+        if contains(root, ["AcroForm"]) { throw ReadError.active(.forms) }
+        if contains(root, ["AA", "OpenAction"]) { throw ReadError.active(.documentActions) }
         if CGPDFDictionaryGetDictionary(root, "Names", &names), let names,
-           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active("脚本或嵌入文件") }
+           contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active(.scriptsOrFiles) }
         for n in 1...pdf.numberOfPages {
             if task?.isCancelled == true { throw CancellationError() }
             guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.damaged }
-            if contains(dict, ["AA"]) { throw ReadError.active("页面动作") }
+            if contains(dict, ["AA"]) { throw ReadError.active(.pageActions) }
         }
         guard let result = PDFDocument(data: data) else { throw ReadError.unsupported }
         if result.isLocked { throw ReadError.locked }

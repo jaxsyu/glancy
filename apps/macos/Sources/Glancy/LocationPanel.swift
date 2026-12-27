@@ -43,7 +43,7 @@ final class LocationPanel: ReaderPanel {
     override var radius: CGFloat { 17 }
 
     init(reader: ReaderWindow, source: NSButton) {
-        super.init(reader: reader, source: source, title: "文档位置", content: content)
+        super.init(reader: reader, source: source, title: L10n.text("location.title"), content: content)
         for (icon, symbol) in [(documentIcon, "doc.text"), (folderIcon, "folder")] {
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             icon.imageScaling = .scaleProportionallyUpOrDown
@@ -59,15 +59,15 @@ final class LocationPanel: ReaderPanel {
             text.textContainer?.widthTracksTextView = true
             text.font = .systemFont(ofSize: text === name ? 13 : 12, weight: text === name ? .semibold : .regular)
             text.textColor = text === name ? .labelColor : .secondaryLabelColor
-            text.setAccessibilityLabel(text === name ? "文件名" : "所在目录")
+            text.setAccessibilityLabel(text === name ? L10n.text("location.filename") : L10n.text("location.folder"))
             content.addSubview(text)
         }
         closeButton.isBordered = false
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭文档位置")?
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.text("location.close"))?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
         closeButton.imagePosition = .imageOnly
         closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = "关闭文档位置"
+        closeButton.toolTip = L10n.text("location.close")
         closeButton.setAccessibilityLabel(closeButton.toolTip)
         closeButton.target = reader
         closeButton.action = #selector(reader.closeLocation)
@@ -87,7 +87,9 @@ final class LocationPanel: ReaderPanel {
         #endif
         if parts.starts(with: home) {
             var relative = Array(parts.dropFirst(home.count))
-            let common = ["Desktop": "桌面", "Documents": "文稿", "Downloads": "下载"]
+            let common = ["Desktop": L10n.text("location.desktop"),
+                          "Documents": L10n.text("location.documents"),
+                          "Downloads": L10n.text("location.downloads")]
             if let first = relative.first, let title = common[first] { relative[0] = title }
             else { relative.insert("~", at: 0) }
             return relative.joined(separator: " / ")

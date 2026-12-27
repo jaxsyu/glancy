@@ -252,7 +252,7 @@ extension ReadingText {
             element.setAccessibilityParent(self)
             element.setAccessibilityRole(.checkBox)
             element.setAccessibilityEnabled(false)
-            element.setAccessibilityLabel(checked ? "已完成，只读" : "未完成，只读")
+            element.setAccessibilityLabel(checked ? L10n.text("task.checked") : L10n.text("task.unchecked"))
             element.setAccessibilityValue(NSNumber(value: checked))
             element.setAccessibilityFrame(window.convertToScreen(convert(frame, to: nil)))
             visible[offset] = element

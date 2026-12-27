@@ -4,23 +4,24 @@ extension ReaderSession.Problem {
     var explanation: (title: String, detail: String, symbol: String) {
         switch self {
         case .missing:
-            return ("找不到文件", "文件可能已被移动、重命名或删除。", "doc.badge.ellipsis")
+            return (L10n.text("error.missing"), L10n.text("error.missingInfo"), "doc.badge.ellipsis")
         case .permission:
-            return ("没有读取权限", "请重新选择这份文件，允许 Glancy 读取。", "lock")
+            return (L10n.text("error.permission"), L10n.text("error.permissionInfo"), "lock")
         case .encoding:
-            return ("无法识别文本编码", "Glancy 支持 UTF-8 编码的 Markdown 文件。", "doc.text")
+            return (L10n.text("error.encoding"), L10n.text("error.encodingInfo"), "doc.text")
         case .locked:
-            return ("这份 PDF 已加密", "Glancy 暂不支持打开加密 PDF，请用其他应用打开。", "lock")
+            return (L10n.text("error.locked"), L10n.text("error.lockedInfo"), "lock")
         case .damaged:
-            return ("这份 PDF 已损坏", "请尝试获取一份完整的副本，或使用其他应用打开。", "doc.badge.ellipsis")
+            return (L10n.text("error.damaged"), L10n.text("error.damagedInfo"), "doc.badge.ellipsis")
         case .interactive(let type):
-            return ("暂不支持这份 PDF", "文档包含 Glancy 暂不支持的交互内容（\(type)）。为避免执行主动内容，已停止读取。可用其他应用打开。", "doc")
+            return (L10n.text("error.interactive"), L10n.format("error.interactiveInfo", type.title), "doc")
         case .unknownPDF:
-            return ("无法打开这份 PDF", "无法识别文件结构，或暂不支持此格式。可用其他应用打开。", "doc")
+            return (L10n.text("error.unknownPDF"), L10n.text("error.unknownPDFInfo"), "doc")
         case .unreadable:
-            return ("无法打开文件", "请重试或重新选择文件。", "doc")
-        case .relocation(let message):
-            return ("重新定位失败", message, "doc")
+            return (L10n.text("error.unreadable"), L10n.text("error.unreadableInfo"), "doc")
+        case .relocation(let reason):
+            let detail = reason == .conflict ? L10n.text("locate.conflict") : L10n.text("locate.unreadable")
+            return (L10n.text("error.relocation"), detail, "doc")
         }
     }
 }
@@ -115,11 +116,11 @@ final class UpdateBanner: NSView {
 
     init(owner: ReaderWindow) {
         super.init(frame: .zero)
-        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "旧版")
+        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: L10n.text("warning.older"))
         icon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
         icon.contentTintColor = warning
         for button in [action, retry, fold] { button.target = owner }
-        retry.title = "重试"
+        retry.title = L10n.text("common.retry")
         retry.action = #selector(owner.retryReading)
         fold.action = #selector(owner.foldNotice)
         fold.isBordered = false
@@ -147,10 +148,10 @@ final class UpdateBanner: NSView {
         fold.image = NSImage(systemSymbolName: collapsed ? "exclamationmark.triangle" : "chevron.up",
                              accessibilityDescription: nil)
         fold.contentTintColor = warning
-        fold.title = collapsed ? " 旧版" : ""
+        fold.title = collapsed ? " " + L10n.text("warning.older") : ""
         fold.imagePosition = collapsed ? .imageLeft : .imageOnly
-        fold.toolTip = collapsed ? text + " 点击展开" : "收起提示"
-        fold.setAccessibilityLabel(collapsed ? "当前为旧版，展开提示。" + text : "收起旧版提示")
+        fold.toolTip = collapsed ? L10n.format("warning.expandHint", text) : L10n.text("warning.collapseHint")
+        fold.setAccessibilityLabel(collapsed ? L10n.format("warning.expand", text) : L10n.text("warning.collapse"))
         needsLayout = true
         needsDisplay = true
     }
@@ -161,16 +162,19 @@ final class UpdateBanner: NSView {
     }
 
     private func textFrame(_ width: CGFloat) -> NSRect {
-        let available = max(1, width - 42 - 40 - action.intrinsicContentSize.width
-                            - (retry.isHidden ? 0 : retry.intrinsicContentSize.width + 4))
+        let inline = width - 82 - action.intrinsicContentSize.width
+            - (retry.isHidden ? 0 : retry.intrinsicContentSize.width + 4)
+        // Move actions below the message when they would leave a narrow column.
+        let stacked = inline < 150
+        let available = max(1, stacked ? width - 78 : inline)
         let size = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: available, height: 400))
-        return NSRect(x: 38, y: 0, width: available, height: ceil(size.height))
+        return NSRect(x: 38, y: stacked ? 32 : 0, width: available, height: ceil(size.height))
     }
 
     func place(left: CGFloat, right: CGFloat, top: CGFloat) -> CGFloat {
         inset = right - left < 460 ? 9 : 15
-        let w = collapsed ? 72 : max(1, right - left - 2 * inset)
-        let h = collapsed ? 28 : max(43, textFrame(w).height + 16)
+        let w = collapsed ? max(72, fold.intrinsicContentSize.width + 16) : max(1, right - left - 2 * inset)
+        let h = collapsed ? 28 : max(43, textFrame(w).maxY + 16)
         frame = NSRect(x: collapsed ? right - inset - w : left, y: top - h - 5,
                        width: collapsed ? w : right - left, height: h + 5)
         return h + 5
@@ -179,15 +183,17 @@ final class UpdateBanner: NSView {
     override func layout() {
         super.layout()
         if collapsed { fold.frame = plate.insetBy(dx: 4, dy: 0); return }
-        let center = plate.midY
-        icon.frame = NSRect(x: inset + 12, y: center - 10, width: 18, height: 20)
         var text = textFrame(plate.width)
+        let stacked = text.minY > 0
+        let center = plate.midY + text.minY / 2
+        icon.frame = NSRect(x: inset + 12, y: center - 10, width: 18, height: 20)
         text.origin.x += inset
         text.origin.y = round(center - text.height / 2)
         label.frame = text
-        var x = text.maxX + 6
+        var x = stacked ? text.minX : text.maxX + 6
+        let y = stacked ? plate.minY + 6 : center - 14
         for button in [action, retry] where !button.isHidden {
-            button.frame = NSRect(x: x, y: center - 14, width: button.intrinsicContentSize.width, height: 28)
+            button.frame = NSRect(x: x, y: y, width: button.intrinsicContentSize.width, height: 28)
             x = button.frame.maxX + 4
         }
         fold.frame = NSRect(x: plate.maxX - 34, y: center - 14, width: 28, height: 28)

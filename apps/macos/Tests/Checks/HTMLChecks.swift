@@ -48,6 +48,30 @@ func checkHTMLFragments() {
     let nested = ReadingDocument(markdown: "<details><summary>外</summary><details open><summary>内</summary>\n\n$$x^2$$\n\n</details></details>")
     check(nested.disclosures.map(\.summary) == [0, 1] && nested.blocks.last?.displayMath != nil,
           "display formula remains a math attachment across nested disclosures")
+    // An empty inline element passes fragment validation but contributes no visible summary.
+    let automatic = "<details><summary><span></span></summary><p>🙂inside</p></details>"
+    let explicitTitle = "<details open><summary>详情</summary><p>after</p></details>"
+    let pair = automatic + "\n\n" + explicitTitle
+    let original = ReadingDocument(markdown: pair)
+    let translated = ReadingDocument(markdown: pair, defaultSummary: "Details")
+    check(original.blocks.map(\.text) == ["详情", "🙂inside", "详情", "after"]
+          && translated.blocks.map(\.text) == ["Details", "🙂inside", "详情", "after"]
+          && translated.blocks[0].html?.source == automatic && translated.blocks[2].html?.source == explicitTitle,
+          "only generated summaries change, HTML source stays intact")
+    check(translated.disclosures.map(\.open) == [false, true]
+          && translated.disclosures.map(\.summary) == [0, 2]
+          && translated.disclosures.map(\.range) == [NSRange(location: 8, length: 9), NSRange(location: 20, length: 6)]
+          && translated.matches("Details").map(\.block) == [0] && translated.matches("详情").map(\.block) == [2]
+          && translated.matches("inside").first?.local == NSRange(location: 2, length: 6)
+          && translated.plainText(in: translated.disclosures[0].range) == "🙂inside\n"
+          && translated.plainText(in: NSRange(location: 0, length: 25)) == "Details\n🙂inside\n详情\nafter",
+          "translated summary keeps fold, hit and copy ranges aligned")
+    let digest: ReadingDocument.Digest = { _, text in Data(text.utf8) }
+    for i in 0...1 {
+        let saved = original.anchor(at: i, fraction: 0).position(digest: digest)
+        check(translated.anchor(at: i, fraction: 0).position(digest: digest) == saved
+              && translated.restore(saved, digest: digest) == .block(i), "stable summary and neighbor positions \(i)")
+    }
     let bad = "<div>未闭合\n\n## 后续"
     let kept = ReadingDocument(markdown: bad)
     check(kept.blocks.map(\.text) == ["<div>未闭合", "后续"] && kept.blocks.last?.kind == .heading(2),

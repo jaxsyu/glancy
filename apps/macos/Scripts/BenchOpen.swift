@@ -16,6 +16,10 @@ options.addsToRecentItems = false
 options.promptsUserIfNeeded = false
 options.allowsRunningApplicationSubstitution = false
 options.createsNewApplicationInstance = args[2] == "cold"
+if options.createsNewApplicationInstance {
+    // Historical assertions and the override round trip both start with Simplified Chinese.
+    options.arguments = ["-AppleLanguages", "(\"zh-Hans\", en)"]
+}
 options.activates = args[3] == "front"
 options.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("GLANCY_") }
 let done: (NSRunningApplication?, Error?) -> Void = { running, error in

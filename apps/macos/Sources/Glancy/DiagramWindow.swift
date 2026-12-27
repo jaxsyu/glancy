@@ -34,11 +34,11 @@ final class DiagramWindow: NSWindow, NSWindowDelegate {
     private func update(_ block: Block, drawing: DiagramSVG?) {
         self.block = block
         let heading = block.section.isEmpty ? reader?.text.window?.title ?? "" : block.section
-        title = heading.isEmpty ? "Mermaid 图表" : heading + " — Mermaid 图表"
+        title = heading.isEmpty ? L10n.text("diagram.title") : L10n.format("diagram.windowTitle", heading)
         ticket?.receive = nil
         ticket = nil
         if let drawing { panel.present(drawing); return }
-        panel.present(nil, message: "正在更新图表…")
+        panel.present(nil, message: L10n.text("diagram.updating"))
         ticket = DiagramRenderer.shared.submit(block.text) { [weak self] result in
             guard let self, let reader = self.reader else { return }
             self.ticket = nil
@@ -56,7 +56,7 @@ final class DiagramWindow: NSWindow, NSWindowDelegate {
         ticket?.receive = nil
         ticket = nil
         block = nil
-        panel.present(nil, message: "原图已失效，请从文档重新打开")
+        panel.present(nil, message: L10n.text("diagram.invalidated"))
     }
 
     func refresh(from previous: [Block], to current: [Block]) {

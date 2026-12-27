@@ -58,9 +58,9 @@ final class MathControls: NSView {
             addSubview(b)
         }
         toggle.action = #selector(switchMode)
-        copyButton.title = "复制"
+        copyButton.title = L10n.text("common.copy")
         copyButton.action = #selector(copySource)
-        copyButton.setAccessibilityLabel("复制公式源码")
+        copyButton.setAccessibilityLabel(L10n.text("math.copySource"))
         scroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
             .mouseEnteredAndExited], owner: self))
         update()
@@ -78,8 +78,8 @@ final class MathControls: NSView {
 
     func update() {
         guard let math = owner?.math else { return }
-        toggle.title = math.showingSource ? "公式" : "源码"
-        toggle.setAccessibilityLabel(math.showingSource ? "显示排版公式" : "查看公式源码")
+        toggle.title = math.showingSource ? L10n.text("math.mode") : L10n.text("source.title")
+        toggle.setAccessibilityLabel(math.showingSource ? L10n.text("math.showFormula") : L10n.text("math.showSource"))
         toggle.isEnabled = math.drawing != nil
         visibility()
     }
@@ -96,9 +96,9 @@ final class MathControls: NSView {
 
     func showFeedback(_ copied: Bool) {
         feedback?.cancel()
-        copyButton.title = copied ? "已复制" : "已选中，按 ⌘C"
+        copyButton.title = copied ? L10n.text("common.copied") : L10n.text("common.copySelection")
         let clear = DispatchWorkItem { [weak self] in
-            self?.copyButton.title = "复制"
+            self?.copyButton.title = L10n.text("common.copy")
             self?.feedback = nil
             self?.visibility()
             self?.needsLayout = true
@@ -113,7 +113,8 @@ final class MathControls: NSView {
         super.layout()
         let width = max(51, ceil(copyButton.intrinsicContentSize.width) + 10)
         copyButton.frame = NSRect(x: bounds.width - width, y: 1, width: width, height: 24)
-        toggle.frame = NSRect(x: copyButton.frame.minX - 49, y: 1, width: 48, height: 24)
+        let toggleWidth = max(48, ceil(toggle.intrinsicContentSize.width) + 10)
+        toggle.frame = NSRect(x: copyButton.frame.minX - toggleWidth - 1, y: 1, width: toggleWidth, height: 24)
     }
 }
 

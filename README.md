@@ -36,6 +36,8 @@ cat .build/release/GlancyBench.build-info
 
 日常构建按工具链、SDK、目标、编译参数、脚本、依赖和辅助程序源码核对缓存，并校验缓存文件的 SHA-256。匹配时复用 C 对象、Markdown 模块与三个辅助程序。ReaderCore、Checks 和所选宿主每次重编。静态库及应用包在空目录重建，ad hoc 签名和深度验证通过后再替换对应的 `out/Glancy.app` 或 `out/GlancyBench.app`。两种构建串行执行，互不覆盖应用。各自的 `.build-info` 在包外记录构建输入和签名后二进制摘要，包含本机路径，仅供本地核对。
 
+准备分发候选时，使用 [`./Scripts/build.sh --archive` 单独归档普通版与调试符号](#本地候选归档与离线诊断)。日常构建无需归档。
+
 **版本维护与追溯**　普通版与 GlancyBench 共用 [Info.plist](apps/macos/Info.plist) 中的两个字符串。日常构建和干净构建均不会改写它们。
 
 - `CFBundleShortVersionString` 为三段点分数字。Beta 等预发布标识写在分发说明中，两个版本字段都只保留数字格式。
@@ -166,6 +168,37 @@ GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level 
 ```
 
 专用异地工作区只接受 `改名 阅读器.app`，其余工作区仍只接受 `GlancyBench.app`。第一窗核对实际进程路径、正文、高亮、图表及行内与独立公式绘制。第二窗只在临时副本中撤掉辅助程序执行权限，验签后核对源码回退。运行前后比对包内容与权限。以上验证限于本机，最低系统实测、干净设备安装与升级、分发签名及系统放行仍待分发阶段验证。
+
+### 本地候选归档与离线诊断
+
+从干净的已提交源码运行 `./Scripts/build.sh --archive`。沿用当前工具链、arm64、macOS 13.0、Swift `-O -whole-module-optimization` 和 C `-O3`。归档只复用校验过的依赖源码，在独立临时目录重建模块和对象。Swift 与 C 加入 `-gline-tables-only`，由 Swift 链接驱动自动生成 dSYM，随后用 `strip -S` 清理可执行文件的调试信息，再由内向外签名。
+
+归档过程中用同一批已签名的辅助程序组装普通版和临时 Bench，执行 Checks、双包检查和离线符号化。不可同时指定 `--bench`。成功后一次性移入 `out/archives/Glancy-<版本>-<构建号>-<UTC 时间>/`，命令末行给出路径。同名目标会阻止写入。日常缓存、两个日常应用和既有归档保持不变。命令不会升级版本或对外发布。
+
+每份归档保留 `Glancy.app`、`Glancy.build-info` 和 `Glancy`、`GlancySyntax`、`GlancyDiagram`、`GlancyMath` 各自的 `.dSYM`。记录含版本、构建号、Git 提交、工具链、SDK、架构、部署目标、四个 UUID 及签名后 SHA-256。按实际分发的构建私下备份整份目录，保留对应源码。符号和记录可能含本机路径，禁止随应用分发、提交或公开上传。日常测试清理不会删除归档。
+
+先按版本和构建号筛选，再核对出错栈帧所属映像的名称、架构和 UUID。同一版本重新编译也可能产生不同 UUID。以下命令在 `apps/macos` 执行，将 `archive` 换成对应的完整目录。辅助程序改用相应的 `name` 和 `Helpers` 路径。
+
+```sh
+ls -d out/archives/Glancy-0.1.0-1-*
+archive='替换为所选归档目录'
+/usr/bin/python3 -B Scripts/check_archive.py "$archive"
+name=Glancy
+image="$archive/Glancy.app/Contents/MacOS/$name"
+dwarf="$archive/$name.dSYM/Contents/Resources/DWARF/$name"
+xcrun dwarfdump --uuid "$image" "$dwarf"
+```
+
+检查脚本会重新验签、比对记录并用真实代码地址抽查函数与行号，无需启动应用。UUID 不符时停止，找回对应归档。离线分析时只选 Glancy 自有映像的栈帧。将同一映像的实际加载基址和帧指令地址分别填入 `load`、`pc`，或按 `.ips` 的 `imageIndex` 对应到 `usedImages`，将帧的 `imageOffset` 转为十六进制填入 `offset`。两种方法任选一种。
+
+```sh
+xcrun atos -arch arm64 -o "$dwarf" -l "$load" "$pc"
+xcrun atos -arch arm64 -o "$dwarf" --offset "$offset"
+```
+
+对照记录中的提交检查源码。优化、内联和函数序言可能让部分地址落在相邻行或没有行号，应结合上下栈帧判断。主进程 `Glancy` 意外退出通常会关闭全部窗口。若阅读窗口仍可用，只有代码失去高亮、图表或公式显示源码，分别关注 `GlancySyntax`、`GlancyDiagram`、`GlancyMath`。不支持的语法、输入限制或超时也可能触发正常回退，单凭源码显示无法认定进程崩溃。
+
+**自愿反馈**只需提供应用版本（含构建号）、macOS 版本、现象和复现步骤。可用自制最小样本。Glancy 沿用系统崩溃报告机制，不自动采集或上传。无需公开原始报告。若愿意补充定位信息，可私下提供脱敏的进程名、异常类型和相关映像的架构、UUID 与少量帧偏移。去掉个人路径、用户名、文件名、正文、网址、阅读历史、设备标识及其他无关信息。
 
 ### 完整入口与专项检查
 

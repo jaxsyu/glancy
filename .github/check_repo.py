@@ -1,4 +1,5 @@
 """Check tracked documents and scripts from the repository root."""
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,7 @@ root = Path.cwd()
 files = set(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1])
 errors = []
 for name in (
-    "README.md", "AGENTS.md", "CHANGELOG.md", "docs/prd/README.md",
+    "README.md", "LICENSE", "AGENTS.md", "CHANGELOG.md", "docs/prd/README.md",
     "docs/prd/v1.0.md", "docs/Glancy_架构设计.md", "docs/TECH_DEBT.md",
     ".github/workflows/ci.yml", "apps/macos/Info.plist", "apps/macos/Scripts/build.sh",
     "apps/macos/Tests/Checks/main.swift", "apps/macos/Tests/PDFChecks/main.swift",
@@ -17,6 +18,16 @@ for name in (
 ):
     if name not in files or not Path(name).is_file() or not Path(name).stat().st_size:
         errors.append(f"{name}: missing or empty required file")
+
+# Pin the standard MIT terms without maintaining a second copy or fixing line wraps.
+if Path("LICENSE").is_file():
+    license_text = Path("LICENSE").read_bytes()
+    header = b"MIT License\n\nCopyright (c) 2026 Yu (jaxsyu)\n\n"
+    if not license_text.startswith(header):
+        errors.append("LICENSE: unexpected MIT title or copyright line")
+    terms = b" ".join(license_text[len(header):].split())
+    if hashlib.sha256(terms).hexdigest() != "fe2a9817987f862eaced948f0468c7f51d2fedfc48c5c505b246a49a3870e9a5":
+        errors.append("LICENSE: expected standard MIT terms (https://opensource.org/license/mit)")
 
 
 def prose(path):

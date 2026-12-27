@@ -8,5 +8,4 @@ build_syntax() {
         echo '"""####'
     } > "$work/Prism.swift"
     "$swiftc" "${flags[@]}" Sources/Syntax/main.swift "$work/Prism.swift" -o "$work/GlancySyntax"
-    codesign --force --sign - "$work/GlancySyntax"
 }

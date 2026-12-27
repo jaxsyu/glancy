@@ -9,5 +9,4 @@ build_math() {
         if [[ $path == *.swift ]]; then inputs+=(".build/SwiftMath/$path"); fi
     done < ThirdParty/SwiftMath/SHA256SUMS
     "$swiftc" "${flags[@]}" "${inputs[@]}" -o "$work/GlancyMath"
-    codesign --force --sign - "$work/GlancyMath"
 }

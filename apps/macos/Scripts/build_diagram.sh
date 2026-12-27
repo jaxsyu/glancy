@@ -8,5 +8,4 @@ build_diagram() {
         echo '"""####'
     } > "$work/Mermaid.swift"
     "$swiftc" "${flags[@]}" Sources/Diagram/main.swift "$work/Mermaid.swift" -o "$work/GlancyDiagram"
-    codesign --force --sign - "$work/GlancyDiagram"
 }

@@ -1,22 +1,30 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=out/Glancy.app
 fail() { echo "Release verification failed: $*" >&2; exit 1; }
 
+products=out
+records=.build/release
+if [[ $# == 2 && $1 == --staged && -d $2 ]]; then
+    products=$2
+    records=$2
+elif [[ $# != 0 ]]; then
+    fail "usage: $0 [--staged directory]"
+fi
+app=$products/Glancy.app
 /usr/bin/python3 -B Scripts/check_bundle.py "$app"
-/usr/bin/python3 -B Scripts/check_bundle.py --bench out/GlancyBench.app
-/usr/bin/python3 -B Scripts/build_version.py --check
+/usr/bin/python3 -B Scripts/check_bundle.py --bench "$products"/GlancyBench.app
+/usr/bin/python3 -B Scripts/build_version.py --check "$products" "$records"
 
 # Compare against sources, not objects left in the build directory.
 sources=(.build/swift-cmark/{src,extensions}/*.c .build/swift-markdown/Sources/CAtomic/*.c)
 objects=("${sources[@]##*/}")
 expected=$(printf '%s\n' "${objects[@]/%.c/.o}" Markdown.o ReaderCore.o | LC_ALL=C sort)
-actual=$(ar -t .build/release/libReader.a | sed '/^__\.SYMDEF/d' | LC_ALL=C sort)
+actual=$(ar -t "$records/libReader.a" | sed '/^__\.SYMDEF/d' | LC_ALL=C sort)
 [[ $actual == "$expected" ]] || fail "unexpected libReader.a members"
 
-for bundle in out/Glancy{,Bench}.app; do
-    record=.build/release/$(basename "$bundle" .app).build-info
+for bundle in "$products"/Glancy{,Bench}.app; do
+    record=$records/$(basename "$bundle" .app).build-info
     (cd "$bundle/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) |
         cmp -s - <(tail -n 4 "$record") || fail "executable hashes differ from $record"
 done
@@ -30,9 +38,9 @@ done
 cat ThirdParty/SwiftMath/README.md .build/SwiftMath/LICENSE \
     .build/SwiftMath/Sources/SwiftMath/mathFonts.bundle/{LICENSE,GUST-FONT-LICENSE.txt} |
     cmp - "$app/Contents/Resources/SwiftMath-LICENSE.txt"
-diff -r "$app/Contents/Resources" out/GlancyBench.app/Contents/Resources
+diff -r "$app/Contents/Resources" "$products"/GlancyBench.app/Contents/Resources
 fonts="$app/Contents/Resources/mathFonts.bundle"
 for file in latinmodern-math.otf latinmodern-math.plist; do
     cmp ".build/SwiftMath/Sources/SwiftMath/mathFonts.bundle/$file" "$fonts/$file"
 done
-diff -r "$app/Contents/Helpers" out/GlancyBench.app/Contents/Helpers
+diff -r "$app/Contents/Helpers" "$products"/GlancyBench.app/Contents/Helpers

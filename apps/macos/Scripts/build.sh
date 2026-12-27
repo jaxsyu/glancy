@@ -5,26 +5,37 @@ cd "$(dirname "$0")/.."
 root=$PWD
 name=Glancy
 clean=0
+archive=0
 for arg in "$@"; do
     case "$arg" in
         --bench) name=GlancyBench ;;
         --clean) clean=1 ;;
-        *) echo "Usage: $0 [--clean] [--bench]" >&2; exit 2 ;;
+        --archive) archive=1; clean=1 ;;
+        *) echo "Usage: $0 [--clean] [--bench | --archive]" >&2; exit 2 ;;
     esac
 done
 
 fail() { echo "Build failed: $*" >&2; exit 1; }
+[[ $archive == 0 || $name == Glancy ]] || fail "--archive cannot be combined with --bench"
 release=$root/.build/release
 modules=$release/GlancyModuleCache
 dest=$root/out/$name.app
 info=$release/$name.build-info
-for dir in .build "$release" "$modules" out "$dest" .build/.build.lock; do
+for dir in .build out .build/.build.lock; do
     [[ ! -L $dir ]] || fail "unexpected symlink: $dir"
 done
-mkdir -p "$release" out
+mkdir -p .build out
 exec 9>>.build/.build.lock
 /usr/bin/lockf -t 0 9 || fail "another build is running"
-[[ ! -L $info && ( ! -e $info || -f $info ) ]] || fail "unexpected build record: $info"
+if [[ $archive == 1 ]]; then
+    [[ ! -L out/archives && ( ! -e out/archives || -d out/archives ) ]] || fail "unexpected out/archives"
+else
+    for dir in "$release" "$modules" "$dest"; do
+        [[ ! -L $dir ]] || fail "unexpected symlink: $dir"
+    done
+    mkdir -p "$release"
+    [[ ! -L $info && ( ! -e $info || -f $info ) ]] || fail "unexpected build record: $info"
+fi
 version_fields=$(/usr/bin/python3 -B Scripts/build_version.py Info.plist)
 revision=unknown
 # An unpacked source tree can sit inside an unrelated Git checkout.
@@ -40,7 +51,11 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-app=$work/$name.app
+if [[ $archive == 1 ]]; then
+    modules=$work/GlancyModuleCache
+    mkdir "$work/tmp"
+    export TMPDIR="$work/tmp/" CLANG_MODULE_CACHE_PATH="$modules"
+fi
 
 fetch() {
     local repo=$1 version=$2 commit=$3 dir=.build/${1##*/}
@@ -74,6 +89,10 @@ flags=(-target "$target" -sdk "$SDKROOT" -O -whole-module-optimization -module-c
 md=../swift-markdown/Sources
 cm=../swift-cmark
 cflags=(-target "$target" -isysroot "$SDKROOT" -O3 -DNDEBUG -I"$cm/src/include" -I"$cm/extensions/include")
+if [[ $archive == 1 ]]; then
+    flags+=(-gline-tables-only)
+    cflags+=(-gline-tables-only)
+fi
 (
     echo "$swiftc"
     "$swiftc" --version 2>&1
@@ -126,6 +145,10 @@ else
     mkdir "$modules"
     touch "$modules/.glancy"
     (cd "$root"; build_syntax; build_diagram; build_math)
+    for helper in "${helpers[@]}"; do
+        if [[ $archive == 1 ]]; then xcrun strip -S "$helper"; fi
+        codesign --force --sign - "$helper"
+    done
     "$clang" "${cflags[@]}" -c "${sources[@]}"
 fi
 for helper in "${helpers[@]}"; do codesign --verify --strict "$helper"; done
@@ -143,40 +166,63 @@ shasum -a 256 "${cached[@]}" > outputs
 "$ar" rcs libReader.a "${objects[@]}" Markdown.o ReaderCore.o
 # Swift 5.8 treats a bare .a as source. Only the fresh archive is here.
 "$swiftc" "${flags[@]}" "$root"/Tests/Checks/*.swift -L . -lReader -o Checks
-if [[ $name == GlancyBench ]]; then
-    flags+=(-D GLANCY_BENCH)
-fi
-"$swiftc" "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
+# swiftc runs dsymutil at link time. Strip only the debug map before signing,
+# retaining the symbols used by the Release/Bench isolation checks.
+build_app() (
+    name=$1
+    app=$work/$name.app
+    if [[ $name == GlancyBench ]]; then
+        flags+=(-D GLANCY_BENCH)
+    fi
+    "$swiftc" "${flags[@]}" -module-name Glancy "$root"/Sources/Glancy/*.swift -L . -lReader -o "$name"
 
-mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
-cp "${helpers[@]}" "$app/Contents/Helpers/"
-cp "$root/ThirdParty/Mermaid/Mermaid-LICENSE.txt" "$app/Contents/Resources/"
-cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
-fonts=../SwiftMath/Sources/SwiftMath/mathFonts.bundle
-resources="$app/Contents/Resources"
-mkdir -p "$resources/mathFonts.bundle"
-cp "$fonts"/latinmodern-math.{otf,plist} "$resources/mathFonts.bundle/"
-cat "$root/ThirdParty/SwiftMath/README.md" ../SwiftMath/LICENSE "$fonts"/{LICENSE,GUST-FONT-LICENSE.txt} \
-    > "$resources/SwiftMath-LICENSE.txt"
-cp "$name" "$app/Contents/MacOS/Glancy"
-cp "$root/Info.plist" "$app/Contents/"
-if [[ $name == GlancyBench ]]; then
-    # Keep the instrumented app out of Finder's document handler list.
-    /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.glancy.reader.bench' \
-        -c 'Set :CFBundleName GlancyBench' -c 'Delete :CFBundleDocumentTypes' \
-        -c 'Delete :UTImportedTypeDeclarations' "$app/Contents/Info.plist"
-fi
-cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
-codesign --force --sign - "$app"
-codesign --verify --strict --deep "$app"
-helpers_executable "$app/Contents/Helpers" || fail "invalid or non-executable helper in $name.app"
+    mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
+    cp "${helpers[@]}" "$app/Contents/Helpers/"
+    cp "$root/ThirdParty/Mermaid/Mermaid-LICENSE.txt" "$app/Contents/Resources/"
+    cp "$root/ThirdParty/Prism/Prism-LICENSE.txt" "$app/Contents/Resources/"
+    fonts=../SwiftMath/Sources/SwiftMath/mathFonts.bundle
+    resources="$app/Contents/Resources"
+    mkdir -p "$resources/mathFonts.bundle"
+    cp "$fonts"/latinmodern-math.{otf,plist} "$resources/mathFonts.bundle/"
+    cat "$root/ThirdParty/SwiftMath/README.md" ../SwiftMath/LICENSE "$fonts"/{LICENSE,GUST-FONT-LICENSE.txt} \
+        > "$resources/SwiftMath-LICENSE.txt"
+    cp "$name" "$app/Contents/MacOS/Glancy"
+    if [[ $archive == 1 ]]; then xcrun strip -S "$app/Contents/MacOS/Glancy"; fi
+    cp "$root/Info.plist" "$app/Contents/"
+    if [[ $name == GlancyBench ]]; then
+        # Keep the instrumented app out of Finder's document handler list.
+        /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.glancy.reader.bench' \
+            -c 'Set :CFBundleName GlancyBench' -c 'Delete :CFBundleDocumentTypes' \
+            -c 'Delete :UTImportedTypeDeclarations' "$app/Contents/Info.plist"
+    fi
+    cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
+    codesign --force --sign - "$app"
+    codesign --verify --strict --deep "$app"
+    helpers_executable "$app/Contents/Helpers" || fail "invalid or non-executable helper in $name.app"
 
-# Prepare both outputs before publishing either one.
-packaged=$(/usr/bin/python3 -B "$root/Scripts/build_version.py" "$app/Contents/Info.plist")
-[[ $packaged == "$version_fields" ]] || fail "version or build number changed while building $name"
-cp inputs "$name.build-info"
-printf 'Product: %s\n%s\nGit commit: %s\n' "$name" "$packaged" "$revision" >> "$name.build-info"
-(cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+    # Prepare both outputs before publishing either one.
+    packaged=$(/usr/bin/python3 -B "$root/Scripts/build_version.py" "$app/Contents/Info.plist")
+    [[ $packaged == "$version_fields" ]] || fail "version or build number changed while building $name"
+    cp inputs "$name.build-info"
+    printf 'Product: %s\n%s\nGit commit: %s\n' "$name" "$packaged" "$revision" >> "$name.build-info"
+    if [[ $archive == 1 ]]; then
+        printf 'Architecture: %s\nDeployment target: %s\n' "$(uname -m)" "$MACOSX_DEPLOYMENT_TARGET" >> "$name.build-info"
+        (cd "$app/Contents" && xcrun dwarfdump --uuid MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+    fi
+    (cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+)
+build_app "$name"
+if [[ $archive == 1 ]]; then
+    # The comparison must use the very same signed helpers, never out/GlancyBench.app.
+    build_app GlancyBench
+    ./Checks
+    "$root/Scripts/check_release.sh" --staged "$work"
+    mkdir -m 700 archive
+    mv Glancy.app Glancy.build-info Glancy.dSYM "${helpers[@]/%/.dSYM}" archive/
+    /usr/bin/python3 -B "$root/Scripts/check_archive.py" archive --publish "$root/out/archives"
+    exit 0
+fi
+app=$work/$name.app
 mv "${cached[@]}" module.modulemap ReaderCore.{o,swiftmodule,swiftdoc,swiftsourceinfo} libReader.a Checks "$name" outputs "$release/"
 mv inputs "$modules/"
 if [[ -e $dest ]]; then

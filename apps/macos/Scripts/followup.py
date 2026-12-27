@@ -17,6 +17,7 @@ from panel import panel
 from workflow import workflow
 from recent import recent
 from settings import settings
+from localization import localization
 from keyboard import keyboard
 from pointer import pointer
 from find import find
@@ -2226,7 +2227,7 @@ def finish_resize(driver):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "localization": localization, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "pointer": lambda d: typography(d, scenario=pointer), "live-resize": live_resize,
               "attachments": lambda d: typography(d, scenario=attachments),

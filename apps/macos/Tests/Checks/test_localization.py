@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Scripts"))
@@ -60,6 +61,27 @@ def validate(english, chinese, references):
 
 
 class LocalizationTests(unittest.TestCase):
+    def test_settings_title_bar(self):
+        from localization import title_bar_aligned
+        self.assertTrue(title_bar_aligned([29, 29, 29]))
+        for centers in ([], [29, 29], [29, 29, 30], [101] * 3, [309] * 3):
+            self.assertFalse(title_bar_aligned(centers))
+
+    def test_interrupted_language_run_cleans_private_key(self):
+        from settings import settings
+        driver = Mock(tmp=Path("glancy-bench-test"))
+        with patch("settings.subprocess.run") as run:
+            run.return_value.returncode = 0
+            with self.assertRaises(InterruptedError):
+                settings(driver, scenario=Mock(side_effect=InterruptedError))
+        driver.stop.assert_called_once_with()
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(["defaults", "delete", "org.glancy.reader.bench", "glancy-bench-test.theme.language"], commands)
+        for command, action, domain, key in commands:
+            self.assertEqual((command, domain), ("defaults", "org.glancy.reader.bench"))
+            self.assertIn(action, ("read", "delete"))
+            self.assertTrue(key.startswith("glancy-bench-test.theme"))
+
     def test_tables(self):
         refs = {}
         for source in (ROOT / "Sources/Glancy").glob("*.swift"):
@@ -127,3 +149,7 @@ print(L10n.format("sidebar.page", "书 50% %@ 📘", 42))
                     lines = subprocess.check_output(args, text=True).splitlines()
                     suffix = ", page 42" if expected.endswith("File") else "，第 42 页"
                     self.assertEqual(lines, [expected, "书 50% %@ 📘" + suffix])
+
+
+if __name__ == "__main__":
+    unittest.main()

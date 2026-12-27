@@ -10,7 +10,7 @@ import re
 
 OUT = Path(__file__).resolve().parents[1] / "out"
 TIMED_GROUPS = ("scroll", "scroll-selected", "live-resize", "live-resize-selected")
-GROUPS = ("functional", "startup", "md-startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "pointer", "find", "recent", "workflow", "panel", "settings", "sidebar",
+GROUPS = ("functional", "startup", "md-startup", "stability", "idle", "all", "hot", "saves", "continuity", "theme", "typography", "elements", "preferences", "keyboard", "pointer", "find", "recent", "workflow", "panel", "settings", "localization", "sidebar",
           "attachments", "relocation", *TIMED_GROUPS, "mixed-scroll", "tables", "decorations", "syntax", "mermaid", "math", "html", "feedback", "history", "history-input", "history-startup", "session", "session-events", "navigation", "links", "files", "images", "remote-images", "slow-images", "anchors", "pdf", "pdf-anchors")
 MARK = ".glancy-result"
 OUTPUT = re.compile(

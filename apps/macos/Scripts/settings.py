@@ -20,12 +20,12 @@ def check_notices(d, labels, copied):
         d.check("Copy full " + name, name + "\n\n" + body in copied)
 
 
-def settings(d):
+def settings(d, scenario=None):
     try:
-        exercise(d)
+        (scenario or exercise)(d)
     finally:
         d.stop()
-        for suffix in ("", ".layout", ".sidebar", ".sidebar.remember", ".pdfFitPage", ".markdownApp", ".pdfApp"):
+        for suffix in ("", ".language", ".layout", ".sidebar", ".sidebar.remember", ".pdfFitPage", ".markdownApp", ".pdfApp"):
             key = ["org.glancy.reader.bench", d.tmp.name + ".theme" + suffix]
             if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
                 subprocess.run(["defaults", "delete", *key], check=True)

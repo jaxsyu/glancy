@@ -50,4 +50,31 @@ public sealed class LocationMatcherTests
         Assert.Equal(LocationMatchKind.FallbackAmbiguous, match.Kind);
         Assert.Equal("ambiguous-identical-blocks", match.Reason);
     }
+
+    [Fact]
+    public void IdenticalGroupsInOneSectionHaveNoScrollTarget()
+    {
+        const string source = "# 同节\n\n甲\n\n反复内容\n\n乙\n\n甲\n\n反复内容\n\n乙";
+        var anchor = LocationMatcher.Capture(MarkdownReader.Parse(source), 1, 5, 2, 53, 29);
+        var match = LocationMatcher.Match(MarkdownReader.Parse("前插\n\n" + source), anchor, 2);
+
+        Assert.Equal(LocationMatchKind.FallbackAmbiguous, match.Kind);
+        Assert.Equal(-1, match.BlockIndex);
+    }
+
+    [Fact]
+    public void LongRewrappedParagraphRetainsReadableUtf16PositionAcrossVersions()
+    {
+        var prefix = new string('甲', 512) + "e\u0301 🌿 ";
+        var source = "邻段\n\n" + prefix + "**春**风\n\n后段";
+        var anchor = LocationMatcher.Capture(MarkdownReader.Parse(source), 3, 1, prefix.Length, 96, 28.75);
+        var after = MarkdownReader.Parse("标题\n\n" + source);
+        var match = LocationMatcher.Match(after, anchor, 4);
+
+        Assert.Equal(LocationMatchKind.UniqueContext, match.Kind);
+        Assert.Equal(2, match.BlockIndex);
+        Assert.Equal(prefix.Length, match.CharOffset);
+        Assert.Equal('春', ReadingPlain.BlockText(after.Blocks[match.BlockIndex])[match.CharOffset]);
+        Assert.Equal(("邻段", "后段"), (anchor.Prefix, anchor.Suffix));
+    }
 }

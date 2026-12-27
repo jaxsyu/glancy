@@ -15,7 +15,16 @@ namespace Glancy;
 public partial class ReaderWindow
 {
     private readonly Stopwatch _diagClock = Stopwatch.StartNew();
-    private long _firstReadableMs = -1;
+    private long _firstPresentedMs = -1;
+    private string _restore = "none";
+    private long _restoreMs;
+    private long _captureMs = -1;
+    private long _matchMs = -1;
+    private int _moves;
+    private string _commitSource = "none";
+    private bool _captureHit;
+    private ReadingAnchor? _diagTarget;
+    private double _observedY = double.NaN;
     private string _lastMatch = string.Empty;
     private CancellationTokenSource? _diagCts;
 
@@ -24,36 +33,63 @@ public partial class ReaderWindow
         _diagCts = new CancellationTokenSource();
         var name = "glancy-w31-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
         TitleLabel.ToolTip = name;
-        _ = Task.Run(() => DiagLoop(name, _diagCts.Token));
+        var token = _diagCts.Token;
+        _ = Task.Run(() => DiagLoop(name, token));
     }
 
-    partial void DiagOnPresented()
+    partial void DiagOnClosed()
     {
-        if (_firstReadableMs < 0)
+        _diagCts?.Cancel();
+        _diagCts?.Dispose();
+    }
+
+    partial void DiagOnCapture(ReadingAnchor? hit)
+    {
+        _captureMs = _diagClock.ElapsedMilliseconds;
+        _captureHit = hit is not null;
+    }
+
+    partial void DiagOnPresented(ReadingAnchor? live, ReadingAnchor? restore)
+    {
+        _commitSource = live is not null ? "live" : restore is not null ? "cache" : "none";
+        _captureMs = _matchMs = -1;
+        _captureHit = false;
+        _lastMatch = string.Empty;
+        if (_firstPresentedMs < 0)
         {
-            _firstReadableMs = _diagClock.ElapsedMilliseconds;
+            _firstPresentedMs = _diagClock.ElapsedMilliseconds;
         }
+    }
+
+    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y)
+    {
+        _restoreMs = _diagClock.ElapsedMilliseconds;
+        _restore = stage;
+        _moves = _pending?.Moves ?? 0;
+        _diagTarget = anchor;
+        _observedY = y;
     }
 
     partial void DiagOnMatch(string kind, string reason)
     {
         _lastMatch = kind + " " + reason;
+        _matchMs = _diagClock.ElapsedMilliseconds;
     }
 
-    private void DiagLoop(string name, CancellationToken token)
+    private async Task DiagLoop(string name, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
             try
             {
                 using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                pipe.WaitForConnection();
+                await pipe.WaitForConnectionAsync(token);
                 using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
                 string? line;
-                while ((line = reader.ReadLine()) is not null)
+                while ((line = await reader.ReadLineAsync(token)) is not null)
                 {
-                    var reply = Dispatcher.Invoke(() => DiagCommand(line));
+                    var reply = await Dispatcher.InvokeAsync(() => DiagCommand(line), System.Windows.Threading.DispatcherPriority.Normal, token);
                     writer.WriteLine(reply);
                 }
             }
@@ -75,7 +111,9 @@ public partial class ReaderWindow
         {
             "ping" => "ok",
             "metrics" => DiagMetrics(),
-            "anchor" => DiagAnchor(),
+            "anchor" => DiagAnchor("cache", _position.Cached),
+            "hit" => DiagAnchor("live", CaptureVisible()),
+            "target" => DiagAnchor("target", _diagTarget),
             "map" => DiagMap(),
             "feedback" => "ok text=" + Escape(FeedbackText.Text) + " visible=" + (FeedbackBar.Visibility == Visibility.Visible),
             "char" => parts.Length == 2 ? DiagChar(parts[1]) : "err",
@@ -85,13 +123,24 @@ public partial class ReaderWindow
 
     private string DiagMetrics()
     {
-        var viewer = FindScrollViewer();
+        var viewer = _documentScroll;
         var source = PresentationSource.FromVisual(this);
         var dpi = source?.CompositionTarget?.TransformToDevice.M11 * 96 ?? 96;
         var remain = viewer is null ? -1 : viewer.ExtentHeight - viewer.ViewportHeight - viewer.VerticalOffset;
         return string.Join(' ',
             "ok",
-            "version=" + _contentVersion,
+            "load=" + _session.CurrentLoadId,
+            "version=" + _position.Version,
+            "user=" + _position.UserSequence,
+            "commitSource=" + _commitSource,
+            "captureMs=" + _captureMs,
+            "captureHit=" + _captureHit,
+            "matchMs=" + _matchMs,
+            "restore=" + _restore,
+            "moves=" + _moves,
+            "restoreMs=" + _restoreMs,
+            "observedY=" + _observedY.ToString("G17", CultureInfo.InvariantCulture),
+            "pending=" + (_pending is not null),
             "blocks=" + (_reading?.Blocks.Count ?? 0),
             "path=" + Escape(_documentPath ?? string.Empty),
             "extent=" + (viewer?.ExtentHeight ?? -1).ToString("G17", CultureInfo.InvariantCulture),
@@ -100,25 +149,27 @@ public partial class ReaderWindow
             "scrollable=" + (viewer is null ? -1 : Math.Max(0, viewer.ExtentHeight - viewer.ViewportHeight)).ToString("G17", CultureInfo.InvariantCulture),
             "remain=" + remain.ToString("G17", CultureInfo.InvariantCulture),
             "dpi=" + dpi.ToString("G17", CultureInfo.InvariantCulture),
-            "line=" + ReadingTheme.BodyLineHeight.ToString("G17", CultureInfo.InvariantCulture),
+            "line=" + (_position.Cached?.LineHeight ?? double.NaN).ToString("G17", CultureInfo.InvariantCulture),
+            "column=" + (_bound?.Document.ColumnWidth ?? double.NaN).ToString("G17", CultureInfo.InvariantCulture),
             "width=" + ReaderView.Width.ToString("G17", CultureInfo.InvariantCulture),
             "host=" + ReaderHost.ActualWidth.ToString("G17", CultureInfo.InvariantCulture),
-            "firstMs=" + _firstReadableMs.ToString(CultureInfo.InvariantCulture),
-            "endIntent=" + _endIntent,
+            "firstMs=-1",
+            "presentedMs=" + _firstPresentedMs.ToString(CultureInfo.InvariantCulture),
+            "endIntent=" + _position.FollowEnd,
             "match=" + Escape(_lastMatch),
             "clock=" + _diagClock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
     }
 
-    private string DiagAnchor()
+    private string DiagAnchor(string source, ReadingAnchor? a)
     {
-        if (_lastValid is null)
+        var stamp = $"ok source={source} user={_position.UserSequence} clock={_diagClock.ElapsedMilliseconds}";
+        if (a is null)
         {
-            return "ok missing=1";
+            return stamp + " missing=1";
         }
 
-        var a = _lastValid;
         return string.Join(' ',
-            "ok",
+            stamp,
             "version=" + a.ContentVersion,
             "block=" + a.BlockIndex,
             "offset=" + a.CharOffset,
@@ -139,9 +190,13 @@ public partial class ReaderWindow
         }
 
         var selection = ActiveSelection();
+        var owner = _selectionOwner == ReaderView ? "main" : "local";
+        var ownerBlock = owner == "local" && _selectionOwner?.Document?.Blocks.FirstBlock?.Tag is ReadingMark tag
+            ? tag.BlockIndex : -1;
+        var scope = $"owner={owner} ownerBlock={ownerBlock} mainSelected={ReaderView.Selection is { IsEmpty: false }}";
         if (selection is null || selection.IsEmpty)
         {
-            return "ok empty=1 mapped=";
+            return $"ok empty=1 {scope} mapped=";
         }
 
         SelectionCopy.TryMap(selection.Start, out var start);
@@ -150,7 +205,7 @@ public partial class ReaderWindow
         return string.Join(' ',
             "ok",
             "empty=0",
-            "owner=" + (_selectionOwner == ReaderView ? "main" : "local"),
+            scope,
             "startParent=" + selection.Start.Parent.GetType().Name,
             "endParent=" + selection.End.Parent.GetType().Name,
             "startNext=" + selection.Start.GetPointerContext(LogicalDirection.Forward),
@@ -186,12 +241,19 @@ public partial class ReaderWindow
             return "err";
         }
 
-        var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
-        var screen = ReaderView.PointToScreen(new Point(rect.X, rect.Y));
+        if (Viewport() is not { } viewport || !viewport.TryRect(pointer, out var rect))
+        {
+            return "err unmeasured";
+        }
+        var screen = viewport.Screen(rect.Location);
         var text = ReadingPlain.BlockText(_reading.Blocks[block]);
         var ch = offset >= 0 && offset < text.Length ? text[offset].ToString() : string.Empty;
         return string.Join(' ',
             "ok",
+            "version=" + _position.Version,
+            "user=" + _position.UserSequence,
+            "visible=" + viewport.Visible(rect),
+            "clock=" + _diagClock.ElapsedMilliseconds,
             "block=" + block,
             "offset=" + offset,
             "y=" + rect.Y.ToString("G17", CultureInfo.InvariantCulture),

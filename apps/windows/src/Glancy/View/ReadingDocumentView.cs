@@ -17,7 +17,7 @@ internal sealed class BoundReadingView
 
     // Move only blocks that cross the actual width threshold. Keep the
     // paragraph and its marks, and never detach an active selection.
-    public void FitBlocks(double column, TextSelection? selection)
+    public void FitBlocks(double column, FlowDocumentScrollViewer? active)
     {
         if (column <= 0)
         {
@@ -34,7 +34,7 @@ internal sealed class BoundReadingView
                 continue;
             }
 
-            if (selection is { IsEmpty: false }
+            if (active?.Document == Document && active.Selection is { IsEmpty: false } selection
                 && selection.Start.CompareTo(old.ElementEnd) < 0 && selection.End.CompareTo(old.ElementStart) > 0)
             {
                 DeferredFit = true;
@@ -43,7 +43,7 @@ internal sealed class BoundReadingView
 
             if (old is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } })
             {
-                if (viewer.Selection is { IsEmpty: false })
+                if (viewer == active && viewer.Selection is { IsEmpty: false })
                 {
                     DeferredFit = true;
                     continue;

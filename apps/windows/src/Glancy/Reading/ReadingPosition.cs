@@ -1,0 +1,90 @@
+namespace Glancy.Reading;
+
+// A request may finish after the reader has moved. Its content may still
+// commit, but neither a cached position nor a queued correction may survive.
+internal sealed class ReadingPosition
+{
+    public int Version { get; private set; }
+    public long UserSequence { get; private set; }
+    public ReadingAnchor? Cached { get; private set; }
+    public ReadingAnchor? ResizeOrigin { get; private set; }
+    public bool FollowEnd { get; private set; }
+    private bool _dragging;
+    private bool _requestedEnd;
+
+    public void Intervene()
+    {
+        UserSequence++;
+        Cached = ResizeOrigin = null;
+        FollowEnd = _dragging = _requestedEnd = false;
+    }
+
+    public void Store(ReadingAnchor? hit, long sequence)
+    {
+        if (sequence == UserSequence && hit?.ContentVersion == Version)
+        {
+            Cached = hit;
+        }
+    }
+
+    public void Moved(bool external = false)
+    {
+        Cached = null;
+        if (external && !_dragging && (ResizeOrigin is not null || FollowEnd))
+        {
+            Intervene();
+        }
+    }
+
+    public ReadingAnchor? BeforeResize(ReadingAnchor? live) =>
+        ResizeOrigin ??= Cached ?? Current(live);
+
+    public ReadingAnchor? Commit(bool samePath, ReadingAnchor? live)
+    {
+        var target = samePath ? Current(live) : null;
+        Version++;
+        Cached = ResizeOrigin = null;
+        _dragging = _requestedEnd = false;
+        FollowEnd &= samePath;
+        return target;
+    }
+
+    private ReadingAnchor? Current(ReadingAnchor? live) =>
+        live?.ContentVersion == Version ? live : Cached;
+
+    // Initial placement may span the document. After a new measurement
+    // allow at most one adjustment, no larger than one viewport.
+    public static double? NextOffset(int moves, double current, double maximum, double height, double delta)
+    {
+        if (moves >= 2 || !double.IsFinite(delta) || !double.IsFinite(current)
+            || !double.IsFinite(maximum) || maximum <= 0 || !double.IsFinite(height) || height <= 0
+            || (moves == 1 && Math.Abs(delta) > height))
+        {
+            return null;
+        }
+        var offset = Math.Clamp(current + delta, 0, maximum);
+        return Math.Abs(offset - current) < 0.5 ? null : offset;
+    }
+
+    public void BeginVerticalDrag()
+    {
+        Intervene();
+        _dragging = true;
+    }
+
+    public void TrackVerticalDrag(double requested, double maximum)
+    {
+        if (_dragging)
+        {
+            // Record against the range at the time of the command, not the
+            // potentially larger one observed after the next arrange pass.
+            _requestedEnd = maximum > 0 && requested >= maximum;
+        }
+    }
+
+    public void EndVerticalDrag(bool canceled)
+    {
+        FollowEnd = _dragging && !canceled && _requestedEnd;
+        _dragging = _requestedEnd = false;
+    }
+}

@@ -61,4 +61,27 @@ public sealed class SelectionCopyTests
         view.FitBlocks(width, null);
         Assert.Same(inline, view.BlockRoots[1]);
     });
+
+    [Fact]
+    public void TableAndCodeBecomeSeparateTextContainersOnlyWhenTheyOverflow() => StaTest.RunSta(() =>
+    {
+        var document = MarkdownReader.Parse("| a | b | c | d |\n| --- | --- | --- | --- |\n"
+            + "| x | y | z | NB-2049 |\n\n中间\n\n```csv\n    a,b,NIGHT-ROW-END\n```");
+        var view = ReadingDocumentView.Create(document, null);
+        view.FitBlocks(750, null);
+        var table = Assert.IsType<Paragraph>(view.BlockRoots[0]);
+        var code = Assert.IsType<Paragraph>(view.BlockRoots[2]);
+        var text = "a\tb\tc\td\nx\ty\tz\tNB-2049";
+        var left = text.Length - "NB-2049".Length;
+        var start = SelectionCopy.PointerAt(table, left)!;
+        Assert.Equal("NB-2049\n中间\n    a,b,NIGHT-ROW-END", SelectionCopy.FromSelection(document,
+            new TextRange(code.ContentEnd, start)));
+
+        view.FitBlocks(90, null);
+        Assert.IsType<BlockUIContainer>(view.BlockRoots[0]);
+        Assert.IsType<BlockUIContainer>(view.BlockRoots[2]);
+        var localStart = SelectionCopy.PointerAt(table, left)!;
+        Assert.Equal("NB-2049", SelectionCopy.FromSelection(document, new TextRange(localStart, table.ContentEnd)));
+        Assert.Throws<ArgumentException>(() => new TextRange(localStart, code.ContentEnd));
+    });
 }

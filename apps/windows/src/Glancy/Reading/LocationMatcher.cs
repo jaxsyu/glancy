@@ -32,7 +32,7 @@ internal static class LocationMatcher
     {
         if (document.Blocks.Count == 0)
         {
-            return new LocationMatch(LocationMatchKind.FallbackNotFound, 0, 0, "empty-document");
+            return new LocationMatch(LocationMatchKind.FallbackNotFound, -1, 0, "empty-document");
         }
 
         if (contentVersion == anchor.ContentVersion
@@ -69,7 +69,7 @@ internal static class LocationMatcher
 
         if (matches.Count == 0)
         {
-            return new LocationMatch(LocationMatchKind.FallbackNotFound, 0, 0, "no-block-text-match");
+            return new LocationMatch(LocationMatchKind.FallbackNotFound, -1, 0, "no-block-text-match");
         }
 
         if (matches.Count == 1)
@@ -78,8 +78,7 @@ internal static class LocationMatcher
         }
 
         var withNeighbors = matches
-            .Where(i => Neighbors(document, i).Prefix == anchor.Prefix
-                        && Neighbors(document, i).Suffix == anchor.Suffix)
+            .Where(i => Neighbors(document, i) == (anchor.Prefix, anchor.Suffix))
             .ToList();
         if (withNeighbors.Count == 1)
         {
@@ -89,14 +88,14 @@ internal static class LocationMatcher
         var pool = withNeighbors.Count > 0 ? withNeighbors : matches;
         var withHeading = pool
             .Where(i => HeadingBefore(document, i) == anchor.Heading)
+            .Take(2)
             .ToList();
         if (withHeading.Count == 1)
         {
             return Hit(withHeading[0], anchor, LocationMatchKind.UniqueContext, "unique-heading-context");
         }
 
-        var chosen = (withHeading.Count > 0 ? withHeading : pool)[0];
-        return Hit(chosen, anchor, LocationMatchKind.FallbackAmbiguous, "ambiguous-identical-blocks");
+        return new LocationMatch(LocationMatchKind.FallbackAmbiguous, -1, 0, "ambiguous-identical-blocks");
     }
 
     public static ReadingAnchor Capture(

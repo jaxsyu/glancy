@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Glancy.Files;
 using Glancy.Reading;
 using Glancy.View;
 using Microsoft.Win32;
@@ -24,15 +25,18 @@ public partial class ReaderWindow : Window
     private FlowDocumentScrollViewer? _selectionOwner;
     private ReadingDocument? _reading;
     private string? _documentPath;
-    private int _contentVersion;
-    private int _restoreEpoch;
+    private readonly ReadingPosition _position = new();
     private bool _hasDocument;
-    private bool _muteScroll;
-    private bool _endIntent;
-    private bool _draggingThumb;
-    private ReadingAnchor? _lastValid;
-    private ReadingAnchor? _restoreTarget;
-    private LocationMatchKind? _lastMatchKind;
+    private long _captureSequence;
+    private RestoreRequest? _pending;
+    private DispatcherOperation? _check;
+
+    private enum Destination { Character, Start, End }
+
+    private sealed record RestoreRequest(Destination Destination, ReadingAnchor? Anchor)
+    {
+        public int Moves { get; set; }
+    }
 
     public ReaderWindow()
     {
@@ -43,14 +47,30 @@ public partial class ReaderWindow : Window
         _captureTimer.Tick += (_, _) =>
         {
             _captureTimer.Stop();
-            TryStoreValidAnchor();
+            if (_pending is null && _session.IsAlive)
+            {
+                var hit = CaptureVisible();
+                _position.Store(hit, _captureSequence);
+                DiagOnCapture(hit);
+            }
         };
-        Closed += (_, _) => _session.Dispose();
+        Closed += (_, _) =>
+        {
+            StopRestore();
+            _feedbackTimer.Stop();
+            _captureTimer.Stop();
+            UnhookDocumentScroll();
+            _session.Dispose();
+            DiagOnClosed();
+        };
+        ReaderView.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnDragStarted), true);
+        ReaderView.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnDragCompleted), true);
         ReaderView.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler((_, _) => FinishDeferredFit()), true);
         ReaderView.AddHandler(Keyboard.KeyUpEvent, new KeyEventHandler((_, _) => FinishDeferredFit()), true);
         ReaderView.GotKeyboardFocus += (_, e) =>
         {
-            if (e.NewFocus is FlowDocumentScrollViewer viewer)
+            if (Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released
+                && e.NewFocus is FlowDocumentScrollViewer viewer)
             {
                 _selectionOwner = viewer;
             }
@@ -121,7 +141,10 @@ public partial class ReaderWindow : Window
         try
         {
             // Resolve once, before any asynchronous read (including sibling images).
-            path = Path.GetFullPath(path);
+            if (!MarkdownPath.IsNetworkSharePath(path) && !Path.IsPathFullyQualified(path))
+            {
+                path = Path.GetFullPath(path);
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {
@@ -133,7 +156,6 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        CancelRestore(clearEndIntent: false);
         if (!_hasDocument)
         {
             TitleLabel.Text = "正在打开…";
@@ -161,6 +183,11 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        if (result.Succeeded && _hasDocument)
+        {
+            // Let pending input and its arrange pass reach the old document.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
         if (!_session.IsCurrent(loadId))
         {
             return;
@@ -192,43 +219,47 @@ public partial class ReaderWindow : Window
     {
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
-        var restore = samePath ? _lastValid : null;
-        if (!samePath)
-        {
-            _lastValid = null;
-            _endIntent = false;
-        }
+        var bound = ReadingDocumentView.Create(session.Document, images);
+        var live = samePath ? CaptureVisible() : null;
+        var restore = _position.Commit(samePath, live);
+        StopRestore();
+        _captureTimer.Stop();
 
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
-        _contentVersion++;
         Title = session.DisplayName;
         TitleLabel.Text = session.DisplayName;
         TitleLabel.ToolTip = session.DisplayName;
         OpenSurface.Visibility = Visibility.Collapsed;
         ReaderView.Visibility = Visibility.Visible;
-        _bound = ReadingDocumentView.Create(session.Document, images);
+        _bound = bound;
         _selectionOwner = ReaderView;
         ReaderView.Document = _bound.Document;
         HookDocumentScroll();
         FitReaderWidth();
-        if (_bound.Document is not null)
-        {
-            ApplyReaderLayout();
-        }
+        ApplyReaderLayout();
 
         if (!keepFocus)
         {
             ReaderView.Focus();
         }
 
-        DiagOnPresented();
-        _restoreTarget = restore;
-        ScheduleRestore();
+        DiagOnPresented(live, restore);
+        if (!samePath || _position.FollowEnd)
+        {
+            Schedule(new RestoreRequest(samePath ? Destination.End : Destination.Start, null));
+        }
+        else
+        {
+            RestoreCharacter(restore);
+        }
     }
 
-    partial void DiagOnPresented();
+    partial void DiagOnPresented(ReadingAnchor? live, ReadingAnchor? restore);
+    partial void DiagOnCapture(ReadingAnchor? hit);
+    partial void DiagOnClosed();
+    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y = double.NaN);
     partial void DiagOnMatch(string kind, string reason);
 
     private void ShowOpenSurface()
@@ -237,8 +268,8 @@ public partial class ReaderWindow : Window
         _bound = null;
         _reading = null;
         _documentPath = null;
-        _lastValid = null;
-        _restoreTarget = null;
+        StopRestore();
+        _position.Intervene();
         Title = "Glancy";
         TitleLabel.Text = "打开一份 Markdown 文件";
         TitleLabel.ToolTip = null;
@@ -262,13 +293,34 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        var keep = _lastValid;
-        FitReaderWidth();
-        var reflowed = ApplyReaderLayout();
-        if (reflowed && keep is not null)
+        // ReaderView still has its old width here. Subsequent resize events
+        // reuse the first valid character until the reader takes over.
+        if (_pending is null && !_position.FollowEnd)
         {
-            _restoreTarget = keep;
-            ScheduleRestore();
+            _position.BeforeResize(_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null);
+        }
+        FitReaderWidth();
+        ApplyReaderLayout();
+        RestoreAfterResize();
+    }
+
+    private void RestoreAfterResize()
+    {
+        if (_position.FollowEnd)
+        {
+            Schedule(new RestoreRequest(Destination.End, null));
+        }
+        else if (_pending is { } pending)
+        {
+            Schedule(new RestoreRequest(pending.Destination, pending.Anchor));
+        }
+        else if (_position.ResizeOrigin is { } origin)
+        {
+            RestoreCharacter(origin);
+        }
+        else
+        {
+            RequestCapture();
         }
     }
 
@@ -279,16 +331,17 @@ public partial class ReaderWindow : Window
             return false;
         }
 
-        var width = _documentScroll is { ViewportWidth: > 0 } scroll
-            ? Math.Min(ReaderView.Width, scroll.ViewportWidth) : ReaderView.Width;
+        var inset = _documentScroll is { ViewportWidth: > 0 } scroll
+            ? Math.Max(0, ReaderView.ActualWidth - scroll.ViewportWidth) : 0;
+        var width = ReaderView.Width - inset;
         var changed = ViewportLayout.TryApply(_bound.Document, width);
-        _bound.FitBlocks(ReadingTheme.ColumnMetrics(width).Column, ReaderView.Selection);
+        _bound.FitBlocks(ReadingTheme.ColumnMetrics(width).Column, _selectionOwner);
         return changed;
     }
 
     private void FinishDeferredFit()
     {
-        if (_bound?.DeferredFit == true && ActiveSelection() is not { IsEmpty: false })
+        if (_bound?.DeferredFit == true)
         {
             ApplyReaderLayout();
         }
@@ -318,6 +371,13 @@ public partial class ReaderWindow : Window
         if (e.Command == ApplicationCommands.Copy)
         {
             OnCopy(sender, e);
+        }
+        else if (_documentScroll is { } viewer && e.OriginalSource == viewer
+            && (e.Command == ScrollBar.ScrollToVerticalOffsetCommand
+                || e.Command == ScrollBar.DeferScrollToVerticalOffsetCommand)
+            && e.Parameter is double value)
+        {
+            _position.TrackVerticalDrag(value, viewer.ScrollableHeight);
         }
     }
 
@@ -353,13 +413,18 @@ public partial class ReaderWindow : Window
     private TextSelection? ActiveSelection() =>
         _selectionOwner?.Document is null ? null : _selectionOwner.Selection;
 
-    private FlowDocumentScrollViewer ViewerAt(Point point)
+    private FlowDocumentScrollViewer ViewerAt(Point point, out ScrollBar? bar)
     {
+        bar = null;
         // Visual hit-testing still works when OriginalSource is a Run or a
         // template child and when opening a menu temporarily moves focus.
         var visual = VisualTreeHelper.HitTest(ReaderView, point)?.VisualHit;
         while (visual is not null)
         {
+            if (visual is ScrollBar scrollBar)
+            {
+                bar = scrollBar;
+            }
             if (visual is FlowDocumentScrollViewer viewer)
             {
                 return viewer;
@@ -369,37 +434,68 @@ public partial class ReaderWindow : Window
         return ReaderView;
     }
 
-    private void OnUserScrollInput(object sender, MouseWheelEventArgs e) =>
-        CancelRestore(clearEndIntent: true);
+    private void OnUserScrollInput(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0 || ViewerAt(e.GetPosition(ReaderView), out _) == ReaderView)
+        {
+            UserIntervened();
+        }
+    }
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
-        _selectionOwner = ViewerAt(e.GetPosition(ReaderView));
-        if (e.OriginalSource is Thumb or RepeatButton or Track)
+        var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
+        if (bar?.Orientation == Orientation.Horizontal)
         {
-            _draggingThumb = true;
+            return;
         }
 
-        CancelRestore(clearEndIntent: e.OriginalSource is not Thumb);
+        // Using a scrollbar does not move the text selection. A context
+        // click on a fully selected outer object keeps the same owner too.
+        if (bar is null && !(e.ChangedButton == MouseButton.Right && SelectedInMain(clicked)))
+        {
+            _selectionOwner = clicked;
+        }
+        UserIntervened();
+    }
+
+    private bool SelectedInMain(FlowDocumentScrollViewer clicked)
+    {
+        if (clicked == ReaderView || _selectionOwner != ReaderView || _bound is null
+            || ReaderView.Selection is not { IsEmpty: false } main
+            || clicked.Document?.Blocks.FirstBlock?.Tag is not ReadingMark mark)
+        {
+            return false;
+        }
+        var block = _bound.BlockRoots[mark.BlockIndex];
+        return main.Start.CompareTo(block.ContentStart) <= 0 && main.End.CompareTo(block.ContentEnd) >= 0;
     }
 
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
-        if (e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Up or Key.Down or Key.Space)
+        if (e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Up or Key.Down or Key.Space
+            || (e.Key is Key.Left or Key.Right && _selectionOwner == ReaderView))
         {
-            CancelRestore(clearEndIntent: true);
+            UserIntervened();
         }
+    }
+
+    private void UserIntervened()
+    {
+        StopRestore();
+        _position.Intervene();
+        DiagOnRestore("input", null);
+        RequestCapture();
     }
 
     private void HookDocumentScroll()
     {
         UnhookDocumentScroll();
-        ReaderView.UpdateLayout();
-        _documentScroll = FindScrollViewer();
+        ReaderView.ApplyTemplate();
+        _documentScroll = ReaderView.Template?.FindName("PART_ContentHost", ReaderView) as ScrollViewer;
         if (_documentScroll is not null)
         {
             _documentScroll.ScrollChanged += OnReaderScrollChanged;
-            _documentScroll.PreviewMouseLeftButtonUp += OnDocumentMouseUp;
         }
     }
 
@@ -408,254 +504,233 @@ public partial class ReaderWindow : Window
         if (_documentScroll is not null)
         {
             _documentScroll.ScrollChanged -= OnReaderScrollChanged;
-            _documentScroll.PreviewMouseLeftButtonUp -= OnDocumentMouseUp;
             _documentScroll = null;
         }
     }
 
-    private void OnDocumentMouseUp(object sender, MouseButtonEventArgs e)
+    private bool MainThumb(object source) =>
+        _documentScroll is { } viewer
+        && viewer.Template?.FindName("PART_VerticalScrollBar", viewer) is ScrollBar bar
+        && bar.Track?.Thumb == source;
+
+    private void OnDragStarted(object sender, DragStartedEventArgs e)
     {
-        if (_documentScroll is not null && _draggingThumb && AtDocumentEnd(_documentScroll))
+        if (MainThumb(e.OriginalSource))
         {
-            _endIntent = true;
+            StopRestore();
+            _position.BeginVerticalDrag();
+            DiagOnRestore("thumb-down", null);
+        }
+    }
+
+    private void OnDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (!MainThumb(e.OriginalSource))
+        {
+            return;
         }
 
-        _draggingThumb = false;
+        _position.EndVerticalDrag(e.Canceled);
+        DiagOnRestore("thumb-up", null);
+        if (_position.FollowEnd)
+        {
+            Schedule(new RestoreRequest(Destination.End, null));
+        }
+        else
+        {
+            RequestCapture();
+        }
     }
 
     private void OnReaderScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (e.OriginalSource != _documentScroll || _documentScroll is not { } viewer)
-        {
-            return;
-        }
-        if (e.ViewportWidthChange != 0)
-        {
-            ApplyReaderLayout();
-        }
-
-        if (_draggingThumb && Mouse.LeftButton == MouseButtonState.Released)
-        {
-            if (AtDocumentEnd(viewer))
-            {
-                _endIntent = true;
-            }
-
-            _draggingThumb = false;
-        }
-
-        if (_muteScroll)
+        if (e.OriginalSource != _documentScroll)
         {
             return;
         }
 
-        if (e.ExtentHeightChange != 0 && _endIntent)
+        if (e.VerticalChange != 0)
         {
-            _muteScroll = true;
-            viewer.ScrollToBottom();
-            _muteScroll = false;
-            return;
+            // Accessibility scroll providers can bypass input previews.
+            _position.Moved(external: _pending is null && e.ExtentHeightChange == 0
+                && e.ViewportHeightChange == 0 && e.ViewportWidthChange == 0
+                && (!_position.FollowEnd || e.VerticalChange < 0));
         }
-
-        if (e.VerticalChange != 0 && !AtDocumentEnd(viewer))
+        if (e.ViewportWidthChange != 0 && ApplyReaderLayout())
         {
-            _endIntent = false;
+            RestoreAfterResize();
         }
-
-        RequestCapture();
-    }
-
-    private void CancelRestore(bool clearEndIntent)
-    {
-        _restoreEpoch++;
-        _restoreTarget = null;
-        if (clearEndIntent)
+        else if (_position.FollowEnd && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0))
         {
-            _endIntent = false;
+            Schedule(new RestoreRequest(Destination.End, null));
+        }
+        else if (_pending is null)
+        {
+            RequestCapture();
+        }
+        else
+        {
+            QueueCheck();
         }
     }
 
-    private void ScheduleRestore()
-    {
-        var epoch = _restoreEpoch;
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (epoch != _restoreEpoch)
-            {
-                return;
-            }
+    private ReadingViewport? Viewport() => ReadingViewport.Ready(ReaderView, _documentScroll);
 
-            TryRestore(epoch);
-        }, DispatcherPriority.Loaded);
-    }
-
-    private void TryRestore(int epoch)
-    {
-        if (epoch != _restoreEpoch || _restoreTarget is null || _reading is null || _bound is null)
-        {
-            return;
-        }
-
-        var match = LocationMatcher.Match(_reading, _restoreTarget, _contentVersion);
-        _lastMatchKind = match.Kind;
-        DiagOnMatch(match.Kind.ToString(), match.Reason);
-        if (match.Kind is LocationMatchKind.FallbackNotFound)
-        {
-            return;
-        }
-
-        if (match.BlockIndex < 0 || match.BlockIndex >= _bound.BlockRoots.Count)
-        {
-            return;
-        }
-
-        var pointer = SelectionCopy.PointerAt(_bound.BlockRoots[match.BlockIndex], match.CharOffset);
-        if (pointer is null)
-        {
-            return;
-        }
-
-        _muteScroll = true;
-        pointer.Paragraph?.BringIntoView();
-        UpdateLayout();
-        var viewer = FindScrollViewer();
-        var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
-        if (viewer is not null && rect.Height > 0 && !double.IsNaN(rect.Y))
-        {
-            var delta = rect.Y - _restoreTarget.ViewportY;
-            var bound = Math.Max(ReadingTheme.BodyLineHeight, viewer.ViewportHeight);
-            if (Math.Abs(delta) > 0.5 && Math.Abs(delta) <= bound)
-            {
-                viewer.ScrollToVerticalOffset(viewer.VerticalOffset + delta);
-            }
-        }
-
-        _muteScroll = false;
-        _restoreTarget = null;
-        RequestCapture();
-    }
+    private ReadingAnchor? CaptureVisible() =>
+        _bound is null || _reading is null ? null : Viewport()?.Capture(_bound, _reading, _position.Version);
 
     private void RequestCapture()
     {
-        if (_muteScroll || _reading is null)
+        if (_pending is not null || _reading is null || !_session.IsAlive)
         {
             return;
         }
 
+        _captureSequence = _position.UserSequence;
         _captureTimer.Stop();
         _captureTimer.Start();
     }
 
-    private void TryStoreValidAnchor()
+    private void RestoreCharacter(ReadingAnchor? anchor)
     {
-        if (_muteScroll || _reading is null || _bound is null)
+        if (_reading is null || anchor is null)
         {
+            DiagOnRestore("no-anchor", null);
+            RequestCapture();
             return;
         }
 
-        var viewer = FindScrollViewer();
-        if (viewer is null || viewer.ViewportHeight <= 1)
+        var match = LocationMatcher.Match(_reading, anchor, _position.Version);
+        DiagOnMatch(match.Kind.ToString(), match.Reason);
+        if (match.Kind is not (LocationMatchKind.ExactSameVersion or LocationMatchKind.UniqueContext))
         {
+            DiagOnRestore("unmatched", null);
+            RequestCapture();
             return;
         }
 
-        var targetY = viewer.ViewportHeight * 0.25;
-        var hit = HitAnchor(targetY);
-        if (hit is null)
+        Schedule(new RestoreRequest(Destination.Character, anchor with
         {
-            return;
-        }
-
-        var (blockIndex, offset, rect) = hit.Value;
-        if (rect.Height < 4 || double.IsNaN(rect.Y) || rect.Y < -1 || rect.Y > viewer.ViewportHeight + 1)
-        {
-            return;
-        }
-
-        _lastValid = LocationMatcher.Capture(
-            _reading,
-            _contentVersion,
-            blockIndex,
-            offset,
-            rect.Y,
-            rect.Height > 1 ? rect.Height : ReadingTheme.BodyLineHeight);
+            ContentVersion = _position.Version,
+            BlockIndex = match.BlockIndex,
+            CharOffset = match.CharOffset,
+        }));
     }
 
-    private (int BlockIndex, int Offset, Rect Rect)? HitAnchor(double targetY)
+    private void Schedule(RestoreRequest request)
     {
-        if (_bound is null || _bound.BlockRoots.Count == 0)
-        {
-            return null;
-        }
-
-        var lo = 0;
-        var hi = _bound.BlockRoots.Count - 1;
-        while (lo < hi)
-        {
-            var mid = (lo + hi) / 2;
-            var midRect = _bound.BlockRoots[mid].ContentStart.GetCharacterRect(LogicalDirection.Forward);
-            if (midRect.Height <= 0 || double.IsNaN(midRect.Y) || midRect.Y < targetY)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        var root = _bound.BlockRoots[lo];
-        var pointer = root.ContentStart;
-        var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
-        if (rect.Height <= 0 || double.IsNaN(rect.Y))
-        {
-            return null;
-        }
-
-        if (SelectionCopy.TryMap(pointer, out var mark))
-        {
-            return (mark.BlockIndex, mark.Offset, rect);
-        }
-
-        return (lo, 0, rect);
+        StopRestore();
+        _captureTimer.Stop();
+        _pending = request;
+        DiagOnRestore("waiting-" + request.Destination, request.Anchor);
+        ReaderView.LayoutUpdated += OnLayoutReady;
+        QueueCheck();
     }
 
-    private ScrollViewer? FindScrollViewer()
+    private void StopRestore()
     {
-        ScrollViewer? best = null;
-        WalkScroll(ReaderView, viewer =>
+        ReaderView.LayoutUpdated -= OnLayoutReady;
+        _check?.Abort();
+        _check = null;
+        _pending = null;
+    }
+
+    private void OnLayoutReady(object? sender, EventArgs e) => QueueCheck();
+
+    private void QueueCheck()
+    {
+        if (_pending is not { } request || _check is not null)
         {
-            if (viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled)
+            return;
+        }
+        _check = Dispatcher.BeginInvoke(() =>
+        {
+            _check = null;
+            if (ReferenceEquals(_pending, request) && _session.IsAlive && Viewport() is { } viewport)
+            {
+                CheckRestore(request, viewport);
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void CheckRestore(RestoreRequest request, ReadingViewport viewport)
+    {
+        if (_bound is null)
+        {
+            return;
+        }
+
+        if (request.Anchor is not { } anchor)
+        {
+            var start = request.Destination == Destination.Start;
+            var edge = start ? 0 : viewport.Maximum;
+            if (!Near(viewport.Offset, edge) && request.Moves == 0)
+            {
+                request.Moves++;
+                viewport.MoveTo(edge);
+                DiagOnRestore(start ? "sent-start" : "sent-end", null);
+                return;
+            }
+            if (_bound.BlockRoots.Count == 0)
+            {
+                FinishRestore("empty");
+                return;
+            }
+            var boundary = start ? _bound.Document.ContentStart : _bound.Document.ContentEnd;
+            if (!boundary.HasValidLayout)
             {
                 return;
             }
-
-            if (best is null || viewer.ExtentHeight > best.ExtentHeight)
-            {
-                best = viewer;
-            }
-        });
-        return best;
-    }
-
-    private static void WalkScroll(DependencyObject root, Action<ScrollViewer> found)
-    {
-        if (root is ScrollViewer viewer)
-        {
-            found(viewer);
+            var pointer = boundary.GetInsertionPosition(start ? LogicalDirection.Forward : LogicalDirection.Backward);
+            var shown = Near(viewport.Offset, edge) && viewport.TryRect(pointer, out var edgeRect)
+                && edgeRect.Bottom > 0 && edgeRect.Top < viewport.Height;
+            FinishRestore(shown ? (start ? "start-visible" : "end-visible") : "edge-unverified");
+            return;
         }
 
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var i = 0; i < count; i++)
+        var root = _bound.BlockRoots[anchor.BlockIndex];
+        var target = SelectionCopy.PointerAt(root, anchor.CharOffset);
+        if (target is null || !ReadingViewport.SameCharacter(target, anchor))
         {
-            WalkScroll(VisualTreeHelper.GetChild(root, i), found);
+            FinishRestore("no-character");
+            return;
         }
+        if (!target.HasValidLayout)
+        {
+            return; // Background formatting has not reached this paragraph.
+        }
+        if (!viewport.TryRect(target, out var rect))
+        {
+            FinishRestore("invalid-rect");
+            return;
+        }
+
+        var delta = rect.Top - anchor.ViewportY;
+        var tolerance = double.IsFinite(anchor.LineHeight) ? anchor.LineHeight : 0.5;
+        var visible = viewport.Visible(rect);
+        if (visible && Math.Abs(delta) <= 0.5)
+        {
+            FinishRestore("visible", rect.Top);
+            return;
+        }
+
+        if (ReadingPosition.NextOffset(request.Moves, viewport.Offset, viewport.Maximum,
+            viewport.Height, delta) is { } offset)
+        {
+            request.Moves++;
+            viewport.MoveTo(offset);
+            DiagOnRestore(request.Moves == 1 ? "sent" : "adjusted", anchor, rect.Top);
+            return;
+        }
+
+        FinishRestore(visible && Math.Abs(delta) <= tolerance ? "visible" : "missed", rect.Top);
     }
 
-    private static bool AtDocumentEnd(ScrollViewer viewer)
+    private void FinishRestore(string state, double y = double.NaN)
     {
-        var remain = viewer.ExtentHeight - viewer.ViewportHeight - viewer.VerticalOffset;
-        return remain <= 2;
+        DiagOnRestore(state, _pending?.Anchor, y);
+        StopRestore();
+        RequestCapture();
     }
 
     private static bool Near(double a, double b) => Math.Abs(a - b) < 0.5;

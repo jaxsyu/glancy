@@ -1,0 +1,112 @@
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class ReadingPositionTests
+{
+    private static ReadingAnchor At(int version, int index) =>
+        LocationMatcher.Capture(MarkdownReader.Parse("甲段中间\n\n乙段中间"), version, index, 2, 79, 28.9);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UserMovesBeforeDebounceAndPendingReadCanStillCommit(bool canMeasure)
+    {
+        using var session = new ReadingSession();
+        var position = new ReadingPosition();
+        position.Commit(false, null);
+        var old = At(position.Version, 0);
+        var sequence = position.UserSequence;
+        position.Store(old, sequence);
+        Assert.Equal(old, position.BeforeResize(null));
+        var load = session.BeginLoad();
+        position.Intervene();
+        position.Store(old, sequence);
+        Assert.Null(position.Cached);
+        Assert.Null(position.ResizeOrigin);
+        Assert.True(session.IsCurrent(load));
+
+        var latest = canMeasure ? At(position.Version, 1) : null;
+        Assert.Equal(latest, position.Commit(true, latest));
+        Assert.Equal(2, position.Version);
+        position.Store(old, position.UserSequence);
+        Assert.Null(position.Cached);
+    }
+
+    [Fact]
+    public void ResizeKeepsInitialCharacterButReloadPrefersCurrentLayoutAndSwitchDiscardsBoth()
+    {
+        var position = new ReadingPosition();
+        var initial = At(0, 0);
+        var other = At(0, 1);
+        Assert.Same(initial, position.BeforeResize(initial));
+        position.Store(other, position.UserSequence);
+        Assert.Same(initial, position.BeforeResize(other));
+        position.Moved();
+        Assert.Null(position.Cached);
+        position.Store(initial, position.UserSequence);
+        Assert.Same(other, position.Commit(true, other));
+        Assert.Null(position.ResizeOrigin);
+        position.Store(At(1, 0), position.UserSequence);
+        Assert.Null(position.Commit(false, At(1, 1)));
+        Assert.Null(position.Cached);
+    }
+
+    [Fact]
+    public void OnlyACompletedVerticalDragAtTheLimitFollowsRangeGrowth()
+    {
+        var position = new ReadingPosition();
+        position.TrackVerticalDrag(100, 100);
+        position.EndVerticalDrag(false);
+        Assert.False(position.FollowEnd);
+        position.BeginVerticalDrag();
+        position.TrackVerticalDrag(100, 100);
+        position.TrackVerticalDrag(99.9, 100);
+        position.EndVerticalDrag(false);
+        Assert.False(position.FollowEnd);
+        position.BeginVerticalDrag();
+        position.TrackVerticalDrag(100, 100);
+        position.EndVerticalDrag(true);
+        Assert.False(position.FollowEnd);
+
+        for (var i = 0; i < 2; i++)
+        {
+            position.BeginVerticalDrag();
+            position.TrackVerticalDrag(100 + i, 100 + i);
+            Assert.False(position.FollowEnd);
+            position.EndVerticalDrag(false);
+            position.Moved();
+            Assert.True(position.FollowEnd);
+            position.Intervene();
+            Assert.False(position.FollowEnd);
+        }
+    }
+
+    [Fact]
+    public void ExternalScrollInvalidatesResizeOriginAndEndIntent()
+    {
+        var position = new ReadingPosition();
+        position.BeforeResize(At(0, 0));
+        position.Moved(external: true);
+        Assert.Null(position.ResizeOrigin);
+        position.BeginVerticalDrag();
+        position.TrackVerticalDrag(200, 200);
+        position.EndVerticalDrag(false);
+        Assert.True(position.FollowEnd);
+        position.Moved(external: true);
+        Assert.False(position.FollowEnd);
+    }
+
+    [Fact]
+    public void OnlyOneMeasuredFineCorrectionWithinViewportAndScrollRange()
+    {
+        Assert.Equal(6100, ReadingPosition.NextOffset(0, 100, 8000, 600, 6000));
+        Assert.Equal(6058, ReadingPosition.NextOffset(1, 6100, 8000, 600, -42));
+        Assert.Null(ReadingPosition.NextOffset(2, 6058, 8000, 600, -42));
+        Assert.Null(ReadingPosition.NextOffset(1, 6100, 8000, 600, -601));
+        Assert.Equal(8000, ReadingPosition.NextOffset(1, 7990, 8000, 600, 40));
+        Assert.Null(ReadingPosition.NextOffset(1, 8000, 8000, 600, 40));
+        Assert.Null(ReadingPosition.NextOffset(0, 0, 8000, 600, double.NaN));
+    }
+}

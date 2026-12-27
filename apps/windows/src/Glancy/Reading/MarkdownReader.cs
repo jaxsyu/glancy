@@ -54,9 +54,20 @@ internal static class MarkdownReader
                     HeadingLevel: heading.Level));
                 break;
             case ParagraphBlock paragraph:
+                var inlines = CollectInlines(paragraph.Inline);
+                if (quoteDepth == 0 && TrySoleImage(inlines, out var imageUrl))
+                {
+                    blocks.Add(new ReadingBlock(
+                        ReadingBlockKind.Image,
+                        inlines,
+                        RangeOf(paragraph),
+                        Literal: imageUrl));
+                    break;
+                }
+
                 blocks.Add(new ReadingBlock(
                     quoteDepth > 0 ? ReadingBlockKind.Quote : ReadingBlockKind.Paragraph,
-                    CollectInlines(paragraph.Inline),
+                    inlines,
                     RangeOf(paragraph),
                     QuoteDepth: quoteDepth));
                 break;
@@ -279,16 +290,10 @@ internal static class MarkdownReader
                     imageChild = imageChild.NextSibling;
                 }
 
-                if (altSpans.Count > 0)
-                {
-                    spans.AddRange(altSpans);
-                }
-                else
-                {
-                    var fallback = string.IsNullOrWhiteSpace(link.Url) ? "[图片]" : link.Url;
-                    spans.Add(new InlineSpan(fallback, style, RangeOf(link)));
-                }
-
+                var alt = altSpans.Count == 0
+                    ? (string.IsNullOrWhiteSpace(link.Title) ? "[图片]" : link.Title)
+                    : string.Concat(altSpans.Select(span => span.Text));
+                spans.Add(new InlineSpan(alt, style, RangeOf(link), ImageUrl: link.Url));
                 break;
             case LinkInline link:
                 var hadChild = false;
@@ -334,6 +339,24 @@ internal static class MarkdownReader
 
                 break;
         }
+    }
+
+    private static bool TrySoleImage(IReadOnlyList<InlineSpan> inlines, out string? imageUrl)
+    {
+        imageUrl = null;
+        if (inlines.Count != 1)
+        {
+            return false;
+        }
+
+        var span = inlines[0];
+        if (string.IsNullOrWhiteSpace(span.ImageUrl))
+        {
+            return false;
+        }
+
+        imageUrl = span.ImageUrl;
+        return true;
     }
 
     private static InlineStyle EmphasisStyle(EmphasisInline emphasis)

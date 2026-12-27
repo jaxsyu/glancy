@@ -11,6 +11,7 @@ internal enum ReadingBlockKind
     Table,
     Rule,
     Html,
+    Image,
     Fallback,
 }
 
@@ -32,7 +33,8 @@ internal readonly record struct SourceRange(int Start, int End)
 internal sealed record InlineSpan(
     string Text,
     InlineStyle Style,
-    SourceRange Source);
+    SourceRange Source,
+    string? ImageUrl = null);
 
 internal sealed record ReadingBlock(
     ReadingBlockKind Kind,
@@ -47,3 +49,62 @@ internal sealed record ReadingBlock(
 internal sealed record ReadingDocument(
     string SourceText,
     IReadOnlyList<ReadingBlock> Blocks);
+
+internal static class ReadingPlain
+{
+    public static string BlockText(ReadingBlock block)
+    {
+        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html)
+        {
+            return block.Literal ?? string.Empty;
+        }
+
+        if (block.Kind == ReadingBlockKind.Table && !string.IsNullOrEmpty(block.Literal))
+        {
+            return block.Literal;
+        }
+
+        if (block.Inlines.Count == 0)
+        {
+            return block.Literal ?? string.Empty;
+        }
+
+        return string.Concat(block.Inlines.Select(span => span.Text));
+    }
+
+    public static string Slice(ReadingDocument document, int startBlock, int startOffset, int endBlock, int endOffset)
+    {
+        if (document.Blocks.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        startBlock = Math.Clamp(startBlock, 0, document.Blocks.Count - 1);
+        endBlock = Math.Clamp(endBlock, 0, document.Blocks.Count - 1);
+        if (endBlock < startBlock || (endBlock == startBlock && endOffset <= startOffset))
+        {
+            return string.Empty;
+        }
+
+        var builder = new System.Text.StringBuilder();
+        for (var i = startBlock; i <= endBlock; i++)
+        {
+            var text = BlockText(document.Blocks[i]);
+            var from = i == startBlock ? Math.Clamp(startOffset, 0, text.Length) : 0;
+            var to = i == endBlock ? Math.Clamp(endOffset, 0, text.Length) : text.Length;
+            if (to < from)
+            {
+                continue;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.Append('\n');
+            }
+
+            builder.Append(text, from, to - from);
+        }
+
+        return builder.ToString();
+    }
+}

@@ -13,9 +13,13 @@
         WindowStartupLocation="CenterScreen">
     <Window.InputBindings>
         <KeyBinding Command="ApplicationCommands.Open" Gesture="Ctrl+O"/>
+        <KeyBinding Command="NavigationCommands.Refresh" Gesture="F5"/>
+        <KeyBinding Command="NavigationCommands.Refresh" Gesture="Ctrl+R"/>
     </Window.InputBindings>
     <Window.CommandBindings>
         <CommandBinding Command="ApplicationCommands.Open" Executed="OnOpen"/>
+        <CommandBinding Command="ApplicationCommands.Copy" Executed="OnCopy" CanExecute="OnCopyCanExecute"/>
+        <CommandBinding Command="NavigationCommands.Refresh" Executed="OnReload" CanExecute="OnReloadCanExecute"/>
     </Window.CommandBindings>
     <Grid>
         <Grid.RowDefinitions>
@@ -88,16 +92,22 @@
                            Text="Ctrl+O"/>
             </StackPanel>
 
-            <FlowDocumentScrollViewer x:Name="ReaderView"
-                                      Visibility="Collapsed"
-                                      IsToolBarVisible="False"
-                                      IsSelectionEnabled="True"
-                                      Zoom="100"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto"
-                                      Background="{StaticResource PaperBrush}"
-                                      Padding="0"
-                                      SizeChanged="OnReaderSizeChanged"/>
+            <Grid x:Name="ReaderHost" SizeChanged="OnReaderHostSizeChanged">
+                <FlowDocumentScrollViewer x:Name="ReaderView"
+                                          Visibility="Collapsed"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Stretch"
+                                          IsToolBarVisible="False"
+                                          IsSelectionEnabled="True"
+                                          Zoom="100"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Background="{StaticResource PaperBrush}"
+                                          Padding="0"
+                                          PreviewMouseWheel="OnUserScrollInput"
+                                          PreviewMouseDown="OnUserPointerInput"
+                                          PreviewKeyDown="OnUserKeyInput"/>
+            </Grid>
         </Grid>
     </Grid>
 </Window>

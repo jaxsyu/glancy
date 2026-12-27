@@ -57,6 +57,20 @@ public sealed class ReadingSessionTests
     }
 
     [Fact]
+    public void BeginLoadCancelsPreviousRequestId()
+    {
+        using var session = new ReadingSession();
+        var first = session.BeginLoad();
+        var token = session.Token;
+        var second = session.BeginLoad();
+        Assert.NotEqual(first, second);
+        Assert.False(session.IsCurrent(first));
+        Assert.True(session.IsCurrent(second));
+        Assert.True(token.IsCancellationRequested);
+        Assert.False(session.Token.IsCancellationRequested);
+    }
+
+    [Fact]
     public void CancelledTokenDoesNotReportFailure()
     {
         using var cts = new CancellationTokenSource();

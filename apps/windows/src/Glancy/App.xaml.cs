@@ -10,6 +10,9 @@ public partial class App : Application
         var path = StartupDocumentPath(e.Args);
         var window = new ReaderWindow();
         window.Show();
+#if GLANCY_DIAG
+        window.StartDiagnostics();
+#endif
         if (path is not null)
         {
             window.OpenFromPath(path);

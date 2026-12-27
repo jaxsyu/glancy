@@ -5,95 +5,93 @@ namespace Glancy.View;
 
 internal static class SelectionCopy
 {
-    public static string FromSelection(ReadingDocument document, TextSelection selection)
+    public static string FromSelection(ReadingDocument document, TextRange selection)
     {
-        if (selection.IsEmpty)
+        // TextRange orders the endpoints even for a reverse drag. They must
+        // belong to this one selection, never to two nested document viewers.
+        if (selection.IsEmpty
+            || !TryMap(selection.Start, out var start)
+            || !TryMap(selection.End, out var end, isEnd: true))
         {
             return string.Empty;
         }
 
-        if (!TryMap(selection.Start, out var start) || !TryMap(selection.End, out var end))
-        {
-            return Normalize(selection.Text);
-        }
-
-        var text = ReadingPlain.Slice(document, start.BlockIndex, start.Offset, end.BlockIndex, end.Offset);
-        return text.Replace("\r\n", "\n").Replace('\r', '\n');
+        return ReadingPlain.Slice(document, start.BlockIndex, start.Offset, end.BlockIndex, end.Offset)
+            .Replace("\r\n", "\n").Replace('\r', '\n');
     }
 
-    public static bool TryMap(TextPointer pointer, out ReadingMark mark)
+    public static bool TryMap(TextPointer pointer, out ReadingMark mark, bool isEnd = false)
     {
         mark = null!;
-        var current = pointer.Parent as TextElement ?? pointer.Paragraph as TextElement;
-        while (current is not null)
+        if (pointer.Parent is Run { Tag: ReadingMark runMark } run)
         {
-            if (current.Tag is ReadingMark tagged)
+            var delta = run.ContentStart.GetOffsetToPosition(pointer);
+            if (delta < 0 || delta > runMark.Length)
             {
-                var extra = 0;
-                if (current is Run run)
-                {
-                    extra = Math.Clamp(run.ContentStart.GetOffsetToPosition(pointer), 0, run.Text.Length);
-                }
-
-                mark = tagged with { Offset = tagged.Offset + extra, Length = Math.Max(0, tagged.Length - extra) };
-                return true;
+                return false;
             }
-
-            current = current.Parent as TextElement;
+            mark = runMark with { Offset = runMark.Offset + delta, Length = runMark.Length - delta };
+            return true;
         }
 
+        // Containers have one embedded symbol. Its two boundaries represent
+        // zero and the full readable length, including multi-character alt.
+        if (pointer.Parent is TextElement { Tag: ReadingMark tag } element)
+        {
+            if (pointer.CompareTo(element.ContentStart) == 0)
+            {
+                mark = tag;
+                return true;
+            }
+            if (pointer.CompareTo(element.ContentEnd) == 0)
+            {
+                mark = After(tag);
+                return true;
+            }
+        }
+
+        // A pointer may sit between two siblings instead of inside a Run.
+        // At a document gap, use the element on the selected side.
+        var before = pointer.GetAdjacentElement(LogicalDirection.Backward) as TextElement;
+        var after = pointer.GetAdjacentElement(LogicalDirection.Forward) as TextElement;
+        if (isEnd && before?.Tag is ReadingMark previous)
+        {
+            mark = After(previous);
+            return true;
+        }
+        if (after?.Tag is ReadingMark next)
+        {
+            mark = next;
+            return true;
+        }
+        if (before?.Tag is ReadingMark last)
+        {
+            mark = After(last);
+            return true;
+        }
         return false;
     }
 
+    private static ReadingMark After(ReadingMark mark) =>
+        mark with { Offset = mark.Offset + mark.Length, Length = 0 };
+
+    // Character lookups are strict. A position in an attachment, a line
+    // separator or beyond a run is not a character in a neighbouring run.
     public static TextPointer? PointerAt(TextElement root, int offset)
     {
-        foreach (var run in EnumerateRuns(root))
+        if (root is not Paragraph paragraph || offset < 0)
         {
-            if (run.Tag is not ReadingMark mark)
-            {
-                continue;
-            }
-
-            if (offset < mark.Offset)
-            {
-                return run.ContentStart;
-            }
-
-            if (offset <= mark.Offset + mark.Length)
-            {
-                return run.ContentStart.GetPositionAtOffset(offset - mark.Offset, LogicalDirection.Forward)
-                    ?? run.ContentStart;
-            }
+            return null;
         }
 
-        if (root is Paragraph paragraph)
+        foreach (var inline in paragraph.Inlines)
         {
-            return paragraph.ContentEnd;
+            if (inline is Run { Tag: ReadingMark mark } run
+                && offset >= mark.Offset && offset < mark.Offset + mark.Length)
+            {
+                return run.ContentStart.GetPositionAtOffset(offset - mark.Offset, LogicalDirection.Forward);
+            }
         }
-
-        return root.ContentStart;
+        return null;
     }
-
-    private static IEnumerable<Run> EnumerateRuns(TextElement root)
-    {
-        if (root is Run run)
-        {
-            yield return run;
-            yield break;
-        }
-
-        if (root is Paragraph paragraph)
-        {
-            foreach (var inline in paragraph.Inlines)
-            {
-                if (inline is Run child)
-                {
-                    yield return child;
-                }
-            }
-        }
-    }
-
-    private static string Normalize(string text) =>
-        text.Replace("\r\n", "\n").Replace('\r', '\n');
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -10,7 +11,62 @@ namespace Glancy.View;
 internal sealed class BoundReadingView
 {
     public required FlowDocument Document { get; init; }
-    public required IReadOnlyList<TextElement> BlockRoots { get; init; }
+    public List<Block> BlockRoots { get; } = new();
+    public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
+    public bool DeferredFit { get; private set; }
+
+    // Move only blocks that cross the actual width threshold. Keep the
+    // paragraph and its marks, and never detach an active selection.
+    public void FitBlocks(double column, TextSelection? selection)
+    {
+        if (column <= 0)
+        {
+            return;
+        }
+
+        DeferredFit = false;
+        foreach (var (index, paragraph, width) in SizedBlocks)
+        {
+            var old = BlockRoots[index];
+            var overflow = width > column;
+            if (overflow == (old is BlockUIContainer))
+            {
+                continue;
+            }
+
+            if (selection is { IsEmpty: false }
+                && selection.Start.CompareTo(old.ElementEnd) < 0 && selection.End.CompareTo(old.ElementStart) > 0)
+            {
+                DeferredFit = true;
+                continue;
+            }
+
+            if (old is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } })
+            {
+                if (viewer.Selection is { IsEmpty: false })
+                {
+                    DeferredFit = true;
+                    continue;
+                }
+                viewer.Document.Blocks.Remove(paragraph);
+                paragraph.Margin = old.Margin;
+                viewer.Document = null;
+            }
+
+            var next = old.NextBlock;
+            Document.Blocks.Remove(old);
+            var replacement = overflow ? ReadingDocumentView.Overflow(paragraph, width) : paragraph;
+            if (next is null)
+            {
+                Document.Blocks.Add(replacement);
+            }
+            else
+            {
+                Document.Blocks.InsertBefore(next, replacement);
+            }
+            BlockRoots[index] = replacement;
+        }
+    }
 }
 
 internal static class ReadingDocumentView
@@ -35,39 +91,35 @@ internal static class ReadingDocumentView
             IsColumnWidthFlexible = false,
         };
 
-        var roots = new List<TextElement>(document.Blocks.Count);
-        if (document.Blocks.Count == 0)
-        {
-            return new BoundReadingView { Document = flow, BlockRoots = roots };
-        }
-
-        var column = ReadingTheme.MaxColumnWidth;
+        var bound = new BoundReadingView { Document = flow };
         for (var i = 0; i < document.Blocks.Count; i++)
         {
-            var element = CreateBlock(document.Blocks[i], i, first: i == 0, images, column);
-            roots.Add(element);
+            var block = document.Blocks[i];
+            var element = CreateBlock(block, i, first: i == 0, images);
+            if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
+                or ReadingBlockKind.Html or ReadingBlockKind.Table)
+            {
+                bound.SizedBlocks.Add((i, element, RequiredWidth(element, ReadingPlain.BlockText(block))));
+            }
+
+            bound.BlockRoots.Add(element);
             flow.Blocks.Add(element);
         }
-
-        return new BoundReadingView { Document = flow, BlockRoots = roots };
+        return bound;
     }
 
-    public static void ApplyViewport(FlowDocument document, double viewportWidth) =>
-        ViewportLayout.TryApply(document, viewportWidth);
-
-    private static Block CreateBlock(
+    private static Paragraph CreateBlock(
         ReadingBlock block,
         int index,
         bool first,
-        IReadOnlyDictionary<string, BitmapSource>? images,
-        double column)
+        IReadOnlyDictionary<string, BitmapSource>? images)
     {
         return block.Kind switch
         {
             ReadingBlockKind.Heading => Heading(block, index, first),
             ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
-                Code(block, index, first, column),
-            ReadingBlockKind.Table => Table(block, index, first, column),
+                Code(block, index, first),
+            ReadingBlockKind.Table => Table(block, index, first),
             ReadingBlockKind.Rule => Rule(index, first),
             ReadingBlockKind.Quote => Quote(block, index, first),
             ReadingBlockKind.ListItem => ListItem(block, index, first),
@@ -136,7 +188,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Block Code(ReadingBlock block, int index, bool first, double column)
+    private static Paragraph Code(ReadingBlock block, int index, bool first)
     {
         var literal = block.Literal ?? string.Empty;
         var paragraph = new Paragraph
@@ -157,7 +209,10 @@ internal static class ReadingDocumentView
         {
             if (i > 0)
             {
-                paragraph.Inlines.Add(new LineBreak());
+                paragraph.Inlines.Add(new LineBreak
+                {
+                    Tag = new ReadingMark(index, offset, 1, block.Kind, false),
+                });
                 offset += 1;
             }
 
@@ -169,17 +224,11 @@ internal static class ReadingDocumentView
             offset += lines[i].Length;
         }
 
-        var widest = lines.Length == 0 ? 0 : lines.Max(line => line.Length);
-        if (NeedsOverflow(widest, column, 8.6))
-        {
-            return Overflow(paragraph, index, first, block.Kind, literal.Length, widest, 8.6);
-        }
-
         paragraph.Margin = new Thickness(0, first ? 0 : 16, 0, 0);
         return paragraph;
     }
 
-    private static Block Table(ReadingBlock block, int index, bool first, double column)
+    private static Paragraph Table(ReadingBlock block, int index, bool first)
     {
         var literal = ReadingPlain.BlockText(block);
         var paragraph = new Paragraph
@@ -193,22 +242,36 @@ internal static class ReadingDocumentView
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
         };
         AddInlines(paragraph, block, index, images: null);
-        var rows = literal.Split('\n');
-        var widest = rows.Length == 0 ? 0 : rows.Max(row => row.Length);
-        var columns = rows.Length == 0 ? 0 : rows.Max(row => row.Count(ch => ch == '\t') + 1);
-        if (columns >= 4 || NeedsOverflow(widest, column, 8.2))
-        {
-            return Overflow(paragraph, index, first, block.Kind, literal.Length, Math.Max(widest, columns * 12), 8.2);
-        }
-
         paragraph.Margin = new Thickness(0, first ? 0 : 15, 0, 0);
         return paragraph;
     }
 
-    private static Block Overflow(Paragraph inner, int index, bool first, ReadingBlockKind kind, int length, int widest, double em)
+    private static double RequiredWidth(Paragraph paragraph, string text)
     {
-        inner.TextAlignment = TextAlignment.Left;
-        var page = Math.Max(ReadingTheme.MaxColumnWidth, (widest * em) + 48);
+        var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(paragraph.FontFamily, paragraph.FontStyle, paragraph.FontWeight, paragraph.FontStretch),
+            paragraph.FontSize, Brushes.Black, 1);
+        foreach (var inline in paragraph.Inlines)
+        {
+            if (inline is Run { Tag: ReadingMark mark } run && mark.Length > 0)
+            {
+                if (run.FontWeight != paragraph.FontWeight)
+                {
+                    formatted.SetFontWeight(run.FontWeight, mark.Offset, mark.Length);
+                }
+                if (run.FontSize != paragraph.FontSize)
+                {
+                    formatted.SetFontSize(run.FontSize, mark.Offset, mark.Length);
+                }
+            }
+        }
+        return Math.Ceiling(formatted.WidthIncludingTrailingWhitespace + paragraph.Padding.Left + paragraph.Padding.Right);
+    }
+
+    internal static Block Overflow(Paragraph inner, double page)
+    {
+        var margin = inner.Margin;
+        inner.Margin = new Thickness(0);
         var innerDocument = new FlowDocument(inner)
         {
             FontFamily = inner.FontFamily,
@@ -234,13 +297,12 @@ internal static class ReadingDocumentView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = viewer,
-            Margin = new Thickness(0, first ? 0 : 15, 0, 0),
-            Tag = new ReadingMark(index, 0, length, kind, false),
+            Tag = inner.Tag,
         };
         return new BlockUIContainer(host)
         {
-            Margin = new Thickness(0, first ? 0 : 15, 0, 0),
-            Tag = new ReadingMark(index, 0, length, kind, false),
+            Margin = margin,
+            Tag = inner.Tag,
         };
     }
 
@@ -329,9 +391,6 @@ internal static class ReadingDocumentView
         };
         return container;
     }
-
-    private static bool NeedsOverflow(int widestChars, double column, double em) =>
-        widestChars * em > column - 24;
 
     private static void ApplyStyle(Run run, InlineStyle style)
     {

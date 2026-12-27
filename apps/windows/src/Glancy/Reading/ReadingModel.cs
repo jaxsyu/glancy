@@ -97,7 +97,7 @@ internal static class ReadingPlain
                 continue;
             }
 
-            if (builder.Length > 0)
+            if (i > startBlock)
             {
                 builder.Append('\n');
             }

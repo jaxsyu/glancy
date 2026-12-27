@@ -145,15 +145,21 @@ public partial class ReaderWindow
         }
 
         SelectionCopy.TryMap(selection.Start, out var start);
-        SelectionCopy.TryMap(selection.End, out var end);
+        SelectionCopy.TryMap(selection.End, out var end, isEnd: true);
         var mapped = SelectionCopy.FromSelection(_reading, selection);
         return string.Join(' ',
             "ok",
             "empty=0",
+            "owner=" + (_selectionOwner == ReaderView ? "main" : "local"),
+            "startParent=" + selection.Start.Parent.GetType().Name,
+            "endParent=" + selection.End.Parent.GetType().Name,
+            "startNext=" + selection.Start.GetPointerContext(LogicalDirection.Forward),
+            "endPrev=" + selection.End.GetPointerContext(LogicalDirection.Backward),
             "startBlock=" + (start?.BlockIndex ?? -1),
             "startOff=" + (start?.Offset ?? -1),
             "endBlock=" + (end?.BlockIndex ?? -1),
             "endOff=" + (end?.Offset ?? -1),
+            "mapped64=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(mapped)),
             "mapped=" + Escape(mapped));
     }
 

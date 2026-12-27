@@ -21,6 +21,7 @@ public partial class ReaderWindow : Window
     private readonly DispatcherTimer _captureTimer;
     private BoundReadingView? _bound;
     private ScrollViewer? _documentScroll;
+    private FlowDocumentScrollViewer? _selectionOwner;
     private ReadingDocument? _reading;
     private string? _documentPath;
     private int _contentVersion;
@@ -45,6 +46,15 @@ public partial class ReaderWindow : Window
             TryStoreValidAnchor();
         };
         Closed += (_, _) => _session.Dispose();
+        ReaderView.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler((_, _) => FinishDeferredFit()), true);
+        ReaderView.AddHandler(Keyboard.KeyUpEvent, new KeyEventHandler((_, _) => FinishDeferredFit()), true);
+        ReaderView.GotKeyboardFocus += (_, e) =>
+        {
+            if (e.NewFocus is FlowDocumentScrollViewer viewer)
+            {
+                _selectionOwner = viewer;
+            }
+        };
         CommandManager.AddPreviewCanExecuteHandler(this, OnPreviewCanExecute);
         CommandManager.AddPreviewExecutedHandler(this, OnPreviewExecuted);
     }
@@ -199,12 +209,13 @@ public partial class ReaderWindow : Window
         OpenSurface.Visibility = Visibility.Collapsed;
         ReaderView.Visibility = Visibility.Visible;
         _bound = ReadingDocumentView.Create(session.Document, images);
+        _selectionOwner = ReaderView;
         ReaderView.Document = _bound.Document;
         HookDocumentScroll();
         FitReaderWidth();
         if (_bound.Document is not null)
         {
-            ViewportLayout.TryApply(_bound.Document, ReaderView.Width > 0 ? ReaderView.Width : ReaderHost.ActualWidth);
+            ApplyReaderLayout();
         }
 
         if (!keepFocus)
@@ -232,6 +243,7 @@ public partial class ReaderWindow : Window
         TitleLabel.Text = "打开一份 Markdown 文件";
         TitleLabel.ToolTip = null;
         UnhookDocumentScroll();
+        _selectionOwner = null;
         ReaderView.Document = null;
         ReaderView.Visibility = Visibility.Collapsed;
         OpenSurface.Visibility = Visibility.Visible;
@@ -252,11 +264,33 @@ public partial class ReaderWindow : Window
 
         var keep = _lastValid;
         FitReaderWidth();
-        var reflowed = ViewportLayout.TryApply(_bound.Document, ReaderView.Width);
+        var reflowed = ApplyReaderLayout();
         if (reflowed && keep is not null)
         {
             _restoreTarget = keep;
             ScheduleRestore();
+        }
+    }
+
+    private bool ApplyReaderLayout()
+    {
+        if (_bound is null || !double.IsFinite(ReaderView.Width) || ReaderView.Width <= 0)
+        {
+            return false;
+        }
+
+        var width = _documentScroll is { ViewportWidth: > 0 } scroll
+            ? Math.Min(ReaderView.Width, scroll.ViewportWidth) : ReaderView.Width;
+        var changed = ViewportLayout.TryApply(_bound.Document, width);
+        _bound.FitBlocks(ReadingTheme.ColumnMetrics(width).Column, ReaderView.Selection);
+        return changed;
+    }
+
+    private void FinishDeferredFit()
+    {
+        if (_bound?.DeferredFit == true && ActiveSelection() is not { IsEmpty: false })
+        {
+            ApplyReaderLayout();
         }
     }
 
@@ -289,28 +323,22 @@ public partial class ReaderWindow : Window
 
     private void OnCopyCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        e.CanExecute = _reading is not null && !IsSelectionEmpty();
+        e.CanExecute = _reading is not null && ActiveSelection() is { IsEmpty: false };
         e.Handled = true;
     }
 
     private void OnCopy(object sender, ExecutedRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_reading is null || IsSelectionEmpty())
-        {
-            return;
-        }
-
-        var selection = ActiveSelection();
-        if (selection is null || selection.IsEmpty)
+        if (_reading is null || ActiveSelection() is not { IsEmpty: false } selection)
         {
             return;
         }
 
         var text = SelectionCopy.FromSelection(_reading, selection);
-        if (text.Length == 0 && !selection.IsEmpty)
+        if (text.Length == 0)
         {
-            text = selection.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+            return;
         }
 
         try
@@ -322,40 +350,23 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private bool IsSelectionEmpty()
+    private TextSelection? ActiveSelection() =>
+        _selectionOwner?.Document is null ? null : _selectionOwner.Selection;
+
+    private FlowDocumentScrollViewer ViewerAt(Point point)
     {
-        var selection = ActiveSelection();
-        return selection is null || selection.IsEmpty;
-    }
-
-    private TextSelection? ActiveSelection()
-    {
-        if (ReaderView.Selection is { IsEmpty: false } main)
+        // Visual hit-testing still works when OriginalSource is a Run or a
+        // template child and when opening a menu temporarily moves focus.
+        var visual = VisualTreeHelper.HitTest(ReaderView, point)?.VisualHit;
+        while (visual is not null)
         {
-            return main;
-        }
-
-        return FindSelection(ReaderView);
-    }
-
-    private static TextSelection? FindSelection(DependencyObject root)
-    {
-        if (root is FlowDocumentScrollViewer viewer && viewer.Selection is { IsEmpty: false } selection)
-        {
-            return selection;
-        }
-
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var i = 0; i < count; i++)
-        {
-            var found = FindSelection(VisualTreeHelper.GetChild(root, i));
-            if (found is not null)
+            if (visual is FlowDocumentScrollViewer viewer)
             {
-                return found;
+                return viewer;
             }
+            visual = VisualTreeHelper.GetParent(visual);
         }
-
-        return null;
+        return ReaderView;
     }
 
     private void OnUserScrollInput(object sender, MouseWheelEventArgs e) =>
@@ -363,6 +374,7 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
+        _selectionOwner = ViewerAt(e.GetPosition(ReaderView));
         if (e.OriginalSource is Thumb or RepeatButton or Track)
         {
             _draggingThumb = true;
@@ -413,10 +425,13 @@ public partial class ReaderWindow : Window
 
     private void OnReaderScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        var viewer = FindScrollViewer();
-        if (viewer is null)
+        if (e.OriginalSource != _documentScroll || _documentScroll is not { } viewer)
         {
             return;
+        }
+        if (e.ViewportWidthChange != 0)
+        {
+            ApplyReaderLayout();
         }
 
         if (_draggingThumb && Mouse.LeftButton == MouseButtonState.Released)

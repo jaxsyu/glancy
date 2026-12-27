@@ -1168,7 +1168,14 @@ final class Probe {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
                     keyCode: code) {
-                    if name == "q" { pasteboard.releaseGlobally() }
+                    if name == "q" {
+                        if let writes = windowSizeWrites {
+                            emit("quitSize", r, ["frame": [window.frame.width, window.frame.height],
+                                                 "live": window.inLiveResize, "writes": writes,
+                                                 "pressed": NSEvent.pressedMouseButtons])
+                        }
+                        pasteboard.releaseGlobally()
+                    }
                     NSApp.sendEvent(key)
                     result["delivered"] = true
                 }

@@ -70,6 +70,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Fixed
 
+- When you narrow a Markdown window with a search result in view, Glancy keeps the original reading line in place on release and keeps the match visible.
+
 - When a missing file reappears, opening it again brings its existing window to the front and keeps your place. If you closed that window, Glancy opens a new one with the current contents or a Retry button if it can’t read the file.
 - If saved reading positions exist and the original key is missing from the keychain, Glancy keeps the records and pauses saving and restoring positions. It no longer creates a replacement key that cannot match the old positions. You can keep reading and retry in Settings → Privacy once the original key is available.
 - Narrowing the window keeps a match at the end of a long code line visible by scrolling only the code block horizontally. After you scroll away or select other text in the block, resizing no longer pulls you back.

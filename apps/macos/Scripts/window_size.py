@@ -1,4 +1,5 @@
 """One isolated preference across real edge drags, document types and processes."""
+import json
 import subprocess
 import time
 
@@ -48,9 +49,16 @@ def exercise(d):
         expected = start["frame"].copy()
         expected[axis] = target
         if quit_now:
+            pid = d.pid
             sent = now()
             d.stop(shortcut=name)
-            d.record("drag and quit", start=start, expected=expected, releaseToStopMs=(sent - released) / 1e6)
+            receipt, = d.tmp.glob(f"{pid}-*.json")
+            quit_size = json.loads(receipt.read_text())
+            receipt.unlink()
+            assert quit_size["event"] == "quitSize" and quit_size["pid"] == pid and quit_size["file"] == name
+            d.check("drag and quit", quit_size["frame"] == expected, start=start, expected=expected,
+                    atQuit=quit_size, releaseToStopMs=(sent - released) / 1e6,
+                    releaseToKeyMs=(quit_size["time"] - released) / 1e6)
             return expected
         end = wait(name, lambda s: not s["live"] and s["frame"] != start["frame"])
         d.check("drag " + name, end["frame"] == expected and end["writes"] == start["writes"] + 1
@@ -58,6 +66,7 @@ def exercise(d):
         return end["frame"]
 
     d.launch(MD, True, foreground=True)
+    wait(MD, lambda s: s["key"])
     initial = size(MD, "record")
     d.check("default", initial["frame"] == [860, 710] and "saved" not in initial and not d.state()["memory"],
             initial=initial)
@@ -73,7 +82,8 @@ def exercise(d):
     after = d.state()
     final_line = d.send("measure", MD, marker)
     d.send("snapshot")
-    d.check("anchor line visible", original_line["visible"] and final_line["visible"],
+    d.check("anchor line visible and stable", original_line["visible"] and final_line["visible"]
+            and abs(original_line["windowY"] - final_line["windowY"]) <= 1,
             original=original_line, final=final_line)
     d.check("keep Markdown anchor and match", before["top"].startswith(marker) and before["top"] == after["top"]
             and before["index"] == after["index"] and after["visible"] and after["selection"] == marker,

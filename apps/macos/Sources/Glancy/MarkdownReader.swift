@@ -544,6 +544,13 @@ final class ReadingText: LinkedText {
             reader.view.layoutSubtreeIfNeeded()
             reader.placeLive(anchor, block: model.blocks[anchor.index])
             if visibleRect.minY > 0 { lastReflow = (anchor, frame.width, visibleRect.minY) }
+        } else if followResizeMatch, let reader, !reader.hasAttachmentMatch, reader.headingIndex == nil,
+                  let anchor = resizeAnchor, anchor.fraction > 0, let model {
+            // The last rewrap can move a visible body hit after its reveal.
+            // Recheck once at mouse-up, keeping the match in view if it moved offscreen.
+            reader.position(model.blocks[anchor.index], localOffset: anchor.localOffset,
+                            viewportOffset: anchor.viewportOffset, verifyPosition: true)
+            if !reader.matchIsVisible { reader.revealMatch() }
         } else if let reader, let y, abs(reader.view.contentView.bounds.minY - y) > 0.5 {
             reader.scroll(y: y)
         }

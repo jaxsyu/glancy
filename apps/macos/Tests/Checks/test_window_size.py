@@ -4,13 +4,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Scripts"))
 import clean
+import window_size
 
 
 class WindowSizeTests(unittest.TestCase):
+    def test_interrupted_run_cleans_only_its_key(self):
+        driver = Mock(tmp=Path("glancy-bench-test"))
+        with patch.object(window_size, "prepare"), patch.object(window_size, "exercise", side_effect=TimeoutError), \
+                patch.object(window_size.subprocess, "run", return_value=Mock(returncode=1)) as command:
+            with self.assertRaises(TimeoutError):
+                window_size.window_size(driver)
+        driver.stop.assert_called_once()
+        self.assertEqual([call.args[0] for call in command.call_args_list],
+                         [["defaults", action, "org.glancy.reader.bench", "glancy-bench-test.theme.windowSize"]
+                          for action in ("delete", "read")])
+
     def test_frame_preference(self):
         with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as tmp:
             main = Path(tmp) / "main.swift"

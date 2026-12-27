@@ -1605,7 +1605,7 @@ def session(d, system_open=False):
     time.sleep(3)  # Same quiet interval as stability checkpoints.
     released = d.state()
     d.check("closed objects released", not released["retained"], state=released)
-    if system_open and released["retained"]:
+    if released["retained"]:
         # Keep the 3 s failure. A later observation helps diagnose ownership.
         time.sleep(30)
         d.record("extended observation", state=d.state())

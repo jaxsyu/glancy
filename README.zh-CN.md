@@ -429,7 +429,7 @@ D11.3、D11.4 的[普通版实机验收](docs/design/05-acceptance.md)由 Yu 完
 
 `history-startup` 使用同一 GlancyBench 构建比较默认关闭、开启无记录、开启有记录三种状态下的 Markdown 冷开、热开及 PDF 冷开。热开另留一个 Markdown 窗口。预先初始化测试目录，使用组内临时密钥，每种状态每组 30 次。计时从调用 BenchOpen 到目标正文清晰可滚动，不包含真实钥匙串耗时。目标为 Markdown 文首或“锚点段落 3-6”，PDF 第 1 或 42 页。截图采样要求目标位置正确、正文文字区域对比度达标且可以滚动。
 
-`session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。会话和 PDF 缩放的关窗检查都通过应用内入口打开第二个窗口。用 `/usr/bin/python3 -B Scripts/followup.py session-events` 对两组场景复测系统打开路径，已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
+`session` 组控制读取和查找回调顺序，验证刷新、关窗重开和资源释放。会话和 PDF 缩放的关窗检查都通过应用内入口打开第二个窗口。用 `/usr/bin/python3 -B Scripts/followup.py session-events` 对两组场景复测系统打开路径。两种会话入口及系统 PDF 缩放场景都保留静置 3 秒的零残留断言，失败再等 30 秒记录，原判不变。已知失败见 [MEM-02](docs/TECH_DEBT.md)。[技术验证总结](docs/reports/macos-validation.md)包含启动、长文、空闲与统计命令。[查找连续性复测](docs/reports/macos-search-continuity.md)包含普通窗口操作和会话复测。改稿仅用临时副本。
 
 ## 持续集成
 

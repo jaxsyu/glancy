@@ -14,13 +14,12 @@ class PlistDict(dict):
         super().__setitem__(key, value)
 
 
-def version(path):
+def read_info(path):
     try:
         with path.open("rb") as stream:
             info = plistlib.load(stream, dict_type=PlistDict)
     except (plistlib.InvalidFileException, ExpatError, ValueError) as error:
         raise ValueError(f"{path}: invalid property list ({error})") from error
-    fields = {}
     for key, pattern, expected in (
         ("CFBundleShortVersionString", r"[0-9]+\.[0-9]+\.[0-9]+", "three dot-separated numbers"),
         ("CFBundleVersion", r"[1-9][0-9]*", "a positive integer without leading zeros"),
@@ -29,8 +28,12 @@ def version(path):
             raise ValueError(f"{path}: missing {key}")
         if not isinstance(info[key], str) or not re.fullmatch(pattern, info[key]):
             raise ValueError(f"{path}: {key} must be a string containing {expected}")
-        fields[key] = info[key]
-    return fields
+    return info
+
+
+def version(path):
+    info = read_info(path)
+    return {key: info[key] for key in ("CFBundleShortVersionString", "CFBundleVersion")}
 
 
 def check_release(root):

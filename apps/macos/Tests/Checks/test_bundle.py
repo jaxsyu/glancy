@@ -1,0 +1,71 @@
+"""Offline bundle checks without the app, toolchain or a desktop session."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
+import check_bundle
+import clean
+
+
+class BundleTests(unittest.TestCase):
+    def test_exact_layout_and_executable_modes(self):
+        with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
+            app = Path(folder) / "中文 空格.app"
+            root = app / "Contents"
+            binaries = [root / "MacOS/Glancy"] + [root / "Helpers" / h for h in check_bundle.HELPERS]
+            resources = [root / "Resources" / f for f in check_bundle.RESOURCES]
+            for file in binaries + resources + [root / "Info.plist", root / "_CodeSignature/CodeResources"]:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"fixture")
+            for path in binaries:
+                path.chmod(0o755)
+            check_bundle.layout(app)
+            for path in binaries:
+                path.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, "not executable"):
+                    check_bundle.layout(app)
+                path.chmod(0o755)
+            for path in binaries + resources:
+                with self.subTest(file=path.name):
+                    saved = path.rename(Path(folder) / "held")
+                    with self.assertRaisesRegex(ValueError, "missing"):
+                        check_bundle.layout(app)
+                    path.symlink_to(saved)
+                    with self.assertRaisesRegex(ValueError, "symlink"):
+                        check_bundle.layout(app)
+                    path.unlink()
+                    saved.rename(path)
+            (root / "Resources/.hidden").mkdir()
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                check_bundle.layout(app)
+
+    def test_macos_deployment_and_runtime_paths(self):
+        commands = """Load command 0
+      cmd LC_BUILD_VERSION
+ platform 1
+    minos 13.0
+Load command 1
+      cmd LC_LOAD_DYLINKER
+     name /usr/lib/dyld (offset 12)
+Load command 2
+      cmd LC_LOAD_WEAK_DYLIB
+     name /usr/lib/libSystem.B.dylib (offset 24)
+"""
+        self.assertEqual(check_bundle.load_commands(commands, "13.0"), (["/usr/lib/libSystem.B.dylib"], []))
+        for path in ("@rpath/other.dylib", "/opt/homebrew/lib/local.dylib", "/usr/lib/../../tmp/test.dylib",
+                     "/Applications/Developer Tools/lib.dylib", "libLocal.dylib"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "LC_LOAD_WEAK_DYLIB"):
+                check_bundle.load_commands(commands.replace("/usr/lib/libSystem.B.dylib", path), "13.0")
+        with self.assertRaisesRegex(ValueError, "minos"):
+            check_bundle.load_commands(commands.replace("minos 13.0", "minos 14.0"), "13.0")
+        with self.assertRaisesRegex(ValueError, "platform|macOS"):
+            check_bundle.load_commands(commands.replace("platform 1", "platform 2"), "13.0")
+        for command in ("LC_RPATH\n path /tmp/dev (offset 12)", "LC_DYLD_ENVIRONMENT"):
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                check_bundle.load_commands(commands + "Load command 3\n cmd " + command, "13.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

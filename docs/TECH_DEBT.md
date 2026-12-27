@@ -827,6 +827,11 @@ Bench 临时文件与已验签的应用副本移至系统用户私有临时目�
 
 下次候选安装时核对实际运行路径与应用本体、升级前后的最近列表和文件关联。更改客机明确指定的默认应用须另经 Yu 同意。原钥访问及授权连续性见 [HIST-01](#hist-01--重建后阅读位置可能触发钥匙串授权)。
 
+## DIST-02 · 发布前复核字体分发与高亮组件维护
+
+- **Latin Modern Math 1.959。** [GUST 原版](https://www.gust.org.pl/projects/e-foundry/lm-math/download)与 [CTAN 发行包](https://ctan.org/tex-archive/fonts/lm-math)的 OTF 和 2006 年 GUST 文本均与 [SwiftMath 固定输入](../apps/macos/ThirdParty/SwiftMath/README.md)逐字节一致。两包的作品清单均列出未见的 `doc/presentation-lmodern_math.pdf`，Word 样例的清单名为 `test-word-tg_latinmodern_math`，实际为 `test-word-latinmodern_math`。发布前向上游核实完整原作的获取方式及清单差异，按 [LPPL 1.3c 第 2、3、6 条](https://www.latex-project.org/lppl/lppl-1-3c/)复核仅随附字体与转换后排版数据的条件，必要时补充来源说明。
+- **Prism 1.30.0。** [上游](https://github.com/PrismJS/prism/blob/v2/README.md)在开发 v2 期间只接收安全相关的改动。发布前复查 v1 的维护状态与公告，后续按[固定组件清单](../apps/macos/ThirdParty/Prism/README.md)评估升级及许可变化。
+
 ## TEST-01 · GlancyBench 首个调窗指令偶发超时
 
 - D11.16 第三轮交付 Bench 首个冷开已可读，随后退出指令超时，复核该 PID 已退出。保留 `d11-16/round3/delivery-extra/raw.jsonl`，同参数重跑完整组并报告包含首条的统计。旧版架构文档以及两版兼容包的首组短采样中，`Probe.command() → open` 占据录制窗口。兼容包首输入分别晚了 5.03、6.69 秒，补采第一轮又晚了 2.17、10.14 秒。全部保留在 `*-direct` 和 `*-pkg-retry`。仅补采第二轮覆盖了兼容包立即首滚，未用延迟组替代。无法确认退出超时与之同因。

@@ -8,6 +8,12 @@ extension URL {
     var isSupportedDocument: Bool {
         isFileURL && !hasDirectoryPath && Self.supportsDocumentExtension(pathExtension)
     }
+
+    // Standardizing the whole URL can change a system alias when the file
+    // appears or disappears. Only normalize the containing directory.
+    var readerKey: URL {
+        deletingLastPathComponent().standardizedFileURL.appendingPathComponent(lastPathComponent, isDirectory: false)
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -145,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func openDocument(_ url: URL, fromLink: Bool, received: UInt64?) -> ReaderWindow {
-        let key = url.standardizedFileURL
+        let key = url.readerKey
         if let controller = readers[key] {
             preferredReader = controller
             controller.focus()
@@ -156,12 +162,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // Keep the canonical path for O_NOFOLLOW_ANY even if the registry key
         // uses a system alias such as /tmp.
-        let controller = ReaderWindow(url: fromLink ? url : key, fromLink: fromLink)
+        let controller = ReaderWindow(url: fromLink ? url : url.standardizedFileURL, fromLink: fromLink,
+                                      registrationKey: key)
         readers[key] = controller
         preferredReader = controller
         controller.closed = { [weak self, weak controller] in
             guard let self, let controller else { return }
-            let key = controller.url.standardizedFileURL
+            let key = controller.registrationKey
             guard self.readers[key] === controller else { return }
             self.readers[key] = nil
             if self.preferredReader === controller { self.preferredReader = nil }
@@ -178,17 +185,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return controller
     }
 
-    func moved(_ reader: ReaderWindow, from previous: URL) {
-        let oldKey = previous.standardizedFileURL
-        guard readers[oldKey] === reader else { return }
+    func moved(_ reader: ReaderWindow, to key: URL) {
+        let oldKey = reader.registrationKey
+        guard readers[oldKey] === reader, readers[key] == nil else { return }
         readers[oldKey] = nil
-        readers[reader.url.standardizedFileURL] = reader
+        reader.registrationKey = key
+        readers[key] = reader
         reader.window?.title = reader.url.lastPathComponent
         reader.bar.updateName(reader.url)
         reader.locationPanel?.update(reader.url)
         reader.applicationMenu?.cancelTracking()
         reader.refreshExternalButton()
-        updateTitles(for: previous.lastPathComponent)
+        updateTitles(for: oldKey.lastPathComponent)
         updateTitles(for: reader.url.lastPathComponent)
     }
 

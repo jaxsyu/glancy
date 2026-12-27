@@ -259,8 +259,9 @@ final class ReaderSession {
         default: return
         }
         let selected = target.standardizedFileURL
-        if selected == url.standardizedFileURL { retryRead(); return }
-        guard canMove?(selected) == true else {
+        let key = selected.readerKey
+        if key == url.readerKey { retryRead(); return }
+        guard canMove?(key) == true else {
             finish(.failed(.relocation("该文件已在其他窗口打开。")))
             return
         }
@@ -318,18 +319,18 @@ final class ReaderSession {
                     guard let self, !self.closed, self.load === task else { return }
                     self.load = nil
                     do {
-                        if self.candidate != nil, self.canMove?(target) != true {
+                        let moveKey = self.candidate?.readerKey
+                        if let moveKey, self.canMove?(moveKey) != true {
                             self.finish(.failed(.relocation("该文件已在其他窗口打开。")))
                             return
                         }
                         try self.display(snapshot, position: position, file: target)
-                        if self.candidate != nil {
-                            let previous = self.url
+                        if let moveKey {
                             self.history.forget()
                             self.url = target
                             self.fromLink = false
                             self.monitor = self.candidateMonitor
-                            self.didMove?(previous)
+                            self.didMove?(moveKey)
                         }
                         self.displayedStamp = stamp
                         self.revision += 1
@@ -484,7 +485,7 @@ final class ReaderSession {
                 }
                 // Only compare the clicked path with already displayed versions.
                 // No file access for unrelated windows or unactivated links.
-                let key = target.standardizedFileURL
+                let key = target.readerKey
                 if let stamp = try? FileMonitor.Stamp(at: target, noFollow: true),
                    let existing = open.first(where: { $0.value == stamp && $0.key.path.caseInsensitiveCompare(key.path) == .orderedSame }) {
                     return existing.key == key ? target : existing.key

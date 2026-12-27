@@ -1022,26 +1022,75 @@ def files(d):
     other.unlink()
     d.send("openSample", MD, HOT)
     first = d.wait("error")
+    recovered = "@" + str(first["readerID"])
+    registered = d.send("registry", HOT)
     d.check("missing on first open", "找不到文件" in first["reason"] and "上次读取" not in first["reason"]
-            and d.state(HOT)["action"] == "重试" and not other.exists(), result=first)
+            and d.state(recovered)["action"] == "重试" and not other.exists()
+            and first["windows"] == 2 and registered["readerID"] == first["readerID"]
+            and len(registered["entries"]) == 1, result=first, registry=registered)
     other.write_bytes(content)
-    d.wait("ready")
-    assert d.send("close", HOT)["detached"]
-    other.chmod(0)
-    d.send("openSample", MD, HOT)
-    first = d.wait("error")
-    d.check("permission denied on first open", "没有读取权限" in first["reason"]
-            and first["version"] == 0 and d.state(HOT)["action"] == "重试", result=first)
-    other.chmod(0o644)
-    d.send("notice", HOT)
-    d.wait("ready")
+    ready = d.wait("ready")
+    closed = d.send("close", recovered)
+    removed = d.send("registry", HOT)
+    d.check("recovered reader unregistered on close", ready["readerID"] == closed["readerID"] == first["readerID"]
+            and ready["version"] == 1 and closed["detached"] and closed["windows"] == 1
+            and not removed["entries"] and d.state()["version"] == 10, ready=ready, close=closed, registry=removed)
+
+    marker = "NAV-02 current copy"
+    other.write_bytes(f"# {marker}\n\n".encode() + content)
+    try:
+        other.chmod(0)
+        d.send("openSample", MD, HOT)
+        denied = d.wait("error")
+        target = "@" + str(denied["readerID"])
+        registered = d.send("registry", HOT)
+        state = d.state(target)
+        d.check("permission denied on first open", "没有读取权限" in denied["reason"]
+                and denied["version"] == 0 and state["action"] == "重试" and target != recovered
+                and denied["windows"] == 2 and registered["readerID"] == denied["readerID"]
+                and len(registered["entries"]) == 1 and registered["entries"][0]["visible"]
+                and registered["entries"][0]["attached"], result=denied, state=state, registry=registered)
+        # Restoring permissions can itself trigger a read. Prove the button
+        # requests one independently while the file is still unreadable.
+        retry = d.send("notice", target)
+        again = d.wait("error")
+        d.check("retry targets denied reader", retry["action"] == "重试" and "没有读取权限" in again["reason"]
+                and retry["readerID"] == again["readerID"] == denied["readerID"], retry=retry, result=again)
+    finally:
+        other.chmod(0o644)
+    retry = d.send("notice", target)
+    ready = d.wait("ready")
+    state = d.state(target)
+    d.check("retry reads current copy", retry["action"] == "重试" and not state["warning"]
+            and retry["readerID"] == ready["readerID"] == denied["readerID"] and state["top"] == marker,
+            retry=retry, ready=ready, state=state)
     other.unlink()
-    d.wait("error")
-    closed = d.send("close", HOT)
+    missing = d.wait("error")
+    closed = d.send("close", target)
     time.sleep(3)
     remaining = d.state()
     d.check("close during missing-file retries", closed["detached"] and remaining["windows"] == 1
-            and remaining["version"] == 10 and not remaining["retained"], state=remaining)
+            and remaining["version"] == 10 and not remaining["retained"] and closed["windows"] == 1
+            and missing["readerID"] == closed["readerID"] == denied["readerID"],
+            close=closed, missing=missing, state=remaining)
+
+    # Keep the system reopen outside the original three-second lifetime check.
+    d.send("openSample", MD, HOT)
+    error = d.wait("error")
+    target = "@" + str(error["readerID"])
+    other.write_bytes(content)
+    ready = d.wait("ready")
+    d.send("find", target, "English")
+    before = d.state(target, lambda s: s.get("selection") == "English")
+    opened = d.launch(HOT, event=("focused", "ready"))
+    after = d.state(target)
+    registered = d.send("registry", HOT)
+    d.check("reopen recovered path reuses reader", opened["event"] == "focused" and opened["windows"] == 2
+            and error["readerID"] == ready["readerID"] == opened["readerID"] and len(registered["entries"]) == 1
+            and before.get("selection") == "English" and all(before[k] == after[k]
+            for k in ("window", "version", "top", "count", "selection")), opened=opened, registry=registered,
+            before=before, after=after)
+    assert d.send("close", target)["windows"] == 1
 
 
 def in_front(window):

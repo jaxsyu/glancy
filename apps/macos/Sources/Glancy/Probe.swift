@@ -246,6 +246,7 @@ final class Probe {
         data["file"] = reader?.url.lastPathComponent ?? ""
         data["time"] = DispatchTime.now().uptimeNanoseconds
         data["windows"] = app?.readers.count
+        data["readerID"] = reader?.probeID
         data["version"] = reader?.version
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
@@ -605,8 +606,24 @@ final class Probe {
             return
         }
         guard args.count >= 2 else { return }
-        let reader = app.readers.values.first {
-            $0.url.lastPathComponent == args[1] || $0.url.path.hasSuffix("/" + args[1])
+        // A file may have several candidates, including an unloaded controller.
+        // Select an explicit instance only when requested by the driver.
+        let target = args[1].hasPrefix("@") ? Int(args[1].dropFirst()) : nil
+        func matches(_ reader: ReaderWindow) -> Bool {
+            if let target { return reader.probeID == target }
+            return reader.url.lastPathComponent == args[1] || reader.url.path.hasSuffix("/" + args[1])
+        }
+        let reader = app.readers.values.first(where: matches)
+        if args[0] == "registry" {
+            let entries = app.readers.compactMap { key, candidate -> [String: Any]? in
+                guard matches(candidate) else { return nil }
+                return ["id": candidate.probeID, "version": candidate.version,
+                        "key": key.path.hasPrefix(dir.path + "/") ? "workspace" : "alias",
+                        "attached": candidate.opener != nil, "monitor": candidate.session.monitor != nil,
+                        "visible": candidate.isWindowLoaded && candidate.window?.isVisible == true]
+            }
+            emit("registry", reader, ["entries": entries])
+            return
         }
         if args[0] == "theme", let window = reader?.window ?? app.emptyWindow,
            let menu = NSApp.mainMenu?.items.first?.submenu?.item(withTitle: "主题")?.submenu {
@@ -638,7 +655,7 @@ final class Probe {
             }
             let accepted = root.acceptFiles(from: pasteboard)
             if args[0] == "holdDrop", let first = args.last?.components(separatedBy: "~").first {
-                holdLoad(app.readers[dir.appendingPathComponent(first).standardizedFileURL])
+                holdLoad(app.readers[dir.appendingPathComponent(first).readerKey])
             }
             emit(args[0], reader, ["registered": root.registeredDraggedTypes.contains(.fileURL),
                                   "accepted": accepted, "empty": app.emptyWindow != nil])
@@ -881,7 +898,9 @@ final class Probe {
             heldResult?()
             heldResult = nil
         case "reload": r.session.retryRead()
-        case "notice": r.clickNotice()
+        case "notice":
+            result["action"] = r.noticeButton
+            r.clickNotice()
         case "foldNotice": r.surface?.banner?.fold.performClick(nil)
         case "relocate":
             if arg == "panel" { r.locateOriginal() }
@@ -1064,11 +1083,11 @@ final class Probe {
             let url = dir.appendingPathComponent("data").appendingPathComponent(arg)
             app.openDocuments([url])
             if args[0] == "holdRestore" {
-                app.readers[url.standardizedFileURL]?.session.history.intercept = { [weak self] in self?.heldResult = $0 }
+                app.readers[url.readerKey]?.session.history.intercept = { [weak self] in self?.heldResult = $0 }
                 break
             }
             guard args[0] == "holdOpen" else { break }
-            let loading = app.readers[url.standardizedFileURL]
+            let loading = app.readers[url.readerKey]
             holdLoad(loading)
             pendingReader = loading
             pendingWindow = loading?.window
@@ -1077,7 +1096,7 @@ final class Probe {
             r.window?.close()
             app.openDocuments([r.url])
             // Close before the main queue can commit the intermediate load.
-            app.readers[r.url]?.window?.close()
+            app.readers[r.url.readerKey]?.window?.close()
             app.openDocuments([r.url])
         case "next": r.nextMatch()
         case "back": r.previous()

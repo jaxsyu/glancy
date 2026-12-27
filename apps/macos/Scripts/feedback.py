@@ -108,7 +108,25 @@ def feedback(d):
     d.send("release")
     stale = d.state()
     d.check("cancel relocation rejects late result", stale["version"] == lost["version"] and stale["warning"]
-            and "取消" in stale["message"] and not path.exists())
+            and "取消" in stale["message"] and not path.exists() and stale["readerID"] == lost["readerID"]
+            and stale["windows"] == 1 and not d.send("registry", moved.name)["entries"])
+
+    # Open the candidate after its read, then try again with the target already open.
+    d.send("holdLoad")
+    d.send("relocate", MD, HOT)
+    prepared = d.state(condition=lambda s: s["held"])
+    assert prepared["held"]
+    other = d.launch(HOT)
+    for stage, command, value in [("commit", "release", ""), ("start", "relocate", HOT)]:
+        conflict = d.send(command, MD, value, error_first=True)
+        kept, target = d.state(), d.state(HOT)
+        d.check("relocation conflict at " + stage, "已在其他窗口打开" in conflict["reason"]
+                and conflict["readerID"] == kept["readerID"] == lost["readerID"]
+                and kept["windows"] == 2 and kept["attempts"] == prepared["attempts"]
+                and kept["version"] == lost["version"] and kept["count"] == "1 / 1"
+                and target["readerID"] == other["readerID"] != kept["readerID"] and target["version"] == 1,
+                error=conflict, source=kept, target=target)
+    assert d.send("close", HOT)["windows"] == 1
     d.send("relocate", MD, moved.name)
     d.wait("updated")
     linked = d.state(moved.name, lambda s: s["count"] == "1 / 1")
@@ -116,10 +134,16 @@ def feedback(d):
     d.check("identity, title, find and focus move together", not linked["warning"] and linked["focused"]
             and linked["window"] == lost["window"] and linked["version"] == lost["version"] + 1
             and linked["count"] == "1 / 1" and info["filename"] == info["title"] == moved.name, state=linked)
-    d.launch(moved.name, event="focused")
-    path.write_text("# 另一个文件\n")
+    reused = d.launch(moved.name, event="focused")
+    path.write_text("# 另一个文件\n\n" + "原路径的新文档。\n\n" * 80)
     time.sleep(.5)
     d.check("old path detached", d.state(moved.name)["attempts"] == linked["attempts"])
+    fresh = d.launch(MD)
+    d.check("relocation releases old registration", reused["readerID"] == lost["readerID"] == linked["readerID"]
+            and fresh["readerID"] != reused["readerID"] and fresh["windows"] == 2
+            and d.state()["top"] == "另一个文件" and d.state(moved.name)["readerID"] == reused["readerID"],
+            reused=reused, fresh=fresh)
+    assert d.send("close", MD)["windows"] == 1
     d.launch(HOT, foreground=True)
     moved.write_text(moved.read_text() + "\n更新后\n")
     d.wait("updated")

@@ -182,10 +182,15 @@ class Driver:
             assert 0 < reply["ms"] < 30000
         return reply
 
-    def send(self, action, name=MD, value=""):
+    def send(self, action, name=MD, value="", *, error_first=False):
         self.verify_process(self.pid)
         (self.tmp / "command").write_text("|".join([action, name, str(value)]))
         os.kill(self.pid, signal.SIGUSR1)
+        if error_first:
+            # A synchronous relocation conflict is reported before the command returns.
+            error = self.wait("error")
+            self.wait(action)
+            return error
         if action != "quit" and (action, value) != ("key", "q"):
             return self.wait(action)
 

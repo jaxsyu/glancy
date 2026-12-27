@@ -152,6 +152,7 @@ private final class PageErrorHint: NSTextField {
 
 final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDelegate, NSMenuItemValidation {
     let session: ReaderSession
+    var registrationKey: URL
     var url: URL { session.url }
     var markdown: MarkdownReader? { session.markdown }
     var pdf: PDFReader? { session.pdf }
@@ -190,6 +191,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var pendingHeading: String?
     var closed: (() -> Void)?
     #if GLANCY_BENCH
+    private static var lastProbeID = 0
+    let probeID: Int = {
+        ReaderWindow.lastProbeID += 1
+        return ReaderWindow.lastProbeID
+    }()
     var version: Int { session.revision }
     var countLabel: String { bar.count.stringValue }
     var positionHint: String { pageHint?.stringValue ?? "" }
@@ -216,7 +222,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func clickNotice() { noticeAction?.performClick(nil) }
     #endif
 
-    init(url: URL, fromLink: Bool) {
+    init(url: URL, fromLink: Bool, registrationKey: URL) {
+        self.registrationKey = registrationKey
         session = ReaderSession(url: url, fromLink: fromLink)
         super.init(window: nil)
     }
@@ -231,10 +238,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             Probe.shared?.loaded(self, received: received, start: start, prepared: prepared)
         }
         #endif
-        session.canMove = { [weak opener] in opener?.readers[$0] == nil }
-        session.didMove = { [weak self, weak opener] previous in
+        session.canMove = { [weak self, weak opener] key in
+            guard let self, let opener, opener.readers[self.registrationKey] === self else { return false }
+            return opener.readers[key] == nil
+        }
+        session.didMove = { [weak self, weak opener] key in
             guard let self else { return }
-            opener?.moved(self, from: previous)
+            opener?.moved(self, to: key)
         }
         session.start(received: received)
         // Keep Markdown layout available for restoration without painting the
@@ -384,7 +394,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         panel.beginSheetModal(for: window) { [weak self, revision = session.revision] result in
             guard result == .OK, let target = panel.url, let self, let opener = self.opener,
                   self.session.revision == revision else { return }
-            if target.standardizedFileURL == self.url.standardizedFileURL { self.session.retryRead() }
+            if target.readerKey == self.registrationKey { self.session.retryRead() }
             else if opener.openDocuments([target]), revision == 0 { self.window?.close() }
         }
     }

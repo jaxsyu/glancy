@@ -596,17 +596,19 @@ extension SettingsController {
         let alert = NSAlert()
         alert.icon = GlancyMark.image()
         alert.messageText = "开源许可与第三方声明"
-        alert.informativeText = "Glancy 的项目许可证尚未确定。以下是本构建使用的开源组件及随附声明。"
+        alert.informativeText = "Glancy 采用 MIT 许可证。第三方组件与字体沿用各自的许可。"
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = NSRect(x: 0, y: 0, width: 415, height: 285)
         if let text = scroll.documentView as? NSTextView {
             text.isEditable = false
+            text.isSelectable = true
             text.isRichText = false
             text.font = .systemFont(ofSize: 12)
             text.textContainerInset = NSSize(width: 10, height: 10)
-            text.string = [("Swift Markdown", "NOTICE.txt"), ("Swift Markdown", "LICENSE.txt"), ("swift-cmark", "COPYING"),
+            text.string = [("Glancy", "Glancy-LICENSE.txt"),
+                           ("Swift Markdown", "NOTICE.txt"), ("Swift Markdown", "LICENSE.txt"), ("swift-cmark", "COPYING"),
                            ("Prism 1.30.0", "Prism-LICENSE.txt"), ("Mermaid 13.0.0", "Mermaid-LICENSE.txt"),
-                           ("SwiftMath 1.8.1 · Latin Modern Math", "SwiftMath-LICENSE.txt")]
+                           ("SwiftMath 1.8.1 · Latin Modern Math 1.959", "SwiftMath-LICENSE.txt")]
                 .map { name, file in
                     let path = Bundle.main.url(forResource: file, withExtension: nil)
                     let body = path.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "无法读取随附声明。"
@@ -621,7 +623,7 @@ extension SettingsController {
 
 #if GLANCY_BENCH
 extension SettingsController {
-    func inspect(_ action: String) -> [String: Any] {
+    func inspect(_ action: String, pasteboard: NSPasteboard) -> [String: Any] {
         guard let window else { return [:] }
         if let sheet = window.attachedSheet, ["dismiss", "confirm"].contains(action) {
             window.endSheet(sheet, returnCode: action == "confirm" ? .alertSecondButtonReturn : .cancel)
@@ -671,7 +673,17 @@ extension SettingsController {
             func labels(_ node: NSView) -> [String] {
                 if let button = node as? NSButton { return [button.title] }
                 if let text = node as? NSTextField { return [text.stringValue] }
-                if let text = node as? NSTextView { return [String(text.string.prefix(100))] }
+                if let text = node as? NSTextView {
+                    if action == "copyNotices", page == .about, !text.isFieldEditor, text.isSelectable, !text.isEditable {
+                        text.selectAll(nil)
+                        pasteboard.clearContents()
+                        if text.writeSelection(to: pasteboard, types: text.writablePasteboardTypes) {
+                            result["copy"] = pasteboard.string(forType: .string)
+                        }
+                        text.moveToEndOfDocument(nil)
+                    }
+                    return [String(text.string.prefix(100))]
+                }
                 return node.subviews.flatMap(labels)
             }
             result["labels"] = sheet.contentView.map(labels)

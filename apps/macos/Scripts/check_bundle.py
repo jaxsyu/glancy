@@ -10,7 +10,7 @@ from build_version import read_info
 
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
 RESOURCES = (
-    "LICENSE.txt", "NOTICE.txt", "COPYING", "SwiftMath-LICENSE.txt",
+    "Glancy-LICENSE.txt", "LICENSE.txt", "NOTICE.txt", "COPYING", "SwiftMath-LICENSE.txt",
     "Prism-LICENSE.txt", "Mermaid-LICENSE.txt",
     "mathFonts.bundle/latinmodern-math.otf", "mathFonts.bundle/latinmodern-math.plist",
 )

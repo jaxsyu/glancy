@@ -1224,8 +1224,8 @@ final class Probe {
             }
             if let settings = app.settings {
                 closedObjects.add(settings)
-                result = settings.inspect(arg)
-                if arg == "snapshot", let window = settings.window, let image = capture(window) {
+                result = settings.inspect(arg, pasteboard: pasteboard)
+                if arg == "snapshot", let window = settings.window, let image = capture(window.attachedSheet ?? window) {
                     save(image, name: "check-\(seq)")
                 }
             } else { result["open"] = false }

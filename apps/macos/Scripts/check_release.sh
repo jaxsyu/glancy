@@ -30,6 +30,7 @@ for bundle in "$products"/Glancy{,Bench}.app; do
 done
 
 cmp Info.plist "$app/Contents/Info.plist"
+cmp ../../LICENSE "$app/Contents/Resources/Glancy-LICENSE.txt"
 cmp ThirdParty/Mermaid/Mermaid-LICENSE.txt "$app/Contents/Resources/Mermaid-LICENSE.txt"
 cmp ThirdParty/Prism/Prism-LICENSE.txt "$app/Contents/Resources/Prism-LICENSE.txt"
 for file in .build/swift-markdown/{LICENSE,NOTICE}.txt .build/swift-cmark/COPYING; do

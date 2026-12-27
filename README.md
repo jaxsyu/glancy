@@ -4,6 +4,8 @@
 
 免费、开源的桌面 Markdown 与 PDF 只读阅读器。macOS 已完成原生技术验证、查找连续性和独立阅读会话改造，v1.0 开发中，尚未发布。
 
+Glancy 自有代码采用 [MIT 许可证](LICENSE)。[第三方组件、字体与素材](#许可与第三方声明)沿用各自的许可。品牌 Logo 和角色形象的授权范围另行确定。
+
 已收到维护者提供的 Mac 内部测试包？请看[安装、更新、卸载与问题反馈指南](docs/macos-install.md)。
 
 [需求版本](docs/prd/README.md) · [架构设计](docs/Glancy_架构设计.md) · [视觉与交互设计](docs/design/README.md) · [变更记录](CHANGELOG.md) · [技术债](docs/TECH_DEBT.md) · [开发规范](AGENTS.md)
@@ -83,6 +85,21 @@ cat .build/release/GlancyBench.build-info
 - Markdown 正文、表格和安全 HTML 片段中的 `<img>` 支持 PNG、JPEG、WebP 和 GIF 首帧。系统允许时，自动显示本地普通图片，包括父目录、绝对路径、本地 `file://` 和符号链接指向的图片。没有权限时可点「选择原图…」，仅授权当前窗口中的同一文件。文档链接仅在主动点击时解析，不接受绝对路径、文件 URL 或通过符号链接越界。
 - 「设置 → 隐私 → 自动加载远程图片」默认开启。显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。图片是文档自动访问远程资源的唯一例外。公网图片沿用 macOS 网络和代理设置，仅尝试 HTTPS，`//` 和 HTTP 图片也使用 HTTPS。不降级到明文，逐跳检查并拒绝可识别的内网目标。代理映射和 DNS 变化会限制对实际源站的判断，详见 [NET-01](docs/TECH_DEBT.md#net-01--urlsession-的实际对端只能事后核对)。关闭后取消未完成请求，已显示的图片留在当前页面，重开开关可补载。离线仍可阅读正文。
 
+## 许可与第三方声明
+
+在 macOS「设置 → 关于 → 开源声明」可离线阅读、选中和复制以下全文。构建时从仓库根目录原样复制 [LICENSE](LICENSE)，与第三方声明分别存放在 `Contents/Resources/`。在 `apps/macos` 执行 `./Scripts/check_release.sh`，逐字节核对来源、普通版与 Bench。
+
+| 来源与版本 | 许可与范围 | 随包声明 |
+| --- | --- | --- |
+| [Glancy](LICENSE) | 自有代码，MIT | `Glancy-LICENSE.txt` |
+| [Swift Markdown 0.3.0](https://github.com/swiftlang/swift-markdown/tree/e4f95e2dc23097a1a9a1dfdfe3fe3ee44de77378) | Apache 2.0、Runtime Library Exception 及上游通知 | `LICENSE.txt`、`NOTICE.txt` |
+| [swift-cmark 0.3.0](https://github.com/swiftlang/swift-cmark/blob/f218e5d7691f78b55bfa39b367763f4612486c35/COPYING) | 保留各子来源的 BSD、MIT 等条款 | `COPYING` |
+| [Prism 1.30.0](apps/macos/ThirdParty/Prism/README.md) | 固定组件，MIT | `Prism-LICENSE.txt` |
+| [Mermaid 13.0.0](apps/macos/ThirdParty/Mermaid/README.md) | 11 个图表模块、core、mermaid-base、shared，MIT，含 Braintree 和 mermaid-ascii 声明 | `Mermaid-LICENSE.txt` |
+| [SwiftMath 1.8.1 与 Latin Modern Math 1.959](apps/macos/ThirdParty/SwiftMath/README.md) | SwiftMath、MathChat 的 MIT 声明和字体的 GUST Font License | `SwiftMath-LICENSE.txt` |
+
+[设计原型图标](docs/design/prototype/THIRD-PARTY-NOTICES.txt)含 Lucide（ISC）和源自 Feather 的图标（MIT）。[测试样本](docs/design/README.md)使用自制或可再分发素材，外部素材按各自来源许可。原型、图标声明与测试样本均不进入应用包。
+
 ## 测试
 
 ### 本地分级验证
@@ -152,7 +169,7 @@ GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level 
 
 ### 应用包结构与异地检查
 
-普通版和 Bench 都从 `Contents/MacOS/Glancy` 启动，身份和版本由 `Contents/Info.plist` 声明。宿主从当前应用包的 `Contents/Helpers/` 启动三个独立进程。GlancySyntax 用内置 Prism 返回着色范围，GlancyDiagram 用内置 Mermaid 生成图表，GlancyMath 用 SwiftMath 排版公式并读取 `Contents/Resources/mathFonts.bundle/` 中的 Latin Modern Math 字体和排版数据。六份第三方声明也在 `Contents/Resources/`。构建时先签辅助程序，再签整包。
+普通版和 Bench 都从 `Contents/MacOS/Glancy` 启动，身份和版本由 `Contents/Info.plist` 声明。宿主从当前应用包的 `Contents/Helpers/` 启动三个独立进程。GlancySyntax 用内置 Prism 返回着色范围，GlancyDiagram 用内置 Mermaid 生成图表，GlancyMath 用 SwiftMath 排版公式并读取 `Contents/Resources/mathFonts.bundle/` 中的 Latin Modern Math 字体和排版数据。构建时先签辅助程序，放入[项目许可与六份第三方声明](#许可与第三方声明)后再签整包。
 
 单包静态检查使用 macOS 系统 Python 和 Apple 开发工具，不启动待检程序。在 `apps/macos` 执行以下命令，路径可替换为已移动或改名的包。离开仓库时只需将 `check_bundle.py` 和 `build_version.py` 放在同一目录，使用检查脚本和目标包的实际路径。
 

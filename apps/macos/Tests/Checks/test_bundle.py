@@ -10,6 +10,11 @@ import clean
 
 
 class BundleTests(unittest.TestCase):
+    def test_project_and_swift_markdown_notices_are_distinct(self):
+        for name in ("Glancy-LICENSE.txt", "LICENSE.txt", "NOTICE.txt"):
+            with self.subTest(resource=name):
+                self.assertEqual(check_bundle.RESOURCES.count(name), 1)
+
     def test_exact_layout_and_executable_modes(self):
         with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
             app = Path(folder) / "中文 空格.app"
@@ -32,6 +37,10 @@ class BundleTests(unittest.TestCase):
                     saved = path.rename(Path(folder) / "held")
                     with self.assertRaisesRegex(ValueError, "missing"):
                         check_bundle.layout(app)
+                    path.touch()
+                    with self.assertRaisesRegex(ValueError, "empty"):
+                        check_bundle.layout(app)
+                    path.unlink()
                     path.symlink_to(saved)
                     with self.assertRaisesRegex(ValueError, "symlink"):
                         check_bundle.layout(app)

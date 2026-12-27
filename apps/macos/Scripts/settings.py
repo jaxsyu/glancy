@@ -8,6 +8,18 @@ from bench import MD, PDF, ROOT
 from history import rows
 
 
+def check_notices(d, labels, copied):
+    summary = " ".join(labels)
+    d.check("Glancy MIT and copyright", "Glancy 采用 MIT 许可证" in summary
+            and "MIT License\n\nCopyright (c) 2026 Yu (jaxsyu)\n" in summary)
+    d.check("Local dependency notices", "Swift Markdown" in copied and "The Swift Markdown Project" in copied)
+    resources = d.app / "Contents/Resources"
+    for name in ("Glancy-LICENSE.txt", "NOTICE.txt", "LICENSE.txt", "COPYING",
+                 "Prism-LICENSE.txt", "Mermaid-LICENSE.txt", "SwiftMath-LICENSE.txt"):
+        body = (resources / name).read_text(encoding="utf-8")
+        d.check("Copy full " + name, name + "\n\n" + body in copied)
+
+
 def settings(d):
     try:
         exercise(d)
@@ -165,7 +177,7 @@ def exercise(d):
     ui("检查更新")
     d.check("Updates unavailable offline", "暂不可用" in ui()["update"] and d.state(name)["handoffs"] == 1)
     ui("开源声明")
-    d.check("Local dependency notices", "Swift Markdown" in " ".join(sheet()))
+    check_notices(d, sheet(), ui("copyNotices").get("copy", ""))
     ui("dismiss")
     wait(sheet=False)
     for title, suffix in [("GitHub 项目", ""), ("反馈问题", "/issues")]:

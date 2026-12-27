@@ -1,0 +1,41 @@
+"""Check Apple tool output handling without a live app or a saved archive."""
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
+import check_archive
+
+
+class ArchiveTests(unittest.TestCase):
+    @patch("check_archive.tool")
+    def test_exactly_one_arm64_uuid(self, tool):
+        identifier = "12345678-1234-1234-1234-123456789ABC"
+        path = Path("中文 路径/Glancy")
+        row = f"UUID: {identifier} (arm64) {path}\n"
+        tool.return_value = row
+        self.assertEqual(check_archive.uuid(path), identifier)
+        for invalid in ("", row.replace("arm64", "x86_64"), row * 2):
+            tool.return_value = invalid
+            with self.assertRaisesRegex(ValueError, "one arm64 UUID"):
+                check_archive.uuid(path)
+
+    @patch("check_archive.tool")
+    def test_real_function_and_nonzero_line_in_correct_source(self, tool):
+        binary = Path("GlancyMath")
+        dwarf = Path("DWARF/GlancyMath")
+        nm = "0000000100001234 T _main\n"
+        row = "main (in GlancyMath) (/private/project (copy)/Sources/Math/main.swift:12)"
+        zero = row.replace(":12", ":0")
+        for invalid in ("0x100001234", zero, row.replace("Math/", "Diagram/"),
+                        row.replace("GlancyMath", "Glancy"), row.replace("main ", "0x100001234 ")):
+            tool.side_effect = [nm, invalid]
+            with self.assertRaisesRegex(ValueError, "source line"):
+                check_archive.symbolicate(binary, dwarf)
+        tool.side_effect = [nm, zero + "\n" + row]
+        with redirect_stdout(StringIO()) as output:
+            check_archive.symbolicate(binary, dwarf)
+        self.assertEqual(output.getvalue().strip(), "GlancyMath 0x100001238 main (Sources/Math/main.swift:12)")

@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
 import clean
 if sys.platform == "darwin":
-    from publish_build import publish
+    from publish_build import move, publish
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires renamex_np")
@@ -30,6 +30,21 @@ class PublicationTests(unittest.TestCase):
         self.dest.mkdir()
         (self.dest / "version").write_text("old")
         self.info.write_text("old")
+
+    def test_archive_destination_is_exclusive_even_if_empty_or_linked(self):
+        self.dest.mkdir()
+        with self.assertRaises(FileExistsError):
+            move(self.app, self.dest, False)
+        self.assertFalse(list(self.dest.iterdir()))
+        self.dest.rmdir()
+        self.dest.symlink_to("missing")
+        with self.assertRaises(FileExistsError):
+            move(self.app, self.dest, False)
+        self.assertTrue(self.dest.is_symlink())
+        self.dest.unlink()
+        move(self.app, self.dest, False)
+        self.assertEqual((self.dest / "version").read_text(), "new")
+        self.assertFalse(self.app.exists())
 
     def test_existing_pair_is_replaced_together(self):
         self.previous()

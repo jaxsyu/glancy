@@ -235,18 +235,29 @@ def exercise(d):
     d.check("Disable cancels both windows, independent of history", not disabled["remote"]
             and disabled["memory"] and disabled["recent"] and stats()["cancelled"] >= 2
             and all("已关闭" in d.images_ready(n)["imageReasons"][0] for n in (MD, HOT)),
-            stats=stats(), state=state)
+            before=active, stats=stats(), state=state)
+    (d.data / HOT).write_text(f'离线正文\n\n<img src="{base}/off" alt="远图">\n\n![本地](sample.png)\n\n' + tail)
+    assert d.wait("updated")["file"] == HOT
+    other = d.images_ready(HOT)
+    d.check("Disabled in second window keeps HTML remote off and local content readable",
+            other["picture"] == [False, True] and "已关闭" in other["imageReasons"][0]
+            and d.send("copy", HOT, "离线正文")["copy"] == "离线正文", state=other)
     replace(f"![补图]({base}/resume)")
     time.sleep(.25)
-    d.check("Disabled has no DNS or requests", active["queries"] == stats()["queries"] and
-            active["requests"] == stats()["requests"] and "已关闭" in d.images_ready()["imageReasons"][0])
+    state = d.images_ready()
+    count = stats()
+    d.check("Disabled has no DNS or requests", active["queries"] == count["queries"] and
+            active["requests"] == count["requests"] and "已关闭" in state["imageReasons"][0] and not count["unsafe"],
+            before=active, after=count)
     d.stop()
     d.launch(MD, True, foreground=True)
     ui("menu")
     ui("隐私")
     time.sleep(.25)
-    d.check("Disabled survives relaunch", not ui()["remote"] and not stats()["queries"] and
-            not stats()["requests"] and "已关闭" in d.images_ready()["imageReasons"][0])
+    state = d.images_ready()
+    count = stats()
+    d.check("Disabled survives relaunch", not ui()["remote"] and not count["queries"] and
+            not count["requests"] and "已关闭" in state["imageReasons"][0], stats=count)
     assert ui("remote")["remote"]
     assert d.send("key", MD, "esc")["delivered"] and not ui()["open"]
     state = d.state(condition=lambda s: s["picture"] == [True])

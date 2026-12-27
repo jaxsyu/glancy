@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -5,8 +6,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Glancy.Files;
 using Glancy.Reading;
 using Glancy.View;
 using Microsoft.Win32;
@@ -107,6 +108,21 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        try
+        {
+            // Resolve once, before any asynchronous read (including sibling images).
+            path = Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            if (!keepExistingOnFailure)
+            {
+                ShowOpenSurface();
+            }
+            ShowFeedback("无法打开这份文件。");
+            return;
+        }
+
         CancelRestore(clearEndIntent: false);
         if (!_hasDocument)
         {
@@ -120,10 +136,15 @@ public partial class ReaderWindow : Window
     private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure)
     {
         LoadResult result;
+        IReadOnlyDictionary<string, BitmapSource>? images;
         try
         {
-            result = await Task.Run(() => ReadingSession.LoadMarkdown(path, loadId, token), token)
-                .ConfigureAwait(true);
+            (result, images) = await Task.Run(() =>
+            {
+                var load = ReadingSession.LoadMarkdown(path, loadId, token);
+                var batch = load.Document is null ? null : LocalImageLoader.Load(load.Document, token);
+                return (load, batch);
+            }, token);
         }
         catch (OperationCanceledException)
         {
@@ -135,7 +156,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        if (!result.Succeeded || result.Document is null)
+        if (!result.Succeeded || result.Document is null || images is null)
         {
             if (!keepExistingOnFailure)
             {
@@ -146,7 +167,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        Present(result.Document);
+        Present(result.Document, images);
         if (!string.IsNullOrEmpty(result.Feedback))
         {
             ShowFeedback(result.Feedback);
@@ -157,7 +178,7 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private void Present(SessionDocument session)
+    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images)
     {
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
@@ -177,7 +198,7 @@ public partial class ReaderWindow : Window
         TitleLabel.ToolTip = session.DisplayName;
         OpenSurface.Visibility = Visibility.Collapsed;
         ReaderView.Visibility = Visibility.Visible;
-        _bound = ReadingDocumentView.Create(session.Document, session.Path);
+        _bound = ReadingDocumentView.Create(session.Document, images);
         ReaderView.Document = _bound.Document;
         HookDocumentScroll();
         FitReaderWidth();

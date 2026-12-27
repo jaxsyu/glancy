@@ -1,10 +1,8 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Glancy.Files;
 using Glancy.Reading;
 
 namespace Glancy.View;
@@ -17,7 +15,7 @@ internal sealed class BoundReadingView
 
 internal static class ReadingDocumentView
 {
-    public static BoundReadingView Create(ReadingDocument document, string? documentPath)
+    public static BoundReadingView Create(ReadingDocument document, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var flow = new FlowDocument
         {
@@ -46,7 +44,7 @@ internal static class ReadingDocumentView
         var column = ReadingTheme.MaxColumnWidth;
         for (var i = 0; i < document.Blocks.Count; i++)
         {
-            var element = CreateBlock(document.Blocks[i], i, first: i == 0, documentPath, column);
+            var element = CreateBlock(document.Blocks[i], i, first: i == 0, images, column);
             roots.Add(element);
             flow.Blocks.Add(element);
         }
@@ -61,7 +59,7 @@ internal static class ReadingDocumentView
         ReadingBlock block,
         int index,
         bool first,
-        string? documentPath,
+        IReadOnlyDictionary<string, BitmapSource>? images,
         double column)
     {
         return block.Kind switch
@@ -73,8 +71,8 @@ internal static class ReadingDocumentView
             ReadingBlockKind.Rule => Rule(index, first),
             ReadingBlockKind.Quote => Quote(block, index, first),
             ReadingBlockKind.ListItem => ListItem(block, index, first),
-            ReadingBlockKind.Image => ImageParagraph(block, index, first, documentPath),
-            _ => Body(block, index, first, documentPath),
+            ReadingBlockKind.Image => ImageParagraph(block, index, first, images),
+            _ => Body(block, index, first, images),
         };
     }
 
@@ -91,11 +89,11 @@ internal static class ReadingDocumentView
             Margin = ReadingTheme.HeadingMargin(level, first),
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
-        AddInlines(paragraph, block, index, documentPath: null);
+        AddInlines(paragraph, block, index, images: null);
         return paragraph;
     }
 
-    private static Paragraph Body(ReadingBlock block, int index, bool first, string? documentPath)
+    private static Paragraph Body(ReadingBlock block, int index, bool first, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var paragraph = new Paragraph
         {
@@ -103,7 +101,7 @@ internal static class ReadingDocumentView
             LineHeight = ReadingTheme.BodyLineHeight,
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
-        AddInlines(paragraph, block, index, documentPath);
+        AddInlines(paragraph, block, index, images);
         return paragraph;
     }
 
@@ -126,7 +124,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph ImageParagraph(ReadingBlock block, int index, bool first, string? documentPath)
+    private static Paragraph ImageParagraph(ReadingBlock block, int index, bool first, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var paragraph = new Paragraph
         {
@@ -134,7 +132,7 @@ internal static class ReadingDocumentView
             LineHeight = ReadingTheme.BodyLineHeight,
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, true),
         };
-        AddInlines(paragraph, block, index, documentPath);
+        AddInlines(paragraph, block, index, images);
         return paragraph;
     }
 
@@ -194,7 +192,7 @@ internal static class ReadingDocumentView
             Margin = new Thickness(0),
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
         };
-        AddInlines(paragraph, block, index, documentPath: null);
+        AddInlines(paragraph, block, index, images: null);
         var rows = literal.Split('\n');
         var widest = rows.Length == 0 ? 0 : rows.Max(row => row.Length);
         var columns = rows.Length == 0 ? 0 : rows.Max(row => row.Count(ch => ch == '\t') + 1);
@@ -260,7 +258,7 @@ internal static class ReadingDocumentView
         };
     }
 
-    private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, string? documentPath)
+    private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var offset = 0;
         foreach (var span in block.Inlines)
@@ -278,7 +276,7 @@ internal static class ReadingDocumentView
 
             if (!string.IsNullOrEmpty(span.ImageUrl))
             {
-                paragraph.Inlines.Add(CreateImageInline(span, index, offset, block.Kind, documentPath));
+                paragraph.Inlines.Add(CreateImageInline(span, index, offset, block.Kind, images));
                 offset += span.Text.Length;
                 continue;
             }
@@ -298,7 +296,7 @@ internal static class ReadingDocumentView
         int index,
         int offset,
         ReadingBlockKind kind,
-        string? documentPath)
+        IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, true);
         var alt = new Run(span.Text)
@@ -308,12 +306,8 @@ internal static class ReadingDocumentView
             Tag = mark,
         };
 
-        if (documentPath is null
-            || LocalImage.TryResolve(documentPath, span.ImageUrl, out var resolved) != LocalImageStatus.Ready
-            || LocalImage.TryReadPng(resolved, out var bytes) != LocalImageStatus.Ready
-            || !TryDecodePng(bytes, out var bitmap))
+        if (images is null || span.ImageUrl is null || !images.TryGetValue(span.ImageUrl, out var bitmap))
         {
-            alt.Text = string.IsNullOrEmpty(span.Text) ? "[图片]" : span.Text;
             return alt;
         }
 
@@ -334,42 +328,6 @@ internal static class ReadingDocumentView
             Tag = mark,
         };
         return container;
-    }
-
-    private static bool TryDecodePng(byte[] bytes, out BitmapImage bitmap)
-    {
-        bitmap = null!;
-        try
-        {
-            using var stream = new MemoryStream(bytes, writable: false);
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            image.StreamSource = stream;
-            image.EndInit();
-            if (image.PixelWidth > LocalImage.MaxDecodeWidth)
-            {
-                stream.Position = 0;
-                var scaled = new BitmapImage();
-                scaled.BeginInit();
-                scaled.CacheOption = BitmapCacheOption.OnLoad;
-                scaled.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                scaled.StreamSource = stream;
-                scaled.DecodePixelWidth = LocalImage.MaxDecodeWidth;
-                scaled.EndInit();
-                scaled.Freeze();
-                bitmap = scaled;
-                return true;
-            }
-            image.Freeze();
-            bitmap = image;
-            return true;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or InvalidOperationException)
-        {
-            return false;
-        }
     }
 
     private static bool NeedsOverflow(int widestChars, double column, double em) =>

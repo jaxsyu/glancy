@@ -385,7 +385,21 @@ P04 目录回顶复读专项在 `apps/macos` 运行 `/usr/bin/python3 -B Scripts
 
 仅启用滚动探针时，GlancyBench 用 `Scroll` 标记每段输入。用 `originNS` 加相对时间对齐开机时钟，`maxHz` 是屏幕上限。`provider` 第三列的 1–4 依次代表表格、代码、图表、公式。`panelInit`、`panelReuse`、`chartBind`、`chartSourceWidth` 和 `symbols` 区分图表面板创建、复用、绑定、源码测宽与可见图标加载。采集首滚时，先核对隔离 Bench 的路径、标识和 PID，在空进程收到 xctrace 开录通知后再打开首篇文档。单独保留无采样对照。
 
-`md-startup` 组仅测标准无图表、无公式 Markdown 冷开和热开。与 `mermaid`、`keyboard` 和 `session` 一样使用 BenchOpen、临时位置库及测试密钥。统计从发送打开请求开始，至首屏清晰可滚动。原始记录见 `out/tests/md-startup/raw.jsonl`。
+**首屏与长文回归。** 在同一构建、系统和电源条件下串行运行。固定样本、简中优先、后台请求、初始阅读窗 860 × 710 pt、记住阅读位置关闭。按实际进程和画面记录复核环境。每组输出在 `out/tests/<组名>/`，可直接离线复算启动数据。
+
+```sh
+/usr/bin/python3 -B Scripts/bench.py startup
+/usr/bin/python3 -B Scripts/bench.py functional
+/usr/bin/python3 -B Scripts/bench.py idle
+/usr/bin/python3 -B Scripts/bench.py stability --rounds 20
+/usr/bin/python3 -B Scripts/startup_timing.py out/tests/startup/raw.jsonl
+```
+
+`startup` 依次测 100 KiB Markdown 进程冷开、保留主窗热开另一文件、约 10 MiB 50 页文字 PDF 冷开。每组 30 次，升序第 29 项为 P95。目标分别为 500、150、800 ms。`md-startup` 仅含前两组，试跑其他次数不报 P95。保留首轮与慢样本，分别按两个总耗时找出第 29 项，展示该次的分段。
+
+- `sent` 在 Python 启动 BenchOpen 之前，兼容原 `ms`。到 `request` 包括发送工具启动、路径和输入校验、参数及工作区准备。
+- `request` 用同一单调时钟在调用 `NSWorkspace.open` 前采集。到 `received` 包括系统投递、冷开进程启动和应用接单前工作。接收后到 `observed` 包括准备、显示、轮询及截图采样。原始时间戳为纳秒，先逐次相减，再换算为毫秒统计。旧日志只报告已有边界，缺失或混配新字段报错。
+- `request → observed` 更接近 PRD §6。仍须验证文首或第一页、可滚动和窗口正文区对比度。探针检查间隔约 12 ms，另有主线程调度和截窗开销。结果是 Bench 检出的可读时间上界，不代表 Finder 输入时刻或普通 Release 成绩。普通版在独立测试账户另做外部观测，见[验收清单](docs/design/05-acceptance.md)。
 
 `find` 组使用《方案.md》副本，在 580 pt 窗口查找「维护成本」，检查第二处在插入、改写、删除后的位置、计数、焦点和复制。复开后将引用首行滚出视口，复核换版前后的清单位置。另测临时目录逐层退出、表格末列、行内代码、查询取消，以及浅底、深底和彩色纸面的三页自制 PDF。⌘C 通过菜单和查找框编辑器写入独立测试剪贴板，Esc 后检查方向键阅读和 ⌘W 关窗。配合 `continuity`、`slow-images`、`pdf` 和 `session` 检查重排、图片回填、权限和失效回调。
 

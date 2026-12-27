@@ -22,19 +22,24 @@ if options.createsNewApplicationInstance {
 }
 options.activates = args[3] == "front"
 options.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("GLANCY_") }
+let workspace = NSWorkspace.shared
+var request: UInt64 = 0
 let done: (NSRunningApplication?, Error?) -> Void = { running, error in
     guard error == nil, let running, running.bundleIdentifier == "org.glancy.reader.bench",
           running.bundleURL?.resolvingSymlinksInPath().path == app.path,
           running.processIdentifier > 0 else { exit(1) }
-    print(running.processIdentifier)
+    // One reply on this invocation's private pipe, only after PID validation.
+    print(running.processIdentifier, request)
     exit(0)
 }
 if args.count == 5 {
     let document = URL(fileURLWithPath: args[4])
     guard document.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents) else { exit(2) }
-    NSWorkspace.shared.open([document], withApplicationAt: app,
-                            configuration: options, completionHandler: done)
+    let documents = [document]
+    request = DispatchTime.now().uptimeNanoseconds
+    workspace.open(documents, withApplicationAt: app, configuration: options, completionHandler: done)
 } else {
-    NSWorkspace.shared.openApplication(at: app, configuration: options, completionHandler: done)
+    request = DispatchTime.now().uptimeNanoseconds
+    workspace.openApplication(at: app, configuration: options, completionHandler: done)
 }
 dispatchMain()

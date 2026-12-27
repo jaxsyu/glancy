@@ -342,6 +342,11 @@ final class Probe {
                     "frames": frame, "contrast": strokes, "scrollable": scrollable
                 ]
                 fields["received"] = received
+                // Read environment metadata only after the measured sample.
+                fields["windowFrame"] = [w.frame.width, w.frame.height]
+                fields["active"] = NSApp.isActive
+                fields["language"] = L10n.current.rawValue
+                fields["memory"] = self.app?.remember.state == .on
                 fields["target"] = target
                 fields["page"] = reader.pdf?.pageNumber
                 fields["topBlock"] = reader.markdown?.topBlock()

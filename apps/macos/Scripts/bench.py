@@ -10,7 +10,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import signal
-import statistics
+import startup_timing
 import subprocess as sp
 import tempfile
 import time
@@ -169,17 +169,23 @@ class Driver:
         if self.trace:
             env["GLANCY_TRACE"] = "1"
         sent = now()
-        pid = int(sp.check_output(cmd, cwd=self.tmp, env=env, timeout=30))
+        result = sp.check_output(cmd, cwd=self.tmp, env=env, timeout=30).split()
+        if not result or not result[0].isdigit():
+            raise ValueError("Missing BenchOpen PID")
+        pid = int(result[0])
         self.verify_process(pid)
         if self.pid is not None and self.pid != pid:
             raise RuntimeError("Unexpected Bench relaunch")
         self.pid = pid
+        if len(result) != 2 or not result[1].isdigit():
+            raise ValueError("Missing or malformed BenchOpen request timestamp")
+        request = int(result[1])
         reply = self.wait(event, 30)
-        assert reply["file"] == name, reply
-        if event == "ready":
-            reply["sent"] = sent
-            reply["ms"] = round((reply["observed"] - sent) / 1e6, 3)
-            assert 0 < reply["ms"] < 30000
+        if reply["file"] != name or not sent <= request <= reply["time"] <= now():
+            raise ValueError("Mismatched BenchOpen document or request clock")
+        if reply["event"] == "ready":
+            reply.update(sent=sent, request=request, requestPID=pid)
+            reply.update(startup_timing.measure(reply))
         return reply
 
     def send(self, action, name=MD, value="", *, error_first=False):
@@ -390,18 +396,19 @@ class Driver:
             hot = name == HOT
             if hot:
                 self.launch(MD, True)
-            times = []
+            rows = []
             for trial in range(1, count + 1):
                 entry = self.launch(name, cold=not hot)
                 assert entry["windows"] == 1 + int(hot)
-                self.record(title, trial=trial, **entry)
-                times.append(entry["ms"])
+                entry["trial"] = trial
+                self.record(title, **entry)
+                rows.append(entry)
                 if hot:
                     assert self.send("close", name)["windows"] == 1
                 else:
                     self.stop()
             self.stop()
-            print(title, "median", statistics.median(times), "p95", sorted(times)[28] if count == 30 else "-", flush=True)
+            startup_timing.report(title, rows)
 
     def settled_state(self, name, trial, closed):
         # Use the close acknowledgement as the origin, not the 350 ms poll.
@@ -480,7 +487,7 @@ if __name__ == "__main__":
         parser.error("--checkpoints requires stability and --rounds in multiples of 20")
     with result_dir(args.group) as output, workspace(output) as temp:
         driver = Driver(Path(temp), output)
-        driver.record("environment", build=driver.app.name, checkpoints=args.checkpoints,
+        driver.record("environment", build=driver.app.name, checkpoints=args.checkpoints, startupClock=2,
                       skipRelief=os.getenv("GLANCY_BENCH_NO_RELIEF") == "1",
                       macOS=info(["sw_vers"]), hardware=info(["sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"]),
                       power=info(["pmset", "-g", "batt"]), modes=info(["pmset", "-g", "custom"]),

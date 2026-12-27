@@ -188,10 +188,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     private lazy var textNotice = NSTextField(wrappingLabelWithString: "")
     private(set) weak var opener: AppDelegate?
     private var presented = false
+    private var liveResizeStart: NSSize?
     var pendingHeading: String?
     var closed: (() -> Void)?
     #if GLANCY_BENCH
     private static var lastProbeID = 0
+    private(set) var probeFullScreen = false
     let probeID: Int = {
         ReaderWindow.lastProbeID += 1
         return ReaderWindow.lastProbeID
@@ -249,9 +251,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         session.start(received: received)
         // Keep Markdown layout available for restoration without painting the
         // empty text view while the window is still off screen.
-        let w = DocumentWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 710),
-                         styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
-                         backing: .buffered, defer: markdown != nil)
+        let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
+        let size = ReadingPreferences.windowFrame(ReadingPreferences.windowSize, fitting: NSScreen.main?.visibleFrame.size)
+        let content = DocumentWindow.contentRect(forFrameRect: NSRect(origin: .zero, size: size), styleMask: style)
+        let w = DocumentWindow(contentRect: content, styleMask: style, backing: .buffered, defer: markdown != nil)
         window = w
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
@@ -260,7 +263,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         w.tabbingMode = .disallowed
         w.title = url.lastPathComponent
         w.animationBehavior = .none
-        w.minSize = NSSize(width: 360, height: 320)
+        w.minSize = ReadingPreferences.minimumFrame
         w.isReleasedWhenClosed = false
         w.isRestorable = false
         #if GLANCY_BENCH
@@ -327,11 +330,38 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
 
     func windowDidResize(_ notification: Notification) { surface?.alignWindowButtons() }
 
-    func windowWillEnterFullScreen(_ notification: Notification) { markdown?.beginFullScreenTransition() }
+    func windowWillStartLiveResize(_ notification: Notification) {
+        // AppKit also brackets animated system zoom with live-resize notifications.
+        guard let window, !window.styleMask.contains(.fullScreen), NSEvent.pressedMouseButtons & 1 != 0 else {
+            liveResizeStart = nil
+            return
+        }
+        liveResizeStart = window.frame.size
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        defer { liveResizeStart = nil }
+        guard let window, let start = liveResizeStart, !window.styleMask.contains(.fullScreen),
+              window.frame.size != start else { return }
+        ReadingPreferences.rememberWindowSize(window.frame.size)
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        liveResizeStart = nil
+        markdown?.beginFullScreenTransition()
+    }
     func windowWillExitFullScreen(_ notification: Notification) { markdown?.beginFullScreenTransition() }
-    func windowDidEnterFullScreen(_ notification: Notification) { markdown?.finishFullScreenTransition() }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        #if GLANCY_BENCH
+        probeFullScreen = true
+        #endif
+        markdown?.finishFullScreenTransition()
+    }
 
     func windowDidExitFullScreen(_ notification: Notification) {
+        #if GLANCY_BENCH
+        probeFullScreen = false
+        #endif
         surface?.alignWindowButtons()
         markdown?.finishFullScreenTransition()
     }

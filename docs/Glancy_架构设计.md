@@ -96,6 +96,8 @@ flowchart TD
 
 窗口登记键由规范化的父目录和原文件名组成，避免文件缺失和恢复时系统路径别名变化。控制器保存实际登记键，关窗和重新定位时先核对该键仍属于自己，迁移成功后同步换键。读取、链接授权和位置记录各自沿用原有路径规则。
 
+**macOS 阅读窗尺寸。** `ReaderWindow` 在 AppKit 实时调窗开始和结束时比较普通窗口外框，确有变化才由 `ReadingPreferences` 一次写入 `reading.windowSize` 的宽高（pt）。新建阅读窗按可用屏幕限幅，把外框转换成当前样式的内容矩形后创建窗口。居中与级联沿用原流程，已开窗口不订阅尺寸。无需会话、位置库或关窗回写。Bench 自动化仅尺寸专项启用临时键写入，显式测试尺寸仍由 `ScrollProbe` 在首次布局前覆盖。
+
 **macOS 最近文档（D11.4）。** 文件类型声明不绑定 `NSDocumentClass`。按 [AppKit 的 URL 打开回调规则](https://developer.apple.com/documentation/appkit/nsapplicationdelegate/application(_:open:))，沿用 `application(_:open:)`，不重复实现旧的单文件或多文件回调。文件菜单用原生 NSMenu，菜单项携带本次展示的 URL，与系统投递、选择器、拖放和链接共用 `openDocuments`。Dock 由系统提供，不添加运行期替代菜单。
 
 `openDocuments` 返回值只表示接受请求。ReaderSession 在主动打开、首次失败后主动重试或重新定位时取得一次性回调。当前读取通过任务身份校验、提交内容并通知窗口展示后，才以 ready 或 empty 完成。再次主动打开可读窗口只聚焦并登记，加载中重复请求取最新顺序。失败、取消和关窗结束待处理请求。被动恢复位置、刷新和图片回填不申请回调。

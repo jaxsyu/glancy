@@ -112,6 +112,38 @@ enum ReadingPreferences {
         return "reading.theme"
     }
 
+    // Store frame dimensions in points. A smaller screen limits this opening only.
+    static let minimumFrame = NSSize(width: 360, height: 320)
+
+    static func windowFrame(_ values: [String: Any]?, fitting available: NSSize?) -> NSSize {
+        var size = NSSize(width: 860, height: 710)
+        if let width = values?["width"] as? NSNumber, let height = values?["height"] as? NSNumber {
+            let candidate = NSSize(width: width.doubleValue, height: height.doubleValue)
+            if validFrame(candidate) { size = candidate }
+        }
+        guard let available else { return size }
+        return NSSize(width: max(minimumFrame.width, min(size.width, available.width)),
+                      height: max(minimumFrame.height, min(size.height, available.height)))
+    }
+
+    private static func validFrame(_ size: NSSize) -> Bool {
+        // Reject corrupt values independently of the currently attached displays.
+        (minimumFrame.width...32768).contains(size.width) && (minimumFrame.height...32768).contains(size.height)
+    }
+
+    static var windowSize: [String: Any]? { UserDefaults.standard.dictionary(forKey: key("windowSize")) }
+
+    static func rememberWindowSize(_ size: NSSize) {
+        guard validFrame(size) else { return }
+        #if GLANCY_BENCH
+        if let probe = Probe.shared {
+            guard probe.windowSizeWrites != nil else { return }
+            probe.windowSizeWrites? += 1
+        }
+        #endif
+        UserDefaults.standard.set(["width": size.width, "height": size.height], forKey: key("windowSize"))
+    }
+
     // Only explicit dock toggles seed new windows. Never persist file identity.
     private static var sidebarKey: String { key("sidebar") }
 

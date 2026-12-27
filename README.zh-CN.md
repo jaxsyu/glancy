@@ -149,6 +149,7 @@ cat .build/release/GlancyBench.build-info
 ```sh
 /usr/bin/python3 -B Scripts/scroll.py --level L1
 /usr/bin/python3 -B Scripts/scroll.py --case first-tables --case first-diagrams
+GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py window-size
 GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --case wrap-boundary
 GLANCY_BENCH_DRAG=1 /usr/bin/python3 -B Scripts/followup.py live-resize --level L2
 ```
@@ -333,6 +334,8 @@ T05 还覆盖纯扫描件、扫描封面后有文本、不可用的字符映射�
 `theme` 组用 GlancyBench 的临时偏好键验证三种主题、空窗口和文档窗口、重启恢复、查找与选区、图片色卡、PDF 页内位置及历史清除隔离。脚本不改变系统设置。手动复核时，在 macOS「外观」中切换浅色与深色，确认仅「跟随系统」随之变化，完成后恢复系统原设置。
 
 `typography` 组复制[设计样本](docs/design/README.md)，在真实窗口中测量 920、580、360 pt 可用阅读区的正文列与前两段基线。组内验证重排时的锚点、查找、选区复制、焦点和清除记录隔离，浅深色窗口截图与数据保存在 `out/tests/typography/`。
+
+`window-size` 在空闲主屏用系统鼠标事件拖右边与底边，核对跨格式开窗、原窗复用、查找与页码、系统缩放与全屏往返、关窗顺序和松手立即 ⌘Q 后重开。需要已有事件权限，切换应用即停止拖动。仅此组启用隔离尺寸记录，跨进程共用同一临时键，退出测试时清理。其他自动化组仍用默认或显式测试尺寸。离线限幅检查见 `Tests/Checks/test_window_size.py`。
 
 `live-resize` 组需要主屏可用宽度至少 1188 pt、能放下 710 pt 高的窗口，以及已有的系统事件发送权限。测试不请求授权。运行期间请勿操作鼠标或切换应用。发送器核对前台进程、窗口编号与边缘命中后拖动左右两边，反向、停住再松手。只抓取该 Bench 窗口，先取合成画面再读取布局。
 

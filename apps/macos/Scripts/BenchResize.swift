@@ -60,7 +60,8 @@ final class Drag {
 #if !BENCH_RESIZE_TEST
 let args = CommandLine.arguments
 let boundary = args.count == 6 && args[3] == "boundary"
-let reading = args.count == 6 && ["narrow", "restore", "roundtrip", "boundary"].contains(args[3])
+let bottom = args.count == 6 && args[3] == "bottom"
+let reading = bottom || (args.count == 6 && ["narrow", "restore", "roundtrip", "boundary"].contains(args[3]))
 guard ProcessInfo.processInfo.environment["GLANCY_BENCH_DRAG"] == "1",
       CGPreflightPostEventAccess(), args.count == 6,
       let pid = Int32(args[1]), let id = UInt32(args[2]),
@@ -72,19 +73,24 @@ guard ProcessInfo.processInfo.environment["GLANCY_BENCH_DRAG"] == "1",
       let bounds = info[kCGWindowBounds as String] as? NSDictionary,
       let frame = CGRect(dictionaryRepresentation: bounds),
       let wide = Int(args[4]), let narrow = Int(args[5]), wide > narrow, wide <= 1600,
-      wide > (reading ? 459 : 900), narrow >= 360,
+      bottom ? (frame.height.rounded() == CGFloat(wide) && narrow >= 320)
+             : (wide > (reading ? 459 : 900) && narrow >= 360),
       NSEvent.pressedMouseButtons == 0 else { exit(2) }
 
 _ = NSApplication.shared
 let screen = CGDisplayBounds(CGMainDisplayID())
 let left = args[3] == "left"
-let start = CGPoint(x: left ? frame.minX + 1 : frame.maxX - 2, y: frame.midY)
+let origin = bottom ? frame.maxY - 2 : (left ? frame.minX + 1 : frame.maxX - 2)
+func edge(_ coordinate: CGFloat) -> CGPoint {
+    bottom ? CGPoint(x: frame.midX, y: coordinate) : CGPoint(x: coordinate, y: frame.midY)
+}
+let start = edge(origin)
 let stops = reading ? (boundary || args[3] == "roundtrip" ? [narrow, wide] : [args[3] == "restore" ? wide : narrow])
     : [wide, narrow, left ? 1000 : 920]
 let path = stops.map {
-    start.x + (CGFloat($0) - frame.width) * (left ? -1 : 1)
+    origin + (CGFloat($0) - (bottom ? frame.height : frame.width)) * (left ? -1 : 1)
 }
-guard ([start.x] + path).allSatisfy({ screen.insetBy(dx: 8, dy: 8).contains(CGPoint(x: $0, y: start.y)) }),
+guard ([origin] + path).allSatisfy({ screen.insetBy(dx: 8, dy: 8).contains(edge($0)) }),
       let original = CGEvent(source: nil)?.location else { exit(3) }
 
 func send(_ type: CGEventType, _ point: CGPoint) {
@@ -94,19 +100,19 @@ func send(_ type: CGEventType, _ point: CGPoint) {
 
 let point = NSPoint(x: start.x, y: screen.height - start.y)
 var steps: [DragStep] = [(.mouseMoved, start, 0.070), (.leftMouseDown, start, 0.050)]
-var current = start
+var current = origin
 for target in path {
-    let from = current.x
+    let from = current
     let stride: CGFloat = boundary ? 2 : (reading ? 6 : 12)
     let count = max(1, Int(ceil(abs(target - from) / stride)))
     for i in 1...count {
-        current.x = (from + (target - from) * CGFloat(i) / CGFloat(count)).rounded()
+        current = (from + (target - from) * CGFloat(i) / CGFloat(count)).rounded()
         // Also sample a stationary edge with the mouse still down.
         let hold = !reading && i == count
-        steps.append((.leftMouseDragged, current, hold ? 0.178 : 0.018))
+        steps.append((.leftMouseDragged, edge(current), hold ? 0.178 : 0.018))
     }
 }
-steps.append((.leftMouseUp, current, 0))
+steps.append((.leftMouseUp, edge(current), 0))
 steps.append((.mouseMoved, original, 0))
 
 let workspace = NSWorkspace.shared

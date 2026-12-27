@@ -75,6 +75,8 @@ final class Probe {
     var linkSelection: URL?
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
+    // Only the window-size group opts into writes. Other drags must not seed later cases.
+    var windowSizeWrites: Int?
     lazy var history = ReadingHistory(directory: dir.appendingPathComponent("history")) { [dir] request in
         let access = request.access
         let requests = dir.appendingPathComponent(access == .silent ? "key-requests" : "access-requests")
@@ -818,6 +820,17 @@ final class Probe {
                 ink[block.language ?? "table-\(block.alignments.count)"] = contrast(image, band: body)
             }
             result["ink"] = ink
+        case "windowSize":
+            if let window = r.window {
+                if arg == "record" { windowSizeWrites = 0 }
+                if arg == "zoom" { window.performZoom(nil) }
+                result["frame"] = [window.frame.width, window.frame.height]
+                result["saved"] = ReadingPreferences.windowSize
+                result["writes"] = windowSizeWrites
+                result["live"] = window.inLiveResize
+                result["key"] = window.isKeyWindow && NSApp.isActive
+                result["full"] = r.probeFullScreen
+            }
         case "fullscreen":
             if let window = r.window {
                 if arg == "toggle" { window.toggleFullScreen(nil) }

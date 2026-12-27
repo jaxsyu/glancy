@@ -4,6 +4,7 @@ import base64
 from clean import result_dir
 from attachments import attachments
 import live_resize
+from window_size import window_size
 import validation
 from decorations import decorations
 from tables import tables
@@ -2227,7 +2228,8 @@ def finish_resize(driver):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    groups = {"remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "localization": localization, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
+    groups = {"window-size": window_size,
+              "remote-images": remote_images, "recent": recent, "workflow": workflow, "feedback": feedback, "settings": settings, "localization": localization, "panel": lambda d: typography(d, scenario=panel), "find": find, "slow-images": slow_images, "sidebar": sidebar, "keyboard": keyboard, "preferences": lambda d: typography(d, scenario=preferences),
               "elements": lambda d: typography(d, scenario=elements), "typography": typography,
               "pointer": lambda d: typography(d, scenario=pointer), "live-resize": live_resize,
               "attachments": lambda d: typography(d, scenario=attachments),

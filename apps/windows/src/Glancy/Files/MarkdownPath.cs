@@ -11,9 +11,31 @@ internal static class MarkdownPath
             return false;
         }
 
-        var extension = Path.GetExtension(path);
+        var extension = Path.GetExtension(path.Trim());
         return extension.Equals(".md", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".markdown", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsNetworkSharePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var text = path.Trim().Replace('/', '\\');
+        if (text.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (text.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || text.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return text.StartsWith(@"\\", StringComparison.Ordinal);
     }
 
     public static string DisplayName(string? path)

@@ -28,8 +28,9 @@ internal static class Utf8DocumentReader
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    public static DocumentBytes ReadSnapshot(string path)
+    public static DocumentBytes ReadSnapshot(string path, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         try
         {
             var attributes = File.GetAttributes(path);
@@ -64,16 +65,11 @@ internal static class Utf8DocumentReader
                 FileShare.ReadWrite | FileShare.Delete,
                 bufferSize: 64 * 1024,
                 FileOptions.SequentialScan);
-            using var memory = new MemoryStream();
-            stream.CopyTo(memory);
-            var bytes = memory.ToArray();
-            var bom = HasUtf8Bom(bytes);
-            if (bytes.Length == 0 || (bom && bytes.Length == 3))
-            {
-                return new DocumentBytes(DocumentReadStatus.Empty, [], bom);
-            }
-
-            return new DocumentBytes(DocumentReadStatus.Read, bytes, bom);
+            return ReadSnapshot(stream, token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (FileNotFoundException)
         {
@@ -91,6 +87,33 @@ internal static class Utf8DocumentReader
         {
             return new DocumentBytes(DocumentReadStatus.Failed, [], false);
         }
+    }
+
+    internal static DocumentBytes ReadSnapshot(Stream stream, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var memory = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            memory.Write(buffer, 0, read);
+        }
+
+        var bytes = memory.ToArray();
+        var bom = HasUtf8Bom(bytes);
+        if (bytes.Length == 0 || (bom && bytes.Length == 3))
+        {
+            return new DocumentBytes(DocumentReadStatus.Empty, [], bom);
+        }
+
+        return new DocumentBytes(DocumentReadStatus.Read, bytes, bom);
     }
 
     public static DocumentText Decode(DocumentBytes snapshot)
@@ -117,7 +140,8 @@ internal static class Utf8DocumentReader
         }
     }
 
-    public static DocumentText ReadText(string path) => Decode(ReadSnapshot(path));
+    public static DocumentText ReadText(string path, CancellationToken token = default) =>
+        Decode(ReadSnapshot(path, token));
 
     private static bool HasUtf8Bom(byte[] bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;

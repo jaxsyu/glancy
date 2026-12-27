@@ -92,26 +92,38 @@ internal sealed class ReadingSession : IDisposable
         token.ThrowIfCancellationRequested();
         if (!MarkdownPath.IsMarkdownFile(path))
         {
-            return new LoadResult
-            {
-                LoadId = loadId,
-                Succeeded = false,
-                Feedback = "请选择 Markdown 文件。",
-            };
+            return Fail(loadId, "请选择 Markdown 文件。");
         }
 
-        var decoded = Utf8DocumentReader.ReadText(path);
+        if (MarkdownPath.IsNetworkSharePath(path))
+        {
+            return Fail(loadId, "不能打开网络共享上的文件。");
+        }
+
+        var decoded = Utf8DocumentReader.ReadText(path, token);
         token.ThrowIfCancellationRequested();
         return decoded.Status switch
         {
-            DocumentReadStatus.Read => Complete(path, loadId, MarkdownReader.Parse(decoded.Text), decoded.Status),
-            DocumentReadStatus.Empty => Complete(path, loadId, MarkdownReader.Parse(string.Empty), decoded.Status),
+            DocumentReadStatus.Read => ParseOrFail(path, loadId, decoded.Text, decoded.Status),
+            DocumentReadStatus.Empty => ParseOrFail(path, loadId, string.Empty, decoded.Status),
             DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。"),
             DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。"),
             DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。"),
             DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。"),
             _ => Fail(loadId, "无法打开这份文件。"),
         };
+    }
+
+    private static LoadResult ParseOrFail(string path, int loadId, string text, DocumentReadStatus status)
+    {
+        try
+        {
+            return Complete(path, loadId, MarkdownReader.Parse(text), status);
+        }
+        catch (ArgumentException)
+        {
+            return Fail(loadId, "无法解析这份 Markdown。");
+        }
     }
 
     private static LoadResult Complete(string path, int loadId, ReadingDocument document, DocumentReadStatus status) =>

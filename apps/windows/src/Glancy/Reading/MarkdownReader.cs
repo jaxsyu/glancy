@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text;
 using Markdig;
+using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
@@ -10,7 +12,7 @@ namespace Glancy.Reading;
 internal static class MarkdownReader
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UseEmphasisExtras()
+        .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
         .UsePipeTables()
         .UseTaskLists()
         .UsePreciseSourceLocation()
@@ -116,7 +118,7 @@ internal static class MarkdownReader
         int quoteDepth,
         int listLevel)
     {
-        var index = 1;
+        var index = OrderedStart(list);
         foreach (var item in list)
         {
             if (item is not ListItemBlock listItem)
@@ -124,7 +126,7 @@ internal static class MarkdownReader
                 continue;
             }
 
-            var marker = list.IsOrdered ? $"{index}. " : "• ";
+            var marker = list.IsOrdered ? $"{index.ToString(CultureInfo.InvariantCulture)}. " : "• ";
             var first = true;
             foreach (var child in listItem)
             {
@@ -269,11 +271,24 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(task.Checked ? "☑ " : "☐ ", style, RangeOf(task)));
                 break;
             case LinkInline link when link.IsImage:
-                var alt = ChildText(link);
-                var imageText = !string.IsNullOrWhiteSpace(alt)
-                    ? alt
-                    : string.IsNullOrWhiteSpace(link.Url) ? "[图片]" : link.Url;
-                spans.Add(new InlineSpan(imageText, style, RangeOf(link)));
+                var altSpans = new List<InlineSpan>();
+                var imageChild = link.FirstChild;
+                while (imageChild is not null)
+                {
+                    Walk(imageChild, style, altSpans);
+                    imageChild = imageChild.NextSibling;
+                }
+
+                if (altSpans.Count > 0)
+                {
+                    spans.AddRange(altSpans);
+                }
+                else
+                {
+                    var fallback = string.IsNullOrWhiteSpace(link.Url) ? "[图片]" : link.Url;
+                    spans.Add(new InlineSpan(fallback, style, RangeOf(link)));
+                }
+
                 break;
             case LinkInline link:
                 var hadChild = false;
@@ -331,29 +346,19 @@ internal static class MarkdownReader
         return emphasis.DelimiterCount >= 2 ? InlineStyle.Strong : InlineStyle.Emphasis;
     }
 
-    private static string ChildText(ContainerInline container)
+    private static int OrderedStart(ListBlock list)
     {
-        var builder = new StringBuilder();
-        var child = container.FirstChild;
-        while (child is not null)
+        if (!list.IsOrdered)
         {
-            switch (child)
-            {
-                case LiteralInline literal:
-                    builder.Append(literal.Content);
-                    break;
-                case CodeInline code:
-                    builder.Append(code.Content);
-                    break;
-                default:
-                    builder.Append(child);
-                    break;
-            }
-
-            child = child.NextSibling;
+            return 1;
         }
 
-        return builder.ToString();
+        if (int.TryParse(list.OrderedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
+        {
+            return start;
+        }
+
+        return 1;
     }
 
     private static string CodeLiteral(LeafBlock block)

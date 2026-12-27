@@ -37,6 +37,7 @@ public partial class ReaderWindow : Window
             CheckFileExists = true,
             Multiselect = false,
             Title = "打开 Markdown",
+            AddToRecent = false,
         };
 
         var confirmed = dialog.ShowDialog(this) == true;

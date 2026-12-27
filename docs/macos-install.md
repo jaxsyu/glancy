@@ -1,5 +1,7 @@
 # 在 Mac 上安装和更新 Glancy
 
+[English](macos-install.en.md) · 简体中文 · [Glancy](../README.zh-CN.md)
+
 Glancy 尚未公开发布。本指南适用于维护者直接提供的 **Apple 芯片 Mac** 内部测试包。应用采用本地签名（ad hoc），未经 Apple 公证，macOS 可能阻止打开。来源不明或不愿承担风险时，请停止安装。
 
 ## 首次安装

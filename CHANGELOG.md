@@ -1,119 +1,97 @@
-# Glancy 变更记录
+# Glancy changelog
 
-## Unreleased（未发布）
+English · [简体中文](CHANGELOG.zh-CN.md)
 
-当前按 [v1.0 需求](docs/prd/v1.0.md)开发 macOS 版。
+## Unreleased
 
-### 新增
+The macOS app is under development for [v1.0](docs/prd/v1.0.md). The interface is currently in Simplified Chinese. This changelog uses English descriptions of the controls.
 
-- Glancy 自有代码采用 [MIT 许可证](LICENSE)。为方便区分项目与第三方的授权，macOS「设置 → 关于 → 开源声明」可离线查看和复制项目版权行、MIT 全文及第三方组件与字体的声明。
+### Added
 
-- macOS 阅读含 HTML 的 Markdown 时，可直接阅读带样式的文字、容器、表格和居中图文。点击摘要或用键盘展开详情，查找会临时展开命中。右键可查看或复制原始 HTML。危险或损坏的内容保留源码，图片与链接沿用现有权限。
+- Glancy’s own code is available under the [MIT License](LICENSE). In Settings → About → Open Source Notices, you can read and copy the copyright line, the full MIT text and the separate notices for third-party software and fonts offline.
+- Markdown can display styled HTML text, containers, tables, and centered text and images. Click a summary or use the keyboard to expand it. Find temporarily expands sections with matches. Use the context menu to view or copy the original HTML. Unsafe or malformed content stays visible as source. Existing image and link permissions apply.
+- Glancy renders common inline and display math offline in Markdown. Fractions, integrals, matrices and piecewise functions scale with the text. You can view, search and copy the TeX source. Wide formulas scroll horizontally within their blocks. If typesetting fails, you can still read the source.
+- Glancy renders 11 Mermaid diagram types offline in Markdown, including flowcharts, sequence diagrams, state diagrams, class diagrams, entity relationship diagrams, Git graphs, pie charts, mind maps, Gantt charts, timelines and XY charts. XY charts can mix bars and lines with matching legend colors. Gantt dates stay consistent across time zones. Switch between a diagram and its source in place, copy the source, zoom independently or open a separate window. Find temporarily reveals matching source. You can still read and copy the full source if a diagram is unsupported, contains errors or exceeds rendering limits.
+- Fenced code blocks support offline syntax highlighting for 30 language groups, making keywords, functions, strings, numbers and comments easier to distinguish. Selection and search highlights take priority. You can read and copy code immediately. Glancy preserves the full source if the language is unspecified, the block exceeds the limit or tokenization fails.
+- File → Open Recent reopens Markdown and PDF files. Folder names distinguish files with the same name. Choosing an open document brings its window to the front. Yu verified on a Mac running the regular build that recent documents open from the Dock with a document open, with all windows closed while Glancy is running, and after quitting Glancy.
+- Settings → Privacy lets you control whether Glancy records recent documents. This is on by default. Recent items may appear in system menus. Turning it off stops new entries. You can clear existing entries separately. Clear Reading History… is now Clear Reading Positions… to distinguish it from Clear Recent Documents. The two actions are independent.
+- Click the filename in the toolbar to view or copy the name and containing folder. Hover to see the full path. After closing the popover, you can continue typing where you left off in Find.
+- If a file fails to open initially, the window explains why and offers ways to proceed. When you open several files, Glancy lists unsupported files separately so you can keep using the other windows.
+- If a refresh fails or the original file moves, you can dismiss the warning and click the previous-version indicator (旧版) to see it again. Locate a moved file to resume watching it at its new path. You can retry missing local images in place.
+- Press **⌘,** to change appearance, choose whether to remember the sidebar’s open or closed state, set an external app for each format and adjust reading preferences in one Settings window. Markdown typography stays in sync with Aa. The default PDF zoom applies only to newly opened files without a valid saved position. About includes offline notices and asks before opening the project or feedback page. Manual update checks are unavailable.
+- Manage saved reading positions on this Mac in Settings → Privacy. When you turn off Remember Reading Position, Glancy asks before deleting existing records. If deletion fails, Glancy pauses saving and restoring positions and offers a retry. The current document stays in place.
+- Open Aa to adjust Markdown typography, see this window’s temporary font size, zoom the current PDF or change the app’s appearance. You can open it during a search and return to the same insertion point. In narrow windows, use More or choose Reading Preferences from the View menu.
+- Glancy highlights all matches in the visible part of a Markdown document or on the current PDF page. The current match has a darker background and an underline. Dragging to select text takes priority. Changing the query or moving between matches preserves your selection. If only the count remains after a refresh, choose Next or Previous to continue from the current view.
+- The left sidebar shows the Markdown outline or PDF bookmarks and marks the current section as you read. In wide windows, you can resize the sidebar and Glancy can remember whether it was open. Narrow windows use a temporary overlay. Browsing the list leaves the document in place until you click an entry or press Return.
+- The title and reading controls share a single row. Windows can shrink to 360 pt. Find opens on demand and uses a separate row from PDF page controls in narrow windows. Aa opens reading preferences. More offers zoom and a shortcut to the top. Open With and Aa move into More when space is tight.
+- Use the keyboard to open the outline or bookmarks, enter a PDF page number, move between matches, copy text and close a window. With no text selected in the search field, ⌘C copies the current match from the document. Esc dismisses one layer at a time. When focus returns to the document, use the arrow keys or Page Up and Page Down to scroll.
+- Zoom the current window with ⌘+, ⌘− or a pinch gesture. Press ⌘0 to restore the shared Markdown font size or fit a PDF to the window width. Temporary Markdown font sizes apply to one window and expire when it closes.
+- The Typography menu adjusts the Markdown font pairing, size, line spacing and reading width. Choices sync across windows and survive a restart. Restoring the defaults leaves reading records, appearance and PDF zoom alone.
+- Choose System, Light or Dark in Glancy → Theme. The app follows macOS on first launch and remembers your choice across windows. Switching preserves position, search, selection and PDF zoom. Images and PDF pages keep their original colors. Clearing reading records leaves the theme unchanged.
+- With Remember Reading Position on, reopening a file at the same path returns as closely as possible to the same Markdown line or restores the PDF page, position on the page and zoom. Glancy saves the last position when you close a window or quit normally. Launching the app does not reopen files automatically.
+- The Glancy menu now includes commands to remember and clear reading positions. Remember Reading Position defaults to off on new installations and when no preference has been set. Existing choices and records carry over. Turning it off clears saved positions. If you use Clear Reading Positions… separately, open windows resume saving only after you scroll, turn a page or navigate again. Position records stay on this Mac and contain no plain-text paths, document titles, body text, search terms or selections.
+- Open local Markdown and PDF files from Finder, the file picker or by dropping them into a window. Starting without a file shows an Open button and drop instructions. Starting with a document opens it directly. Supported files open in separate windows and unsupported files are listed together. Read-only checks confirmed that contents and modification times stayed intact.
+- For files with the same name, Glancy shows the containing folder below the window title. Reopening the same path returns to the existing window with its reading position and search intact, even while the document is loading.
+- Jump to Markdown headings from the outline, body links or tables. Local links to Markdown and PDF files open in separate windows so you can return to your place. An explanation appears if the target is missing or unreadable.
+- Glancy shows the destination URL and asks for confirmation before opening a web link in your default browser. To open the original file in another app, choose the app from the toolbar arrow or File → Open With. After a successful launch, Glancy remembers the app separately for Markdown and PDF and shows its icon. Canceling or a failed launch keeps your previous choice and position.
+- Find text in Markdown and copy across paragraphs and tables. Wide tables and long code lines scroll horizontally inside their own blocks. Copied tables keep their columns.
+- Markdown body text and tables support strikethrough. Lists preserve nesting, show read-only task boxes and align wrapped lines with each item’s text.
+- Markdown text and tables automatically show local images that macOS lets Glancy read, including images in parent and sibling folders and those referenced by absolute paths, local file URLs or symbolic links. You only need to select the original image if Glancy lacks read access. GIFs display their first frame. You can retry loading an image in place.
+- Yu verified the D11.5 Markdown image features on a Mac running the regular build. Public HTTPS images load by default, with priority given to your reading position. Glancy follows system proxy settings and supports common proxy domain mappings. Image hosts may learn your IP address and access time. Turning off Load Remote Images Automatically in Settings → Privacy cancels pending requests across windows.
+- HTML `<img>` supports `src`, `alt`, `width`, `height` and `title`. Images keep their aspect ratio. Glancy does not execute scripts from documents.
+- Scroll continuously through a PDF, turn pages, enter a page number or follow nested bookmarks to a location on a page. On refresh, the new outline replaces the old one. If the refresh fails, the old outline remains usable.
+- PDFs default to fitting the current page to the window width. Fit Page and manual zoom are also available. Rotated pages and mixed orientations use the displayed page orientation. Resizing recalculates automatic zoom and preserves manual zoom. Each window keeps its own mode across file updates.
+- PDF Find distinguishes a search in progress, matches, no matches, no searchable text and text extraction errors. Text after a scanned cover is searchable. You can page through and zoom image-only scans without OCR. Press Esc to cancel Find and return to the document.
+- You can copy selected PDF text as plain text when the file allows it. Glancy explains search and copy restrictions. If a PDF requires a password, is incomplete or has an unrecognized format, Glancy explains why it cannot open the file and offers to open it in another app. To prevent active content from running, Glancy still rejects PDFs with forms or document-open actions. Tests confirmed that static highlights without actions remain visible.
 
-- macOS 阅读 Markdown 时，常用行内和块级数学公式可直接离线显示。分数、积分、矩阵及分段函数可随正文字号缩放。可查看、查找和复制 TeX 原文，超宽公式在块内横滚。无法排版时仍能阅读源码。
+### Improved
 
-- macOS 可在 Markdown 中离线阅读 11 类 Mermaid 图表。除流程图、时序图外，还能直接查看状态图、类图、实体关系图、Git 分支图、饼图、思维导图、甘特图、时间线和 XY 图。柱状与折线可混合显示，系列与图例同色，跨时区阅读时甘特图日期保持一致。可在原位切换图表和源码、复制源码、单独缩放或在新窗口查看。查找命中会临时显示源码。遇到不支持的类型、错误或超限时仍能阅读和复制完整源码。
-- Markdown 围栏代码支持 30 组语言的离线语法高亮，便于区分关键字、函数、字符串、数字和注释。选区和查找结果优先显示。代码可立即阅读与复制，未标语言、超限或分词失败时保留完整源码。
-- 「文件 → 打开最近使用」可重开最近的 Markdown 和 PDF，同名文件附目录，已打开的文档直接回到原窗口。Yu 已在普通版实机确认，应用有阅读窗口、关完窗口仍运行及完全退出时均可从 Dock 打开最近文档。
-- 「设置 → 隐私」新增「记录最近打开的文档」，默认开启。最近文档可能出现在系统菜单中。关闭后可单独清除已有项目。「清除阅读记录…」改名为「清除阅读位置…」，两种清除操作各自独立。
+- Dragging a Markdown window narrower keeps the line you’re reading steadier, with less flicker and fewer blank frames. Glancy estimates the remaining length from paragraphs measured at both column widths. If it has significantly underestimated earlier content, it adjusts the document position and scroll range together. This reduces sudden shrinking of the scroll thumb when you release the mouse in long documents with diagrams or tables. At that point, Glancy excludes any unmeasured content above the current line from the remaining length, reducing jumps after you use the outline to reach the last section or return to nearly the original width. Restoring the original width reuses the previous paragraph layout. You’re less likely to hit the top too soon or see the scroll thumb jump backward when you scroll down again.
+- The scroll thumb is less likely to move backward on the first downward scroll through a long Markdown document or a short one with long paragraphs or offscreen code. When earlier diagrams grow taller, the scroll thumb makes fewer jumps near the end. The heading you selected in the outline stays steadier as the window narrows. Restoring the original width lets Glancy reuse the measured heights of pages you’ve read.
+- On your first pass through a Markdown document with multiple tables or consecutive Mermaid diagrams, Glancy checks the height of later content sooner. The scroll thumb is less likely to shrink or move backward as you scroll down. Tables reuse decoded bitmaps for images.
+- With remote images enabled, Glancy may fetch the first remote image in the document body before you reach it, reducing the wait when you scroll to it. The host may learn your IP address and access time even if you never scroll that far. If the first remote image is in a table or a collapsed section, Glancy does not preload a later image in its place. You can disable remote images in Settings → Privacy.
+- As you scroll down a Markdown document, Glancy measures the height of some diagrams and display formulas ahead of time. This reduces backward jumps of the scroll thumb when you first reach them. Glancy rounds the corners of some images in the background. Once your reading position is aligned, it stays in place as images farther down the document finish loading.
+- As you approach a Markdown diagram, Glancy prepares a single toolbar panel in stages and reuses it, reducing control setup and repeated pointer checks. Glancy measures the width needed for horizontal scrolling only when you switch to source view and reuses the measurement when you return to the same code block.
+- Glancy displays the first screen of a long Markdown document before measuring later content in batches. It can plan layout ahead even in documents with formulas and collapsible sections. Reserving space while standalone images load reduces changes in scroll thumb size and backward jumps on the first pass. Toggling the sidebar reuses recent layout measurements and keeps your place within tall images.
+- Markdown and HTML tables adapt column widths to the reading area. Long paths and descriptions wrap, short identifiers and dates stay together where possible, and wide tables still scroll horizontally. Use `<br>` for an explicit line break in a cell. Automatic wrapping leaves Find and Copy unchanged.
+- Glancy draws less of the empty Markdown view before the window appears, reducing the wait for the first screen of text.
+- Reading windows draw solid backgrounds directly on a layer. This reduces temporary graphics memory use when you repeatedly close and reopen Markdown and PDF files. macOS may still retain earlier windows briefly.
+- Markdown typography changes reuse text and images and try to preserve the current paragraph, selection and visible search match. Highlights align with the glyphs. The current match stays underlined when selected.
+- All six Markdown heading levels, quotes, lists and inline code follow the reading column. Read-only task boxes show completion. Matches, the current match and the selection have distinct backgrounds. An underline also marks the current match.
+- Tables respect the alignment specified in the source and pin the first column when a wide table overflows and space permits. Long lines of code scroll horizontally within the block. A button at the top right copies the entire block. Images scale with the reading column. Missing images show alternative text and a reason in place.
+- Markdown defaults changed from 16 pt text and a 630 pt column to 17 pt and 750 pt. PingFang, SF Pro and 1.7× line height remain the defaults. The 750 pt preset replaces 740 pt. The 630 pt option remains, and upgrades preserve your saved font size and column width. Wide windows center the column and narrow ones wrap text. Resizing tries to keep the current paragraph and visible search match in place, including matches deep in tall code blocks.
+- If a Markdown file is empty when you first open it, you can wait for another app to write to it. Glancy distinguishes missing files, permission problems and text encoding errors, and offers a retry in each case. You can cancel slow loads.
+- Glancy groups notifications from rapid saves of Markdown and PDF files and resumes watching each file after replacement. If the original moves, briefly goes blank or fails to refresh, the previous contents stay visible. Glancy uses the heading hierarchy and nearby paragraphs to recover your place in Markdown. If a Markdown file stays empty, you can choose to view the empty version. Returning to a window rechecks the file.
+- Glancy creates table and code views near the visible part of a long document and releases text resources when you close it. In [technical validation](docs/reports/macos-validation.md), each of the two long-document tests completed 100 open-and-close cycles. Long-term memory limits and warm-open consistency still need verification.
 
-- 点按工具栏文件名可在原窗口查看和复制文件名、所在目录，悬停可见完整路径。收起浮层后可从原位置继续查找。
+### Fixed
 
-- 首次打开失败时，窗口会说明原因和可用操作。批量打开时，不支持的文件单独列出，不挡住其他窗口的操作。
-- 刷新失败或原件移走时可收起提示，点「旧版」再次展开。可重新定位移动后的文件，成功后窗口继续监听新位置。缺失的本地图片可原位重试。
-
-- 按 ⌘, 可在同一设置窗口调整外观、目录记忆、两种文件的外部应用和阅读偏好。Markdown 排版与 Aa 即时同步，PDF 默认缩放只用于没有有效记录的新开文档。关于页提供本地开源声明和经确认的项目、反馈链接，手动更新服务尚未接入。
-- 隐私页可管理本机阅读记录。关闭位置记忆前会确认删除已有记录。清除失败时暂停存取并提供重试，当前文档保持原位。
-- Aa 阅读偏好浮层可直接调整 Markdown 排版、查看本窗口临时字号、缩放当前 PDF 或切换应用外观。查找期间也能打开，关闭后可从原插入点继续输入。窄窗可从「更多」或「显示 → 阅读偏好…」进入。
-- Markdown 和 PDF 同时标出当前页或视口内的匹配文字。当前项颜色更深并带底线，拖选文字时优先显示选区。换词和跳转保留手动选中的文字。刷新后若只显示总数，按下一处或上一处从当前视口继续查找。
-- Markdown 目录和 PDF 书签可在左侧展开，随阅读标记当前章节。宽窗可调宽并记住展开选择，窄窗用临时浮层。浏览目录时正文保持原位，按回车或点标题才跳转。
-- 文档标题和阅读工具合为一行，窗口可缩到 360 pt。查找按需展开，窄窗 PDF 的页码和查找分两行显示。用 Aa 访问阅读偏好，用「更多」缩放或回到开头。外部打开和 Aa 在窄窗移入「更多」。
-- 可以只用键盘打开目录或书签、输入 PDF 页码、切换查找结果、复制和关闭窗口。查找框没有选区时，⌘C 复制当前命中的原文。Esc 逐层退出，回到正文后可用方向键或翻页键继续阅读。
-- 在当前窗口用 ⌘+、⌘− 或双指捏合缩放。⌘0 让 Markdown 回到全局字号，让 PDF 恢复适合宽度。Markdown 临时字号不影响其他窗口，关窗时丢弃。
-- 新增「排版」菜单，可调整 Markdown 的字体组合、字号、行距与正文宽度。设置在各窗口同步，重启保留。恢复默认排版不会清除阅读记录或重置主题和 PDF 缩放。
-- 在「Glancy → 主题」中可选择跟随系统、浅色或深色。首次启动跟随系统，所有窗口共用上次选择。切换时保留阅读位置、查找、选区和 PDF 缩放，图片与 PDF 页面保持原色。清除阅读记录不影响主题。
-- 开启「记住阅读位置」后，重新打开同一路径的文档时，Markdown 尽量回到上次阅读的那一行，PDF 恢复页码、页内位置和缩放。关窗或正常退出前会保存最后位置，启动时不会自动重开文件。
-- 「Glancy」菜单新增「记住阅读位置」和「清除阅读位置…」。新安装或尚未设置时默认关闭，保留已有开关和记录。主动关闭时清空位置记录。单独清除后，旧窗口需再次主动阅读才会记录新位置。位置记录只保存在本机，不含明文路径、标题、正文、搜索词或选区。
-- 可从 Finder、应用内选择器或拖放打开本地 Markdown 和 PDF。空启动提供打开按钮和拖放提示，带文件启动直接阅读。批量打开时，支持的文档各自开窗，提示中列出不支持的文件。只读检查中原件内容和修改时间保持不变。
-- 同名文档在窗口标题下显示所在目录。重复打开同一路径会回到原窗口，保留阅读位置和查找状态，加载期间也不会重复开窗。
-- 可从 Markdown 目录、正文或表格链接跳转标题。点击本地 Markdown 或 PDF 链接可在独立窗口核对资料，返回时保留原文位置。目标缺失或不可读时会提示原因。
-- 点击网页链接后可核对实际网址，确认后由默认浏览器打开。工具栏箭头和「文件 → 用其他应用打开…」可从菜单直接选择应用打开原件。成功后为 Markdown 和 PDF 分别记住应用并显示图标。取消或启动失败保留原选择和阅读位置。
-- Markdown 支持查找、跨段和跨表格复制。为方便在窄窗口阅读，宽表格和长代码只在块内横滚，复制表格时保留分列。
-- Markdown 正文和表格可显示删除线。列表保留嵌套层级和只读任务框，长条目换行后与正文对齐。
-- Markdown 正文与表格自动显示系统允许读取的本地图片，包括父目录、兄弟目录、绝对路径、本地文件 URL 和符号链接。缺少读取权限时才需要选择原图。新增 GIF 静态首帧及图片原位重试。
-- Yu 已在普通版实机验收通过 D11.5 Markdown 图片功能。默认优先按阅读位置加载公网 HTTPS 图片，沿用系统代理设置，兼容常见的代理域名映射。图片提供方可能获知你的 IP 地址和访问时间。可在「设置 → 隐私」关闭「自动加载远程图片」，同时取消各窗口未完成的请求。
-- `<img>` 支持 `src`、`alt`、`width`、`height` 和 `title`，图片等比缩放。不执行文档脚本。
-- PDF 可连续滚动、逐页翻阅、输入页码跳转，也可从目录按层级选择内嵌书签，定位到当前文档的页面和页内位置。文件更新后目录随新版替换，更新失败时原目录仍可用。
-- PDF 默认按当前页适合宽度，也可选择适合页面或手动缩放。横竖页混排和旋转页会按显示方向适配。调整窗口时自动模式重新适配，手动模式保留比例。各窗口独立，文件更新后继续使用原模式。
-- PDF 查找会区分查找中、命中、无匹配、没有可搜索文本和文本提取失败。扫描封面后的文字仍可查找，纯扫描件可翻页、缩放，不做 OCR。按 Esc 可取消查找并返回正文。
-- PDF 允许复制时可复制所选纯文本。文档限制复制时会解释查找和复制限制。需要密码、文件不完整或格式无法识别时会提示原因和外部打开入口。为避免执行主动内容，仍拒绝含表单或打开动作的文件，已验证无动作的静态高亮可见。
-
-### 优化
-
-- macOS 阅读 Markdown 时，连续拖窄窗口会尽量保持正在读的那一行，减少正文闪动和短暂空白。拖动时按两种列宽下已排好的段落估算剩余篇幅。前文的临时高度明显偏小时，同步修正正文位置和可滚动范围，减少含图表或表格的长文在松手时滑块突然变短的情况。松手时若前文仍未排到当前行，避免把未测的前文算进剩余篇幅，减少从目录跳到末节后或拉回接近原宽时滑块突然移位的情况。恢复原列宽时保留已排好的段落，减少上滑时过早碰到文首、转向下读时滑块突然回退的情况。
-
-- macOS 阅读长篇 Markdown 或带有长段落、屏外代码的短文时，减少首次下滑时滚动条的回退。前文图表变高时，减少接近文末才出现的滑块跳动。调窄窗口后更稳地保持目录所选标题，恢复原宽后可沿用已读页面的高度。
-
-- macOS 首次阅读包含多张表格或连续 Mermaid 图表的 Markdown 时，更早核准后文高度，减少下滑时滚动条缩短和回退。表格里的图片直接使用已解码的位图。
-
-- macOS 在网络图片开启时，可提前加载正文中的首条远图，减少滚到图片后等待的时间。即使还没有读到这里，图床也可能获知 IP 地址和访问时间。若首条在表格或收起的内容里，不会改为提前加载下一张。可在「设置 → 隐私」关闭。
-
-- macOS 阅读混排 Markdown 时，向下滚动后可提前确定部分图表和块级公式的高度，减少首次读到这些内容时的滑块回跳。部分正文图片改在后台处理圆角。下方图片加载完毕时，若阅读位置已对齐，正文会留在原处。
-
-- macOS 滚动到 Markdown 图表附近时，分步准备并复用一个工具栏面板，减少控件初始化和重复的指针检查。切到源码时才计算横滚宽度，返回同一段代码可复用测量结果。
-
-- macOS 打开 Markdown 长文后，首屏先显示，再分批测量后文。含公式和折叠段落的文档也能提前计算排版，独立图片加载时先预留空间，减少首读时滚动条伸缩和回跳。收放目录时复用最近的排版尺寸，保留长图内已读到的位置。
-
-- macOS 的 Markdown 和 HTML 表格会按阅读宽度调整各列。长路径和说明可自动换行，短编号和日期尽量保留在一行，宽表仍可在表内横滚。表内 `<br>` 可显式分行，自动换行不影响查找和复制。
-
-- 打开 Markdown 时，减少窗口显示前对空白正文的绘制，缩短等待首屏内容的时间。
-- 阅读窗口直接用图层显示纯色底，减少连续关闭、重开 Markdown 和 PDF 时暂留的图形内存。系统开窗后仍可能暂留旧窗口。
-- 调整 Markdown 排版时沿用原文和图片，尽量保持当前段落、选区及可见命中。查找底色按字形对齐，选区覆盖当前命中时保留底线。
-- Markdown 的六级标题、引用、列表和行内代码按阅读列排版。任务框提示完成状态，保持只读。查找时用不同底色区分普通命中、当前命中和选区，当前项另有底线。
-- 表格按原文对齐，宽度足够的溢出表格固定首列。长代码可在块内横滚，右上角可复制整块源码。图片随阅读列缩放，缺图时在原位显示替代文字和原因。
-- Markdown 正文默认由 16 pt、630 pt 调整为 17 pt、750 pt，保留苹方与 SF Pro 和 1.7 倍行高。菜单将 740 pt 预设改为 750 pt，保留 630 pt。升级保留已保存的字号与宽度。宽窗居中，窄窗自然换行。调整窗口时尽量保留原段落和可见的查找结果，包括高代码块中的命中行。
-- 首次打开空 Markdown 时可等待外部写入。找不到文件、缺少读取权限和文本编码异常时分别提示原因，并提供重试。加载较慢时可以取消。
-- Markdown 和 PDF 合并连续保存，文件被替换后重新监听。原件移走、暂时写空或更新失败时继续显示上次读取的内容。Markdown 刷新按章节路径和邻段恢复位置，持续为空时可选择查看空版本。切回窗口会重新检查文件状态。
-- 为减轻长文阅读负担，按可见区域挂载表格与代码视图，关闭长文时释放文本资源。[技术验证](docs/reports/macos-validation.md)中两类长文均完成百轮开关，长期内存上限和热打开稳定性仍待验证。
-
-### 修复
-
-- macOS 已有阅读位置时，若钥匙串中找不到原密钥，Glancy 会保留旧记录并暂停位置读写，避免新建密钥后无法匹配原位置。可继续阅读，在原密钥可用后从「设置 → 隐私」重试。
-
-- macOS 在 Markdown 长代码中找到行尾文字后，缩窄窗口时保持命中可见，只有代码块内部横移。手动滚离命中或在块内另选文字后，缩窗不会把视口拉回旧命中。
-
-- macOS 从 Markdown 目录跳到末节后拖窄窗口时，减少表格仍在、上方标题和正文短暂消失的情况。普通版复验时闪空基本消失，松手后继续阅读较流畅。恢复到略有差别的宽度后立即上滑，仍有滑块跳位的模拟反例，见 [MD-16](docs/TECH_DEBT.md#md-16--markdown-首次滚动的高度修正与停顿)。
-
-- macOS 在长篇 Markdown 中从目录跳到后文再向上读时，减少跳过段落和表格的情况。分两次拖动窗口回到原宽时，若松手后又发生换行，仍可恢复原来的排版和阅读位置。
-
-- macOS 改进了表格、代码块与正文反复交替的长篇 Markdown 的高度估算，减少接近文末时滚动条滑块突然跳到底的情况。
-
-- macOS 阅读长篇 Markdown 时，从目录回到文首并收起侧栏后，如果还没有完整的排版高度，会重新估算篇幅，减少再次下读时滚动条滑块大幅回跳的情况。
-
-- macOS 从目录或文内链接跳到末章后，连续收放目录导致正文换行时，仍停在所选章节。图表加载完成后，能在一屏内放下整节时会完整显示，内容更长时标题靠近顶部。主动滚走后不会被拉回。
-
-- macOS 拖动 Markdown 窗口边缘时，标题和正文随阅读列一起移动，行内代码底色、链接下划线、表格和图表保持对齐。修复反复缩窄时内容短暂消失、松手时阅读位置跳动，以及退出全屏后文首留白丢失的问题。
-- macOS 阅读 Markdown 时，指针随文字、链接、留白和按钮切换。图表可平移时显示张开的手，拖动时握拳。滚动到新的图表或代码块后，指针也会更新。
-- 用鼠标反复开关文件名或 Aa 浮层，关闭按钮和工具栏不再残留蓝色焦点环。键盘操作保留焦点指示，查找中收起浮层可继续编辑原选区。
-- macOS 目录快速划过、自动滚动或切换窗口后，只保留指针所在行的悬停底色。离开目录时清除。
-- macOS 点击 Markdown 中的相对文档链接可直接往返父目录、兄弟目录及多级目录。已打开的文档沿用原窗口和阅读现场，缺少权限时可单独选择目标文件。
-
-- macOS 从目录直达 Markdown 文末时，前面加载完成的 Mermaid 图表不会再把目标标题挤出窗口。手动滚动后仍停在所选位置。
-
-- macOS 快速滚动后返回原处时，Markdown 和 HTML 的引用竖线、水平分隔线能随正文一起恢复。同一引用内的段落连续接线，相邻的独立引用之间保留空隙。任务框、列表标记、行内底色、键帽、容器边框、链接下划线和查找高亮也能随缓存内容恢复。
-- HTML 行内文字、容器和表格单元格在浅色模式下保留原底色，深色模式下保留色相并降低明度。文字和链接按实际底色调整对比度，中文同时加粗、倾斜时保留斜体。
-- 修复在 Markdown 中来回滚动时，表格和代码块消失、原处只剩空白的问题。带图片的表格、长行 CSV 和 Mermaid 源码也会随正文重新显示。
-- 打开 Markdown 或 PDF 时，阅读位置记忆不再要求输入钥匙串密码或授权。取钥或存储失败时保留已有记录和开关，在「设置 → 隐私」提示服务不可用。「重试」保持静默。隐私页会区分钥匙串锁定、访问未获准和本机存储故障。若未获准读取原密钥，可主动点「请求访问…」，确认后由 macOS 处理授权。恢复访问后继续阅读即可保存，重开可恢复已有位置。开发版重新签名后可能需要重新授权。
-- 外部编辑器快速连续保存时，Glancy 会静默显示最新内容，避免写入提示把文首正文推下再弹回。持续写入、短暂写空或更新失败时，仍会保留旧版并提示。
-- PDF 更新后仍能确认当前命中时，高亮和底线会随正文一起恢复，无需再滚动。首次打开失败时隐藏翻页控件。已有文档更新失败时，仍可在旧版中翻页。
-
-- 打开或刷新 Markdown 时，先显示可滚动的正文和图片替代文字。本地图片读取较慢时仍可查找、复制和跳转。图片就绪后在原处显示，尽量保持当前阅读位置。
-- PDF 外部更新后尽量保留正在阅读的页内位置和缩放模式，手动放大后也保留横向位置。页数缩短或页面边界限制恢复时会给出提示。
-- 修复 Markdown 首次外部更新时文首标题上移的问题。连续保存和图片加载后尽量让正在阅读的那一行留在原处。找不到原段落时会提示已转到原章节或按阅读比例定位。
-- 页码中夹杂文字时不再按开头的数字跳页。无效页码会提示有效范围并保留原位置。手动翻页或选中书签后，稍后返回的首个查找结果不会把页面带走。
-- 保留数学公式源码中的反斜线、运算符和多行排版，避免被 Markdown 解析为强调或普通段落。Mermaid 和数学围栏代码仍可整块复制。
-- PDF 保留查找词时，外部刷新会停在当前阅读页。若新版已没有该页，则回到最后一页。主动查找或切换命中仍可跳转。
-- PDF 快速换词后再查原词，旧查询的迟到结果不会重复计入。关闭重开同一文件时，旧窗口的加载和查找结果不会影响新窗口。
-- 连续保存时及时丢弃过期版本。Markdown 更新失败提示出现或消失时，尽量保持当前阅读段落，避免正文跳到别处。
-- 外部保存后尽量保留原查找命中、计数和焦点。原项删除或无法辨认时只显示总数，避免误选另一处相似文字。
-- 缩窄窗口时保持表格末列和代码行尾命中可见。手动横滚离开后，滚出再返回或刷新会保留阅读位置，主动查找时再定位命中。
+- If saved reading positions exist and the original key is missing from the keychain, Glancy keeps the records and pauses saving and restoring positions. It no longer creates a replacement key that cannot match the old positions. You can keep reading and retry in Settings → Privacy once the original key is available.
+- Narrowing the window keeps a match at the end of a long code line visible by scrolling only the code block horizontally. After you scroll away or select other text in the block, resizing no longer pulls you back.
+- After you jump to the last section using the Markdown outline, narrowing the window is less likely to leave a table visible while the heading and text above it briefly disappear. In a repeat check of the regular build, blank frames were rare and reading was smoother after releasing the mouse. A simulation still shows the scroll thumb jumping when you scroll up immediately after returning to a slightly different width. See [MD-16](docs/TECH_DEBT.md#md-16--markdown-首次滚动的高度修正与停顿).
+- Scrolling up after jumping ahead via the outline in a long Markdown document skips fewer paragraphs and tables. Resizing the window back to its original width in two steps can restore the original layout and position even if the text reflows again after you release the mouse.
+- In long Markdown documents that alternate tables, code blocks and paragraphs, better height estimates make the scroll thumb less likely to jump to the bottom as you approach the end.
+- After returning to the top through the outline and closing the sidebar, Glancy recalculates incomplete height estimates. This reduces backward jumps of the scroll thumb when you scroll down again.
+- If you jump to the last chapter from the outline or a link, Glancy keeps that chapter in view even when repeatedly opening and closing the sidebar causes text to reflow. Once diagrams load, Glancy shows the whole section if it fits on one screen. Otherwise it keeps the heading near the top. If you scroll away, Glancy no longer pulls you back.
+- Headings and text move with the reading column during resizing. Inline code backgrounds, link underlines, tables and diagrams stay aligned. Repeated narrowing no longer briefly hides content or shifts the reading position on release. Leaving full screen restores the top margin.
+- The pointer tracks text, links, blank areas and buttons. Pannable diagrams show an open hand that closes while dragging. The pointer also updates after scrolling to a different diagram or code block.
+- Repeatedly opening and closing the filename or Aa popover with the mouse no longer leaves blue focus rings on the close button or toolbar. Keyboard users retain focus indicators. Closing a popover during Find restores the original text selection in the field.
+- After rapid pointer movement, automatic scrolling or a window switch, only the sidebar row under the pointer stays highlighted. Leaving the sidebar clears the highlight.
+- Relative document links now work across parent, sibling and nested folders. Open documents reuse their existing windows and reading state. If access is missing, you can choose the target file separately.
+- After you jump to the end of a Markdown document from the outline, the selected heading stays in view as earlier Mermaid diagrams finish loading. If you scroll manually, Glancy keeps your new position.
+- Returning after a fast scroll restores quote bars and horizontal rules in Markdown and HTML. Quote bars connect paragraphs in the same quote and leave gaps between separate quotes. Task boxes, list markers, inline backgrounds, keycaps, container borders, link underlines and search highlights also reappear with cached content.
+- Inline HTML text, containers and table cells keep their original backgrounds in light mode and use darker shades of the same hue in dark mode. Text and links adjust contrast to the actual background. Chinese characters styled in both bold and italic retain the slant.
+- Tables and code blocks no longer leave blank spaces when you scroll away and back. Tables with images, long CSV lines and Mermaid source reappear with the text.
+- Opening a Markdown or PDF file no longer prompts for a keychain password or permission to restore your reading position. If key retrieval or storage fails, Glancy keeps your records and the Remember Reading Position setting. Settings → Privacy reports that saving or restoring positions is unavailable and distinguishes a locked keychain, denied access and local storage errors. Retry checks key access without prompting. If access to the original key was denied, choose Request Access… and confirm to let macOS handle authorization. Once access returns, continuing to read can save new positions and reopening a document can restore a saved position. A newly signed development build may need fresh authorization.
+- Quick saves in another editor now update the document quietly, avoiding a banner that pushed the beginning of the text down and back up. Persistent writes, briefly empty files and failed refreshes still keep the previous version and show a warning.
+- If Glancy can still identify the current match after a PDF refresh, its highlight and underline return with the text. You no longer have to scroll to make them reappear. Page controls stay hidden if the first open fails. If a refresh fails, you can keep paging through the previous version.
+- Markdown opens and refreshes with scrollable text and alternative text for images. You can search, copy and navigate while slow local images load. Images appear in place when ready, with minimal movement of the text.
+- After an external PDF update, Glancy tries to preserve your position on the page and the zoom mode. If you zoomed in manually, it also tries to preserve your horizontal position. Glancy explains when a shorter document or page boundaries limit recovery.
+- The first external Markdown update no longer shifts the opening heading upward. Glancy tries to hold the current line steady across repeated saves and image loads. If Glancy cannot locate the original paragraph, it tells you whether it returned to the original section or used your relative progress through the document.
+- Glancy no longer jumps to a page based on leading digits when the page number also contains text. Invalid input shows the valid range and keeps your place. A late first search result no longer takes you away from a page or bookmark you chose manually.
+- Math source retains backslashes, operators and multiline layout that Markdown could interpret as emphasis or paragraphs. Fenced Mermaid and math blocks can still be copied in full.
+- Refreshing a PDF with a search term present keeps the current page or uses the new last page if the original page is gone. Starting a search or moving to a match can still change pages.
+- Quickly changing a PDF search term and then returning to it no longer double-counts late results. Loading and search results from a closed window cannot alter a reopened copy of the same file.
+- Glancy discards stale versions during rapid saves. If a Markdown refresh fails, the warning is less likely to move you away from the current paragraph when it appears or when you dismiss it.
+- After an external save, Glancy tries to preserve the current match, count and focus. If the match is gone or cannot be identified, Glancy shows only the total match count to avoid jumping to similar text.
+- Narrowing the window keeps a match in the last table column or at the end of a code line visible. If you scroll horizontally away from the match, Glancy preserves your position when you leave the block and return or refresh the file. Navigating to the match in Find brings it back into view.

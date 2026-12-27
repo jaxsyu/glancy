@@ -87,8 +87,14 @@ sources=("$cm"/{src,extensions}/*.c "$md"/CAtomic/*.c)
 objects=("${sources[@]##*/}")
 objects=("${objects[@]/%.c/.o}")
 helpers=(GlancySyntax GlancyDiagram GlancyMath)
+helpers_executable() {
+    local helper
+    for helper in "${helpers[@]}"; do
+        [[ ! -L $1/$helper && -f $1/$helper && -x $1/$helper ]] || return 1
+    done
+}
 cached=("${objects[@]}" Markdown.{o,swiftmodule,swiftdoc,swiftsourceinfo} "${helpers[@]}")
-if [[ $clean == 0 ]] && cmp -s inputs "$modules/inputs" &&
+if [[ $clean == 0 ]] && cmp -s inputs "$modules/inputs" && helpers_executable "$release" &&
     (cd "$release" && shasum -a 256 "${cached[@]}" | cmp -s - outputs); then
     echo "Reusing Markdown, cmark and helpers"
     (cd "$release" && cp -p "${cached[@]}" "$work/")
@@ -146,6 +152,7 @@ fi
 cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
+helpers_executable "$app/Contents/Helpers" || fail "invalid or non-executable helper in $name.app"
 
 # Preserve the last signed app on error. Darwin can exchange nonempty
 # directories in one operation. The old bundle then leaves with the workdir.

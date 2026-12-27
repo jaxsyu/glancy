@@ -44,6 +44,8 @@ public partial class ReaderWindow : Window
             TryStoreValidAnchor();
         };
         Closed += (_, _) => _session.Dispose();
+        CommandManager.AddPreviewCanExecuteHandler(this, OnPreviewCanExecute);
+        CommandManager.AddPreviewExecutedHandler(this, OnPreviewExecuted);
     }
 
     public void OpenFromPath(string path)
@@ -158,7 +160,14 @@ public partial class ReaderWindow : Window
     private void Present(SessionDocument session)
     {
         var keepFocus = _hasDocument;
-        var restore = _lastValid;
+        var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
+        var restore = samePath ? _lastValid : null;
+        if (!samePath)
+        {
+            _lastValid = null;
+            _endIntent = false;
+        }
+
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
@@ -239,6 +248,22 @@ public partial class ReaderWindow : Window
         }
 
         ReaderView.Width = width;
+    }
+
+    private void OnPreviewCanExecute(object sender, CanExecuteRoutedEventArgs e)
+    {
+        if (e.Command == ApplicationCommands.Copy)
+        {
+            OnCopyCanExecute(sender, e);
+        }
+    }
+
+    private void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (e.Command == ApplicationCommands.Copy)
+        {
+            OnCopy(sender, e);
+        }
     }
 
     private void OnCopyCanExecute(object sender, CanExecuteRoutedEventArgs e)
@@ -341,6 +366,7 @@ public partial class ReaderWindow : Window
         if (_documentScroll is not null)
         {
             _documentScroll.ScrollChanged += OnReaderScrollChanged;
+            _documentScroll.PreviewMouseLeftButtonUp += OnDocumentMouseUp;
         }
     }
 
@@ -349,8 +375,19 @@ public partial class ReaderWindow : Window
         if (_documentScroll is not null)
         {
             _documentScroll.ScrollChanged -= OnReaderScrollChanged;
+            _documentScroll.PreviewMouseLeftButtonUp -= OnDocumentMouseUp;
             _documentScroll = null;
         }
+    }
+
+    private void OnDocumentMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_documentScroll is not null && _draggingThumb && AtDocumentEnd(_documentScroll))
+        {
+            _endIntent = true;
+        }
+
+        _draggingThumb = false;
     }
 
     private void OnReaderScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -494,7 +531,7 @@ public partial class ReaderWindow : Window
         }
 
         var (blockIndex, offset, rect) = hit.Value;
-        if (rect.Height <= 0 || double.IsNaN(rect.Y))
+        if (rect.Height < 4 || double.IsNaN(rect.Y) || rect.Y < -1 || rect.Y > viewer.ViewportHeight + 1)
         {
             return;
         }

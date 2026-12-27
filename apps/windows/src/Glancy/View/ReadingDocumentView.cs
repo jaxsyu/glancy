@@ -197,9 +197,10 @@ internal static class ReadingDocumentView
         AddInlines(paragraph, block, index, documentPath: null);
         var rows = literal.Split('\n');
         var widest = rows.Length == 0 ? 0 : rows.Max(row => row.Length);
-        if (NeedsOverflow(widest, column, 8.2))
+        var columns = rows.Length == 0 ? 0 : rows.Max(row => row.Count(ch => ch == '\t') + 1);
+        if (columns >= 4 || NeedsOverflow(widest, column, 8.2))
         {
-            return Overflow(paragraph, index, first, block.Kind, literal.Length, widest, 8.2);
+            return Overflow(paragraph, index, first, block.Kind, literal.Length, Math.Max(widest, columns * 12), 8.2);
         }
 
         paragraph.Margin = new Thickness(0, first ? 0 : 15, 0, 0);

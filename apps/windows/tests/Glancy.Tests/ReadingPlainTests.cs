@@ -25,6 +25,7 @@ public sealed class ReadingPlainTests
             + "山间小路\n"
             + "Beta 中文结束";
         Assert.Equal(expected, text.TrimEnd('\n'));
+        Assert.DoesNotContain(" \nBeta", text);
         Assert.Contains('\t', text);
         Assert.Contains("e\u0301", text);
         Assert.DoesNotContain("trail.png", text);

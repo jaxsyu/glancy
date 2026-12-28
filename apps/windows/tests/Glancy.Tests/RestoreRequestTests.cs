@@ -98,4 +98,52 @@ public sealed class RestoreRequestTests
         session.Dispose();
         Assert.False(pending.TryEnter(other, session.IsAlive));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReloadDuringReflowKeepsTheTargetUntilTheReaderTakesOver(bool reverse)
+    {
+        var position = new ReadingPosition();
+        const string text = "原来的一段\n\n中途的一段\n\n回看的一段";
+        var doc = MarkdownReader.Parse(text);
+        var original = LocationMatcher.Capture(doc, 0, 0, 2, 134, 28.9);
+        var temporary = LocationMatcher.Capture(doc, 0, 1, 3, 140, 28.9);
+        var current = LocationMatcher.Capture(doc, 0, 2, 4, 151, 28.9);
+        var request = new RestoreRequest(position, Destination.Character, position.BeforeResize(original));
+        Assert.True(request.TryQueue());
+        Assert.False(request.TryQueue());
+        if (reverse)
+        {
+            position.Intervene();
+            Assert.False(request.TryEnter(position, alive: true));
+        }
+
+        var chosen = position.Commit(true, reverse ? current : temporary, request);
+        var expected = reverse ? current : original;
+        Assert.Same(expected, chosen);
+        var updated = MarkdownReader.Parse(string.Concat(Enumerable.Repeat("前插\n\n", 16)) + text);
+        var match = LocationMatcher.Match(updated, chosen!, position.Version);
+        Assert.Equal(LocationMatchKind.UniqueContext, match.Kind);
+        Assert.Equal(expected.BlockIndex + 16, match.BlockIndex);
+        Assert.Equal(expected.CharOffset, match.CharOffset);
+        Assert.False(request.TryEnter(position, alive: true));
+        Assert.Null(position.Commit(true, null, request));
+    }
+
+    [Fact]
+    public void ATemporaryLimitCannotConsumeTheCorrectionBeforeTheCharacterCanReachItsY()
+    {
+        var request = new RestoreRequest(new ReadingPosition(), Destination.Character);
+        Assert.Equal(CharacterStep.Wait, request.CheckCharacter(600, 0, 1000, 500, 1200, false, out _));
+        Assert.Equal(0, request.Moves);
+        Assert.Equal(CharacterStep.Place, request.CheckCharacter(600, 0, 1800, 500, 1200, false, out var first));
+        Assert.Equal(1200, first);
+        Assert.Equal(CharacterStep.Adjust, request.CheckCharacter(600, first, 1900, 500, 15, false, out var fine));
+        Assert.Equal(1215, fine);
+        Assert.Equal(CharacterStep.Stop, request.CheckCharacter(600, fine, 2000, 500, 15, true, out _));
+        Assert.Equal(2, request.Moves);
+        Assert.Equal(CharacterStep.Place, request.CheckCharacter(460, fine, 2500, 500, 800, true, out _));
+        Assert.Equal(CharacterStep.Stop, request.CheckCharacter(460, 2015, 2700, 500, -501, true, out _));
+    }
 }

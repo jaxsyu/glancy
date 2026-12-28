@@ -1,6 +1,7 @@
 namespace Glancy.Reading;
 
 internal enum Destination { Character, Start, End }
+internal enum CharacterStep { Wait, Place, Adjust, Stop }
 internal enum EndStep { Wait, Move, Visible }
 
 // A queued check belongs to a committed document and a user action, not to
@@ -12,6 +13,8 @@ internal sealed class RestoreRequest
     private bool _queued;
     private double _sentMaximum = double.NaN;
     private bool _sentWithTail;
+    private double _placedWidth = double.NaN;
+    private int _placements;
 
     public RestoreRequest(ReadingPosition position, Destination destination, ReadingAnchor? anchor = null)
     {
@@ -41,8 +44,35 @@ internal sealed class RestoreRequest
     {
         var queued = _queued;
         _queued = false;
-        return queued && alive && position.Version == _version && position.UserSequence == _user
-            && (Destination != Destination.End || position.EndTarget == this);
+        return queued && alive && IsCurrent(position);
+    }
+
+    public bool IsCurrent(ReadingPosition position) =>
+        position.Version == _version && position.UserSequence == _user
+        && (Destination != Destination.End || position.EndTarget == this);
+
+    public CharacterStep CheckCharacter(double width, double current, double maximum, double height,
+        double delta, bool complete, out double offset)
+    {
+        offset = current;
+        // The target line may be formatted before there is enough content
+        // below it. Do not spend either placement on a temporary clamp.
+        if (!complete && current + delta > maximum + 0.5)
+        {
+            return CharacterStep.Wait;
+        }
+
+        // Only a different wrapping width requires a fresh placement.
+        var moves = Math.Abs(width - _placedWidth) < 0.5 ? _placements : 0;
+        if (ReadingPosition.NextOffset(moves, current, maximum, height, delta) is not { } next)
+        {
+            return CharacterStep.Stop;
+        }
+        _placedWidth = width;
+        _placements = moves + 1;
+        Moves++;
+        offset = next;
+        return moves == 0 ? CharacterStep.Place : CharacterStep.Adjust;
     }
 
     public EndStep CheckEnd(double offset, double maximum, bool laidOut, bool visible)
@@ -55,7 +85,7 @@ internal sealed class RestoreRequest
         {
             // A reflow may shrink the range and then grow back to the same
             // final limit. A reached limit must not suppress that later move.
-            if (laidOut && visible || Math.Abs(maximum - _sentMaximum) >= 0.5)
+            if ((laidOut && visible) || Math.Abs(maximum - _sentMaximum) >= 0.5)
             {
                 _sentMaximum = double.NaN;
             }

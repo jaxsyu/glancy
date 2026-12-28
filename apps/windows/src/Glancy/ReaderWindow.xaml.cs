@@ -214,7 +214,7 @@ public partial class ReaderWindow : Window
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
         var bound = ReadingDocumentView.Create(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
-        var restore = _position.Commit(samePath, live);
+        var restore = _position.Commit(samePath, live, _pending);
         StopRestore();
         _captureTimer.Stop();
 
@@ -292,9 +292,10 @@ public partial class ReaderWindow : Window
 
         // ReaderView still has its old width here. Subsequent resize events
         // reuse the first valid character until the reader takes over.
-        if (_pending is null && !_position.FollowEnd)
+        if (!_position.FollowEnd && _pending?.Destination != Destination.Start)
         {
-            _position.BeforeResize(_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null);
+            _position.BeforeResize(_pending?.Anchor ??
+                (_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null));
         }
         FitReaderWidth();
         ApplyReaderLayout();
@@ -307,9 +308,9 @@ public partial class ReaderWindow : Window
         {
             Schedule(end);
         }
-        else if (_pending is { } pending)
+        else if (_pending is not null)
         {
-            Schedule(new RestoreRequest(_position, pending.Destination, pending.Anchor));
+            QueueCheck();
         }
         else if (_position.ResizeOrigin is { } origin)
         {
@@ -755,12 +756,16 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        if (ReadingPosition.NextOffset(request.Moves, viewport.Offset, viewport.Maximum,
-            viewport.Height, delta) is { } offset)
+        var step = request.CheckCharacter(_bound.Document.PageWidth, viewport.Offset, viewport.Maximum,
+            viewport.Height, delta, _bound.BlockRoots[^1].ContentEnd.HasValidLayout, out var offset);
+        if (step == CharacterStep.Wait)
         {
-            request.Moves++;
+            return;
+        }
+        if (step is CharacterStep.Place or CharacterStep.Adjust)
+        {
             viewport.MoveTo(offset);
-            DiagOnRestore(request.Moves == 1 ? "sent" : "adjusted", anchor, rect.Top);
+            DiagOnRestore(step == CharacterStep.Place ? "sent" : "adjusted", anchor, rect.Top);
             return;
         }
 

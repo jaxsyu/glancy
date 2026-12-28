@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.8.0" />
+    <Compile Include="..\..\src\Glancy\Files\LocalImage.cs" Link="Files\LocalImage.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\ReadingModel.cs" Link="Reading\ReadingModel.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\MarkdownReader.cs" Link="Reading\MarkdownReader.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\LocationMatcher.cs" Link="Reading\LocationMatcher.cs" />
+    <Compile Include="..\..\src\Glancy\View\ReadingDocumentView.cs" Link="View\ReadingDocumentView.cs" />
+    <Compile Include="..\..\src\Glancy\View\ReadingMark.cs" Link="View\ReadingMark.cs" />
+    <Compile Include="..\..\src\Glancy\View\ReadingTheme.cs" Link="View\ReadingTheme.cs" />
+    <Compile Include="..\..\src\Glancy\View\ReadingViewport.cs" Link="View\ReadingViewport.cs" />
+    <Compile Include="..\..\src\Glancy\View\SelectionCopy.cs" Link="View\SelectionCopy.cs" />
+    <Compile Include="..\..\src\Glancy\View\ViewportLayout.cs" Link="View\ViewportLayout.cs" />
+  </ItemGroup>
+</Project>

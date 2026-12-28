@@ -1,0 +1,26 @@
+B01  后段起点	河湾 🛶
+    B02	水边  Hú
+B03  对岸  Far bank
+B04  芦苇  Reeds
+B05  堤坝  Dam
+B06  小巷  Lane
+B07  灯火  Lanterns
+B08  River home  归舟◆留右
+B09  风帆  Sails
+B10  夜色  Nightfall
+B11  码头  Pier
+B12  台阶  Stairs
+B13  月光  Moonlight
+B14  倒影  Reflection
+B15  人家  Village
+B16  长街  Street
+B17  星星  Stars
+B18  家门  Gate
+B19  门廊  Porch
+B20  茶杯  Teacup
+B21  书桌  Desk
+B22  木窗  Window
+B23  纸笔  Paper and pen
+B24  照片  Pictures
+B25  游记  Travel notes
+B26  后段末尾  End of the route

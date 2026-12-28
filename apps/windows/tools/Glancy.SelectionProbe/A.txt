@@ -1,0 +1,26 @@
+A01  前段开始  North trail
+A02  雨停了  After the rain
+A03  小站  Station
+A04  山脚  Foothill
+A05  石阶  Steps
+A06  松果  Pine cones
+A07  林间  Woods
+A08  峡谷  Valley
+A09  溪水  Stream
+A10  岔路  Fork
+A11  竹林  Bamboo
+A12  斜坡  Slope
+A13  石桥  Bridge
+A14  木屋  Cabin
+A15  转弯  Bend
+A16  远山  Mountains
+A17  云影  Shadows
+A18  隘口  Pass
+A19  留左◆山风从北坡吹来  Ridge wind
+A20  走过草地  Over the grass
+A21  午后  Afternoon
+A22  候鸟  Migrating birds
+A23  落叶  Fallen leaves
+A24  低云  Low clouds
+    A25	背包  Café
+A26  前段末尾	山脊 🏔️

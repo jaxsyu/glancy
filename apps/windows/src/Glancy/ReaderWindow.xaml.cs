@@ -74,6 +74,7 @@ public partial class ReaderWindow : Window
 
     public void OpenFromPath(string path)
     {
+        DiagOnOpen("path");
         RequestOpen(path, keepExistingOnFailure: _hasDocument);
     }
 
@@ -99,6 +100,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        DiagOnOpen("dialog");
         RequestOpen(dialog.FileName, keepExistingOnFailure: _hasDocument);
     }
 
@@ -114,6 +116,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        DiagOnOpen(e.Parameter as string ?? "refresh");
         RequestOpen(_documentPath, keepExistingOnFailure: true);
     }
 
@@ -214,6 +217,7 @@ public partial class ReaderWindow : Window
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
         var bound = ReadingDocumentView.Create(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
+        DiagBeforeLayout();
         var restore = _position.Commit(samePath, live, _pending);
         StopRestore();
         _captureTimer.Stop();
@@ -253,10 +257,18 @@ public partial class ReaderWindow : Window
         }
     }
 
+    partial void DiagOnOpen(string source);
+    partial void DiagBeforeLayout();
+    partial void DiagOnQueue();
+    partial void DiagOnCheck(ReadingViewport? viewport);
+    partial void DiagOnTarget(bool laidOut);
+    partial void DiagOnScroll(ScrollChangedEventArgs change);
+    partial void DiagOnStop(bool queued);
+    partial void DiagOnFinish();
     partial void DiagOnPresented(ReadingAnchor? live, ReadingAnchor? restore);
     partial void DiagOnCapture(ReadingAnchor? hit);
     partial void DiagOnClosed();
-    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y = double.NaN);
+    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y = double.NaN, double sent = double.NaN);
     partial void DiagOnMatch(string kind, string reason);
 
     private void ShowOpenSurface()
@@ -297,6 +309,7 @@ public partial class ReaderWindow : Window
             _position.BeforeResize(_pending?.Anchor ??
                 (_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null));
         }
+        DiagBeforeLayout();
         FitReaderWidth();
         ApplyReaderLayout();
         RestoreAfterResize();
@@ -529,6 +542,7 @@ public partial class ReaderWindow : Window
         }
 
         _position.EndVerticalDrag(e.Canceled);
+        DiagBeforeLayout();
         DiagOnRestore("thumb-up", null);
         if (_position.EndTarget is { } end)
         {
@@ -547,6 +561,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        DiagOnScroll(e);
         if (e.VerticalChange != 0)
         {
             // Accessibility scroll providers can bypass input previews.
@@ -635,6 +650,7 @@ public partial class ReaderWindow : Window
 
     private void StopRestore()
     {
+        DiagOnStop(_check is not null);
         ReaderView.LayoutUpdated -= OnLayoutReady;
         _check?.Abort();
         _pending?.CancelCheck();
@@ -653,6 +669,7 @@ public partial class ReaderWindow : Window
 
         // Run after arrange and alongside input, before the next Background
         // formatting slice can invalidate this layout. Never self-post a retry.
+        DiagOnQueue();
         _check = Dispatcher.BeginInvoke(() =>
         {
             if (_pending != request)
@@ -665,7 +682,9 @@ public partial class ReaderWindow : Window
                 StopRestore();
                 return;
             }
-            if (Viewport() is { } viewport)
+            var viewport = Viewport();
+            DiagOnCheck(viewport);
+            if (viewport is not null)
             {
                 CheckRestore(request, viewport);
             }
@@ -691,6 +710,7 @@ public partial class ReaderWindow : Window
             // end. Only measure the final insertion point after layout reaches it.
             var tail = _bound.BlockRoots[^1].ContentEnd;
             var laidOut = tail.HasValidLayout;
+            DiagOnTarget(laidOut);
             var maximum = viewport.Maximum;
             var tailRect = Rect.Empty;
             var shown = laidOut && Near(viewport.Offset, maximum)
@@ -700,10 +720,14 @@ public partial class ReaderWindow : Window
             {
                 case EndStep.Move:
                     viewport.MoveTo(maximum);
-                    DiagOnRestore("sent-end", null);
+                    DiagOnRestore("sent-end", null, sent: maximum);
                     break;
                 case EndStep.Visible:
                     FinishRestore("end-visible", tailRect.Top);
+                    break;
+                case EndStep.Wait:
+                    DiagOnRestore(!laidOut ? "unlaid-end" : tailRect.IsEmpty ? "unmeasured-end" : "offscreen-end",
+                        null, tailRect.IsEmpty ? double.NaN : tailRect.Top);
                     break;
             }
             return;
@@ -715,11 +739,13 @@ public partial class ReaderWindow : Window
             {
                 request.Moves++;
                 viewport.MoveTo(0);
-                DiagOnRestore("sent-start", null);
+                DiagOnRestore("sent-start", null, sent: 0);
                 return;
             }
             var boundary = _bound.Document.ContentStart;
-            if (!boundary.HasValidLayout)
+            var ready = boundary.HasValidLayout;
+            DiagOnTarget(ready);
+            if (!ready)
             {
                 return;
             }
@@ -737,8 +763,11 @@ public partial class ReaderWindow : Window
             FinishRestore("no-character");
             return;
         }
-        if (!target.HasValidLayout)
+        var formatted = target.HasValidLayout;
+        DiagOnTarget(formatted);
+        if (!formatted)
         {
+            DiagOnRestore("unlaid-character", anchor);
             return; // Background formatting has not reached this paragraph.
         }
         if (!viewport.TryRect(target, out var rect))
@@ -760,12 +789,13 @@ public partial class ReaderWindow : Window
             viewport.Height, delta, _bound.BlockRoots[^1].ContentEnd.HasValidLayout, out var offset);
         if (step == CharacterStep.Wait)
         {
+            DiagOnRestore("waiting-range", anchor, rect.Top);
             return;
         }
         if (step is CharacterStep.Place or CharacterStep.Adjust)
         {
             viewport.MoveTo(offset);
-            DiagOnRestore(step == CharacterStep.Place ? "sent" : "adjusted", anchor, rect.Top);
+            DiagOnRestore(step == CharacterStep.Place ? "sent" : "adjusted", anchor, rect.Top, offset);
             return;
         }
 
@@ -775,6 +805,7 @@ public partial class ReaderWindow : Window
     private void FinishRestore(string state, double y = double.NaN)
     {
         DiagOnRestore(state, _pending?.Anchor, y);
+        DiagOnFinish();
         StopRestore();
         RequestCapture();
     }

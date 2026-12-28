@@ -5,7 +5,9 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using Glancy.Reading;
 using Glancy.View;
@@ -20,7 +22,25 @@ public partial class ReaderWindow
     private long _restoreMs;
     private long _captureMs = -1;
     private long _matchMs = -1;
-    private int _moves;
+    private string _loadSource = "none";
+    private string _previousLoad = "none";
+    private long _loadMs = -1;
+    private long _beforeMs = -1;
+    private double _beforeOffset = double.NaN;
+    private RestoreTrace _trace = new();
+
+    // One operation can span many temporary limits. Only collect scalar
+    // observations on the UI thread. Format them when metrics is requested.
+    private sealed class RestoreTrace
+    {
+        public RestoreRequest? Request;
+        public int Id, Version, Queued, Entered, Invalid, Unlaid, Applied, Aborted, Visible;
+        public long User, BeforeMs = -1, RequestMs = -1, CheckMs = -1, ShiftMs = -1,
+            UnlaidMs = -1, ReadyMs = -1, MoveMs = -1, AppliedMs = -1, VisibleMs = -1, CancelMs = -1;
+        public double BeforeOffset = double.NaN, ShiftOffset = double.NaN, Sent = double.NaN;
+        public bool Finished;
+    }
+
     private string _commitSource = "none";
     private bool _captureHit;
     private ReadingAnchor? _diagTarget;
@@ -30,6 +50,20 @@ public partial class ReaderWindow
 
     internal void StartDiagnostics()
     {
+        // Attribute actual routed commands, even when multiple loads occur
+        // before the next sample. Only the diagnostic viewer labels bindings.
+        for (var i = 0; i < InputBindings.Count; i++)
+        {
+            if (InputBindings[i] is KeyBinding binding && binding.Command == NavigationCommands.Refresh)
+            {
+                if (binding.IsFrozen)
+                {
+                    binding = (KeyBinding)binding.Clone();
+                    InputBindings[i] = binding;
+                }
+                binding.CommandParameter = binding.Key == Key.F5 ? "F5" : "Ctrl+R";
+            }
+        }
         _diagCts = new CancellationTokenSource();
         var name = "glancy-w31-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
         TitleLabel.ToolTip = name;
@@ -49,9 +83,24 @@ public partial class ReaderWindow
         _captureHit = hit is not null;
     }
 
+    partial void DiagOnOpen(string source)
+    {
+        _previousLoad = $"{_session.CurrentLoadId}/{_loadSource}/{_loadMs}";
+        _loadSource = source;
+        _loadMs = _diagClock.ElapsedMilliseconds;
+    }
+
+    partial void DiagBeforeLayout()
+    {
+        _beforeMs = _diagClock.ElapsedMilliseconds;
+        _beforeOffset = _documentScroll?.VerticalOffset ?? double.NaN;
+    }
+
     partial void DiagOnPresented(ReadingAnchor? live, ReadingAnchor? restore)
     {
-        _commitSource = live is not null ? "live" : restore is not null ? "cache" : "none";
+        _commitSource = _position.FollowEnd ? "end" : restore is null ? "none"
+            : ReferenceEquals(live, restore) ? "live"
+            : ReferenceEquals(_trace.Request?.Anchor, restore) ? "pending" : "cache";
         _captureMs = _matchMs = -1;
         _captureHit = false;
         _lastMatch = string.Empty;
@@ -61,13 +110,118 @@ public partial class ReaderWindow
         }
     }
 
-    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y)
+    partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y, double sent)
     {
-        _restoreMs = _diagClock.ElapsedMilliseconds;
-        _restore = stage;
-        _moves = _pending?.Moves ?? 0;
+        var now = _diagClock.ElapsedMilliseconds;
+        if (_pending is { } request && request != _trace.Request)
+        {
+            _trace = new RestoreTrace
+            {
+                Request = request, Id = _trace.Id + 1,
+                Version = _position.Version, User = _position.UserSequence, RequestMs = now,
+                BeforeMs = _beforeMs, BeforeOffset = _beforeOffset,
+            };
+            _restoreMs = now;
+        }
+        if (_restore != stage)
+        {
+            _restoreMs = now;
+            _restore = stage;
+        }
+        if (double.IsFinite(sent))
+        {
+            _trace.Sent = sent;
+            if (_trace.MoveMs < 0)
+            {
+                _trace.MoveMs = now;
+            }
+        }
         _diagTarget = anchor;
         _observedY = y;
+    }
+
+    partial void DiagOnQueue()
+    {
+        _trace.Queued++;
+        _trace.Finished = false;
+    }
+
+    partial void DiagOnScroll(ScrollChangedEventArgs change)
+    {
+        if (_pending is not null && change.VerticalChange != 0 && _trace.ShiftMs < 0)
+        {
+            _trace.ShiftMs = _diagClock.ElapsedMilliseconds;
+            _trace.ShiftOffset = change.VerticalOffset;
+        }
+    }
+
+    partial void DiagOnCheck(ReadingViewport? viewport)
+    {
+        _trace.Entered++;
+        if (_trace.CheckMs < 0)
+        {
+            _trace.CheckMs = _diagClock.ElapsedMilliseconds;
+        }
+        if (viewport is null)
+        {
+            _trace.Invalid++;
+            DiagOnRestore("viewport-invalid", _pending?.Anchor);
+        }
+        else if (Near(viewport.Offset, _trace.Sent))
+        {
+            // Count an applied command only on a later valid check, never at SetVerticalOffset.
+            _trace.Applied++;
+            if (_trace.AppliedMs < 0)
+            {
+                _trace.AppliedMs = _diagClock.ElapsedMilliseconds;
+            }
+            _trace.Sent = double.NaN;
+        }
+    }
+
+    partial void DiagOnTarget(bool laidOut)
+    {
+        if (!laidOut)
+        {
+            _trace.Unlaid++;
+            if (_trace.UnlaidMs < 0)
+            {
+                _trace.UnlaidMs = _diagClock.ElapsedMilliseconds;
+            }
+        }
+        else if (_trace.ReadyMs < 0)
+        {
+            _trace.ReadyMs = _diagClock.ElapsedMilliseconds;
+        }
+    }
+
+    partial void DiagOnStop(bool queued)
+    {
+        if (_pending is null)
+        {
+            return;
+        }
+        if (queued)
+        {
+            _trace.Aborted++;
+        }
+        if (!_trace.Finished)
+        {
+            _trace.CancelMs = _diagClock.ElapsedMilliseconds;
+        }
+    }
+
+    partial void DiagOnFinish()
+    {
+        _trace.Finished = true;
+        if (_restore is "visible" or "start-visible" or "end-visible")
+        {
+            _trace.Visible++;
+            if (_trace.VisibleMs < 0)
+            {
+                _trace.VisibleMs = _diagClock.ElapsedMilliseconds;
+            }
+        }
     }
 
     partial void DiagOnMatch(string kind, string reason)
@@ -130,6 +284,9 @@ public partial class ReaderWindow
         return string.Join(' ',
             "ok",
             "load=" + _session.CurrentLoadId,
+            "loadSource=" + _loadSource,
+            "loadMs=" + _loadMs,
+            "previousLoad=" + _previousLoad,
             "version=" + _position.Version,
             "user=" + _position.UserSequence,
             "commitSource=" + _commitSource,
@@ -137,7 +294,29 @@ public partial class ReaderWindow
             "captureHit=" + _captureHit,
             "matchMs=" + _matchMs,
             "restore=" + _restore,
-            "moves=" + _moves,
+            "op=" + _trace.Id,
+            "opVersion=" + _trace.Version,
+            "opUser=" + _trace.User,
+            "beforeMs=" + _trace.BeforeMs,
+            "beforeOffset=" + _trace.BeforeOffset.ToString("G17", CultureInfo.InvariantCulture),
+            "shiftMs=" + _trace.ShiftMs,
+            "shiftOffset=" + _trace.ShiftOffset.ToString("G17", CultureInfo.InvariantCulture),
+            "requestMs=" + _trace.RequestMs,
+            "checkMs=" + _trace.CheckMs,
+            "unlaidMs=" + _trace.UnlaidMs,
+            "readyMs=" + _trace.ReadyMs,
+            "moveMs=" + _trace.MoveMs,
+            "appliedMs=" + _trace.AppliedMs,
+            "visibleMs=" + _trace.VisibleMs,
+            "cancelMs=" + _trace.CancelMs,
+            "queued=" + _trace.Queued,
+            "entered=" + _trace.Entered,
+            "aborted=" + _trace.Aborted,
+            "invalid=" + _trace.Invalid,
+            "unlaid=" + _trace.Unlaid,
+            "moves=" + (_trace.Request?.Moves ?? 0),
+            "applied=" + _trace.Applied,
+            "visibleCount=" + _trace.Visible,
             "restoreMs=" + _restoreMs,
             "observedY=" + _observedY.ToString("G17", CultureInfo.InvariantCulture),
             "pending=" + (_pending is not null),

@@ -36,7 +36,15 @@ internal sealed class ReadingViewport
         }
 
         var scroll = host.Content is IScrollInfo info && info.ScrollOwner == host ? info : (IScrollInfo)viewport;
-        return scroll.ScrollOwner == host ? new ReadingViewport(reader, viewport, scroll) : null;
+        // The scroll client can still be awaiting arrange even when the host
+        // is valid. Do not count its requested offset as an applied movement.
+        if (scroll.ScrollOwner != host || scroll is UIElement { IsArrangeValid: false }
+            || !double.IsFinite(scroll.VerticalOffset) || !double.IsFinite(scroll.ExtentHeight)
+            || !double.IsFinite(scroll.ViewportHeight) || scroll.ViewportHeight <= 1)
+        {
+            return null;
+        }
+        return new ReadingViewport(reader, viewport, scroll);
     }
 
     public Point Screen(Point point) => _viewport.PointToScreen(point);

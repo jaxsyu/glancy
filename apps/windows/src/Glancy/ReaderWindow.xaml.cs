@@ -165,12 +165,23 @@ public partial class ReaderWindow : Window
     {
         LoadResult result;
         IReadOnlyDictionary<string, BitmapSource>? images;
+#if GLANCY_DIAG
+        var segmented = Segmented;
+        SegmentHeights? heights = null;
+#endif
         try
         {
             (result, images) = await Task.Run(() =>
             {
                 var load = ReadingSession.LoadMarkdown(path, loadId, token);
                 var batch = load.Document is null ? null : LocalImageLoader.Load(load.Document, token);
+#if GLANCY_DIAG
+                if (segmented && load.Document != null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    heights = new SegmentHeights(load.Document.Document);
+                }
+#endif
                 return (load, batch);
             }, token);
         }
@@ -200,7 +211,11 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        Present(result.Document, images);
+        Present(result.Document, images
+#if GLANCY_DIAG
+            , heights
+#endif
+        );
         if (!string.IsNullOrEmpty(result.Feedback))
         {
             ShowFeedback(result.Feedback);
@@ -211,16 +226,33 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images)
+    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images
+#if GLANCY_DIAG
+        , SegmentHeights? heights
+#endif
+    )
     {
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
-        var bound = ReadingDocumentView.Create(session.Document, images);
+        var bound =
+#if GLANCY_DIAG
+            heights != null ? null :
+#endif
+            ReadingDocumentView.Create(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
         DiagBeforeLayout();
         var restore = _position.Commit(samePath, live, _pending);
+        LocationMatch? match = null;
         StopRestore();
         _captureTimer.Stop();
+#if GLANCY_DIAG
+        if (bound == null)
+        {
+            if (restore != null && !_position.FollowEnd)
+                match = LocationMatcher.Match(session.Document, restore, _position.Version);
+            bound = CreateSegments(session.Document, images, heights!, match, restore);
+        }
+#endif
 
         _hasDocument = true;
         _documentPath = session.Path;
@@ -253,7 +285,7 @@ public partial class ReaderWindow : Window
         }
         else
         {
-            RestoreCharacter(restore);
+            RestoreCharacter(restore, match);
         }
     }
 
@@ -296,7 +328,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        var next = ViewportLayout.CappedReaderWidth(ReaderHost.ActualWidth);
+        var next = ReaderWidth();
         if (next <= 0 || Near(next, ReaderView.Width))
         {
             return;
@@ -346,6 +378,12 @@ public partial class ReaderWindow : Window
             ? Math.Max(0, ReaderView.ActualWidth - scroll.ViewportWidth) : 0;
         var width = ReaderView.Width - inset;
         var changed = ViewportLayout.TryApply(_bound.Document, width);
+#if GLANCY_DIAG
+        if (changed && Segmented)
+        {
+            SegmentWidthChanged(_bound.Document.ColumnWidth);
+        }
+#endif
         _bound.FitBlocks(ReadingTheme.ColumnMetrics(width).Column, _selectionOwner);
         return changed;
     }
@@ -358,9 +396,22 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private void FitReaderWidth()
+    private double ReaderWidth()
     {
         var width = ViewportLayout.CappedReaderWidth(ReaderHost.ActualWidth);
+#if GLANCY_DIAG
+        if (_globalBar is { } bar)
+        {
+            bar.Margin = new Thickness(0, 0, (ReaderHost.ActualWidth - width) / 2, 0);
+            width -= bar.Width;
+        }
+#endif
+        return width;
+    }
+
+    private void FitReaderWidth()
+    {
+        var width = ReaderWidth();
         if (width <= 0)
         {
             return;
@@ -379,6 +430,12 @@ public partial class ReaderWindow : Window
 
     private void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
     {
+#if GLANCY_DIAG
+        if (Segmented && e.Command == ApplicationCommands.SelectAll && _selectionOwner == ReaderView)
+        {
+            PrepareWholeSelection();
+        }
+#endif
         if (e.Command == ApplicationCommands.Copy)
         {
             OnCopy(sender, e);
@@ -474,11 +531,11 @@ public partial class ReaderWindow : Window
     {
         if (clicked == ReaderView || _selectionOwner != ReaderView || _bound is null
             || ReaderView.Selection is not { IsEmpty: false } main
-            || clicked.Document?.Blocks.FirstBlock?.Tag is not ReadingMark mark)
+            || clicked.Document?.Blocks.FirstBlock?.Tag is not ReadingMark mark || !_bound.Contains(mark.BlockIndex))
         {
             return false;
         }
-        var block = _bound.BlockRoots[mark.BlockIndex];
+        var block = _bound.RootAt(mark.BlockIndex);
         return main.Start.CompareTo(block.ContentStart) <= 0 && main.End.CompareTo(block.ContentEnd) >= 0;
     }
 
@@ -488,6 +545,20 @@ public partial class ReaderWindow : Window
             || (e.Key is Key.Left or Key.Right && _selectionOwner == ReaderView))
         {
             UserIntervened();
+#if GLANCY_DIAG
+            if (Segmented && (e.Key is Key.Home or Key.End) && _selectionOwner == ReaderView)
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+                {
+                    NavigateEdge(e.Key == Key.End);
+                    e.Handled = true;
+                }
+                else if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                {
+                    PrepareWholeSelection(preservePosition: false);
+                }
+            }
+#endif
         }
     }
 
@@ -496,6 +567,12 @@ public partial class ReaderWindow : Window
         StopRestore();
         _position.Intervene();
         DiagOnRestore("input", null);
+#if GLANCY_DIAG
+        if (Segmented)
+        {
+            SegmentInput();
+        }
+#endif
         RequestCapture();
     }
 
@@ -562,12 +639,22 @@ public partial class ReaderWindow : Window
         }
 
         DiagOnScroll(e);
+#if GLANCY_DIAG
+        if (Segmented)
+        {
+            WatchSegmentFrame();
+        }
+#endif
         if (e.VerticalChange != 0)
         {
             // Accessibility scroll providers can bypass input previews.
             var stableRange = e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0
                 && e.ViewportWidthChange == 0;
-            if (stableRange && _position.FollowEnd && e.VerticalChange < 0)
+            if (stableRange && _position.FollowEnd && e.VerticalChange < 0
+#if GLANCY_DIAG
+                && (!Segmented || _pending is null)
+#endif
+                )
             {
                 UserIntervened();
                 return;
@@ -609,7 +696,7 @@ public partial class ReaderWindow : Window
         _captureTimer.Start();
     }
 
-    private void RestoreCharacter(ReadingAnchor? anchor)
+    private void RestoreCharacter(ReadingAnchor? anchor, LocationMatch? match = null)
     {
         if (_reading is null || anchor is null)
         {
@@ -618,7 +705,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        var match = LocationMatcher.Match(_reading, anchor, _position.Version);
+        match ??= LocationMatcher.Match(_reading, anchor, _position.Version);
         DiagOnMatch(match.Kind.ToString(), match.Reason);
         if (match.Kind is not (LocationMatchKind.ExactSameVersion or LocationMatchKind.UniqueContext))
         {
@@ -658,10 +745,27 @@ public partial class ReaderWindow : Window
         _pending = null;
     }
 
-    private void OnLayoutReady(object? sender, EventArgs e) => QueueCheck();
+    private void OnLayoutReady(object? sender, EventArgs e)
+    {
+#if GLANCY_DIAG
+        if (Segmented)
+        {
+            CheckSegmentLayout();
+            return;
+        }
+#endif
+        QueueCheck();
+    }
 
     private void QueueCheck()
     {
+#if GLANCY_DIAG
+        if (Segmented)
+        {
+            WatchSegmentFrame();
+            return;
+        }
+#endif
         if (_pending is not { } request || !request.TryQueue())
         {
             return;
@@ -706,6 +810,13 @@ public partial class ReaderWindow : Window
 
         if (request.Destination == Destination.End)
         {
+#if GLANCY_DIAG
+            if (Segmented && _bound.Limit != _reading?.Blocks.Count)
+            {
+                FinishRestore("local-end-only");
+                return;
+            }
+#endif
             // A temporary maximum can be thousands of paragraphs before the
             // end. Only measure the final insertion point after layout reaches it.
             var tail = _bound.BlockRoots[^1].ContentEnd;
@@ -713,7 +824,11 @@ public partial class ReaderWindow : Window
             DiagOnTarget(laidOut);
             var maximum = viewport.Maximum;
             var tailRect = Rect.Empty;
-            var shown = laidOut && Near(viewport.Offset, maximum)
+            var shown =
+#if GLANCY_DIAG
+                Segmented ? TailVisible(viewport, out tailRect) :
+#endif
+                laidOut && Near(viewport.Offset, maximum)
                 && viewport.TryRect(tail.GetInsertionPosition(LogicalDirection.Backward),
                     out tailRect, LogicalDirection.Backward) && viewport.Visible(tailRect);
             switch (request.CheckEnd(viewport.Offset, maximum, laidOut, shown))
@@ -733,8 +848,22 @@ public partial class ReaderWindow : Window
             return;
         }
 
+#if GLANCY_DIAG
+        if (Segmented && request.Destination == Destination.Character && request.Anchor is null)
+        {
+            PlaceSegment(request, viewport);
+            return;
+        }
+#endif
         if (request.Anchor is not { } anchor)
         {
+#if GLANCY_DIAG
+            if (Segmented && _bound.First != 0)
+            {
+                FinishRestore("local-start-only");
+                return;
+            }
+#endif
             if (!Near(viewport.Offset, 0) && request.Moves == 0)
             {
                 request.Moves++;
@@ -756,7 +885,12 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        var root = _bound.BlockRoots[anchor.BlockIndex];
+        if (!_bound.Contains(anchor.BlockIndex))
+        {
+            FinishRestore("outside-view");
+            return;
+        }
+        var root = _bound.RootAt(anchor.BlockIndex);
         var target = SelectionCopy.PointerAt(root, anchor.CharOffset);
         if (target is null || !ReadingViewport.SameCharacter(target, anchor))
         {

@@ -14,3 +14,23 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，不会监听文件。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，命名管道 `glancy-w31-<pid>`）。该构建复用同一阅读路径，不进入正式发布目录。
+
+### W3.1 分段阅读（仅 Glancy.Diag）
+
+在 `apps/windows` 下使用已有的 .NET 10 Windows Desktop SDK 和依赖缓存。对同目录含 `trail.png` 的本地样本副本运行。
+
+```powershell
+dotnet build tools/Glancy.Diag -c Release
+.\tools\Glancy.Diag\bin\Release\net10.0-windows\Glancy.Diag.exe --segmented C:\Temp\W31\sample.md
+```
+
+只有这个诊断构建识别 `--segmented`。省略参数仍用全文视图。新增自动用例可用 `dotnet test tests/Glancy.Tests -c Release --filter FullyQualifiedName~SegmentTests`。
+
+- 后台解析一次，保存全文、来源和邻文。只为连续区间 `[first, limit)` 建树。正文位置一律用从零开始的全局块号和可读 UTF-16 偏移。只有访问局部根列表时减去 `first`。
+- 普通阅读在中心块前后分别预留约四屏和五屏，每侧至少尝试取 6 块，最多 48 块，共不超过 97 块。距局部边界约 1.5 屏时增挂、回收。保留原文档和重叠块，用滚动后的可见字及其视口 Y 校正上方增删。只有对象可测时采用实测块边界。
+- 拖选或保留选区时不回收原窗口。可用跨多屏选择或保持选区再远拖复现超限。原生全选、Ctrl+Shift+Home/End 会先挂齐全文。这些操作可能达到全文的时间与内存成本。解除选择和捕获后再按当前视口回收。独立横滚块之间的选择限制仍存在。
+- 唯一可见的主竖滑块使用全文估算距离。按栏宽、内容和块类型估高，用实际相邻块顶间距修正，换栏宽后失效。拖动期间冻结索引和滑块范围。正文原生滚动仍在局部视口中完成。
+
+**一次同窗取证**。记录进程退出码及输入前后摘要。连续录制窗口，从文首用主滑块到稳定的全局 65%–75%，顺读至区间确实改变且回收计数增加，反滚后观察 1.5 秒。拖到底，回看一屏，再拖到底。两次分别在松手时和 +1.5 秒核对唯一尾句。以真实画面判断停顿、跳读及尾句，不补滚。
+
+复用管道只读观测。`metrics` 的 `offset/scrollable/remain` 是局部量。拖动目标用 `requested/requestedMax`，稳定滑块比例用 `globalOffset/globalMax`。另列 `estimatedOffset`、不含页边距的 `estimatedTotal`、实测间距数 `measured`、目标块 `targetBlock` 和块内高度比例 `fraction`。用 `hit` 取实际全局块、原字偏移和 Y，`char 全局块,偏移` 复查同字。估算比例不能证明命中字。检查 `first/limit/mounted/peak/changes/retired/pinned`、`user/inputMs` 和 `endIntent`。`tailMounted` 只表示挂载了全文末块，`releaseMs/tailAtRelease` 记录最后一次松手，`tailVisible/tailY` 是查询时的末端几何。缺测时保留未判定。

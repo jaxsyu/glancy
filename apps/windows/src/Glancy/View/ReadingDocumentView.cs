@@ -11,7 +11,12 @@ namespace Glancy.View;
 internal sealed class BoundReadingView
 {
     public required FlowDocument Document { get; init; }
+    // Marks, anchors and SizedBlocks use the full model's indices. Only BlockRoots is local.
     public List<Block> BlockRoots { get; } = new();
+    public int First { get; internal set; }
+    public int Limit => First + BlockRoots.Count;
+    public bool Contains(int global) => global >= First && global < Limit;
+    public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
     public bool DeferredFit { get; private set; }
 
@@ -27,7 +32,7 @@ internal sealed class BoundReadingView
         DeferredFit = false;
         foreach (var (index, paragraph, width) in SizedBlocks)
         {
-            var old = BlockRoots[index];
+            var old = RootAt(index);
             var overflow = width > column;
             if (overflow == (old is BlockUIContainer))
             {
@@ -64,7 +69,7 @@ internal sealed class BoundReadingView
             {
                 Document.Blocks.InsertBefore(next, replacement);
             }
-            BlockRoots[index] = replacement;
+            BlockRoots[index - First] = replacement;
         }
     }
 }
@@ -72,6 +77,13 @@ internal sealed class BoundReadingView
 internal static class ReadingDocumentView
 {
     public static BoundReadingView Create(ReadingDocument document, IReadOnlyDictionary<string, BitmapSource>? images)
+    {
+        var bound = CreateEmpty();
+        AppendTo(bound, document, images, document.Blocks.Count);
+        return bound;
+    }
+
+    internal static BoundReadingView CreateEmpty()
     {
         var flow = new FlowDocument
         {
@@ -91,21 +103,31 @@ internal static class ReadingDocumentView
             IsColumnWidthFlexible = false,
         };
 
-        var bound = new BoundReadingView { Document = flow };
-        for (var i = 0; i < document.Blocks.Count; i++)
-        {
-            var block = document.Blocks[i];
-            var element = CreateBlock(block, i, first: i == 0, images);
-            if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
-                or ReadingBlockKind.Html or ReadingBlockKind.Table)
-            {
-                bound.SizedBlocks.Add((i, element, RequiredWidth(element, ReadingPlain.BlockText(block))));
-            }
+        return new BoundReadingView { Document = flow };
+    }
 
-            bound.BlockRoots.Add(element);
-            flow.Blocks.Add(element);
+    internal static Paragraph BuildRoot(BoundReadingView bound, ReadingDocument document,
+        IReadOnlyDictionary<string, BitmapSource>? images, int index)
+    {
+        var block = document.Blocks[index];
+        var element = CreateBlock(block, index, first: index == 0, images);
+        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
+            or ReadingBlockKind.Html or ReadingBlockKind.Table)
+        {
+            bound.SizedBlocks.Add((index, element, RequiredWidth(element, ReadingPlain.BlockText(block))));
         }
-        return bound;
+        return element;
+    }
+
+    internal static void AppendTo(BoundReadingView bound, ReadingDocument document,
+        IReadOnlyDictionary<string, BitmapSource>? images, int limit)
+    {
+        for (var i = bound.Limit; i < limit; i++)
+        {
+            var element = BuildRoot(bound, document, images, i);
+            bound.BlockRoots.Add(element);
+            bound.Document.Blocks.Add(element);
+        }
     }
 
     private static Paragraph CreateBlock(

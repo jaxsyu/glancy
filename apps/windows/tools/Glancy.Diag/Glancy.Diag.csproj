@@ -16,6 +16,7 @@
     <PackageReference Include="Markdig" Version="1.8.0" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="SegmentBlocks.cs;SegmentHeights.cs;SegmentRange.cs;ReaderWindow.Segments.cs" />
     <ApplicationDefinition Include="..\..\src\Glancy\App.xaml" Link="App.xaml" />
     <Page Include="..\..\src\Glancy\ReaderWindow.xaml" Link="ReaderWindow.xaml" />
     <Compile Include="..\..\src\Glancy\**\*.cs" Exclude="..\..\src\Glancy\obj\**\*;..\..\src\Glancy\bin\**\*" />

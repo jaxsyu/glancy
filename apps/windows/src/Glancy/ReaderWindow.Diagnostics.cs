@@ -48,8 +48,12 @@ public partial class ReaderWindow
     private string _lastMatch = string.Empty;
     private CancellationTokenSource? _diagCts;
 
-    internal void StartDiagnostics()
+    internal void StartDiagnostics(bool segmented)
     {
+        if (segmented)
+        {
+            EnableSegments();
+        }
         // Attribute actual routed commands, even when multiple loads occur
         // before the next sample. Only the diagnostic viewer labels bindings.
         for (var i = 0; i < InputBindings.Count; i++)
@@ -73,6 +77,7 @@ public partial class ReaderWindow
 
     partial void DiagOnClosed()
     {
+        CloseSegments();
         _diagCts?.Cancel();
         _diagCts?.Dispose();
     }
@@ -336,7 +341,7 @@ public partial class ReaderWindow
             "presentedMs=" + _firstPresentedMs.ToString(CultureInfo.InvariantCulture),
             "endIntent=" + _position.FollowEnd,
             "match=" + Escape(_lastMatch),
-            "clock=" + _diagClock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+            "clock=" + _diagClock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)) + SegmentMetrics();
     }
 
     private string DiagAnchor(string source, ReadingAnchor? a)
@@ -408,13 +413,12 @@ public partial class ReaderWindow
         if (tokens.Length < 2
             || !int.TryParse(tokens[0], CultureInfo.InvariantCulture, out var block)
             || !int.TryParse(tokens[1], CultureInfo.InvariantCulture, out var offset)
-            || block < 0
-            || block >= _bound.BlockRoots.Count)
+            || !_bound.Contains(block))
         {
             return "err";
         }
 
-        var pointer = SelectionCopy.PointerAt(_bound.BlockRoots[block], offset);
+        var pointer = SelectionCopy.PointerAt(_bound.RootAt(block), offset);
         if (pointer is null)
         {
             return "err";

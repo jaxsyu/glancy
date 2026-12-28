@@ -49,6 +49,32 @@ internal sealed class ReadingViewport
 
     public Point Screen(Point point) => _viewport.PointToScreen(point);
 
+#if GLANCY_DIAG
+    // Block edges (including short rules and overflow objects) are suitable
+    // for distance measurements, but do not establish a character hit.
+    public bool TryBlockTop(Block block, out double top)
+    {
+        top = double.NaN;
+        if (block is BlockUIContainer { Child: FrameworkElement child })
+        {
+            if (!child.IsArrangeValid || !child.IsVisible || !_viewport.IsAncestorOf(child))
+                return false;
+            top = child.TranslatePoint(new Point(), _viewport).Y;
+        }
+        else
+        {
+            var start = block.ContentStart;
+            if (!start.HasValidLayout)
+                return false;
+            var rect = start.GetCharacterRect(LogicalDirection.Forward);
+            if (rect.IsEmpty || rect.Height <= 0)
+                return false;
+            top = _reader.TranslatePoint(rect.Location, _viewport).Y;
+        }
+        return double.IsFinite(top);
+    }
+#endif
+
     public void MoveTo(double offset)
     {
         // Apply on the current dispatcher turn. ScrollViewer.ScrollTo... queues
@@ -112,8 +138,8 @@ internal sealed class ReadingViewport
             {
                 var point = _viewport.TranslatePoint(new Point(x, y), _reader);
                 if (_reader.InputHitTest(point) is not Run { Tag: ReadingMark mark } run
-                    || (uint)mark.BlockIndex >= (uint)bound.BlockRoots.Count
-                    || run.Parent != bound.BlockRoots[mark.BlockIndex]
+                    || !bound.Contains(mark.BlockIndex)
+                    || run.Parent != bound.RootAt(mark.BlockIndex)
                     || !FindOnLine(run, mark, x, y, out var offset, out var rect))
                 {
                     continue;

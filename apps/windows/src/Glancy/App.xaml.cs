@@ -11,7 +11,7 @@ public partial class App : Application
         var window = new ReaderWindow();
         window.Show();
 #if GLANCY_DIAG
-        window.StartDiagnostics();
+        window.StartDiagnostics(e.Args.Contains("--segmented", StringComparer.Ordinal));
 #endif
         if (path is not null)
         {

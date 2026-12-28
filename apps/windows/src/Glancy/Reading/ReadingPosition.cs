@@ -89,7 +89,12 @@ internal sealed class ReadingPosition
 
     public void EndVerticalDrag(bool canceled)
     {
-        EndTarget = _dragging && !canceled && _requestedEnd ? new RestoreRequest(this, Destination.End) : null;
+        if (_dragging && !canceled && _requestedEnd)
+            RequestEnd();
+        else
+            EndTarget = null;
         _dragging = _requestedEnd = false;
     }
+
+    public RestoreRequest RequestEnd() => EndTarget = new RestoreRequest(this, Destination.End);
 }

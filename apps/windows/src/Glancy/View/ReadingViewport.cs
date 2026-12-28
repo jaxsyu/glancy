@@ -48,7 +48,7 @@ internal sealed class ReadingViewport
         _scroll.SetVerticalOffset(Math.Clamp(offset, 0, Maximum));
     }
 
-    public bool TryRect(TextPointer pointer, out Rect rect)
+    public bool TryRect(TextPointer pointer, out Rect rect, LogicalDirection direction = LogicalDirection.Forward)
     {
         rect = Rect.Empty;
         // GetCharacterRect would synchronously format up to an unready pointer.
@@ -57,7 +57,7 @@ internal sealed class ReadingViewport
             return false;
         }
 
-        var raw = pointer.GetCharacterRect(LogicalDirection.Forward);
+        var raw = pointer.GetCharacterRect(direction);
         if (raw.IsEmpty || !double.IsFinite(raw.Height) || !double.IsFinite(raw.Width) || raw.Height < 4)
         {
             return false;

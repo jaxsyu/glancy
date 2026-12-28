@@ -31,13 +31,6 @@ public partial class ReaderWindow : Window
     private RestoreRequest? _pending;
     private DispatcherOperation? _check;
 
-    private enum Destination { Character, Start, End }
-
-    private sealed record RestoreRequest(Destination Destination, ReadingAnchor? Anchor)
-    {
-        public int Moves { get; set; }
-    }
-
     public ReaderWindow()
     {
         InitializeComponent();
@@ -246,9 +239,13 @@ public partial class ReaderWindow : Window
         }
 
         DiagOnPresented(live, restore);
-        if (!samePath || _position.FollowEnd)
+        if (!samePath)
         {
-            Schedule(new RestoreRequest(samePath ? Destination.End : Destination.Start, null));
+            Schedule(new RestoreRequest(_position, Destination.Start));
+        }
+        else if (_position.EndTarget is { } end)
+        {
+            Schedule(end);
         }
         else
         {
@@ -306,13 +303,13 @@ public partial class ReaderWindow : Window
 
     private void RestoreAfterResize()
     {
-        if (_position.FollowEnd)
+        if (_position.EndTarget is { } end)
         {
-            Schedule(new RestoreRequest(Destination.End, null));
+            Schedule(end);
         }
         else if (_pending is { } pending)
         {
-            Schedule(new RestoreRequest(pending.Destination, pending.Anchor));
+            Schedule(new RestoreRequest(_position, pending.Destination, pending.Anchor));
         }
         else if (_position.ResizeOrigin is { } origin)
         {
@@ -532,9 +529,9 @@ public partial class ReaderWindow : Window
 
         _position.EndVerticalDrag(e.Canceled);
         DiagOnRestore("thumb-up", null);
-        if (_position.FollowEnd)
+        if (_position.EndTarget is { } end)
         {
-            Schedule(new RestoreRequest(Destination.End, null));
+            Schedule(end);
         }
         else
         {
@@ -552,17 +549,22 @@ public partial class ReaderWindow : Window
         if (e.VerticalChange != 0)
         {
             // Accessibility scroll providers can bypass input previews.
-            _position.Moved(external: _pending is null && e.ExtentHeightChange == 0
-                && e.ViewportHeightChange == 0 && e.ViewportWidthChange == 0
-                && (!_position.FollowEnd || e.VerticalChange < 0));
+            var stableRange = e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0
+                && e.ViewportWidthChange == 0;
+            if (stableRange && _position.FollowEnd && e.VerticalChange < 0)
+            {
+                UserIntervened();
+                return;
+            }
+            _position.Moved(external: stableRange && _pending is null && !_position.FollowEnd);
         }
         if (e.ViewportWidthChange != 0 && ApplyReaderLayout())
         {
             RestoreAfterResize();
         }
-        else if (_position.FollowEnd && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0))
+        else if (_position.EndTarget is { } end && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0))
         {
-            Schedule(new RestoreRequest(Destination.End, null));
+            Schedule(end);
         }
         else if (_pending is null)
         {
@@ -609,7 +611,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        Schedule(new RestoreRequest(Destination.Character, anchor with
+        Schedule(new RestoreRequest(_position, Destination.Character, anchor with
         {
             ContentVersion = _position.Version,
             BlockIndex = match.BlockIndex,
@@ -619,11 +621,14 @@ public partial class ReaderWindow : Window
 
     private void Schedule(RestoreRequest request)
     {
-        StopRestore();
-        _captureTimer.Stop();
-        _pending = request;
-        DiagOnRestore("waiting-" + request.Destination, request.Anchor);
-        ReaderView.LayoutUpdated += OnLayoutReady;
+        if (_pending != request)
+        {
+            StopRestore();
+            _captureTimer.Stop();
+            _pending = request;
+            DiagOnRestore("waiting-" + request.Destination, request.Anchor);
+            ReaderView.LayoutUpdated += OnLayoutReady;
+        }
         QueueCheck();
     }
 
@@ -631,6 +636,7 @@ public partial class ReaderWindow : Window
     {
         ReaderView.LayoutUpdated -= OnLayoutReady;
         _check?.Abort();
+        _pending?.CancelCheck();
         _check = null;
         _pending = null;
     }
@@ -639,18 +645,30 @@ public partial class ReaderWindow : Window
 
     private void QueueCheck()
     {
-        if (_pending is not { } request || _check is not null)
+        if (_pending is not { } request || !request.TryQueue())
         {
             return;
         }
+
+        // Run after arrange and alongside input, before the next Background
+        // formatting slice can invalidate this layout. Never self-post a retry.
         _check = Dispatcher.BeginInvoke(() =>
         {
+            if (_pending != request)
+            {
+                return;
+            }
             _check = null;
-            if (ReferenceEquals(_pending, request) && _session.IsAlive && Viewport() is { } viewport)
+            if (!request.TryEnter(_position, _session.IsAlive))
+            {
+                StopRestore();
+                return;
+            }
+            if (Viewport() is { } viewport)
             {
                 CheckRestore(request, viewport);
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Input);
     }
 
     private void CheckRestore(RestoreRequest request, ReadingViewport viewport)
@@ -660,31 +678,54 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        if (_bound.BlockRoots.Count == 0)
+        {
+            FinishRestore("empty");
+            return;
+        }
+
+        if (request.Destination == Destination.End)
+        {
+            // A temporary maximum can be thousands of paragraphs before the
+            // end. Only measure the final insertion point after layout reaches it.
+            var tail = _bound.BlockRoots[^1].ContentEnd;
+            var laidOut = tail.HasValidLayout;
+            var maximum = viewport.Maximum;
+            var tailRect = Rect.Empty;
+            var shown = laidOut && Near(viewport.Offset, maximum)
+                && viewport.TryRect(tail.GetInsertionPosition(LogicalDirection.Backward),
+                    out tailRect, LogicalDirection.Backward) && viewport.Visible(tailRect);
+            switch (request.CheckEnd(viewport.Offset, maximum, laidOut, shown))
+            {
+                case EndStep.Move:
+                    viewport.MoveTo(maximum);
+                    DiagOnRestore("sent-end", null);
+                    break;
+                case EndStep.Visible:
+                    FinishRestore("end-visible", tailRect.Top);
+                    break;
+            }
+            return;
+        }
+
         if (request.Anchor is not { } anchor)
         {
-            var start = request.Destination == Destination.Start;
-            var edge = start ? 0 : viewport.Maximum;
-            if (!Near(viewport.Offset, edge) && request.Moves == 0)
+            if (!Near(viewport.Offset, 0) && request.Moves == 0)
             {
                 request.Moves++;
-                viewport.MoveTo(edge);
-                DiagOnRestore(start ? "sent-start" : "sent-end", null);
+                viewport.MoveTo(0);
+                DiagOnRestore("sent-start", null);
                 return;
             }
-            if (_bound.BlockRoots.Count == 0)
-            {
-                FinishRestore("empty");
-                return;
-            }
-            var boundary = start ? _bound.Document.ContentStart : _bound.Document.ContentEnd;
+            var boundary = _bound.Document.ContentStart;
             if (!boundary.HasValidLayout)
             {
                 return;
             }
-            var pointer = boundary.GetInsertionPosition(start ? LogicalDirection.Forward : LogicalDirection.Backward);
-            var shown = Near(viewport.Offset, edge) && viewport.TryRect(pointer, out var edgeRect)
+            var pointer = boundary.GetInsertionPosition(LogicalDirection.Forward);
+            var shown = Near(viewport.Offset, 0) && viewport.TryRect(pointer, out var edgeRect)
                 && edgeRect.Bottom > 0 && edgeRect.Top < viewport.Height;
-            FinishRestore(shown ? (start ? "start-visible" : "end-visible") : "edge-unverified");
+            FinishRestore(shown ? "start-visible" : "edge-unverified");
             return;
         }
 

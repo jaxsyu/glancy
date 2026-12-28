@@ -8,7 +8,8 @@ internal sealed class ReadingPosition
     public long UserSequence { get; private set; }
     public ReadingAnchor? Cached { get; private set; }
     public ReadingAnchor? ResizeOrigin { get; private set; }
-    public bool FollowEnd { get; private set; }
+    public RestoreRequest? EndTarget { get; private set; }
+    public bool FollowEnd => EndTarget is not null;
     private bool _dragging;
     private bool _requestedEnd;
 
@@ -16,7 +17,8 @@ internal sealed class ReadingPosition
     {
         UserSequence++;
         Cached = ResizeOrigin = null;
-        FollowEnd = _dragging = _requestedEnd = false;
+        EndTarget = null;
+        _dragging = _requestedEnd = false;
     }
 
     public void Store(ReadingAnchor? hit, long sequence)
@@ -45,7 +47,7 @@ internal sealed class ReadingPosition
         Version++;
         Cached = ResizeOrigin = null;
         _dragging = _requestedEnd = false;
-        FollowEnd &= samePath;
+        EndTarget = samePath && FollowEnd ? new RestoreRequest(this, Destination.End) : null;
         return target;
     }
 
@@ -84,7 +86,7 @@ internal sealed class ReadingPosition
 
     public void EndVerticalDrag(bool canceled)
     {
-        FollowEnd = _dragging && !canceled && _requestedEnd;
+        EndTarget = _dragging && !canceled && _requestedEnd ? new RestoreRequest(this, Destination.End) : null;
         _dragging = _requestedEnd = false;
     }
 }

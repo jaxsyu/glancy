@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -15,12 +16,12 @@ internal sealed class Probe : Window
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length != 1 || args[0] is not ("forward" or "reverse"))
+        if (args.Length != 1 || args[0] is not ("forward" or "reverse" or "reverse-stable"))
         {
-            Console.Error.WriteLine("Glancy.SelectionProbe.exe forward|reverse");
+            Console.Error.WriteLine("Glancy.SelectionProbe.exe forward|reverse|reverse-stable");
             return 2;
         }
-        return new Application().Run(new Probe(args[0] == "forward"));
+        return new Application().Run(new Probe(args[0] == "forward", args[0] == "reverse-stable"));
     }
 
     private readonly bool _forward;
@@ -53,10 +54,19 @@ internal sealed class Probe : Window
     private bool _queued;
     private bool _attempted;
 
-    private Probe(bool forward)
+    private sealed record Sample(Run Run, int Column, IScrollInfo Client, double Height,
+        double Offset, double Maximum, Rect Bounds);
+
+    private readonly bool _stable;
+    private Sample? _before;
+    private double _target = double.NaN;
+    private int _moves;
+
+    private Probe(bool forward, bool stable)
     {
         _forward = forward;
-        Title = forward ? "A → B   追加" : "B → A   前插";
+        _stable = stable;
+        Title = forward ? "A → B   追加" : stable ? "B → A   前插 · 单次校正" : "B → A   前插";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -67,7 +77,9 @@ internal sealed class Probe : Window
             ? "A19「山」前按下，向下拖到 B08「舟」后。两侧 ◆ 不选。"
             : "B08「舟」后按下，向上拖到 A19「山」前。两侧 ◆ 不选。"));
         panel.Children.Add(_reader);
-        panel.Children.Add(Note("按住左键越过正文边缘，起点离屏后继续拖。仅松手一次，再按 Ctrl+C。"));
+        panel.Children.Add(Note(stable
+            ? "先在正文顶边内侧停住，保持按下。再向上越界，起点离屏后继续拖。"
+            : "按住左键越过正文边缘，起点离屏后继续拖。仅松手一次，再按 Ctrl+C。"));
         Content = panel;
         Loaded += OnLoaded;
     }
@@ -109,13 +121,46 @@ internal sealed class Probe : Window
         _reader.AddHandler(Mouse.MouseMoveEvent, new MouseEventHandler((_, _) => TryQueue()), true);
         _reader.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(OnUp), true);
         _reader.AddHandler(Mouse.GotMouseCaptureEvent, new MouseEventHandler((_, _) => Trace("got")), true);
-        _reader.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_, _) => Trace("lost")), true);
+        _reader.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_, capture) =>
+        {
+            Trace("lost");
+            if (capture.OriginalSource == _reader)
+            {
+                Cancel("lost-capture");
+            }
+        }), true);
         selection.Changed += OnSelectionChanged;
+        if (_stable)
+        {
+            PreviewMouseWheel += (_, _) =>
+            {
+                Trace("wheel");
+                Cancel("wheel");
+            };
+            PreviewKeyDown += (_, _) => Cancel("key");
+            PreviewMouseDown += (_, _) => Cancel("new-press");
+            PreviewMouseUp += (_, _) => Cancel("release");
+            PreviewMouseMove += (_, _) =>
+            {
+                if (_before is not null && !InsideTopEdge())
+                {
+                    Cancel("left-edge-zone");
+                }
+            };
+            Deactivated += (_, _) => Cancel("deactivated");
+            Closed += (_, _) => Cancel("closed");
+        }
         _scroll.ScrollChanged += (_, change) =>
         {
             if (change.OriginalSource == _scroll)
             {
-                Trace(change.ExtentHeightChange != 0 ? "extent" : "scroll", measure: true);
+                if (_stable && _moves == 0 && change.VerticalChange != 0 && change.ExtentHeightChange == 0)
+                {
+                    Cancel("intervening-scroll");
+                }
+                var upward = _stable && _attempted && _before is null && !_released
+                    && _reader.IsMouseCaptured && change.VerticalChange < 0;
+                Trace(change.ExtentHeightChange != 0 ? "extent" : upward ? "post-up" : "scroll", measure: true);
                 TryQueue();
             }
         };
@@ -156,6 +201,10 @@ internal sealed class Probe : Window
             return;
         }
         var selection = _initialSelection;
+        if (_before is not null && !SameEnd())
+        {
+            Cancel("selection-changed");
+        }
         if (selection.IsEmpty)
         {
             _lastRange = default;
@@ -175,6 +224,8 @@ internal sealed class Probe : Window
         }
     }
 
+    private const double EdgeZone = 45;
+
     private bool AtEdge()
     {
         if (_downs != 1 || _released || _attempted || Mouse.LeftButton != MouseButtonState.Pressed
@@ -184,8 +235,8 @@ internal sealed class Probe : Window
         }
         var y = Mouse.GetPosition(_viewport).Y;
         return _forward
-            ? _scroll.ScrollableHeight - _scroll.VerticalOffset <= 30 && y >= _viewport.ActualHeight - 45
-            : _scroll.VerticalOffset <= 30 && y <= 45;
+            ? _scroll.ScrollableHeight - _scroll.VerticalOffset <= 30 && y >= _viewport.ActualHeight - EdgeZone
+            : _scroll.VerticalOffset <= 30 && y <= EdgeZone;
     }
 
     private void TryQueue()
@@ -206,7 +257,18 @@ internal sealed class Probe : Window
                 return;
             }
             _attempted = true;
-            Trace("before", measure: true);
+            if (_stable)
+            {
+                _before = MeasureEnd();
+                if (_before is { } sample)
+                {
+                    Report("before", sample);
+                }
+            }
+            else
+            {
+                Trace("before", measure: true);
+            }
             try
             {
                 if (_forward)
@@ -220,11 +282,16 @@ internal sealed class Probe : Window
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
+                Cancel("insertion-failed");
                 Trace("rejected-" + ex.GetType().Name);
                 Console.Error.WriteLine(ex.Message);
                 return;
             }
             Trace(_forward ? "appended-B" : "prepended-A");
+            if (_before is not null)
+            {
+                CompositionTarget.Rendering += OnFirstFrame;
+            }
         }, DispatcherPriority.Input);
     }
 
@@ -232,27 +299,188 @@ internal sealed class Probe : Window
         ? $"{run.Tag}@{run.ContentStart.GetOffsetToPosition(p)}"
         : $"?{p.Parent?.GetType().Name}";
 
-    private string OriginBounds()
+    private Rect CharacterBounds(TextPointer? p)
     {
-        if (!_viewport.IsArrangeValid || !_reader.IsArrangeValid || _origin is not { HasValidLayout: true } p)
+        if (!_viewport.IsArrangeValid || !_reader.IsArrangeValid || p is not { HasValidLayout: true }
+            || (_stable && !p.IsAtInsertionPosition))
         {
-            return "?";
+            return Rect.Empty;
         }
         var rect = p.GetCharacterRect(_forward ? LogicalDirection.Forward : LogicalDirection.Backward);
-        if (rect.IsEmpty || rect.Height <= 0)
+        if (rect.IsEmpty || !double.IsFinite(rect.Height) || rect.Height <= 0)
+        {
+            return Rect.Empty;
+        }
+        var point = _reader.TranslatePoint(rect.Location, _viewport);
+        return double.IsFinite(point.X) && double.IsFinite(point.Y) ? new Rect(point, rect.Size) : Rect.Empty;
+    }
+
+    private string OriginBounds(Rect? measured)
+    {
+        var rect = measured ?? CharacterBounds(_origin);
+        if (rect.IsEmpty || _origin is null)
         {
             return "?";
         }
-        var top = _reader.TranslatePoint(rect.Location, _viewport).Y;
-        return FormattableString.Invariant($"{Position(p)}[{top:F1}..{top + rect.Height:F1}]");
+        return _stable
+            ? FormattableString.Invariant($"{Position(_origin)}[{rect.Top:R}..{rect.Bottom:R}]")
+            : FormattableString.Invariant($"{Position(_origin)}[{rect.Top:F1}..{rect.Bottom:F1}]");
     }
 
-    private void Trace(string phase, bool measure = false)
+    private bool InsideTopEdge()
+    {
+        var point = Mouse.GetPosition(_viewport);
+        return point.X >= 0 && point.X < _viewport.ActualWidth && point.Y is >= 0 and <= EdgeZone;
+    }
+
+    private bool SameEnd()
+    {
+        if (_reader.Selection != _initialSelection || _initialSelection.IsEmpty || _origin is null)
+        {
+            return false;
+        }
+        var end = _initialSelection.End;
+        return end.Parent is Run run && _origin.Parent == run && _origin.CompareTo(end) == 0
+            && end.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.Text
+            && (_before is null || (_before.Run == run && run.ContentStart.GetOffsetToPosition(end) == _before.Column));
+    }
+
+    private Sample? MeasureEnd()
+    {
+        if (!IsActive || _downs != 1 || _released || Mouse.LeftButton != MouseButtonState.Pressed
+            || !_reader.IsMouseCaptured || !InsideTopEdge())
+        {
+            return Stop("gesture-ended");
+        }
+        if (!SameEnd())
+        {
+            return Stop("selection-changed");
+        }
+
+        // Sample the scroll client that actually arranged the page. ScrollViewer's
+        // public offset can still describe the previous layout during LayoutUpdated.
+        var client = _scroll.Content is IScrollInfo info && info.ScrollOwner == _scroll
+            ? info : (IScrollInfo)_viewport;
+        var maximum = client.ExtentHeight - client.ViewportHeight;
+        var offset = client.VerticalOffset;
+        if (!_reader.IsMeasureValid || !_viewport.IsMeasureValid || !_scroll.IsArrangeValid
+            || client.ScrollOwner != _scroll || !client.CanVerticallyScroll
+            || client is not UIElement { IsMeasureValid: true, IsArrangeValid: true }
+            || !double.IsFinite(maximum) || !double.IsFinite(offset) || offset < 0 || offset > maximum
+            || !double.IsFinite(client.ViewportHeight) || client.ViewportHeight <= 0)
+        {
+            return Stop("invalid-viewport");
+        }
+        var end = _initialSelection.End;
+        var bounds = CharacterBounds(end);
+        if (bounds.IsEmpty || (_before is null && (bounds.Top < 0 || bounds.Bottom > _viewport.ActualHeight
+            || bounds.Left < 0 || bounds.Left >= _viewport.ActualWidth)))
+        {
+            return Stop("invalid-character");
+        }
+        var run = (Run)end.Parent;
+        return new Sample(run, run.ContentStart.GetOffsetToPosition(end), client, client.ViewportHeight,
+            offset, maximum, bounds);
+    }
+
+    private void OnFirstFrame(object? sender, EventArgs e)
+    {
+        // One chance after layout and before composition. Never carry a write
+        // over to a later frame, even if this frame has no usable geometry.
+        CompositionTarget.Rendering -= OnFirstFrame;
+        if (_before is not { } before || MeasureEnd() is not { } now)
+        {
+            return;
+        }
+        var delta = now.Bounds.Top - before.Bounds.Top;
+        _target = now.Offset + delta;
+        Report("new-layout", now);
+        if (now.Client != before.Client || now.Height != before.Height || now.Maximum <= before.Maximum)
+        {
+            Stop("range-not-ready");
+            return;
+        }
+        if (Math.Abs(delta) < 0.001) // Ignore floating-point noise, still report the actual residual.
+        {
+            Report("already-stable", now);
+            _before = null;
+            return;
+        }
+
+        if (!double.IsFinite(_target) || _target < 0 || _target > now.Maximum)
+        {
+            Stop("unsafe-offset");
+            return;
+        }
+        if (!ReferenceEquals(before, _before) || _moves != 0)
+        {
+            return; // An intervening cancellation has already been recorded.
+        }
+        _moves++;
+        now.Client.SetVerticalOffset(_target);
+        Report("sent");
+        if (_before is not null)
+        {
+            _reader.LayoutUpdated += OnCorrectedLayout;
+        }
+    }
+
+    private void OnCorrectedLayout(object? sender, EventArgs e)
+    {
+        _reader.LayoutUpdated -= OnCorrectedLayout;
+        if (_before is not { } before || MeasureEnd() is not { } actual)
+        {
+            return;
+        }
+        if (actual.Client != before.Client || actual.Height != before.Height || actual.Maximum <= before.Maximum)
+        {
+            Stop("range-changed");
+            return;
+        }
+        // Only the post-arrange sample can establish the resulting offset.
+        // The residual and the captured frames still need independent review.
+        var error = actual.Offset - _target;
+        Report(FormattableString.Invariant($"observed offsetError={error:R}"), actual);
+        _before = null;
+    }
+
+    private void Cancel(string reason)
+    {
+        if (_stable && (_queued || _before is not null))
+        {
+            _attempted = true;
+            _queued = false;
+            Stop(reason);
+        }
+    }
+
+    private Sample? Stop(string reason)
+    {
+        CompositionTarget.Rendering -= OnFirstFrame;
+        _reader.LayoutUpdated -= OnCorrectedLayout;
+        Report("cancel-" + reason);
+        _before = null;
+        return null;
+    }
+
+    private void Report(string phase, Sample? sample = null)
+    {
+        var state = FormattableString.Invariant($"moves={_moves} target={_target:R}");
+        if (sample is not null && _before is not null)
+        {
+            var residual = sample.Bounds.Top - _before.Bounds.Top;
+            state += FormattableString.Invariant($" client={sample.Offset:R}/{sample.Maximum:R}");
+            state += FormattableString.Invariant($" fixedY={sample.Bounds.Top:R} residual={residual:R}");
+        }
+        Trace($"{phase} {state}", bounds: sample?.Bounds);
+    }
+
+    private void Trace(string phase, bool measure = false, Rect? bounds = null)
     {
         var s = _reader.Selection;
         var cap = Mouse.Captured == _reader ? "reader" : Mouse.Captured?.GetType().Name ?? "-";
         var range = s is null ? "missing" : s.IsEmpty ? "empty" : $"{Position(s.Start)}..{Position(s.End)}";
-        var origin = measure ? OriginBounds() : "-";
+        var origin = measure || bounds.HasValue ? OriginBounds(bounds) : "-";
         var scroll = FormattableString.Invariant($"offset={_scroll.VerticalOffset:F1}/{_scroll.ScrollableHeight:F1}");
         var pointer = FormattableString.Invariant($"h={_viewport.ActualHeight:F1} y={Mouse.GetPosition(_viewport).Y:F1}");
         Console.WriteLine($"{_clock.ElapsedMilliseconds} {phase} n={_downs} left={Mouse.LeftButton} cap={cap} " +

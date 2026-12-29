@@ -47,7 +47,13 @@ public partial class ReaderWindow
             SmallChange = ReadingTheme.BodyLineHeight,
         };
         ReaderHost.Children.Add(bar);
-        bar.PreviewMouseDown += (_, _) => UserIntervened();
+        bar.PreviewMouseDown += (_, _) =>
+        {
+            UserIntervened();
+            ReadingAction();
+            if (!ReaderView.IsKeyboardFocusWithin)
+                ReaderView.Focus();
+        };
         bar.Scroll += GlobalScroll;
         bar.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
         {
@@ -118,6 +124,9 @@ public partial class ReaderWindow
         state.Tracking = false;
         state.Heights.Thaw();
         state.Measure = true;
+        if (!e.Canceled && IsActive && !ReaderView.IsKeyboardFocusWithin &&
+            (Keyboard.FocusedElement == null || Keyboard.FocusedElement == this || _globalBar?.IsKeyboardFocusWithin == true))
+            ReaderView.Focus();
         state.ReleaseMs = _diagClock.ElapsedMilliseconds;
         state.TailAtRelease = ObserveTail(Viewport(), out _);
         if (e.Canceled)

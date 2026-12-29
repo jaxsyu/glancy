@@ -11,6 +11,30 @@ namespace Glancy.Tests;
 public sealed class SelectionCopyTests
 {
     [Fact]
+    public void WideBlockRightPaddingExtendsToEndOfTheActualLine() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("前文\n\n```csv\nhead,first\nlong second row,NIGHT-ROW-END\n```");
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(60, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(1)).Child);
+        var local = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        local.Measure(new System.Windows.Size(local.Width, 320));
+        local.Arrange(new System.Windows.Rect(0, 0, local.Width, local.DesiredSize.Height));
+        local.UpdateLayout();
+        var runs = Assert.IsType<Paragraph>(local.Document.Blocks.FirstBlock).Inlines.OfType<Run>().ToArray();
+        Assert.Equal(2, runs.Length);
+        foreach (var run in runs)
+        {
+            var rect = run.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+            Assert.False(rect.IsEmpty);
+            var mark = Assert.IsType<ReadingMark>(run.Tag);
+            var end = new ReadingPoint(mark.BlockIndex, mark.Offset + mark.Length);
+            foreach (var dy in new[] { .20, .44, .62 })
+                Assert.Equal(end, SelectionHit.LocalEdge(local, new(rect.X + 13, rect.Y + dy * rect.Height)));
+        }
+    });
+
+    [Fact]
     public void LocalInsertionBoundariesRemainInTheirOwnTextContainers() => StaTest.RunSta(() =>
     {
         var source = "| one | two |\n| --- | --- |\n| 123 | NB-2049 |\n\n正文\n\n```csv\n  a,b\n\tNIGHT-ROW-END\n```";

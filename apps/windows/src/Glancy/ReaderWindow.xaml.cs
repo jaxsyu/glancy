@@ -700,6 +700,16 @@ public partial class ReaderWindow : Window
         {
             UserIntervened();
             ReadingAction();
+            if (e.Key is Key.PageUp or Key.PageDown && Keyboard.Modifiers == ModifierKeys.None &&
+                Viewport() is { } view)
+            {
+                // The page belongs to the outer reader, even if a horizontal
+                // text host received focus or the thumb just changed segments.
+                var distance = Math.Max(_type.LineHeight, view.Height - _type.LineHeight);
+                view.MoveTo(view.Offset + (e.Key == Key.PageUp ? -distance : distance));
+                e.Handled = true;
+                return;
+            }
 #if GLANCY_DIAG
             if (Segmented && (e.Key is Key.Home or Key.End) && _selectionOwner == ReaderView)
             {

@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 跨块拖选到宽代码行末留白时保留这一行，宽块内翻页也会滚动正文。
+- A drag ending in a wide code line’s trailing space keeps that line. Page keys scroll the document even inside a wide block.
+
 - 移除最后一项不再触发文件选择，退出数值编辑后可继续按 Esc 关闭 Aa。回到开头也会更新已开启的阅读记忆。
 - Removing the last entry keeps the picker closed. Esc leaves a clean field and closes Aa. Returning to the top updates saved positions when enabled.
 

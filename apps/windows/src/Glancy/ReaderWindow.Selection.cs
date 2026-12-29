@@ -129,8 +129,10 @@ public partial class ReaderWindow
         }
         point.Y = Math.Clamp(point.Y, 1, ReaderView.ActualHeight - 1);
         var viewer = ViewerAt(point, out _);
-        var exact = SelectionHit.At(viewer, ReaderView.TranslatePoint(point, viewer));
-        return exact ?? SelectionHit.Nearest(_bound, point);
+        var local = ReaderView.TranslatePoint(point, viewer);
+        return SelectionHit.At(viewer, local) ??
+            (viewer == ReaderView ? null : SelectionHit.LocalEdge(viewer, local)) ??
+            SelectionHit.Nearest(_bound, point);
     }
 
     private void EndDrag(object sender, MouseButtonEventArgs e)

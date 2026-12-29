@@ -23,6 +23,28 @@ internal static class SelectionHit
         return run == null ? null : InRun(run, point, false).Point;
     }
 
+    // A wide block's host owns its outer box. Its padding still belongs
+    // to a line of text, even when WPF cannot hit a Run in the blank area.
+    internal static ReadingPoint? LocalEdge(FlowDocumentScrollViewer viewer, Point point)
+    {
+        if (viewer.Document?.Blocks.FirstBlock is not Paragraph paragraph ||
+            !viewer.IsArrangeValid || !paragraph.ContentStart.HasValidLayout)
+            return null;
+        var best = Insertion.None;
+        foreach (var run in paragraph.Inlines.OfType<Run>())
+        {
+            if (!run.ContentStart.HasValidLayout)
+                break;
+            var first = run.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            if (!first.IsEmpty && first.Top > point.Y + best.Vertical)
+                break;
+            var candidate = InRun(run, point, true);
+            if (candidate.NearerThan(best))
+                best = candidate;
+        }
+        return best.Point;
+    }
+
     private readonly record struct Insertion(ReadingPoint? Point, double Vertical, double Horizontal)
     {
         internal static Insertion None => new(null, double.PositiveInfinity, double.PositiveInfinity);

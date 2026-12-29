@@ -31,16 +31,22 @@ def symbolicate(binary, dwarf):
     symbols = re.findall(r"^([0-9a-fA-F]+) [tT] (\S+)", tool("nm", "-n", binary), re.M)
     for label, prefix in targets.items():
         starts = [int(addr, 16) for addr, name in symbols if name.startswith(prefix)]
-        addresses = [hex(pc + offset) for pc in starts[:64] for offset in (0, 4, 16, 32, 64, 96)]
-        if not addresses:
+        if not starts:
             raise ValueError(f"{binary}: missing {label} sample symbol")
-        rows = tool("xcrun", "atos", "-arch", "arm64", "-o", dwarf, "-fullPath", *addresses).splitlines()
-        for address, row in zip(addresses, rows):
-            function, sep, source = row.partition(f" (in {binary.name}) (")
-            if (sep and function and not function.startswith("0x")
-                    and label in source and re.search(r"\.(swift|c):[1-9][0-9]*\)$", source)):
-                print(binary.name, address, function, "(" + source[source.rindex(label):])
-                break
+        # Limit each atos invocation, not the search. Newer linkers can put
+        # more than one batch of generated thunks before the first source line.
+        for start in range(0, len(starts), 64):
+            addresses = [hex(pc + offset) for pc in starts[start:start + 64] for offset in (0, 4, 16, 32, 64, 96)]
+            rows = tool("xcrun", "atos", "-arch", "arm64", "-o", dwarf, "-fullPath", *addresses).splitlines()
+            for address, row in zip(addresses, rows):
+                function, sep, source = row.partition(f" (in {binary.name}) (")
+                if (sep and function and not function.startswith("0x")
+                        and label in source and re.search(r"\.(swift|c):[1-9][0-9]*\)$", source)):
+                    print(binary.name, address, function, "(" + source[source.rindex(label):])
+                    break
+            else:
+                continue
+            break
         else:
             raise ValueError(f"{dwarf}: no {label} function with a source line")
 

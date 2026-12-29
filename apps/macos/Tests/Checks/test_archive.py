@@ -24,6 +24,19 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("Sources/ReaderCore/Document.swift:12", output.getvalue())
 
     @patch("check_archive.tool")
+    def test_symbols_after_the_first_batch(self, tool):
+        # A module can have many early thunks or specializations emitted
+        # by the host. Only a function in the actual module is evidence.
+        nm = "0000000100001000 t _$s13GlancyPreview08MarkdownB0O\n"
+        nm += "".join(f"{0x100002000 + i * 256:016x} T _$s10ReaderCoreSymbol{i}\n" for i in range(65))
+        preview = "read (in GlancyPreview) (Sources/Preview/MarkdownPreview.swift:8)"
+        reader = "init (in GlancyPreview) (Sources/ReaderCore/Document.swift:12)"
+        tool.side_effect = [nm, preview, preview, reader]
+        with redirect_stdout(StringIO()) as output:
+            check_archive.symbolicate(Path("GlancyPreview"), Path("DWARF/GlancyPreview"))
+        self.assertIn("GlancyPreview 0x100006000 init (Sources/ReaderCore/Document.swift:12)", output.getvalue())
+
+    @patch("check_archive.tool")
     def test_exactly_one_arm64_uuid(self, tool):
         identifier = "12345678-1234-1234-1234-123456789ABC"
         path = Path("中文 路径/Glancy")

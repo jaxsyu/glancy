@@ -1,5 +1,11 @@
 namespace Glancy.Reading;
 
+internal readonly record struct RevisionTarget(ReadingAnchor? Anchor, bool Approximate)
+{
+    public bool Section { get; init; }
+    public double? Progress { get; init; }
+}
+
 // Prepared on the parsing worker. Keep no revision history after swapping
 // the view. Identical text alone is not proof when several sections repeat.
 internal sealed class ReadingRevision
@@ -163,10 +169,10 @@ internal sealed class ReadingRevision
         return new(new(first, a.Offset), new(last, b.Offset));
     }
 
-    internal (ReadingAnchor? Anchor, bool Approximate) Restore(ReadingAnchor? old, int version, double fraction)
+    internal RevisionTarget Restore(ReadingAnchor? old, int version, double fraction)
     {
         if (_next.Length == 0)
-            return (null, false);
+            return default;
         if (old != null && (uint)old.BlockIndex < (uint)_old.Length)
         {
             int block = old.BlockIndex;
@@ -188,32 +194,35 @@ internal sealed class ReadingRevision
                 if (sample.Length > 0 && match >= 0 &&
                     b.AsSpan(match + 1).IndexOf(sample, StringComparison.Ordinal) < 0)
                     return At(edited, match + before, false);
-                if (b.Length != 0 && _old[block].Kind is not ReadingBlockKind.Heading)
+                if (_old.Length > 1 && b.Length != 0 && _old[block].Kind is not ReadingBlockKind.Heading)
                     return At(edited, offset, true);
             }
             if (_old[block].Section >= 0 && ExactBlock(_old[block].Section) is var section && section >= 0)
-                return At(section, 0, true);
+                return At(section, 0, true) with { Section = true };
         }
 
         if (old == null && fraction <= .000001)
-            return (null, false);
-        int estimated = (int)Math.Round(Math.Clamp(double.IsFinite(fraction) ? fraction : 0, 0, 1) * (_next.Length - 1));
+            return default;
+        // The estimated block is only a mounting hint. The actual target
+        // uses the new vertical extent, including within a single long block.
+        fraction = Math.Clamp(double.IsFinite(fraction) ? fraction : 0, 0, 1);
+        int estimated = (int)Math.Round(fraction * (_next.Length - 1));
         for (int distance = 0; distance < _next.Length; ++distance)
         {
             if (estimated + distance < _next.Length && _next[estimated + distance].Text.Length != 0)
-                return At(estimated + distance, 0, true);
+                return At(estimated + distance, 0, true) with { Progress = fraction };
             if (estimated >= distance && _next[estimated - distance].Text.Length != 0)
-                return At(estimated - distance, 0, true);
+                return At(estimated - distance, 0, true) with { Progress = fraction };
         }
-        return (null, true);
+        return new(null, true) { Progress = fraction };
 
-        (ReadingAnchor?, bool) At(int block, int offset, bool approximate)
+        RevisionTarget At(int block, int offset, bool approximate)
         {
             var text = _next[block].Text;
             int i = Math.Clamp(offset, 0, Math.Max(0, text.Length - 1));
             if (i > 0 && char.IsLowSurrogate(text[i]))
                 --i;
-            return (LocationMatcher.Capture(_current, version, block, i,
+            return new(LocationMatcher.Capture(_current, version, block, i,
                 approximate ? 24 : old!.ViewportY, old?.LineHeight ?? double.NaN), approximate);
         }
     }

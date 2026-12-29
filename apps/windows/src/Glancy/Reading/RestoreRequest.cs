@@ -1,6 +1,6 @@
 namespace Glancy.Reading;
 
-internal enum Destination { Character, Start, End }
+internal enum Destination { Character, Start, End, Progress }
 internal enum CharacterStep { Wait, Place, Adjust, Stop }
 internal enum EndStep { Wait, Move, Visible }
 
@@ -27,6 +27,16 @@ internal sealed class RestoreRequest
     public Destination Destination { get; }
     public ReadingAnchor? Anchor { get; }
     public long? HistoryGeneration { get; init; }
+    public double Fraction { get; init; }
+
+    public CharacterStep CheckProgress(double width, double current, double maximum, double height,
+        bool complete, out double offset)
+    {
+        offset = current;
+        if (!complete)
+            return CharacterStep.Wait;
+        return CheckCharacter(width, current, maximum, height, maximum * Fraction - current, true, out offset);
+    }
     public int Moves { get; set; }
 
     public bool TryQueue()

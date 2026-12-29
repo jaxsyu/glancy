@@ -11,8 +11,27 @@ public partial class ReaderWindow
 {
     private enum Recovery { Exact, Section, Nearby }
 
+    private void RestoreProgress(double fraction)
+    {
+#if GLANCY_DIAG
+        if (Segmented && _bound != null && _reading?.Blocks.Count > 0)
+        {
+            var heights = _segments.Heights;
+            var max = Math.Max(0, heights.Total + _bound.Document.PagePadding.Top +
+                ReadingTheme.BottomPadding - ReaderHost.ActualHeight);
+            var target = SegmentTarget.At(heights, max * fraction - _bound.Document.PagePadding.Top);
+            Mount(WindowAround(target.Block));
+            SeekBlock(target, 0);
+            return;
+        }
+#endif
+        Schedule(new RestoreRequest(_position, Destination.Progress) { Fraction = fraction });
+    }
+
     private double ReadingFraction()
     {
+        if (_pending is { Destination: Destination.Progress } job)
+            return job.Fraction;
 #if GLANCY_DIAG
         if (Segmented && _globalBar is { Maximum: > 0 } bar)
             return bar.Value / bar.Maximum;

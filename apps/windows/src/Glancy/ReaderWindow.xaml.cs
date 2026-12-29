@@ -334,14 +334,16 @@ public partial class ReaderWindow : Window
         var selected = changes?.Manual(SelectionRange());
         var offsets = WideOffsets(changes);
         var recovery = Recovery.Exact;
+        double? progressTarget = null;
         DiagBeforeLayout();
         var restore = _position.Commit(samePath, live, _pending) ?? saved;
         if (changes != null && !_position.FollowEnd)
         {
             var mapped = changes.Restore(restore, _position.Version, progress);
             restore = mapped.Anchor;
+            progressTarget = mapped.Progress;
             if (mapped.Approximate)
-                recovery = restore?.Kind == ReadingBlockKind.Heading ? Recovery.Section : Recovery.Nearby;
+                recovery = mapped.Section ? Recovery.Section : Recovery.Nearby;
         }
         LocationMatch? match = null;
         StopRestore();
@@ -398,6 +400,8 @@ public partial class ReaderWindow : Window
         {
             Schedule(end);
         }
+        else if (progressTarget is { } fraction)
+            RestoreProgress(fraction);
         else
         {
             RestoreCharacter(restore, match, historyGeneration);
@@ -1043,6 +1047,16 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        if (request.Destination == Destination.Progress)
+        {
+            var progress = request.CheckProgress(_bound.Document.PageWidth, viewport.Offset, viewport.Maximum,
+                viewport.Height, _bound.BlockRoots[^1].ContentEnd.HasValidLayout, out var desired);
+            if (progress == CharacterStep.Stop)
+                FinishRestore("progress");
+            else if (progress != CharacterStep.Wait)
+                viewport.MoveTo(desired);
+            return;
+        }
         if (request.Destination == Destination.End)
         {
 #if GLANCY_DIAG

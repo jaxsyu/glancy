@@ -43,6 +43,8 @@ public class ReadingRevisionTests
         var removed = MarkdownReader.Parse(Message.Replace(anchor.BlockText, ""));
         var fallback = new ReadingRevision(model, removed).Restore(anchor, 2, .6);
         Assert.True(fallback.Approximate);
+        Assert.True(fallback.Section);
+        Assert.Null(fallback.Progress);
         Assert.Equal("下篇", fallback.Anchor!.BlockText);
     }
 
@@ -79,6 +81,24 @@ public class ReadingRevisionTests
             Assert.True(map.Restore(LocationMatcher.Capture(old, 1, 2, 1, 100, 30), 2, .1).Approximate);
             Assert.Equal(2, map.ExactBlock(6));
         }
+    }
+
+    [Fact]
+    public void ProgressUsesFinalScrollDistanceEvenForOneHugeReplacementParagraph()
+    {
+        var old = MarkdownReader.Parse(Message);
+        var target = LocationMatcher.Capture(old, 1, 5, 10, 135, 30);
+        var next = MarkdownReader.Parse(new string('长', 12000));
+        var moved = new ReadingRevision(old, next).Restore(target, 2, .75);
+        Assert.False(moved.Section);
+        Assert.Equal(.75, moved.Progress);
+        var position = new ReadingPosition();
+        var job = new RestoreRequest(position, Destination.Progress) { Fraction = moved.Progress!.Value };
+        Assert.Equal(CharacterStep.Wait, job.CheckProgress(600, 0, 300, 600, false, out _));
+        Assert.Equal(CharacterStep.Place, job.CheckProgress(600, 0, 12000, 600, true, out var offset));
+        Assert.Equal(9000, offset);
+        position.Intervene();
+        Assert.False(job.IsCurrent(position));
     }
 
     [Fact]

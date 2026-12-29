@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 原章节消失后按新版可滚动高度恢复阅读比例，即使整份新版只有一个长段落也能回到相近进度。
+- When a section disappears, progress follows the new scrollable height, even when the replacement is a single long paragraph.
+
 - 给段落新增标题后，唯一可确认的命中会保留。较晚排版的宽表也会在尺寸就绪时恢复原有横移位置。
 - A unique match can survive a new heading. Wide tables that finish layout later can restore their horizontal position when ready.
 

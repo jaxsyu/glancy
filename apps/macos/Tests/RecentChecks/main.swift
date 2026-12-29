@@ -51,6 +51,9 @@ let placeholder = folder.appendingPathComponent(".report.PDF.icloud", isDirector
 try Data().write(to: placeholder)
 check(!RecentList.confirmedMissing(doc), "cloud placeholder kept")
 try fm.removeItem(at: placeholder)
+DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { try! Data().write(to: placeholder) }
+check(!RecentList.confirmedMissing(doc), "placeholder arriving during recheck kept")
+try fm.removeItem(at: placeholder)
 DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(45)) { try! Data().write(to: doc) }
 check(!RecentList.confirmedMissing(doc), "save gap kept")
 check(!RecentList.confirmedMissing(URL(fileURLWithPath: "/Volumes/unmounted/report.pdf", isDirectory: false)),

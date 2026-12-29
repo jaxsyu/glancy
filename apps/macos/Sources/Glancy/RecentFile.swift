@@ -42,6 +42,8 @@ enum RecentList {
         // Give a save-by-replacement a chance to finish.
         Thread.sleep(forTimeInterval: 0.15)
         return stat(parent, &current) == 0 && current.st_dev == info.st_dev && current.st_ino == info.st_ino
+            && current.st_flags & UInt32(SF_DATALESS) == 0
+            && lstat(placeholder, &current) != 0 && errno == ENOENT
             && lstat(url.path, &current) != 0 && errno == ENOENT
     }
 }

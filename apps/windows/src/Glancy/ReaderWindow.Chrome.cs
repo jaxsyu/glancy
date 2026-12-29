@@ -198,11 +198,11 @@ public partial class ReaderWindow
         FindButton.Visibility = Show(layout.Find);
         OutlineButton.Visibility = Show(layout.Outline);
         AppearanceButton.Visibility = Show(layout.Scale);
-        LeadingTools.Margin = new Thickness(layout.LeftInset, 0, 0, 0);
+        LeadingTools.Margin = new Thickness(layout.LeftInset, 0, width > 740 ? 5 : 0, 0);
         var square = width <= 555 ? 30 : 34;
         OutlineButton.Width = BackButton.Width = FindButton.Width = MoreButton.Width = square;
         AppearanceButton.Width = square + 2;
-        Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : 9, 0);
+        Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : width > 740 ? 15 : 9, 0);
         if (!layout.Name || _fileName.Length == 0)
             return;
         var dpi = VisualTreeHelper.GetDpi(TitleLabel).PixelsPerDip;

@@ -389,7 +389,14 @@ public partial class ReaderWindow : Window
 
         // ReaderView still has its old width here. Subsequent resize events
         // reuse the first valid character until the reader takes over.
-        if (!_position.FollowEnd && _pending?.Destination != Destination.Start)
+        if (_bound.First == 0 && !_position.FollowEnd && _pending == null &&
+            _documentScroll is { VerticalOffset: <= .5 })
+        {
+            // At the document start the top padding, not the old heading
+            // baseline, is the reference when crossing a width breakpoint.
+            Schedule(new RestoreRequest(_position, Destination.Start));
+        }
+        else if (!_position.FollowEnd && _pending?.Destination != Destination.Start)
         {
             _position.BeforeResize(_pending?.Anchor ??
                 (_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null));

@@ -91,8 +91,8 @@
         </Style>
         <Style x:Key="OpenFileButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
             <Setter Property="Padding" Value="15,0"/>
-            <Setter Property="MinWidth" Value="132"/>
-            <Setter Property="Height" Value="36"/>
+            <Setter Property="MinWidth" Value="134"/>
+            <Setter Property="Height" Value="38"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
@@ -206,6 +206,7 @@
                                             <ControlTemplate TargetType="Thumb">
                                                 <Grid Background="Transparent">
                                                     <Border Background="{DynamicResource ScrollBrush}" Width="4"
+                                                            HorizontalAlignment="Right" Margin="0,0,1,0"
                                                             Opacity=".42" CornerRadius="4" x:Name="Grip"/>
                                                 </Grid>
                                                 <ControlTemplate.Triggers>

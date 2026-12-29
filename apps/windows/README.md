@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 从文首缩放窗口时保持首段顶距。引用右侧留白，灰阶文字减少彩边。
+- Resizing at the start keeps the opening margin. Quotes have a right inset and grayscale text reduces color fringes.
+
 - 外部保存后自动更新，重新激活时复核文件。新版读取失败或暂时写空会保留旧内容，可重试、取消等待或主动查看空版。
 - The reader follows saves and replacements, and rechecks on activation. A failed or empty update leaves the current document readable. Retry, cancel a pending load or explicitly open an empty revision.
 - 仅从已下载的本地普通文件读取快照。拒绝共享、映射网络卷、设备、特殊流和重解析路径。读取期间允许保存和替换，核对文件身份以免提交过期内容。

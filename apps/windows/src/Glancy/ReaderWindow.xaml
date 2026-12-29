@@ -5,7 +5,7 @@
         Title="Glancy" Width="510" Height="368" MinWidth="360" MinHeight="320"
         Background="{DynamicResource PaperBrush}" Foreground="{DynamicResource BodyBrush}"
         FontFamily="{StaticResource UiFont}" SnapsToDevicePixels="True"
-        UseLayoutRounding="True" WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True" TextOptions.TextRenderingMode="Grayscale" WindowStartupLocation="CenterScreen"
         AllowDrop="True" Drop="OnFilesDropped" DragOver="OnFilesOver">
     <Window.InputBindings>
         <KeyBinding Command="ApplicationCommands.Open" Gesture="Ctrl+O"/>
@@ -71,7 +71,7 @@
                                 ToolTip="选择其他应用">
                             <view:Glyph Symbol="down" Width="13" Height="13"/>
                         </Button>
-                        <Border Width="1" Height="15" Margin="9,0" Background="{DynamicResource RuleBrush}"/>
+                        <Border Width="1" Height="15" Margin="13,0" Background="{DynamicResource RuleBrush}"/>
                     </StackPanel>
                     <Button x:Name="AppearanceButton" Style="{StaticResource AaButton}" Click="ShowAppearanceMenu"
                             PreviewMouseLeftButtonDown="RememberMenuFocus"
@@ -110,7 +110,7 @@
                     <Image x:Name="BrandMark" Source="Assets/Glancy-256.png" Width="90" Height="90"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Glancy" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"
-                               Margin="0,11,0,21" LineHeight="36" LineStackingStrategy="BlockLineHeight"
+                               Margin="0,9,0,23" LineHeight="36" LineStackingStrategy="BlockLineHeight"
                                Foreground="{DynamicResource HeadingBrush}"/>
                     <Button x:Name="StartButton" Style="{StaticResource OpenFileButton}" HorizontalAlignment="Center"
                             Command="ApplicationCommands.Open" AutomationProperties.Name="打开文件"

@@ -102,6 +102,43 @@ public class PersonalStateTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RetryPreservesEveryPendingExplicitEdit(bool clear)
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-edit-");
+        var file = Path.Combine(directory.FullName, "recent.bin");
+        try
+        {
+            PersonalState<RecentList> Create() => new("recent.bin", RecentList.Default,
+                v => v.Valid(), folder: directory.FullName);
+            var state = Create();
+            await state.Load();
+            await state.Record(state.Generation, list => list.Opened(@"C:\one.md", 1).Opened(@"C:\two.md", 2));
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await state.Edit(list => clear ? list with { Items = [] } : list.Remove(@"C:\two.md"));
+                Assert.NotEqual(DataFault.None, state.Fault);
+                await state.Edit(list => clear ? list with { Enabled = false } : list.Remove(@"C:\one.md"));
+                Assert.Equal(2, state.Value.Items.Length);
+                Assert.True(state.Value.Enabled);
+            }
+            await state.Retry();
+            Assert.Equal(DataFault.None, state.Fault);
+            var reopened = Create();
+            await reopened.Load();
+            Assert.Equal(DataFault.None, reopened.Fault);
+            Assert.Equal(!clear, reopened.Value.Enabled);
+            Assert.Empty(reopened.Value.Items);
+        }
+        finally
+        {
+            File.Delete(file);
+            directory.Delete();
+        }
+    }
+
     [Fact]
     public async Task DeniedReplacementRetainsTheLastDurableStateUntilRetry()
     {

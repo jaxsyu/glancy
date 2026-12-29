@@ -22,7 +22,7 @@ internal sealed class PersonalState<T> where T : class
     private volatile DataFault _fault;
     private long _generation;
     private T? _retry;
-    private Func<T, T>? _explicitRetry;
+    private readonly List<Func<T, T>> _pendingEdits = [];
 #if !GLANCY_DIAG
     private byte[]? _snapshot;
 #endif
@@ -104,11 +104,8 @@ internal sealed class PersonalState<T> where T : class
     internal Task Retry() => Enqueue(() =>
     {
         Read();
-        if (_explicitRetry != null)
-        {
-            Write(_explicitRetry);
-            _explicitRetry = null;
-        }
+        if (_pendingEdits.Count != 0)
+            ApplyEdits();
         else if (_retry is { } previous)
             Write(_ => previous);
     });
@@ -121,13 +118,23 @@ internal sealed class PersonalState<T> where T : class
         return Enqueue(() =>
         {
             _retry = null;
-            _explicitRetry = change;
+            _pendingEdits.Add(change);
             if (_fault == DataFault.None)
-            {
-                Write(change);
-                _explicitRetry = null;
-            }
+                ApplyEdits();
         });
+    }
+
+    // Replay all user choices on the latest durable snapshot and commit once.
+    // A failed write must preserve both an earlier clear and a later toggle.
+    private void ApplyEdits()
+    {
+        Write(value =>
+        {
+            foreach (var edit in _pendingEdits)
+                value = edit(value);
+            return value;
+        });
+        _pendingEdits.Clear();
     }
 
     internal Task Record(long generation, Func<T, T> change) => Enqueue(() =>

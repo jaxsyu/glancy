@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\src\Glancy\Assets\Glancy.ico</ApplicationIcon>
+    <ApplicationManifest>$(MSBuildThisFileDirectory)..\src\Glancy\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="$(MSBuildThisFileDirectory)..\src\Glancy\Assets\Glancy-256.png" Link="Assets\Glancy-256.png" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\src\LongReading\*.cs" />
+    <ApplicationDefinition Include="$(MSBuildThisFileDirectory)..\src\Glancy\App.xaml" Link="App.xaml" />
+    <Page Include="$(MSBuildThisFileDirectory)..\src\Glancy\ReaderWindow.xaml" Link="ReaderWindow.xaml" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\src\Glancy\**\*.cs" Exclude="$(MSBuildThisFileDirectory)..\src\Glancy\obj\**\*;$(MSBuildThisFileDirectory)..\src\Glancy\bin\**\*" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="$(MSBuildThisFileDirectory)..\src\Glancy\SettingsWindow.xaml" Link="SettingsWindow.xaml" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Notices.targets" />
+</Project>

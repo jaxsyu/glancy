@@ -205,7 +205,7 @@ public partial class ReaderWindow
         ReaderView.Focus();
         UserIntervened();
         ReadingAction();
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented)
         {
             NavigateEdge(false);

@@ -360,7 +360,7 @@ public partial class ReaderWindow
             return;
         UserIntervened();
         ReadingAction();
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented && !_bound.Contains(at.Block))
             Mount(WindowAround(at.Block));
 #endif

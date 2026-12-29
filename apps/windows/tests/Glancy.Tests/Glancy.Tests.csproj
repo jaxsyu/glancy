@@ -18,7 +18,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\tools\Glancy.Diag\SegmentBlocks.cs;..\..\tools\Glancy.Diag\SegmentHeights.cs;..\..\tools\Glancy.Diag\SegmentRange.cs" />
+    <Compile Include="..\..\src\LongReading\SegmentBlocks.cs;..\..\src\LongReading\SegmentHeights.cs;..\..\src\LongReading\SegmentRange.cs" />
     <ProjectReference Include="..\..\src\Glancy\Glancy.csproj" />
   </ItemGroup>
 </Project>

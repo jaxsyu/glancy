@@ -115,7 +115,9 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，首窗管道 `glancy-w31-<pid>`，后续按创建次序加 `-2`、`-3`，关窗后不复用编号）。该构建复用同一阅读路径，不进入正式发布目录。
 
-### W3.1 分段阅读（仅 Glancy.Diag）
+### W3.1 长文阅读（独立验证中）
+
+普通版仍使用原生全文视图。独立候选 `dotnet build tools/Glancy.LongRead -c Release` 使用真实阅读窗和相同的打开入口。达到 192 块，或达到 96 块且至少 65,536 个 UTF-16 单元时使用局部视图。保存导致文档跨过边界时自动切换。候选不编入诊断协议、测量代码或命令行开关，只在隔离账户中运行。下述观测命令仅限 Diag。
 
 在 `apps/windows` 下使用已有的 .NET 10 Windows Desktop SDK 和依赖缓存。对同目录含 `trail.png` 的本地样本副本运行。
 

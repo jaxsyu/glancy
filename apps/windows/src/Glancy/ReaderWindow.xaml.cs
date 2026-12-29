@@ -69,6 +69,9 @@ public partial class ReaderWindow : Window
             UnhookDocumentScroll();
             ClearOutline();
             _session.Dispose();
+#if GLANCY_LONG_READING
+            CloseSegments();
+#endif
             DiagOnClosed();
         };
         ReaderView.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnDragStarted), true);
@@ -206,8 +209,7 @@ public partial class ReaderWindow : Window
         var protectEmpty = !acceptEmpty && previous?.SourceText.Length > 0;
         LoadResult result;
         IReadOnlyDictionary<string, BitmapSource>? images;
-#if GLANCY_DIAG
-        var segmented = Segmented;
+#if GLANCY_LONG_READING
         SegmentHeights? heights = null;
 #endif
         try
@@ -221,8 +223,8 @@ public partial class ReaderWindow : Window
                     changes = !unchanged && previous != null
                         ? new ReadingRevision(previous, load.Document!.Document, token) : null;
                     var batch = unchanged ? null : LocalImageLoader.Load(load.Document!, token);
-#if GLANCY_DIAG
-                    if (segmented && !unchanged && load.Document != null)
+#if GLANCY_LONG_READING
+                    if (!unchanged && load.Document != null && UseLongReading(load.Document.Document))
                     {
                         token.ThrowIfCancellationRequested();
                         heights = new SegmentHeights(load.Document.Document);
@@ -289,7 +291,7 @@ public partial class ReaderWindow : Window
         if (!samePath)
             CommitPosition();
         var recovery = Present(result.Document, images, saved.Anchor, changes
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
             , heights
 #endif
         );
@@ -314,7 +316,7 @@ public partial class ReaderWindow : Window
 
     private Recovery Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images, ReadingAnchor? saved,
         ReadingRevision? changes
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         , SegmentHeights? heights
 #endif
     )
@@ -325,7 +327,7 @@ public partial class ReaderWindow : Window
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
         var bound =
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
             heights != null ? null :
 #endif
             ReadingDocumentView.Create(session.Document, images);
@@ -349,13 +351,15 @@ public partial class ReaderWindow : Window
         LocationMatch? match = null;
         StopRestore();
         _captureTimer.Stop();
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (bound == null)
         {
             if (restore != null && !_position.FollowEnd)
                 match = LocationMatcher.Match(session.Document, restore, _position.Version);
             bound = CreateSegments(session.Document, images, heights!, match, restore);
         }
+        else if (Segmented)
+            ResetSegments();
 #endif
 
         StopDrag();
@@ -426,6 +430,9 @@ public partial class ReaderWindow : Window
 
     private void ShowOpenSurface()
     {
+#if GLANCY_LONG_READING
+        ResetSegments();
+#endif
         StopDrag();
         CancelProjection();
         _joined = null;
@@ -524,7 +531,7 @@ public partial class ReaderWindow : Window
         if (_reading != null)
             _bound.ApplyType(_reading, _type, ReaderView.Width);
         var changed = ViewportLayout.TryApply(_bound.Document, width, _type.Width);
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (changed && Segmented)
         {
             SegmentWidthChanged(_bound.Document.ColumnWidth);
@@ -760,7 +767,7 @@ public partial class ReaderWindow : Window
                 e.Handled = true;
                 return;
             }
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
             if (Segmented && (e.Key is Key.Home or Key.End) && _selectionOwner == ReaderView)
             {
                 if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
@@ -792,7 +799,7 @@ public partial class ReaderWindow : Window
         StopRestore();
         _position.Intervene();
         DiagOnRestore("input", null);
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented)
         {
             SegmentInput();
@@ -877,7 +884,7 @@ public partial class ReaderWindow : Window
         DocumentBar.BorderThickness = new Thickness(0, 0, 0, e.VerticalOffset > 0 ? 1 : 0);
         TrackChapter();
         DiagOnScroll(e);
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented)
         {
             WatchSegmentFrame();
@@ -890,7 +897,7 @@ public partial class ReaderWindow : Window
             var stableRange = e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0
                 && e.ViewportWidthChange == 0;
             if (stableRange && _position.FollowEnd && e.VerticalChange < 0
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
                 && (!Segmented || _pending is null)
 #endif
                 )
@@ -987,7 +994,7 @@ public partial class ReaderWindow : Window
 
     private void OnLayoutReady(object? sender, EventArgs e)
     {
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented)
         {
             CheckSegmentLayout();
@@ -999,7 +1006,7 @@ public partial class ReaderWindow : Window
 
     private void QueueCheck()
     {
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented)
         {
             WatchSegmentFrame();
@@ -1060,7 +1067,7 @@ public partial class ReaderWindow : Window
         }
         if (request.Destination == Destination.End)
         {
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
             if (Segmented && _bound.Limit != _reading?.Blocks.Count)
             {
                 FinishRestore("local-end-only");
@@ -1075,7 +1082,7 @@ public partial class ReaderWindow : Window
             var maximum = viewport.Maximum;
             var tailRect = Rect.Empty;
             var shown =
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
                 Segmented ? TailVisible(viewport, out tailRect) :
 #endif
                 laidOut && Near(viewport.Offset, maximum)
@@ -1098,7 +1105,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
         if (Segmented && request.Destination == Destination.Character && request.Anchor is null)
         {
             PlaceSegment(request, viewport);
@@ -1107,7 +1114,7 @@ public partial class ReaderWindow : Window
 #endif
         if (request.Anchor is not { } anchor)
         {
-#if GLANCY_DIAG
+#if GLANCY_LONG_READING
             if (Segmented && _bound.First != 0)
             {
                 FinishRestore("local-start-only");

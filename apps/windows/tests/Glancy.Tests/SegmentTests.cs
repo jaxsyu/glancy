@@ -7,6 +7,16 @@ namespace Glancy.Tests;
 
 public sealed class SegmentTests
 {
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(95, 100000, false)]
+    [InlineData(96, 65535, false)]
+    [InlineData(96, 65536, true)]
+    [InlineData(191, 300, false)]
+    [InlineData(192, 300, true)]
+    public void SmallDocumentsKeepNativeFlow(int blocks, int characters, bool expected) =>
+        Assert.Equal(expected, SegmentRange.BenefitsFromWindow(blocks, characters));
+
     private static SegmentHeights Heights(int count)
     {
         var blocks = Enumerable.Range(0, count).Select(i => new ReadingBlock(

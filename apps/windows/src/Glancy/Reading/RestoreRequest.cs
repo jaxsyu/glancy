@@ -26,6 +26,7 @@ internal sealed class RestoreRequest
 
     public Destination Destination { get; }
     public ReadingAnchor? Anchor { get; }
+    public long? HistoryGeneration { get; init; }
     public int Moves { get; set; }
 
     public bool TryQueue()

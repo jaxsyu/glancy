@@ -63,8 +63,19 @@ public partial class ReaderWindow
             Host.OpenDocuments([path], this);
     }
 
+    private bool DiscardExpiredHistory()
+    {
+        if (_pending?.HistoryGeneration is not { } generation || generation == Host.Positions.Generation)
+            return false;
+        StopRestore();
+        _position.Intervene();
+        RequestCapture();
+        return true;
+    }
+
     private void PrivateDataChanged()
     {
+        DiscardExpiredHistory();
         if (_readingGeneration != Host.Positions.Generation)
         {
             _locationChanged = false;

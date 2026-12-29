@@ -27,6 +27,18 @@ public class PrivateRecordTests
     }
 
     [Fact]
+    public void DeletedParagraphFallsBackToItsChapterInsteadOfANewShortParagraph()
+    {
+        var old = MarkdownReader.Parse("# 旧章\n\n旧段\n\n# 原章\n\n北窗今夜安静可读");
+        var saved = SavedPlace.Capture(@"C:\稿.md", LocationMatcher.Capture(old, 1, 3, 6, 43, 30), .8);
+        var changed = MarkdownReader.Parse("# 前插\n\n内容\n\n# 旧章\n\n短\n\n# 原章\n\n其他内容");
+        var (anchor, nearby) = saved.Resolve(changed, 2, default);
+        Assert.True(nearby);
+        Assert.Equal("原章", anchor!.BlockText);
+        Assert.Equal(0, anchor.CharOffset);
+    }
+
+    [Fact]
     public void SavedPositionHasNoContentAndSurvivesInsertionBeforeRepeatedPassage()
     {
         const string path = @"C:\unique-passage.md";

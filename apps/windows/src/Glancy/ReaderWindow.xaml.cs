@@ -305,6 +305,9 @@ public partial class ReaderWindow : Window
 #endif
     )
     {
+        DiscardExpiredHistory();
+        var historyGeneration = saved != null ? Host.Positions.Generation :
+            _pending?.HistoryGeneration;
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
         var bound =
@@ -360,7 +363,7 @@ public partial class ReaderWindow : Window
         }
         else
         {
-            RestoreCharacter(restore, match);
+            RestoreCharacter(restore, match, historyGeneration);
         }
     }
 
@@ -419,6 +422,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        DiscardExpiredHistory();
         // ReaderView still has its old width here. Subsequent resize events
         // reuse the first valid character until the reader takes over.
         if (_bound.First == 0 && !_position.FollowEnd && _pending == null &&
@@ -868,7 +872,7 @@ public partial class ReaderWindow : Window
         _captureTimer.Start();
     }
 
-    private void RestoreCharacter(ReadingAnchor? anchor, LocationMatch? match = null)
+    private void RestoreCharacter(ReadingAnchor? anchor, LocationMatch? match = null, long? history = null)
     {
         if (_reading is null || anchor is null)
         {
@@ -891,7 +895,7 @@ public partial class ReaderWindow : Window
             ContentVersion = _position.Version,
             BlockIndex = match.BlockIndex,
             CharOffset = match.CharOffset,
-        }));
+        }) { HistoryGeneration = history });
     }
 
     private void Schedule(RestoreRequest request)
@@ -969,7 +973,7 @@ public partial class ReaderWindow : Window
 
     private void CheckRestore(RestoreRequest request, ReadingViewport viewport)
     {
-        if (_bound is null)
+        if (DiscardExpiredHistory() || _bound is null)
         {
             return;
         }

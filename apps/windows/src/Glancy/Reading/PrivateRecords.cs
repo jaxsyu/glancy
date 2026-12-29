@@ -71,7 +71,16 @@ internal sealed record SavedPlace(
             return (Digest(left) == Before ? 2 : 0) + (Digest(right) == After ? 2 : 0) +
                 (heading == Heading ? 1 : 0);
         }
-        ReadingAnchor At(int i, int offset) => LocationMatcher.Capture(document, version, i, offset, Y, 0);
+        ReadingAnchor? At(int i, int offset)
+        {
+            var text = ReadingPlain.BlockText(blocks[i]);
+            if (text.Length == 0)
+                return null;
+            var actual = Math.Clamp(offset, 0, text.Length - 1);
+            if (char.IsLowSurrogate(text[actual]) && actual > 0)
+                --actual;
+            return LocationMatcher.Capture(document, version, i, actual, Y, 0);
+        }
         if (Index < blocks.Count && Matches(Index))
         {
             var label = LocationMatcher.HeadingBefore(document, Index);
@@ -107,11 +116,18 @@ internal sealed record SavedPlace(
         }
         if (best >= 0)
             return (At(best, Offset), ambiguous);
-        if (Index < blocks.Count && blocks[Index].Kind == Kind)
-            return (At(Index, Offset), true);
-        if (section >= 0)
-            return (At(section, 0), true);
-        return (At((int)Math.Round(Proportion * (blocks.Count - 1)), 0), true);
+        if (section >= 0 && At(section, 0) is { } title)
+            return (title, true);
+        var around = (int)Math.Round(Proportion * (blocks.Count - 1));
+        for (int distance = 0; distance < blocks.Count; ++distance)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (around + distance < blocks.Count && At(around + distance, 0) is { } next)
+                return (next, true);
+            if (distance > 0 && around >= distance && At(around - distance, 0) is { } previous)
+                return (previous, true);
+        }
+        return default;
     }
 }
 

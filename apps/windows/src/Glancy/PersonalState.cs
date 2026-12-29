@@ -22,6 +22,7 @@ internal sealed class PersonalState<T> where T : class
     private volatile DataFault _fault;
     private long _generation;
     private T? _retry;
+    private Func<T, T>? _explicitRetry;
 #if !GLANCY_DIAG
     private byte[]? _snapshot;
 #endif
@@ -78,7 +79,7 @@ internal sealed class PersonalState<T> where T : class
 #if !GLANCY_DIAG
         var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024);
         if (_retry != null && !IsCurrent(bytes))
-            throw new InvalidDataException();
+            _retry = null;
         if (bytes == null || _inactive != null && bytes.AsSpan().SequenceEqual("Glancy:off:1"u8))
         {
             _value = _initial;
@@ -102,9 +103,13 @@ internal sealed class PersonalState<T> where T : class
 
     internal Task Retry() => Enqueue(() =>
     {
-        var previous = _retry;
         Read();
-        if (previous != null)
+        if (_explicitRetry != null)
+        {
+            Write(_explicitRetry);
+            _explicitRetry = null;
+        }
+        else if (_retry is { } previous)
             Write(_ => previous);
     });
 
@@ -113,7 +118,16 @@ internal sealed class PersonalState<T> where T : class
     internal Task Edit(Func<T, T> change)
     {
         Interlocked.Increment(ref _generation);
-        return Enqueue(() => { if (_fault == DataFault.None) Write(change); });
+        return Enqueue(() =>
+        {
+            _retry = null;
+            _explicitRetry = change;
+            if (_fault == DataFault.None)
+            {
+                Write(change);
+                _explicitRetry = null;
+            }
+        });
     }
 
     internal Task Record(long generation, Func<T, T> change) => Enqueue(() =>
@@ -123,6 +137,9 @@ internal sealed class PersonalState<T> where T : class
     });
 
 #if !GLANCY_DIAG
+    private static string SavedLockName(string path) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+
     private bool IsCurrent(byte[]? bytes) => bytes == null ? _snapshot == null :
         _snapshot != null && SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot);
 #endif
@@ -147,13 +164,27 @@ internal sealed class PersonalState<T> where T : class
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
         var path = StorePath;
-        if (!IsCurrent(UserFile.Read(path, 4 * 1024 * 1024)))
+        // Different installs, sessions and elevation levels can use the same
+        // per-account file. Serialize the compare and atomic replacement.
+        using var mutex = new Mutex("Glancy.UserState." + SavedLockName(path),
+            new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
+        try
         {
-            _retry = null;
-            throw new InvalidDataException();
+            if (!mutex.WaitOne(1000))
+                throw new IOException("Storage busy.");
         }
-        UserFile.Replace(path, bytes);
-        _snapshot = SHA256.HashData(bytes);
+        catch (AbandonedMutexException) { /* The snapshot must still match. */ }
+        try
+        {
+            if (!IsCurrent(UserFile.Read(path, 4 * 1024 * 1024)))
+            {
+                _retry = null;
+                throw new InvalidDataException();
+            }
+            UserFile.Replace(path, bytes);
+            _snapshot = SHA256.HashData(bytes);
+        }
+        finally { mutex.ReleaseMutex(); }
 #endif
         _value = next;
         _retry = null;

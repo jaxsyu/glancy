@@ -72,6 +72,37 @@ public class PersonalStateTests
     }
 
     [Fact]
+    public async Task DisablingMemorySupersedesAFailedRecordBeforeRetry()
+    {
+        var folder = Directory.CreateTempSubdirectory("glancy-retry-");
+        var file = Path.Combine(folder.FullName, "memory.bin");
+        try
+        {
+            var state = new PersonalState<PositionList>("memory.bin", PositionList.Default,
+                v => v.Valid(), v => !v.Enabled, folder.FullName);
+            await state.Load();
+            await state.Edit(_ => new PositionList(true, []));
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var place = new SavedPlace(SavedPlace.Key(@"C:\page.pdf"), 41, 0, 42, .5, Mode: PageMode.Width);
+                await state.Record(state.Generation, v => v.Remember(place));
+                Assert.NotEqual(DataFault.None, state.Fault);
+                await state.Edit(_ => PositionList.Default);
+            }
+            await state.Retry();
+            Assert.Equal(DataFault.None, state.Fault);
+            Assert.False(state.Value.Enabled);
+            Assert.Empty(state.Value.Items);
+            Assert.Equal("Glancy:off:1"u8.ToArray(), File.ReadAllBytes(file));
+        }
+        finally
+        {
+            File.Delete(file);
+            folder.Delete();
+        }
+    }
+
+    [Fact]
     public async Task DeniedReplacementRetainsTheLastDurableStateUntilRetry()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-denied-");

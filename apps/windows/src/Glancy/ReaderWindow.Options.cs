@@ -30,6 +30,7 @@ public partial class ReaderWindow
             return;
         }
 
+        DiscardExpiredHistory();
         var atTop = _bound.First == 0 && _documentScroll is { VerticalOffset: <= .5 } &&
             _pending?.Anchor == null && !_position.FollowEnd;
         if (!atTop && !_position.FollowEnd)

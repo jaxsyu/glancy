@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./apps/macos/Resources/Glancy-White.png" alt="" width="128" height="128">
+</p>
+
 # Glancy
 
 English · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md) · [Build from source](#build-from-source) · [MIT License](LICENSE)

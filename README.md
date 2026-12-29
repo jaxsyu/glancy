@@ -12,7 +12,7 @@ Open a Markdown document, follow a link to a PDF, and come back to the paragraph
 
 > **In development.** There is no public download yet. If the maintainer sent you a test build, see the [installation and update guide](docs/macos-install.en.md).
 
-**Interface language.** Glancy follows the macOS language for this app by default and uses English if no supported language matches. Press **⌘,** and go to **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English**, **简体中文** or **System Default**. Glancy saves the choice immediately. Quit with **⌘Q** and reopen Glancy to apply it. Document text stays in its original language.
+**Interface language.** Glancy follows the macOS language for this app by default and uses English if no supported language matches. Press **⌘,** and go to **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English**, **简体中文** or **System Default**. Glancy saves and applies the choice immediately in open windows. Document text, filenames and paths stay unchanged.
 
 ## Read a report alongside its sources
 

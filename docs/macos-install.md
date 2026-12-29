@@ -6,7 +6,7 @@ Glancy 尚未公开发布。本指南适用于维护者直接提供的 **Apple �
 
 ## 切换界面语言
 
-当前开发版默认跟随 macOS 为 Glancy 选择的语言，无匹配时使用英文。按 ⌘, 打开「Glancy → 设置… → 通用 → 语言」（Settings… → General → Language），可选「简体中文」或「English」。选回「跟随系统」（System Default）可撤销应用内选择。偏好立即保存，按 ⌘Q 完全退出并重新打开 Glancy 后生效。只关闭设置窗口不会切换语言。
+当前开发版默认跟随 macOS 为 Glancy 选择的语言，无匹配时使用英文。按 ⌘, 打开「Glancy → 设置… → 通用 → 语言」（Settings… → General → Language），可选「简体中文」或「English」。选回「跟随系统」（System Default）可撤销应用内选择。选择立即保存，菜单和已打开的窗口同步切换，无需重启。阅读位置与查找结果保留，系统对话框沿用 macOS 的语言。
 
 早期内部 A/B 测试包 0.1.0（1）和 0.1.0（2）仅有中文界面，没有语言选择器。
 

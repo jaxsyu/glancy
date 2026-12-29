@@ -128,9 +128,17 @@ class LocalizationTests(unittest.TestCase):
             main = Path(tmp) / "main.swift"
             main.write_text("""
 let saved = ReadingPreferences.language
-L10n.start(saved)
+L10n.apply(saved)
 print(L10n.system.rawValue, saved?.rawValue ?? "system", L10n.current.rawValue, L10n.text("menu.file"))
 print(L10n.format("sidebar.page", "书 50% %@ 📘", 42))
+for choice: AppLanguage? in [.simplifiedChinese, .english, nil] {
+    let previous = L10n.current, generation = L10n.generation
+    let changed = L10n.apply(choice)
+    precondition(changed == (previous != L10n.current))
+    precondition(!L10n.apply(choice))
+    precondition(L10n.generation == generation + (changed ? 1 : 0))
+    print(L10n.current.rawValue, L10n.text("menu.file"), L10n.format("sidebar.page", "📘", 42))
+}
 """)
             sources = ROOT / "Sources/Glancy"
             subprocess.run(["swiftc", "-module-cache-path", ROOT / ".build/modules", sources / "L10n.swift",
@@ -148,7 +156,10 @@ print(L10n.format("sidebar.page", "书 50% %@ 📘", 42))
                 with self.subTest(languages=languages, saved=saved):
                     lines = subprocess.check_output(args, text=True).splitlines()
                     suffix = ", page 42" if expected.endswith("File") else "，第 42 页"
-                    self.assertEqual(lines, [expected, "书 50% %@ 📘" + suffix])
+                    zh = "zh-Hans 文件 📘，第 42 页"
+                    en = "en File 📘, page 42"
+                    system = zh if expected.startswith("zh-Hans ") else en
+                    self.assertEqual(lines, [expected, "书 50% %@ 📘" + suffix, zh, en, system])
 
 
 if __name__ == "__main__":

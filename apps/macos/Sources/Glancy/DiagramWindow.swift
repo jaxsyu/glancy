@@ -31,10 +31,22 @@ final class DiagramWindow: NSWindow, NSWindowDelegate {
         update(block, drawing: drawing)
     }
 
+    func refreshLanguage() {
+        updateTitle()
+        panel.refreshLanguage()
+        if block == nil { panel.present(nil, message: L10n.text("diagram.invalidated")) }
+        else if ticket != nil { panel.present(nil, message: L10n.text("diagram.updating")) }
+    }
+
+    private func updateTitle() {
+        let section = block?.section ?? ""
+        let heading = section.isEmpty ? reader?.text.window?.title ?? "" : section
+        title = heading.isEmpty ? L10n.text("diagram.title") : L10n.format("diagram.windowTitle", heading)
+    }
+
     private func update(_ block: Block, drawing: DiagramSVG?) {
         self.block = block
-        let heading = block.section.isEmpty ? reader?.text.window?.title ?? "" : block.section
-        title = heading.isEmpty ? L10n.text("diagram.title") : L10n.format("diagram.windowTitle", heading)
+        updateTitle()
         ticket?.receive = nil
         ticket = nil
         if let drawing { panel.present(drawing); return }

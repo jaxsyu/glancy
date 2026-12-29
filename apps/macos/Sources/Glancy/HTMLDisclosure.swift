@@ -4,8 +4,8 @@ import ReaderCore
 /// Per displayed revision. Retain the prepared attributes for folded bodies,
 /// sharing attachments with the normal viewport and image pipeline.
 final class DisclosureState {
-    let groups: [HTMLDisclosure]
-    private let content: NSAttributedString
+    private(set) var groups: [HTMLDisclosure]
+    private var content: NSAttributedString
     private(set) var closed = Set<Int>()
     private(set) var temporary = Set<Int>()
     var buttons: [Int: DisclosureButton] = [:]
@@ -30,6 +30,25 @@ final class DisclosureState {
             else { closed.remove(indices[0]) }
             if previous.temporary.contains(matches[0]) { temporary.insert(indices[0]) }
         }
+    }
+
+    // The stored copy includes hidden ranges. Apply edits back to front to
+    // keep the old source and display offsets valid until the last edit.
+    func updateSummaries(from old: ReadingDocument, to model: ReadingDocument,
+                         storage: NSTextStorage, map: MathProjection) {
+        let all = NSMutableAttributedString(attributedString: content)
+        for group in groups.reversed() {
+            let block = old.blocks[group.summary]
+            let title = model.blocks[group.summary].text
+            guard block.text != title else { continue }
+            all.replaceCharacters(in: block.range, with: title)
+            if !map.isHidden(block.range.location) {
+                storage.replaceCharacters(in: map.display(block.range), with: title)
+            }
+            buttons[group.summary]?.setAccessibilityLabel(title)
+        }
+        content = all
+        groups = model.disclosures
     }
 
     func expanded(_ index: Int) -> Bool { !closed.contains(index) || temporary.contains(index) }
@@ -98,8 +117,8 @@ final class DisclosureButton: NSButton {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(_ open: Bool) {
-        guard showingOpen != open else { return }
+    func update(_ open: Bool, refreshing: Bool = false) {
+        guard refreshing || showingOpen != open else { return }
         showingOpen = open
         image = NSImage(systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))

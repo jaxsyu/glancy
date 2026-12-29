@@ -207,9 +207,7 @@ final class ReaderSurface: FileDropView {
             let handle = SidebarDivider()
             handle.setAccessibilityElement(true)
             handle.setAccessibilityRole(.splitter)
-            handle.setAccessibilityLabel(L10n.text("sidebar.resize"))
-            handle.toolTip = L10n.text("sidebar.resizeTip")
-            handle.setAccessibilityHelp(L10n.text("sidebar.resizeHelp"))
+            handle.refreshLanguage()
             addSubview(panel)
             addSubview(handle)
             sidebar = panel

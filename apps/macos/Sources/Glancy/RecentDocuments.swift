@@ -147,10 +147,11 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     }
 
     func install(in file: NSMenu, opener: AppDelegate) {
-        self.opener = opener
         #if !GLANCY_BENCH
-        restore()
+        // Rebuilding localized menus must not reload or re-import history.
+        if self.opener == nil { restore() }
         #endif
+        self.opener = opener
         let menu = NSMenu(title: L10n.text("menu.openRecent"))
         menu.autoenablesItems = false
         menu.delegate = self

@@ -6,7 +6,8 @@ import ReaderCore
 final class NavigationTree {
     final class Item: NSObject {
         let revision: Int
-        let title: String
+        private let originalTitle: String
+        var title: String { originalTitle.isEmpty && bookmark != nil ? L10n.text("sidebar.untitled") : originalTitle }
         let level: Int
         let heading: MarkdownOutline.Entry?
         let bookmark: PDFOutline?
@@ -18,7 +19,7 @@ final class NavigationTree {
         init(_ revision: Int, title: String, level: Int, heading: MarkdownOutline.Entry? = nil,
              bookmark: PDFOutline? = nil, page: Int? = nil) {
             self.revision = revision
-            self.title = title
+            originalTitle = title
             self.level = level
             self.heading = heading
             self.bookmark = bookmark
@@ -35,11 +36,10 @@ final class NavigationTree {
     init(_ reader: ReaderWindow) {
         revision = reader.session.revision
         if let pdf = reader.pdf {
-            let untitled = L10n.text("sidebar.untitled")
             var ancestors: [Item] = []
             pdf.forEachBookmark { bookmark, depth in
                 let name = bookmark.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let item = Item(revision, title: name.isEmpty ? untitled : name, level: depth + 1,
+                let item = Item(revision, title: name, level: depth + 1,
                                 bookmark: bookmark, page: pdf.pageNumber(for: bookmark))
                 ancestors.removeLast(ancestors.count - depth)
                 append(item, parent: ancestors.last)

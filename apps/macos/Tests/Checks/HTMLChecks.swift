@@ -66,6 +66,26 @@ func checkHTMLFragments() {
           && translated.plainText(in: translated.disclosures[0].range) == "🙂inside\n"
           && translated.plainText(in: NSRange(location: 0, length: 25)) == "Details\n🙂inside\n详情\nafter",
           "translated summary keeps fold, hit and copy ranges aligned")
+    let live = original.replacingDefaultSummary(with: "Details")
+    check(live?.blocks.map(\.text) == translated.blocks.map(\.text)
+          && live?.blocks.map(\.range) == translated.blocks.map(\.range)
+          && live?.disclosures.map(\.range) == translated.disclosures.map(\.range)
+          && live?.matches("Details").map(\.block) == [0] && live?.matches("详情").map(\.block) == [2]
+          && live?.replacingDefaultSummary(with: "Details") == nil
+          && live?.replacingDefaultSummary(with: "详情")?.blocks.map(\.range) == original.blocks.map(\.range)
+          && original.blocks[0].text == "详情", "changing the generated title in place matches a fresh parse")
+    let fallback = ReadingDocument(markdown: "<details><summary></summary><p>🙂</p></details>")
+    check(fallback.disclosures.isEmpty && fallback.replacingDefaultSummary(with: "Details") == nil,
+          "literal HTML fallback is never relabeled")
+    let nestedSource = "<details><summary><span></span></summary><details open>" +
+        "<summary><span></span></summary><p>🙂</p></details></details>"
+    let layered = ReadingDocument(markdown: nestedSource)
+    let shifted = layered.replacingDefaultSummary(with: "Details")
+    let expected = ReadingDocument(markdown: nestedSource, defaultSummary: "Details")
+    check(layered.disclosures.count == 2 && shifted?.disclosures.map(\.range) == expected.disclosures.map(\.range)
+          && shifted?.blocks.map(\.range) == expected.blocks.map(\.range)
+          && shifted?.blocks.first?.html?.source == layered.blocks.first?.html?.source,
+          "nested generated titles move both fold boundaries without editing source")
     let digest: ReadingDocument.Digest = { _, text in Data(text.utf8) }
     for i in 0...1 {
         let saved = original.anchor(at: i, fraction: 0).position(digest: digest)

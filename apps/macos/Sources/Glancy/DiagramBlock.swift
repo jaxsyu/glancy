@@ -149,6 +149,11 @@ final class DiagramBlock {
         reader.reflowBlock(item)
     }
 
+    func refreshLanguage() {
+        panel?.refreshLanguage()
+        update()
+    }
+
     private func update() {
         guard let panel else { return }
         let message = error?.message ?? (drawing == nil && !showingSource ? L10n.text("diagram.drawing") : "")

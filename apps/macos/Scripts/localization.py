@@ -1,4 +1,5 @@
 """Visible Bench round trip with one private preference namespace and a fixed system language."""
+import shutil
 import subprocess
 import time
 
@@ -56,16 +57,21 @@ def round_trip(d):
         image, = d.tmp.glob("check-*.png")
         image.rename(d.output / (label + "-1-1.png"))
 
-    def general(label, current, saved, pending=False):
+    def general(label, current, saved):
         en = current == "en"
         choices = ["System Default" if en else "跟随系统", "简体中文", "English"]
-        hint = "Quit and reopen Glancy to apply this change." if en else "退出并重新打开 Glancy 后生效。"
+        tabs = ["General", "Reading", "Privacy", "About"] if en else ["通用", "阅读", "隐私", "关于"]
+        menus = {"File", "Edit", "View", "Window"} if en else {"文件", "编辑", "显示", "窗口"}
+        commands = ({"Settings…", "Open Recent", "Find Next", "Remember Reading Position"} if en else
+                    {"设置…", "打开最近使用", "下一个", "记住阅读位置"})
         expected = choices[["system", "zh-Hans", "en"].index(saved)]
         state = wait(key=True, page="General" if en else "通用")
         d.check(label, state["width"] == 560 and not state["clipped"]
                 and state["systemLanguage"] == "zh-Hans" and state["currentLanguage"] == current
                 and state["language"] == saved and state["languageItems"] == choices
-                and state["languageTitle"] == expected and state["languageHint"] == (hint if pending else "")
+                and state["languageTitle"] == expected and not state["languageHint"] and not state["sheet"]
+                and state["tabs"] == tabs and state["selected"] == tabs[:1]
+                and menus <= set(state["menus"]) and commands <= set(state["commands"])
                 and state["languageLabel"] == ("Language" if en else "语言"), state=state)
         return state
 
@@ -77,6 +83,7 @@ def round_trip(d):
     hit = d.state(MD, lambda s: s.get("fullyVisible"))
     assert d.send("overlap")["explicit"]
     before = d.send("measure", MD, "锚点段落")
+    recent = d.send("recent")
     key(",")
     original = general("Follow system on first launch", "zh-Hans", "system")
     d.check("Initial choices", original["apps"] == ["未指定", "未指定"] and original["theme"] == "跟随系统")
@@ -86,9 +93,19 @@ def round_trip(d):
     key("down")
     general("Explicit same language", "zh-Hans", "zh-Hans")
     key("down")
-    general("Arrow selects English", "zh-Hans", "en", True)
+    live = general("Arrow immediately selects English", "en", "en")
+    d.check("Same settings and existing reader", original["number"] == live["number"] and live["languageFocused"]
+            and live["apps"] == ["Not Set", "Not Set"] and d.send("toolbar")["findLabel"] == "Find in Document"
+            and d.state()["readerID"] == hit["readerID"], state=live)
+    menu = d.send("recent")
+    d.check("Menu rebuild preserves recent items and triggers no opens",
+            recent["names"] == menu["names"] == [MD] and recent["notes"] == menu["notes"] == 1
+            and title_bar_aligned(d.send("toolbar")["lights"]), recent=menu)
+    shot("live-en-general")
+    key("up")
+    general("Keyboard returns to Chinese", "zh-Hans", "zh-Hans")
     ui("language system")
-    general("Undo hides hint", "zh-Hans", "system")
+    general("System clears the override", "zh-Hans", "system")
     ui("language en")
     key("esc")
     after = d.send("measure", MD, "锚点段落")
@@ -99,32 +116,46 @@ def round_trip(d):
             and d.send("copySelection")["copy"] == "锚点段落" and abs(before["y"] - after["y"]) <= 1,
             before=before, after=after, state=state)
     key(",")
-    general("Reopen settings", "zh-Hans", "en", True)
-    ui("深色")
+    general("Reopen settings", "en", "en")
+    ui("Dark")
     ui("pick md first")
     apps = ui("pick pdf first")["apps"]
     ui("tab reading")
-    ui("宽松")
-    ui("恢复默认排版")
-    ui("宽松")
+    ui("Loose")
+    ui("Reset Layout")
+    ui("Loose")
     ui("tab general")
-    general("Selections survive page and appearance changes", "zh-Hans", "en", True)
+    general("Selections survive page and appearance changes", "en", "en")
+    ui("language zh-Hans")
+    general("Switch before opening a dialog", "zh-Hans", "zh-Hans")
     ui("tab privacy")
     wait(ready=True, clear=True)
     ui("clearPositions")
     sheet = wait(sheet=True)
-    d.check("Pending choice keeps new dialogs Chinese", {"清除所有阅读位置？", "取消", "清除记录"} <= set(sheet["labels"]),
+    d.check("New dialogs use current Chinese", {"清除所有阅读位置？", "取消", "清除记录"} <= set(sheet["labels"]),
             labels=sheet["labels"])
     ui("dismiss")
     wait(sheet=False)
     ui("tab general")
     d.launch(name, foreground=True)
-    d.check("New window still Chinese", d.send("toolbar", name)["findLabel"] == "在文档中查找"
+    d.check("New window uses current Chinese", d.send("toolbar", name)["findLabel"] == "在文档中查找"
             and d.send("html", name, "state:0")["label"] == "详情")
     ui("menu")
-    active = general("Settings reactivated", "zh-Hans", "en", True)
+    active = general("Settings reactivated", "zh-Hans", "zh-Hans")
     d.check("Two application choices retained", active["apps"] == apps and "未指定" not in apps)
     shot("zh-general")
+    d.send("html", name, "toggle:0")
+    ui("language en")
+    active = general("Switch with two readers", "en", "en")
+    translated = d.send("html", name, "state:0")
+    authored = d.send("html", name, "state:1")
+    d.check("Translate only the generated title and keep folds", translated.get("label") == "Details"
+            and authored.get("label") == "详情" and translated["opened"] == [True, True] and translated["map"]
+            and d.send("html", name, "select:🙂inside").get("copy") == "🙂inside",
+            translated=translated, authored=authored)
+    d.check("Both windows, same appearance and applications",
+            all(d.send("toolbar", file)["findLabel"] == "Find in Document" for file in (MD, name))
+            and active["apps"] == apps and active["theme"] == "Dark" and d.state()["memory"])
     key("esc", name)
     d.stop()
     d.check("Override persisted", subprocess.check_output(["defaults", "read", *preference], text=True).strip() == "en")
@@ -169,11 +200,13 @@ def round_trip(d):
     key("esc")
     d.record("English mixed Markdown", **d.launch(name, foreground=True))
     check_markdown(d, name, sample, diagram, key, shot)
+    check_pending(d, key)
     check_pdf_and_retry(d, key, shot)
     d.send("activate")
     key(",")
     ui("language system")
-    general("Return to System Default", "en", "system", True)
+    general("Return to System Default without quitting", "zh-Hans", "system")
+    d.check("Existing reader follows system", d.send("toolbar")["findLabel"] == "在文档中查找")
     key("esc")
     d.stop()
     d.check("Override removed", subprocess.run(["defaults", "read", *preference], capture_output=True).returncode == 1)
@@ -224,6 +257,17 @@ def check_markdown(d, name, sample, diagram, key, shot):
     send("diagram", "0:chart")
     panel = send("panel", "menu")
     d.check("Narrow reading preferences", panel["mode"] == "Loose" and not panel["clipped"], panel=panel)
+    key(",", name)
+    send("settings", "language zh-Hans")
+    chinese = send("panel")
+    current = send("html", "state:0")
+    d.check("Open Aa, folded content and diagram change together", chinese["mode"] == "宽松"
+            and current.get("label") == "详情" and current["opened"] == [False, True] and current["map"]
+            and send("diagram", "0:state")["modes"] == ["图表", "源码"], state=current, panel=chinese)
+    send("settings", "language en")
+    key("esc", name)
+    d.check("Open Aa and diagram stay intact", send("panel")["mode"] == "Loose"
+            and send("diagram", "0:state")["modes"] == ["Diagram", "Source"])
     key("esc", name)
     key("f", name)
     bar = send("toolbar")
@@ -232,6 +276,15 @@ def check_markdown(d, name, sample, diagram, key, shot):
     send("type", "station")
     find_count("1 / 3", "Match 1 of 3")
     shot("en-find", name)
+    key(",", name)
+    send("settings", "language zh-Hans")
+    live = d.state(name)
+    d.check("Numeric find count also updates its spoken label",
+            live["count"] == "1 / 3" and live["spoken"] == "第 1 处，共 3 处"
+            and send("toolbar")["findLabel"] == "在文档中查找", state=live)
+    send("settings", "language en")
+    key("esc", name)
+    find_count("1 / 3", "Match 1 of 3")
     for direction, count in (("North", "2 matches"), ("South", "1 match"), ("West", "No matches")):
         sample = sample.replace(direction + " station", direction + " pier")
         (d.data / name).write_text(sample)
@@ -240,6 +293,61 @@ def check_markdown(d, name, sample, diagram, key, shot):
     key("esc", name)
     closed = send("close", "attachments")
     d.check("Mixed document detached", closed["detached"], state=closed)
+
+
+def check_pending(d, key):
+    # Release a prepared refresh and an image read on opposite sides of a switch.
+    def send(command, value=""):
+        return d.send(command, HOT, value)
+
+    shutil.copy(d.data / "sample.png", d.data / "slow.png")
+    path = d.data / HOT
+    opened = d.launch(HOT, foreground=True)
+    send("size", "760x600")
+    send("imageRead", "arm")
+    send("holdLoad")
+    sample = ("# Notes\n\n<details><summary><span></span></summary><p>Inside</p></details>\n\n"
+              "Origin $x^2$ near a marker.\n\n![Sample](slow.png)\n\n"
+              + "A paragraph below the picture.\n\n" * 38)
+    path.write_text(sample)
+    assert d.state(HOT, lambda s: s["held"])["held"]
+    key(",", HOT)
+    send("settings", "language zh-Hans")
+    send("release")
+    updated = d.wait("updated")
+    state = d.state(HOT, lambda s: s["pendingImages"] == 1)
+    deadline = time.monotonic() + 4
+    while not send("imageRead")["held"] or not send("math")["inline"]:
+        assert time.monotonic() < deadline, state
+        time.sleep(.05)
+    initial = send("html", "state:0")
+    first = send("math")
+    d.check("Late refresh uses current language", updated["version"] == 2 and initial.get("label") == "详情"
+            and initial["map"] and first["map"] and first["inline"] == 1, html=initial, math=first)
+    send("settings", "language en")
+    second = send("math")
+    send("imageRead", "release")
+    filled = d.images_ready(HOT)
+    final = send("html", "state:0")
+    d.check("Image and formula follow the translated UTF-16 range",
+            opened["readerID"] == filled["readerID"] and filled["attempts"] == filled["version"] == 2
+            and filled["picture"] == [True] and send("imageRead")["reads"] == 1
+            and second["map"] and second["offsets"] == [first["offsets"][0] + 5]
+            and final["map"] and final.get("label") == "Details" and final["opened"] == [False]
+            and send("settings")["key"] and path.read_text() == sample, html=final, math=second, state=filled)
+    key("esc", HOT)
+    send("find", "Details")
+    selected = d.state(HOT, lambda s: s["count"] == "1 / 1")
+    key(",", HOT)
+    send("settings", "language system")
+    cleared = d.state(HOT, lambda s: s["count"] == "无匹配")
+    d.check("A generated label is searchable only in the active language",
+            selected["selection"] == "Details" and cleared["hits"] == 0 and cleared["bodySelection"] == 0
+            and cleared["version"] == 2 and cleared["picture"] == [True], state=cleared)
+    send("settings", "language en")
+    d.state(HOT, lambda s: s["hits"] == 1)
+    key("esc", HOT)
+    send("close")
 
 
 def check_pdf_and_retry(d, key, shot):
@@ -261,6 +369,15 @@ def check_pdf_and_retry(d, key, shot):
             and bar["pageLabel"] == "Current Page" and pdf["controls"]["input"] == "42"
             and pdf["controls"]["total"] == "/ 50", bar=bar, controls=pdf["controls"])
     shot("en-pdf", PDF)
+    key(",", PDF)
+    d.send("settings", PDF, "language system")
+    translated = d.state(PDF)
+    d.check("PDF stays on its page at the same zoom", translated["readerID"] == pdf["readerID"]
+            and translated["page"] == 42 and translated["zoomMode"] == "page"
+            and d.send("toolbar", PDF)["pageLabel"] == "当前页"
+            and d.send("toolbar")["findLabel"] == "在文档中查找", state=translated)
+    d.send("settings", PDF, "language en")
+    key("esc", PDF)
     d.send("close", PDF)
     (d.data / HOT).unlink()
     d.send("openSample", MD, HOT)
@@ -269,6 +386,13 @@ def check_pdf_and_retry(d, key, shot):
     d.send("width", target, 360)
     failure = d.state(target)
     shot("en-retry", target)
+    key(",", target)
+    d.send("settings", target, "language zh-Hans")
+    localized = d.state(target)
+    d.check("Existing error without retry", localized["readerID"] == failure["readerID"]
+            and localized["feedback"] == ["重试", "重新选择…"], state=localized)
+    d.send("settings", target, "language en")
+    key("esc", target)
     retry = d.send("notice", target)
     again = d.wait("error")
     d.check("Missing file and Retry", first["reason"] == again["reason"] ==

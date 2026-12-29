@@ -52,7 +52,7 @@ final class MathDrawing {
 // An inline formula uses the same baseline-relative image attachment path
 // as a picture. There is no child view or tracking area per formula.
 final class InlineMath: NSTextAttachment {
-    let run: MathRun
+    var run: MathRun
     let drawing: MathDrawing
     var offset = 0
 

@@ -3,7 +3,7 @@ import ReaderCore
 
 struct MathRun {
     let block: Int
-    let range: NSRange
+    var range: NSRange
     let request: MathRequest
 }
 
@@ -12,7 +12,7 @@ struct MathRun {
 final class MarkdownMath {
     private static let worker = ScriptWorker("GlancyMath")
     private weak var reader: MarkdownReader?
-    private let runs: [MathRun]
+    private var runs: [MathRun]
     private var queued = false
     private var active: Int?
     private var cache: [MathRequest: MathDrawing] = [:]
@@ -33,6 +33,11 @@ final class MarkdownMath {
         guard !runs.isEmpty else { return nil }
         self.reader = reader
         self.runs = runs
+    }
+
+    func moveTargets(_ move: (Int) -> Int) {
+        for i in runs.indices { runs[i].range.location = move(runs[i].range.location) }
+        revealed = Set(revealed.map(move))
     }
 
     func schedule() {

@@ -4,10 +4,17 @@ import ReaderCore
 /// A table or code block occupies one character in the outer text system.
 final class BlockAttachment: NSTextAttachment {
     static let type = "org.glancy.scroll-block"
-    let block: Block
+    private(set) var block: Block
     let math: MathBlock?
     var mathControls: MathControls? { scroll?.mathControls }
     var reader: MarkdownReader? { (scroll?.superview as? ReadingText)?.reader }
+
+    func move(to block: Block) {
+        self.block = block
+        #if GLANCY_BENCH
+        diagramView?.canvas.traceOffset = block.range.location
+        #endif
+    }
 
     func updateMath() {
         guard let math, let scroll, let inner = content as? BlockText else { return }
@@ -25,6 +32,18 @@ final class BlockAttachment: NSTextAttachment {
     var diagramView: DiagramView? { scroll?.diagramView }
 
     func updateDiagram() { scroll?.updateDiagram() }
+
+    func refreshLanguage() {
+        guard let scroll else { return }
+        if let button = scroll.button {
+            button.title = L10n.text("common.copy")
+            button.setAccessibilityLabel(L10n.text("code.copyBlock"))
+        }
+        scroll.mathCanvas?.setAccessibilityLabel(L10n.format("math.label", block.text))
+        scroll.mathControls?.refreshLanguage()
+        diagram?.refreshLanguage()
+    }
+
     private(set) var images: [Int: Illustration]
     let tableRows: Int
     private(set) var metrics: BlockLayout
@@ -143,6 +162,17 @@ final class BlockAttachment: NSTextAttachment {
         }
         #endif
         metrics.fitTable(block, images: images, width: width, mounted: content != nil)
+    }
+
+    func refreshImageLabels() -> Bool {
+        var changed = false
+        for (offset, image) in images {
+            guard let localized = image.localized(inTable: true) else { continue }
+            images[offset] = localized
+            changed = true
+        }
+        if changed { updateMetrics(metrics.bodySize) }
+        return changed
     }
 
     func replaceImages(at offsets: [Int], with result: MarkdownImages.Bitmap?, access: Illustration.Access?) {

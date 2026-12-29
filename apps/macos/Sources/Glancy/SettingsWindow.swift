@@ -36,11 +36,13 @@ private final class SettingsSurface: NSView {
 }
 
 final class SettingsController: NSWindowController, NSWindowDelegate {
-    private enum Page: Int { case general, reading, privacy, about }
+    private enum Page: Int, CaseIterable { case general, reading, privacy, about }
     private unowned let app: AppDelegate
     private weak var origin: NSWindow?
     private let root = SettingsSurface()
-    private var tabs: [NSButton] = []
+    private let tabs = Page.allCases.map {
+        SettingsTab(frame: NSRect(x: 149 + 67 * $0.rawValue, y: 10, width: 62, height: 54))
+    }
     private var page = Page.general
     private var form = PanelContent()
     private var order: [NSControl] = []
@@ -48,8 +50,6 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private var appearances: [NSButton] = []
     private let languages: [AppLanguage?] = [nil, .simplifiedChinese, .english]
     private weak var languagePicker: NSPopUpButton?
-    private weak var languageTitle: NSTextField?
-    private weak var languageHint: NSTextField?
     private var pickers: [NSPopUpButton] = []
     private weak var remoteSwitch: NSSwitch?
     private weak var recentSwitch: NSSwitch?
@@ -72,7 +72,6 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
                                     styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = L10n.text("settings.title")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -82,21 +81,33 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         window.collectionBehavior = [.fullScreenAuxiliary]
         window.contentView = root
         window.delegate = self
+        for (i, tab) in tabs.enumerated() {
+            tab.tag = i
+            tab.target = self
+            tab.action = #selector(selectTab(_:))
+            root.addSubview(tab)
+        }
+        configureTabs()
+        show(.general)
+        window.center()
+    }
+
+    private func configureTabs() {
+        window?.title = L10n.text("settings.title")
         // AppKit localizes textformat.size using the system language, even with an app override.
         let readingSymbol = L10n.current == .english ? "book" : "textformat.size"
         let sections = [(L10n.text("settings.general"), "gearshape"), (L10n.text("settings.reading"), readingSymbol),
                         (L10n.text("settings.privacy"), "lock.shield"), (L10n.text("settings.about"), "info.circle")]
-        for (i, item) in sections.enumerated() {
-            let tab = SettingsTab(frame: NSRect(x: 149 + 67*i, y: 10, width: 62, height: 54))
-            tab.configure(item.0, symbol: item.1)
-            tab.tag = i
-            tab.target = self
-            tab.action = #selector(selectTab(_:))
-            tabs.append(tab)
-            root.addSubview(tab)
-        }
-        show(.general)
-        window.center()
+        for (tab, item) in zip(tabs, sections) { tab.configure(item.0, symbol: item.1) }
+    }
+
+    func refreshLanguage() {
+        let focused = window?.firstResponder === languagePicker
+        configureTabs()
+        show(page, refreshing: true)
+        // Changing the window title also resets AppKit's compact title bar.
+        root.alignWindowButtons()
+        if focused, let languagePicker { move(to: languagePicker) }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -146,14 +157,14 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         if let page = Page(rawValue: sender.tag) { show(page) }
     }
 
-    private func show(_ section: Page) {
+    private func show(_ section: Page, refreshing: Bool = false) {
         let tab = tabs[section.rawValue]
         move(to: tab)
         for item in tabs {
             item.state = item === tab ? .on : .off
             item.setAccessibilityValue(item === tab)
         }
-        guard section != page || form.superview == nil else { return }
+        guard refreshing || section != page || form.superview == nil else { return }
         footnotes = []
         lookup += 1
         form.removeFromSuperview()
@@ -181,7 +192,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         form.frame.origin.y = 75
         root.addSubview(form)
         fitPage()
-        if window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if !refreshing && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             form.wantsLayer = true
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
@@ -301,7 +312,7 @@ extension SettingsController {
         }
         refreshGeneral()
         let title = L10n.text("language.title")
-        languageTitle = label(title, 142, width: 160)
+        label(title, 142, width: 160)
         let language = NSPopUpButton(frame: NSRect(x: 335, y: 141, width: 180, height: 24))
         language.isBordered = false
         language.focusRingType = .none
@@ -315,8 +326,6 @@ extension SettingsController {
         form.wells.append(NSRect(x: 327, y: 139, width: 195, height: 28))
         order.append(language)
         languagePicker = language
-        languageHint = label(L10n.text("language.restart"), 154, width: 284, size: 12, note: true)
-        refreshLanguageHint()
         toggle(L10n.text("settings.rememberSidebar"), L10n.text("settings.sidebarHint"), 187,
                action: #selector(sidebar(_:))).state = ReadingPreferences.remembersSidebar ? .on : .off
         label(L10n.text("external.openWith"), 274, x: 27, weight: .semibold)
@@ -340,15 +349,7 @@ extension SettingsController {
 
     @objc private func selectLanguage(_ sender: NSPopUpButton) {
         guard languages.indices.contains(sender.indexOfSelectedItem) else { return }
-        ReadingPreferences.language = languages[sender.indexOfSelectedItem]
-        refreshLanguageHint()
-    }
-
-    private func refreshLanguageHint() {
-        let pending = (ReadingPreferences.language ?? L10n.system) != L10n.current
-        languageTitle?.frame.origin.y = pending ? 132 : 142
-        languageHint?.isHidden = !pending
-        languagePicker?.setAccessibilityHelp(pending ? languageHint?.stringValue : nil)
+        app.changeLanguage(languages[sender.indexOfSelectedItem])
     }
 
     @objc private func sidebar(_ control: NSSwitch) { ReadingPreferences.remembersSidebar = control.state == .on }
@@ -735,7 +736,10 @@ extension SettingsController {
         if let picker = languagePicker {
             result["languageItems"] = picker.itemTitles
             result["languageTitle"] = picker.titleOfSelectedItem
-            result["languageHint"] = languageHint?.isHidden == false ? languageHint?.stringValue : ""
+            result["languageHint"] = picker.accessibilityHelp() ?? ""
+            result["menus"] = NSApp.mainMenu?.items.map(\.title)
+            result["commands"] = NSApp.mainMenu?.items.flatMap { $0.submenu?.items.map(\.title) ?? [] }
+            result["tabs"] = tabs.map(\.title)
             result["languageLabel"] = picker.accessibilityLabel()
             result["languageFocused"] = focus === picker
         }

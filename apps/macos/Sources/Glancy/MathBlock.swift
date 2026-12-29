@@ -58,11 +58,15 @@ final class MathControls: NSView {
             addSubview(b)
         }
         toggle.action = #selector(switchMode)
-        copyButton.title = L10n.text("common.copy")
         copyButton.action = #selector(copySource)
-        copyButton.setAccessibilityLabel(L10n.text("math.copySource"))
         scroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
             .mouseEnteredAndExited], owner: self))
+        refreshLanguage()
+    }
+
+    func refreshLanguage() {
+        copyButton.title = L10n.text("common.copy")
+        copyButton.setAccessibilityLabel(L10n.text("math.copySource"))
         update()
     }
 

@@ -12,7 +12,7 @@ final class Illustration {
     let failure: ImageFailure?
     let loading: Bool
     let standalone: Bool
-    let label: String
+    private(set) var label: String
 
     init(_ result: MarkdownImages.Bitmap?, alt: String, options: ImageOptions,
          inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
@@ -33,6 +33,19 @@ final class Illustration {
             let card = ImageNotice(title: title, reason: failure, access: access, reservation: standalone ? options : nil)
             attachment = PictureAttachment(card: card, inTable: inTable)
         }
+    }
+
+    // Regenerate only Glancy's status card. A decoded picture keeps its pixels.
+    func localized(inTable: Bool = false) -> Illustration? {
+        if let card = (attachment as? PictureAttachment)?.card {
+            return Illustration(failure.map { .failure($0) }, alt: alt, options: options,
+                                inTable: inTable, standalone: standalone, access: card.access)
+        }
+        guard alt.isEmpty else { return nil }
+        let title = L10n.text("image.title")
+        attachment.image?.accessibilityDescription = title
+        label = options.title ?? title
+        return self
     }
 
     func tableSize(width: CGFloat) -> CGSize {

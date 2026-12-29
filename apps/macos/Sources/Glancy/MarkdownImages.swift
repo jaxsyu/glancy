@@ -15,7 +15,7 @@ final class MarkdownImages {
     private let file: URL
     private var references: [(offset: Int, relative: String)]
     private var pending: [String: [MarkdownStyle.Target]]
-    private let remoteOrder: [(String, MarkdownStyle.Target)]
+    private var remoteOrder: [(String, MarkdownStyle.Target)]
     private var remote: [String: [MarkdownStyle.Target]]
     private var downloads: [String: RemoteImage] = [:]
     private var paused = true
@@ -49,6 +49,20 @@ final class MarkdownImages {
         remote = content.remote
         remoteOrder = content.remoteOrder
         if !remote.isEmpty { reader.imageBatch = self }
+    }
+
+    // A generated heading may change length while these requests are in flight.
+    // Keep the same grants, transfers and cached results.
+    func moveTargets(_ move: (Int) -> Int) {
+        func shifted(_ target: MarkdownStyle.Target) -> MarkdownStyle.Target {
+            .init(offset: move(target.offset), cell: target.cell, width: target.width)
+        }
+        references = references.map { (move($0.offset), $0.relative) }
+        remoteOrder = remoteOrder.map { ($0.0, shifted($0.1)) }
+        pending = pending.mapValues { $0.map(shifted) }
+        remote = remote.mapValues { $0.map(shifted) }
+        retryable = retryable.mapValues { $0.map(shifted) }
+        choices = choices.mapValues { $0.map(shifted) }
     }
 
     // A failed or cancelled refresh can restart just the unresolved references.

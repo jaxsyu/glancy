@@ -504,6 +504,32 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         else { layout() }
     }
 
+    // Keep the reader, its editors, and the current session in place. Only
+    // refresh existing feedback, without replaying document presentation.
+    func refreshLanguage() {
+        guard let root = surface else { return }
+        bar.refreshLanguage(for: url)
+        if !outlineButton.isEnabled {
+            outlineButton.toolTip = pdf == nil ? L10n.text("sidebar.noHeadings") : L10n.text("sidebar.noBookmarks")
+        }
+        outlineButton.setAccessibilityHelp(outlineButton.toolTip)
+        root.sidebar?.refreshLanguage()
+        root.divider?.refreshLanguage()
+        preferencesPanel?.refreshLanguage()
+        markdown?.refreshLanguage(images: session.images)
+        pageHint?.removeFromSuperview()
+        if root.opening != nil || root.banner != nil {
+            let focus = feedbackButtons.firstIndex { $0 === window?.firstResponder }
+            layoutFeedback {
+                if root.opening != nil { root.opening = openingNotice(session.state) }
+                else { updateWarning(session.state, in: root) }
+            }
+            if let focus, feedbackButtons.indices.contains(focus) { window?.makeFirstResponder(feedbackButtons[focus]) }
+        }
+        updateCount()
+        bar.needsLayout = true
+    }
+
     private func present(_ state: ReaderSession.State) {
         guard let root = surface else { return }
         let previous = announcement

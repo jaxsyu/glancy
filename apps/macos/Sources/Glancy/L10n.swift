@@ -6,21 +6,30 @@ enum AppLanguage: String {
 
 enum L10n {
     static let system = Bundle.main.preferredLocalizations.first.flatMap(AppLanguage.init(rawValue:)) ?? .english
-    private(set) static var current = system
-    private static var bundle = Bundle.main
+    // Reader and rendering tasks also use these resources. Keep lookups
+    // outside the lock. A generation catches a switch away and back mid-read.
+    private static let lock = NSLock()
+    private static var resources = (language: system, bundle: Bundle.main, generation: 0)
+    static var generation: Int { lock.withLock { resources.generation } }
+    static var current: AppLanguage { lock.withLock { resources.language } }
 
-    // Set once on the main thread, before creating menus, windows or reader tasks.
-    // Changing the saved preference cannot change the running process.
-    static func start(_ language: AppLanguage?) {
-        guard let language, language != system,
-              let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj"),
-              let resources = Bundle(path: path) else { return }
-        current = language
-        bundle = resources
+    @discardableResult
+    static func apply(_ preference: AppLanguage?) -> Bool {
+        let language = preference ?? system
+        guard language != current else { return false }
+        var bundle = Bundle.main
+        if language != system {
+            guard let url = bundle.url(forResource: language.rawValue, withExtension: "lproj"),
+                  let selected = Bundle(url: url) else { return false }
+            bundle = selected
+        }
+        lock.withLock { resources = (language, bundle, resources.generation + 1) }
+        return true
     }
 
     static func text(_ key: String) -> String {
-        bundle.localizedString(forKey: key, value: nil, table: nil)
+        let bundle = lock.withLock { resources.bundle }
+        return bundle.localizedString(forKey: key, value: nil, table: nil)
     }
 
     static func format(_ key: String, _ arguments: CVarArg...) -> String {

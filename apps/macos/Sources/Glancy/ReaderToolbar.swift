@@ -1,5 +1,12 @@
 import AppKit
 
+extension NSButton {
+    func setActionLabel(_ label: String) {
+        toolTip = label
+        setAccessibilityLabel(label)
+    }
+}
+
 final class ToolbarButton: NSButton {
     private var tracking: NSTrackingArea?
     var expanded = false { didSet { setAccessibilityExpanded(expanded); needsDisplay = true } }
@@ -115,6 +122,7 @@ final class ReaderToolbar: NSView {
     private let handoff = ReaderMaterial()
     private let neutralIcon: NSImage?
     private(set) var externalID: String?
+    private var externalName: String?
     private let actions = ReaderMaterial()
     private let pager = ReaderMaterial()
     private let finder = ReaderMaterial()
@@ -127,45 +135,39 @@ final class ReaderToolbar: NSView {
     }
 
     init(_ reader: ReaderWindow) {
-        func button(_ symbol: String?, _ label: String, _ action: Selector, size: CGFloat = 16) -> ToolbarButton {
+        func button(_ symbol: String?, _ action: Selector, size: CGFloat = 16) -> ToolbarButton {
             let b = ToolbarButton()
             b.target = reader
             b.action = action
             b.isBordered = false
             b.contentTintColor = .labelColor
-            b.toolTip = label
-            b.setAccessibilityLabel(label)
             if let symbol {
-                b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+                b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
                 b.imagePosition = .imageOnly
-            } else {
-                b.title = label
             }
             return b
         }
         isPDF = reader.pdf != nil
-        let outlineLabel = isPDF ? L10n.text("sidebar.bookmarkList") : L10n.text("sidebar.outline")
-        outline = button("sidebar.left", outlineLabel, #selector(reader.showOutline(_:)))
-        previousPage = button("chevron.left", L10n.text("pdf.previousPage"), #selector(reader.turnPageButton(_:)), size: 13)
-        nextPage = button("chevron.right", L10n.text("pdf.nextPage"), #selector(reader.turnPageButton(_:)), size: 13)
-        previousHit = button("chevron.up", L10n.text("find.previous"), #selector(reader.previous), size: 13)
-        nextHit = button("chevron.down", L10n.text("find.next"), #selector(reader.nextMatch), size: 13)
-        filename = button(nil, reader.url.lastPathComponent, #selector(reader.showPath))
-        external = button("arrow.up.forward.square", L10n.text("external.openWith"), #selector(reader.openExternally), size: 15)
+        outline = button("sidebar.left", #selector(reader.showOutline(_:)))
+        previousPage = button("chevron.left", #selector(reader.turnPageButton(_:)), size: 13)
+        nextPage = button("chevron.right", #selector(reader.turnPageButton(_:)), size: 13)
+        previousHit = button("chevron.up", #selector(reader.previous), size: 13)
+        nextHit = button("chevron.down", #selector(reader.nextMatch), size: 13)
+        filename = button(nil, #selector(reader.showPath))
+        external = button("arrow.up.forward.square", #selector(reader.openExternally), size: 15)
         neutralIcon = external.image
-        choose = button("chevron.down", L10n.text("external.choose"), #selector(reader.chooseApplication), size: 11)
-        preferences = button(nil, L10n.text("reading.preferences"), #selector(reader.showPreferences(_:)))
-        search = button("magnifyingglass", L10n.text("find.action"), #selector(reader.focusSearch))
-        more = button("ellipsis", L10n.text("toolbar.more"), #selector(reader.showMore))
-        done = button(nil, L10n.text("common.done"), #selector(reader.exitSearch))
-        clear = button("xmark.circle.fill", L10n.text("find.clear"), #selector(reader.clearSearch), size: 13)
+        choose = button("chevron.down", #selector(reader.chooseApplication), size: 11)
+        preferences = button(nil, #selector(reader.showPreferences(_:)))
+        search = button("magnifyingglass", #selector(reader.focusSearch))
+        more = button("ellipsis", #selector(reader.showMore))
+        done = button(nil, #selector(reader.exitSearch))
+        clear = button("xmark.circle.fill", #selector(reader.clearSearch), size: 13)
         super.init(frame: .zero)
         filename.alignment = .center
         filename.expanded = false
         choose.expanded = false
         external.expanded = false
-        updateName(reader.url)
         filename.cell?.lineBreakMode = .byTruncatingMiddle
         filename.cell?.usesSingleLineMode = true
         preferences.title = "Aa"
@@ -187,8 +189,6 @@ final class ReaderToolbar: NSView {
         page.alignment = .center
         page.cell?.isScrollable = true
         page.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        page.setAccessibilityLabel(L10n.text("pdf.currentPage"))
-        page.toolTip = L10n.text("pdf.pagePrompt")
         pages.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         pages.textColor = .secondaryLabelColor
         let secondary = MarkdownStyle.color(0x565B64, 0xC5C9D1)
@@ -198,9 +198,6 @@ final class ReaderToolbar: NSView {
         field.font = .systemFont(ofSize: 13.5)
         field.focusRingType = .none
         field.cell?.isScrollable = true
-        let placeholder = L10n.text("find.placeholder")
-        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: secondary])
-        field.setAccessibilityLabel(placeholder)
         lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         lens.contentTintColor = secondary
         clear.contentTintColor = secondary
@@ -218,6 +215,7 @@ final class ReaderToolbar: NSView {
         group(actions, [preferences, search, more])
         group(finder, [lens, field, clear, count, previousHit, nextHit])
         addSubview(done)
+        refreshLanguage(for: reader.url)
         updateMaterial()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateMaterial),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -243,13 +241,40 @@ final class ReaderToolbar: NSView {
     var solidGroups: Bool { subviews.compactMap { $0 as? ReaderMaterial }.allSatisfy(\.solid) }
     #endif
 
+    func refreshLanguage(for url: URL) {
+        outline.setActionLabel(isPDF ? L10n.text("sidebar.bookmarkList") : L10n.text("sidebar.outline"))
+        previousPage.setActionLabel(L10n.text("pdf.previousPage"))
+        nextPage.setActionLabel(L10n.text("pdf.nextPage"))
+        previousHit.setActionLabel(L10n.text("find.previous"))
+        nextHit.setActionLabel(L10n.text("find.next"))
+        choose.setActionLabel(L10n.text("external.choose"))
+        preferences.setActionLabel(L10n.text("reading.preferences"))
+        search.setActionLabel(L10n.text("find.action"))
+        more.setActionLabel(L10n.text("toolbar.more"))
+        clear.setActionLabel(L10n.text("find.clear"))
+        done.title = L10n.text("common.done")
+        done.setActionLabel(done.title)
+        page.setAccessibilityLabel(L10n.text("pdf.currentPage"))
+        page.toolTip = L10n.text("pdf.pagePrompt")
+        let placeholder = L10n.text("find.placeholder")
+        field.placeholderAttributedString = NSAttributedString(string: placeholder,
+            attributes: [.foregroundColor: count.textColor ?? .secondaryLabelColor])
+        field.setAccessibilityLabel(placeholder)
+        updateName(url)
+        updateExternalLabel()
+    }
+
     func showApplication(_ application: ExternalApplication?) {
         externalID = application?.id
         external.contentTintColor = application == nil ? .labelColor : nil
         external.image = application?.icon(size: 18) ?? neutralIcon
-        let title = application.map { L10n.format("external.openIn", $0.name) } ?? L10n.text("external.openWith")
-        external.toolTip = title
-        external.setAccessibilityLabel(title)
+        externalName = application?.name
+        updateExternalLabel()
+    }
+
+    private func updateExternalLabel() {
+        let title = externalName.map { L10n.format("external.openIn", $0) } ?? L10n.text("external.openWith")
+        external.setActionLabel(title)
     }
 
     func updateName(_ url: URL) {
@@ -379,7 +404,7 @@ final class ReaderToolbar: NSView {
             label = "\(current + 1) / \(total)"
             spoken = L10n.format("find.position", current + 1, total)
         }
-        guard count.stringValue != label else { return }
+        guard count.stringValue != label || count.accessibilityLabel() != spoken else { return }
         count.stringValue = label
         count.setAccessibilityLabel(spoken)
         count.setAccessibilityValue(spoken)

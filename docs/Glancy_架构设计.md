@@ -360,7 +360,7 @@ PDF 换版前，阅读器取当前页可见部分的中心，通过 PDFKit 转�
 
 **macOS 阅读偏好（D9.1）。** `ReadingPreferences` 在 `UserDefaults.standard` 的 `reading.theme` 键保存主题选择。普通版和 GlancyBench 按 Bundle ID 隔离，自动化测试另用本轮临时键。缺失或未知值回退到跟随系统。`AppDelegate` 在开窗前和用户选择主题时设置 `NSApp.appearance`，跟随系统时设为 `nil`。已打开和新建的窗口继承应用外观，AppKit 按系统语义色重绘。切换不触发会话加载、重新查找或主动阅读，偏好读写与位置存储和清除代次独立。
 
-**macOS 界面语言。** `ReadingPreferences` 通过与排版相同的域隔离策略保存 `reading.language`（`en` 或 `zh-Hans`），跟随系统时移除键。`AppDelegate` 在创建菜单和窗口前用保存值初始化 `L10n`。无有效覆盖时使用主包的系统匹配结果，开发语言为英文。显式选择另一语言时使用对应的 `.lproj` 资源包。设置只更改下次启动的选择，不写系统语言偏好。应用层向 `ReaderCore` 传入 HTML 自动摘要，生成显示范围时使用实际文案，位置摘要沿用原标识。
+**macOS 界面语言。** `ReadingPreferences` 通过与排版相同的域隔离策略保存 `reading.language`（`en` 或 `zh-Hans`），跟随系统时移除键。`AppDelegate` 在创建菜单和窗口前用保存值初始化 `L10n`。无有效覆盖时使用主包的系统匹配结果，开发语言为英文。显式选择另一语言时使用对应的 `.lproj` 资源包。切换时 `L10n` 同步更换语言与资源包，不写系统语言偏好。`AppDelegate` 刷新菜单、设置及现有窗口，保留阅读会话、查找与最近记录，不重新打开文件。应用层向 `ReaderCore` 传入 HTML 自动摘要。仅生成标题变化时按块更新 UTF-16 范围，折叠、公式和图片沿用原状态与进行中的请求。位置摘要沿用原标识。
 
 **macOS 动态排版（D9.2c）。** `ReadingPreferences.Layout` 管理四项 Markdown 设置。主线程更新内存值，250 ms 内的连续变化合并写入 `reading.layout`，正常退出前提交待写值。缺失和非法字段分别使用默认值。普通版和专用构建按 Bundle ID 隔离，自动化另用临时键。清除记录不访问排版偏好。临时字号只属于当前 Markdown 阅读器，显式选择全局字号或恢复默认排版时各窗口回到全局值。
 

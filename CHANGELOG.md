@@ -18,7 +18,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 - Resize a Markdown or PDF window once to set the size of new reading windows, even after you quit and reopen Glancy. Existing windows keep their own size. Glancy saves only the width and height. A smaller display temporarily limits the window size without changing your preference.
 
-- Glancy now supports English and Simplified Chinese. To change the interface without changing macOS settings, press **⌘,** and choose **General → Language**. The default is **System Default**. Your choice is saved immediately and takes effect after you quit and reopen Glancy. Your current search, selection and reading position stay in place.
+- Glancy now supports English and Simplified Chinese. To change the interface without changing macOS settings, press **⌘,** and choose **General → Language**. The default is **System Default**. Menus and open windows switch immediately, and Glancy remembers your choice. Your current search, selection and reading position stay in place.
 
 - Glancy’s own code is available under the [MIT License](LICENSE). In Settings → About → Open Source Notices, you can read and copy the copyright line, the full MIT text and the separate notices for third-party software and fonts offline.
 - Markdown can display styled HTML text, containers, tables, and centered text and images. Click a summary or use the keyboard to expand it. Find temporarily expands sections with matches. Use the context menu to view or copy the original HTML. Unsafe or malformed content stays visible as source. Existing image and link permissions apply.

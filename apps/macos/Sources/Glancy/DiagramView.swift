@@ -29,7 +29,6 @@ final class DiagramCanvas: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel(L10n.text("diagram.title"))
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
@@ -206,31 +205,27 @@ final class DiagramView: NSView {
         mode.controlSize = .regular
         mode.trackingMode = .selectOne
         mode.segmentCount = 2
-        mode.setLabel(L10n.text("diagram.mode"), forSegment: 0)
-        mode.setLabel(L10n.text("source.title"), forSegment: 1)
         mode.target = self
         mode.action = #selector(toggle)
-        mode.setAccessibilityLabel(L10n.text("diagram.modeLabel"))
         addSubview(mode)
         addSubview(hint)
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = MarkdownStyle.secondary
         hint.lineBreakMode = .byTruncatingTail
         hint.alignment = .center
-        func configure(_ b: ToolbarButton, _ label: String, _ action: Selector, in group: NSView) {
+        func configure(_ b: ToolbarButton, _ action: Selector, in group: NSView) {
             b.target = self
             b.action = action
             b.isBordered = false
             b.contentTintColor = .labelColor
-            b.setAccessibilityLabel(label)
-            b.toolTip = label
             group.addSubview(b)
         }
-        configure(minus, L10n.text("diagram.zoomOut"), #selector(scale), in: zoomBar)
-        configure(percent, L10n.text("diagram.resetZoom"), #selector(scale), in: zoomBar)
-        configure(plus, L10n.text("diagram.zoomIn"), #selector(scale), in: zoomBar)
-        configure(copyButton, L10n.text("diagram.copySource"), #selector(copySourceButton), in: actions)
-        configure(expand, L10n.text("diagram.openWindow"), #selector(open), in: actions)
+        configure(minus, #selector(scale), in: zoomBar)
+        configure(percent, #selector(scale), in: zoomBar)
+        configure(plus, #selector(scale), in: zoomBar)
+        configure(copyButton, #selector(copySourceButton), in: actions)
+        configure(expand, #selector(open), in: actions)
+        refreshLanguage()
         icon("doc.on.doc", on: copyButton)
         expand.isHidden = standalone
         percent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -239,8 +234,21 @@ final class DiagramView: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
+    func refreshLanguage() {
+        canvas.setAccessibilityLabel(L10n.text("diagram.title"))
+        mode.setLabel(L10n.text("diagram.mode"), forSegment: 0)
+        mode.setLabel(L10n.text("source.title"), forSegment: 1)
+        mode.setAccessibilityLabel(L10n.text("diagram.modeLabel"))
+        minus.setActionLabel(L10n.text("diagram.zoomOut"))
+        percent.setActionLabel(L10n.text("diagram.resetZoom"))
+        plus.setActionLabel(L10n.text("diagram.zoomIn"))
+        copyButton.setActionLabel(L10n.text("diagram.copySource"))
+        expand.setActionLabel(L10n.text("diagram.openWindow"))
+        needsLayout = true
+    }
+
     private func icon(_ name: String, on button: ToolbarButton) {
-        button.image = NSImage(systemSymbolName: name, accessibilityDescription: button.accessibilityLabel())?
+        button.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         button.imagePosition = .imageOnly
     }

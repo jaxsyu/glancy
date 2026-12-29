@@ -156,6 +156,11 @@ final class ReadingPanel: ReaderPanel {
 
     required init?(coder: NSCoder) { nil }
 
+    func refreshLanguage() {
+        setAccessibilityLabel(L10n.text("reading.preferences"))
+        controls.refreshLanguage()
+    }
+
     func focusFirst() {
         controls.focusFirst(keyboard: reader?.handlingMouseDown != true)
     }
@@ -212,7 +217,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
     private let amount = ToolbarButton()
     private let exact = NSTextField()
     private let limit = NSTextField(labelWithString: "")
-    private let error = NSTextField(labelWithString: L10n.text("reading.widthError"))
+    private let error = NSTextField(labelWithString: "")
     private let slider = NSSlider()
     private let local = NSTextField(labelWithString: "")
     private let reset = ToolbarButton()
@@ -238,32 +243,29 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         error.isHidden = true
         if !isPDF { buildFontMenu() }
         let top: CGFloat = isPDF ? 17 : 60
-        label(isPDF ? L10n.text("pdf.zoom") : L10n.text("reading.size"), top)
+        label(at: top)
         content.wells.append(NSRect(x: 92, y: top, width: 201, height: 30))
-        let minus = isPDF ? L10n.text("pdf.smaller") : L10n.text("reading.smaller")
-        let plus = isPDF ? L10n.text("pdf.larger") : L10n.text("reading.larger")
-        for (button, symbol, title, x) in [(less, "minus", minus, 92), (more, "plus", plus, 237)] {
-            add(button, title, #selector(step(_:)), NSRect(x: CGFloat(x), y: top, width: 56, height: 30))
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        for (button, symbol, x) in [(less, "minus", 92), (more, "plus", 237)] {
+            add(button, #selector(step(_:)), NSRect(x: CGFloat(x), y: top, width: 56, height: 30))
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             button.imagePosition = .imageOnly
         }
-        add(amount, L10n.text("pdf.manual"), #selector(manual), NSRect(x: 149, y: top, width: 87, height: 30))
+        add(amount, #selector(manual), NSRect(x: 149, y: top, width: 87, height: 30))
         amount.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         if !isPDF {
             amount.toolTip = nil
             amount.action = nil
             amount.setAccessibilityRole(.staticText)
         }
-        label(isPDF ? L10n.text("pdf.mode") : L10n.text("reading.spacing"), top + 43)
-        modes = choices(isPDF ? [L10n.text("pdf.fitWidth"), L10n.text("pdf.fitPage")] : ReadingPreferences.Spacing.allCases.map(\.title),
-                        top + 43, #selector(mode(_:)))
+        label(at: top + 43)
+        modes = choices(isPDF ? 2 : ReadingPreferences.Spacing.allCases.count, top + 43, #selector(mode(_:)))
         if !isPDF { buildWidth() }
         if inSettings {
             buildSettings()
             content.groups = [modes, pdfModes]
         } else {
             content.addSubview(appearanceLabel)
-            themes = choices(ReadingPreferences.Theme.allCases.map(\.title), 0, #selector(theme(_:)), wideFirst: true)
+            themes = choices(ReadingPreferences.Theme.allCases.count, 0, #selector(theme(_:)), wideFirst: true)
             content.groups = [modes, themes]
         }
         if inSettings {
@@ -274,35 +276,71 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
             order = [font, less, more] + modes + [exact, slider] + themes + [reset]
         }
         for control in order { control.focusRingType = .none }
-        refresh()
+        refreshLanguage()
         arrange()
     }
 
-    private func label(_ title: String, _ top: CGFloat) {
-        let label = NSTextField(labelWithString: title)
+    // Change labels in place so a width edit and the active control survive.
+    func refreshLanguage() {
+        func rename(_ buttons: [NSButton], _ titles: [String]) {
+            for (button, title) in zip(buttons, titles) {
+                button.title = title
+                button.setActionLabel(title)
+            }
+        }
+        let pdfChoices = [L10n.text("pdf.fitWidth"), L10n.text("pdf.fitPage")]
+        let rows: [String]
+        if isPDF {
+            rows = [L10n.text("pdf.zoom"), L10n.text("pdf.mode")]
+            amount.setActionLabel(L10n.text("pdf.manual"))
+            rename(modes, pdfChoices)
+        } else {
+            rows = [L10n.text("reading.font"), L10n.text("reading.size"), L10n.text("reading.spacing"),
+                    L10n.text("reading.width"), L10n.text("reading.zoom")]
+            font.setAccessibilityLabel(rows[0])
+            font.removeAllItems()
+            font.addItems(withTitles: ReadingPreferences.Typeface.allCases.map(\.title))
+            rename(modes, ReadingPreferences.Spacing.allCases.map(\.title))
+            rename(pdfModes, pdfChoices)
+            error.stringValue = L10n.text("reading.widthError")
+            exact.toolTip = error.stringValue
+            exact.setAccessibilityLabel(L10n.text("reading.widthLabel"))
+            slider.setAccessibilityLabel(L10n.text("reading.widthLabel"))
+            reset.title = L10n.text("reading.reset")
+            reset.setAccessibilityLabel(reset.title)
+            reset.toolTip = L10n.text("reading.resetHint")
+            displayedLimit = nil
+        }
+        for (label, title) in zip(labels, rows) { label.stringValue = title }
+        less.setActionLabel(isPDF ? L10n.text("pdf.smaller") : L10n.text("reading.smaller"))
+        more.setActionLabel(isPDF ? L10n.text("pdf.larger") : L10n.text("reading.larger"))
+        appearanceLabel.stringValue = L10n.text("reading.theme")
+        rename(themes, ReadingPreferences.Theme.allCases.map(\.title))
+        refresh()
+    }
+
+    private func label(at top: CGFloat) {
+        let label = NSTextField(labelWithString: "")
         label.frame = NSRect(x: 17, y: top + 6, width: inSettings ? 200 : 72, height: 18)
         labels.append(label)
         content.addSubview(label)
     }
 
-    private func add(_ button: NSButton, _ title: String, _ action: Selector, _ frame: NSRect) {
+    private func add(_ button: NSButton, _ action: Selector, _ frame: NSRect) {
         button.frame = frame
         button.target = self
         button.action = action
         button.isBordered = false
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
         button.contentTintColor = .labelColor
         content.addSubview(button)
     }
 
-    private func choices(_ titles: [String], _ top: CGFloat, _ action: Selector, wideFirst: Bool = false) -> [NSButton] {
+    private func choices(_ count: Int, _ top: CGFloat, _ action: Selector, wideFirst: Bool = false) -> [NSButton] {
         var x: CGFloat = 94
-        return titles.enumerated().map { index, title in
+        return (0..<count).map { index in
             let button = ToolbarButton()
-            let width = wideFirst && index == 0 ? 81 : floor((292 - x) / CGFloat(titles.count - index)) - 1
-            add(button, title, action, NSRect(x: x, y: top + 2, width: width, height: 26))
-            button.title = title
+            let width = wideFirst && index == 0 ? 81 : floor((292 - x) / CGFloat(count - index)) - 1
+            add(button, action, NSRect(x: x, y: top + 2, width: width, height: 26))
             button.tag = index
             button.setAccessibilityRole(.radioButton)
             x += width + 1
@@ -311,19 +349,17 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
     }
 
     private func buildFontMenu() {
-        label(L10n.text("reading.font"), 17)
+        label(at: 17)
         content.wells.append(NSRect(x: 92, y: 17, width: 201, height: 30))
         font.isBordered = false
-        font.addItems(withTitles: ReadingPreferences.Typeface.allCases.map(\.title))
         font.frame = NSRect(x: 101, y: 20, width: 184, height: 24)
         font.target = self
         font.action = #selector(face)
-        font.setAccessibilityLabel(L10n.text("reading.font"))
         content.addSubview(font)
     }
 
     private func buildWidth() {
-        label(L10n.text("reading.width"), 146)
+        label(at: 146)
         exact.frame = NSRect(x: 229, y: 151, width: 44, height: 19)
         exact.alignment = .right
         exact.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
@@ -332,8 +368,6 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         exact.usesSingleLineMode = true
         exact.cell?.isScrollable = true
         exact.delegate = self
-        exact.toolTip = error.stringValue
-        exact.setAccessibilityLabel(L10n.text("reading.widthLabel"))
         content.addSubview(exact)
         unit.font = .systemFont(ofSize: 12)
         unit.textColor = .secondaryLabelColor
@@ -354,14 +388,11 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         slider.isContinuous = true
         slider.target = self
         slider.action = #selector(slide)
-        slider.setAccessibilityLabel(L10n.text("reading.widthLabel"))
         content.addSubview(slider)
         local.font = .systemFont(ofSize: 11.5)
         local.textColor = .secondaryLabelColor
         content.addSubview(local)
-        add(reset, L10n.text("reading.reset"), #selector(defaults), .zero)
-        reset.title = L10n.text("reading.reset")
-        reset.toolTip = L10n.text("reading.resetHint")
+        add(reset, #selector(defaults), .zero)
         reset.font = .systemFont(ofSize: 12)
     }
 
@@ -386,8 +417,8 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         }
         local.stringValue = L10n.text("reading.shared")
         reset.frame = NSRect(x: 435, y: 9, width: 102, height: 29)
-        label(L10n.text("reading.zoom"), 0)
-        pdfModes = choices([L10n.text("pdf.fitWidth"), L10n.text("pdf.fitPage")], 0, #selector(defaultZoom(_:)))
+        label(at: 0)
+        pdfModes = choices(2, 0, #selector(defaultZoom(_:)))
         for (i, label) in labels.prefix(4).enumerated() {
             label.frame.origin = NSPoint(x: 38, y: 58 + i * 46)
         }
@@ -422,7 +453,7 @@ final class ReadingControls: NSObject, NSTextFieldDelegate {
         if content.window != nil { app?.settings?.fitPage() }
     }
 
-    private let appearanceLabel = NSTextField(labelWithString: L10n.text("reading.theme"))
+    private let appearanceLabel = NSTextField(labelWithString: "")
     private func arrange() {
         if inSettings { arrangeSettings(); return }
         let y: CGFloat = isPDF ? 120 : 232 + extra

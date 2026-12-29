@@ -167,7 +167,7 @@ enum ReadingPreferences {
         return "reading." + suffix
     }
 
-    // Saved for the next launch. A missing override follows macOS for this app.
+    // A missing override follows macOS for this app.
     static var language: AppLanguage? {
         get { UserDefaults.standard.string(forKey: key("language")).flatMap(AppLanguage.init(rawValue:)) }
         set {

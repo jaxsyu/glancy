@@ -116,11 +116,9 @@ final class UpdateBanner: NSView {
 
     init(owner: ReaderWindow) {
         super.init(frame: .zero)
-        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: L10n.text("warning.older"))
         icon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
         icon.contentTintColor = warning
         for button in [action, retry, fold] { button.target = owner }
-        retry.title = L10n.text("common.retry")
         retry.action = #selector(owner.retryReading)
         fold.action = #selector(owner.foldNotice)
         fold.isBordered = false
@@ -133,6 +131,8 @@ final class UpdateBanner: NSView {
     required init?(coder: NSCoder) { nil }
 
     func update(_ text: String, title: String, selector: Selector) {
+        icon.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: L10n.text("warning.older"))
+        retry.title = L10n.text("common.retry")
         label.stringValue = text
         action.title = title
         action.action = selector

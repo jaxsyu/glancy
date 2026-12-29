@@ -68,7 +68,7 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     let outline = NSOutlineView()
     let locate = ToolbarButton()
     private let scroll = NSScrollView()
-    private let heading: NSTextField
+    private let heading = NSTextField(labelWithString: "")
     private(set) var current: Item?
     private(set) var marked: Item?
     private var browsing = false
@@ -95,19 +95,15 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
     init(reader: ReaderWindow, tree: NavigationTree) {
         self.reader = reader
         self.tree = tree
-        heading = NSTextField(labelWithString: reader.pdf == nil ? L10n.text("sidebar.outline") : L10n.text("sidebar.bookmarks"))
         super.init(frame: NSRect(x: 0, y: 0, width: 222, height: 500))
         wantsLayer = true
         heading.font = .systemFont(ofSize: 12, weight: .medium)
         heading.textColor = .secondaryLabelColor
         addSubview(heading)
-        let revealLabel = L10n.text("sidebar.reveal")
-        locate.image = NSImage(systemSymbolName: "scope", accessibilityDescription: revealLabel)
+        locate.image = NSImage(systemSymbolName: "scope", accessibilityDescription: nil)
         locate.contentTintColor = .secondaryLabelColor
         locate.imagePosition = .imageOnly
         locate.isBordered = false
-        locate.toolTip = revealLabel
-        locate.setAccessibilityLabel(revealLabel)
         locate.target = self
         locate.action = #selector(reveal)
         addSubview(locate)
@@ -125,7 +121,7 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         outline.autoresizingMask = [.width]
         outline.columnAutoresizingStyle = .noColumnAutoresizing
         outline.focusRingType = .none
-        outline.setAccessibilityLabel(heading.stringValue)
+        updateLabels()
         outline.target = self
         outline.action = #selector(activate)
         scroll.drawsBackground = false
@@ -368,6 +364,24 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         return row
     }
 
+    private func updateLabels() {
+        heading.stringValue = reader?.pdf == nil ? L10n.text("sidebar.outline") : L10n.text("sidebar.bookmarks")
+        outline.setAccessibilityLabel(heading.stringValue)
+        locate.toolTip = L10n.text("sidebar.reveal")
+        locate.setAccessibilityLabel(locate.toolTip)
+    }
+
+    func refreshLanguage() {
+        updateLabels()
+        titleWidths.removeAll()
+        // Leave disclosure state, keyboard selection and scroll offset alone.
+        outline.enumerateAvailableRowViews { [self] row, index in
+            guard let node = outline.item(atRow: index) as? Item,
+                  let cell = row.view(atColumn: 0) as? ChapterCell else { return }
+            configure(cell, for: node)
+        }
+    }
+
     private func font(_ item: Item) -> NSFont {
         let weight: NSFont.Weight = item === current || item.level == 1 ? .semibold : item.level == 2 ? .medium : .regular
         return .systemFont(ofSize: item.level > 3 ? 12.5 : 13, weight: weight)
@@ -402,14 +416,24 @@ final class ReaderSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegat
         let id = NSUserInterfaceItemIdentifier("chapter")
         let cell = outline.makeView(withIdentifier: id, owner: self) as? ChapterCell ?? ChapterCell(frame: .zero)
         cell.identifier = id
+        configure(cell, for: node)
+        return cell
+    }
+
+    private func configure(_ cell: ChapterCell, for node: Item) {
         cell.title.stringValue = node.title
         cell.toolTip = node.page.map { L10n.format("sidebar.pageTip", node.title, $0) } ?? node.title
         style(cell.title, node)
-        return cell
     }
 }
 
 final class SidebarDivider: NSView {
+    func refreshLanguage() {
+        setAccessibilityLabel(L10n.text("sidebar.resize"))
+        toolTip = L10n.text("sidebar.resizeTip")
+        setAccessibilityHelp(L10n.text("sidebar.resizeHelp"))
+    }
+
     private var start: (x: CGFloat, width: CGFloat)?
     private var hover = false
     private var tracking: NSTrackingArea?

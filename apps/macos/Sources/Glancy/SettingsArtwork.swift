@@ -14,6 +14,7 @@ private func drawLabel(_ button: NSButton, at y: CGFloat) {
 }
 
 final class SettingsTab: NSButton {
+    private let glyph = NSImageView(frame: NSRect(x: 19, y: 5, width: 24, height: 25))
     override var isFlipped: Bool { true }
     func configure(_ name: String, symbol: String) {
         title = name
@@ -21,11 +22,10 @@ final class SettingsTab: NSButton {
         focusRingType = .none
         setAccessibilityLabel(name)
         setAccessibilityRole(.radioButton)
-        let glyph = NSImageView(frame: NSRect(x: 19, y: 5, width: 24, height: 25))
         glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         glyph.symbolConfiguration = .init(pointSize: 18, weight: .medium)
         glyph.setAccessibilityElement(false)
-        addSubview(glyph)
+        if glyph.superview == nil { addSubview(glyph) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -38,7 +38,7 @@ final class SettingsTab: NSButton {
             path.lineWidth = 0.6
             path.stroke()
         }
-        (subviews.first as? NSImageView)?.contentTintColor = selected ? .linkColor : .secondaryLabelColor
+        glyph.contentTintColor = selected ? .linkColor : .secondaryLabelColor
         drawLabel(self, at: 32)
         if window?.firstResponder === self, window?.isKeyWindow == true,
            (window?.windowController as? SettingsController)?.keyboardNavigation == true {

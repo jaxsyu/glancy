@@ -381,8 +381,11 @@ final class ReadingText: LinkedText {
         (super.accessibilityChildren() ?? []) + accessibleTaskBoxes()
     }
 
+    private var document: ReadingDocument?
     var model: ReadingDocument? {
-        didSet {
+        get { document }
+        set {
+            document = newValue
             discardColumn()
             lastReflow = nil
             taskElements.removeAll()
@@ -411,6 +414,33 @@ final class ReadingText: LinkedText {
             embedded = model?.blocks.filter { $0.embedded } ?? []
         }
     }
+    fileprivate func moveContent(to updated: ReadingDocument, folds: [NSRange], move: (Int) -> Int) {
+        document = updated
+        embedded = updated.blocks.filter(\.embedded)
+        mounted = Dictionary(uniqueKeysWithValues: mounted.map { (move($0.key), $0.value) })
+        for item in mathMap.items { item.run.range.location = move(item.run.range.location) }
+        mathMap.fold(folds)
+        discardColumn()
+        lastReflow = nil
+        for line in lines.values { line.removeFromSuperview() }
+        lines.removeAll()
+        taskElements.removeAll()
+    }
+
+    func refreshLanguage() {
+        for provider in mounted.values {
+            (provider.textAttachment as? BlockAttachment)?.refreshLanguage()
+        }
+        sparePanel?.refreshLanguage()
+        for item in mathMap.items {
+            item.image?.accessibilityDescription = L10n.format("math.label", item.run.request.tex)
+        }
+        if let state = reader?.disclosures {
+            for (index, button) in state.buttons { button.update(state.expanded(index), refreshing: true) }
+        }
+        taskElements.removeAll()
+    }
+
     var blockControls: [NSView] {
         let arrows = reader?.disclosures?.buttons.sorted { $0.key < $1.key }.map { $0.value as NSView } ?? []
         return arrows + mounted.keys.sorted().flatMap { offset -> [NSView] in
@@ -1639,15 +1669,82 @@ final class MarkdownReader {
         }
     }
 
+    func refreshLanguage(images: MarkdownImages?) {
+        refreshSummaries(images: images)
+        text.refreshLanguage()
+        diagramWindows.forEach { $0.refreshLanguage() }
+        guard let storage = text.textStorage else { return }
+        for (offset, image) in inlineImages {
+            guard let localized = image.localized() else { continue }
+            inlineImages[offset] = localized
+            guard !text.mathMap.isHidden(offset) else { continue }
+            storage.addAttributes([.attachment: localized.attachment, .toolTip: localized.label],
+                                  range: NSRange(location: text.mathMap.display(offset), length: 1))
+        }
+        for block in text.embedded where block.kind == .table && !block.spans.isEmpty {
+            guard attachment(block)?.refreshImageLabels() == true,
+                  !text.mathMap.isHidden(block.range.location) else { continue }
+            storage.edited(.editedAttributes, range: text.mathMap.display(block.range), changeInLength: 0)
+        }
+    }
+
+    private var searchTarget: Target {
+        guard let old = text.model, hits.indices.contains(current) else { return pending ?? .countOnly }
+        return .restore(old, hits[current], manualOffset: highlighted?.manualOffset,
+                        revealSource: highlighted?.diagram?.followingHit == true || highlighted?.math?.temporary == true)
+    }
+
+    // Only generated <details> titles may change length. Preserve the original
+    // file revision, local fold choices, loaded attachments and pending work.
+    private func refreshSummaries(images: MarkdownImages?) {
+        guard let state = disclosures, let old = text.model, let storage = text.textStorage,
+              let updated = old.replacingDefaultSummary(with: L10n.text("html.defaultSummary")) else { return }
+        func move(_ offset: Int) -> Int {
+            guard let index = old.index(at: offset) else { return offset }
+            let from = old.blocks[index].range, to = updated.blocks[index].range
+            if offset >= NSMaxRange(from) { return NSMaxRange(to) + (offset - NSMaxRange(from)) }
+            return to.location + min(offset - from.location, to.length)
+        }
+
+        let anchor = captureAnchor()
+        let selected = text.mathMap.source(text.selectedRange())
+        let automatic = text.automaticSelection
+        let target = searchTarget
+        if !query.isEmpty { cancelSearch() }
+        geometry = nil
+        discardMeasurements()
+        adjustment = nil
+        storage.beginEditing()
+        for block in text.embedded {
+            if let index = old.index(at: block.range.location) {
+                attachment(block)?.move(to: updated.blocks[index])
+            }
+        }
+        images?.moveTargets(move)
+        inlineImages = Dictionary(uniqueKeysWithValues: inlineImages.map { (move($0.key), $0.value) })
+        math?.moveTargets(move)
+        state.updateSummaries(from: old, to: updated, storage: storage, map: text.mathMap)
+        text.moveContent(to: updated, folds: state.hidden, move: move)
+        storage.endEditing()
+        let start = move(selected.location)
+        let range = NSRange(location: start, length: move(NSMaxRange(selected)) - start)
+        // A translated title may no longer match. Only the new search can
+        // select an automatic hit. Explicit text selections remain intact.
+        let restored = automatic ? NSRange(location: start, length: 0) : range
+        text.setSelectedRange(text.mathMap.display(restored))
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        if let anchor {
+            position(updated.blocks[anchor.index], localOffset: anchor.localOffset, viewportOffset: anchor.viewportOffset)
+        }
+        text.syncAttachments()
+        if query.isEmpty { prepareGeometry() } else { request(target) }
+    }
+
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content, relocating: Bool) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
         cancelFullScreenTransition()
         let anchor = captureAnchor()
-        var target = pending ?? .countOnly
-        if let old = text.model, hits.indices.contains(current) {
-            target = .restore(old, hits[current], manualOffset: highlighted?.manualOffset,
-                              revealSource: highlighted?.diagram?.followingHit == true || highlighted?.math?.temporary == true)
-        }
+        let target = searchTarget
         let selection = userSelection(in: model)
         temporarySource = nil
         cancelSearch()

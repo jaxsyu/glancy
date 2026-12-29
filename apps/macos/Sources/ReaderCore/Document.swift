@@ -42,11 +42,11 @@ public struct Block {
         case image(source: ImageSource, alt: String, options: ImageOptions = ImageOptions())
     }
     public let kind: Kind
-    public let text: String
+    public fileprivate(set) var text: String
     public internal(set) var spans: [(NSRange, Style)]
     fileprivate let headingPath: [String]
     public var section: String { headingPath.last ?? "" }
-    public let range: NSRange
+    public fileprivate(set) var range: NSRange
 
     public struct Formula {
         public let range: NSRange
@@ -277,8 +277,8 @@ struct Builder {
 }
 
 public struct ReadingDocument {
-    public let blocks: [Block]
-    public let disclosures: [HTMLDisclosure]
+    public private(set) var blocks: [Block]
+    public private(set) var disclosures: [HTMLDisclosure]
     public init(markdown: String, defaultSummary: String = "") {
         let markdown = markdown.utf8.starts(with: [0xef, 0xbb, 0xbf]) ? String(markdown.dropFirst()) : markdown
         var builder = Builder(source: LiteralSource(markdown),
@@ -286,6 +286,32 @@ public struct ReadingDocument {
         builder.build(Document(parsing: markdown))
         blocks = builder.blocks
         disclosures = builder.disclosures
+    }
+
+    // Localizing a generated summary never changes block identity, HTML source
+    // or authored text. Rebase only the absolute UTF-16 ranges after it.
+    public func replacingDefaultSummary(with title: String) -> Self? {
+        guard !title.isEmpty, let first = disclosures.first(where: {
+            let block = blocks[$0.summary]
+            return block.html?.generatedSummary == true && block.text != title
+        }) else { return nil }
+        var result = self
+        var delta = 0
+        for index in first.summary..<blocks.count {
+            result.blocks[index].range.location += delta
+            if blocks[index].html?.generatedSummary == true {
+                result.blocks[index].text = title
+                result.blocks[index].range.length = title.utf16.count
+                delta += title.utf16.count - blocks[index].range.length
+            }
+        }
+        result.disclosures = disclosures.map { group in
+            let start = NSMaxRange(result.blocks[group.summary].range) + 1
+            let end = NSMaxRange(result.blocks[group.end - 1].range) + 1
+            return HTMLDisclosure(summary: group.summary, end: group.end, open: group.open,
+                                  range: NSRange(location: start, length: end - start))
+        }
+        return result
     }
 
     public struct Hit {

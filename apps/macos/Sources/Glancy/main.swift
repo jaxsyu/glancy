@@ -12,10 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var readers: [URL: ReaderWindow] = [:]
     private(set) var emptyWindow: NSWindow?
     private(set) var rejectedWindow: NSWindow?
+    private weak var openButton: NSButton?
+    private weak var dropHint: NSTextField?
+    private var rejectedNames: [String] = []
     let recent = RecentDocuments()
     private weak var preferredReader: ReaderWindow?
-    private(set) lazy var remember = NSMenuItem(title: L10n.text("privacy.remember"), action: #selector(toggleMemory), keyEquivalent: "")
-    private(set) lazy var clearMemory = NSMenuItem(title: L10n.text("privacy.clearPositions"), action: #selector(confirmClear), keyEquivalent: "")
+    private(set) lazy var remember = NSMenuItem(title: "", action: #selector(toggleMemory), keyEquivalent: "")
+    private(set) lazy var clearMemory = NSMenuItem(title: "", action: #selector(confirmClear), keyEquivalent: "")
     var settings: SettingsController?
     var failedMemoryAction: MemoryAction?
     var memoryBusy = true
@@ -25,10 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #if GLANCY_BENCH
         if ProcessInfo.processInfo.environment["GLANCY_BENCH_DIR"] != nil && Probe.shared == nil { exit(2) }
         #endif
-        L10n.start(ReadingPreferences.language)
+        L10n.apply(ReadingPreferences.language)
         let theme = ReadingPreferences.theme
         NSApp.appearance = theme.appearance
         makeMenu(theme: theme)
+        observeMemory()
         #if GLANCY_BENCH
         Probe.shared?.install(self)
         #endif
@@ -67,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mark.setAccessibilityElement(false)
         let hint = NSTextField(labelWithString: L10n.text("open.drop"))
         hint.textColor = .secondaryLabelColor
+        openButton = button
+        dropHint = hint
         let stack = NSStackView(views: [mark, button, hint])
         stack.spacing = 12
         stack.setCustomSpacing(24, after: mark)
@@ -87,8 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if notification.object as? NSWindow === rejectedWindow { rejectedWindow = nil }
-        else { emptyWindow = nil }
+        if notification.object as? NSWindow === rejectedWindow {
+            rejectedWindow = nil
+            rejectedNames = []
+        } else { emptyWindow = nil }
     }
 
     // CFBundleDocumentTypes has no NSDocumentClass. AppKit delivers file
@@ -130,20 +138,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isRestorable = false
         window.minSize = NSSize(width: 360, height: 320)
         window.delegate = self
+        rejectedNames = names
+        updateRejection(in: window)
+        if rejectedWindow == nil { window.center() }
+        rejectedWindow = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func updateRejection(in window: NSWindow) {
         let root = FileDropView(opener: self)
         window.contentView = root
         let button = NSButton(title: L10n.text("open.chooseAgain"), target: self, action: #selector(choose))
         button.keyEquivalent = "\r"
-        let files = names.joined(separator: L10n.text("open.fileSeparator"))
+        let files = rejectedNames.joined(separator: L10n.text("open.fileSeparator"))
         let notice = OpeningNotice(L10n.text("open.unsupported"), detail: L10n.format("open.unsupportedDetail", files),
                                    symbol: "doc", buttons: [button])
         notice.frame = root.bounds
         notice.autoresizingMask = [.width, .height]
         root.addSubview(notice)
         window.initialFirstResponder = button
-        if rejectedWindow == nil { window.center() }
-        rejectedWindow = window
-        window.makeKeyAndOrderFront(nil)
     }
 
     private func openDocument(_ url: URL, fromLink: Bool, received: UInt64?) -> ReaderWindow {
@@ -260,6 +273,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for reader in readers.values { reader.preferencesPanel?.controls.refresh() }
     }
 
+    func changeLanguage(_ preference: AppLanguage?) {
+        ReadingPreferences.language = preference
+        guard L10n.apply(preference) else { return }
+        makeMenu(theme: ReadingPreferences.theme)
+        settings?.refreshLanguage()
+        openButton?.title = L10n.text("open.file")
+        dropHint?.stringValue = L10n.text("open.drop")
+        if let rejectedWindow { updateRejection(in: rejectedWindow) }
+        for reader in readers.values { reader.refreshLanguage() }
+    }
+
     private func makeMenu(theme: ReadingPreferences.Theme) {
         let main = NSMenu()
         func menu(_ title: String) -> NSMenu {
@@ -282,12 +306,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.state = value == theme ? .on : .off
         }
         application.addItem(.separator())
+        // Reuse the observed menu items, including their current busy and check states.
+        remember.title = L10n.text("privacy.remember")
+        clearMemory.title = L10n.text("privacy.clearPositions")
         for item in [remember, clearMemory] {
-            item.target = self
-            item.isEnabled = false
+            if let previous = item.menu { previous.removeItem(item) }
+            else { item.target = self; item.isEnabled = false }
             application.addItem(item)
         }
-        observeMemory()
         application.addItem(.separator())
         application.addItem(withTitle: L10n.text("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu(L10n.text("menu.file"))

@@ -6,7 +6,7 @@ Glancy has not been released to the public. This guide covers internal test buil
 
 ## Choose the interface language
 
-Current development builds follow the macOS language for Glancy by default. If neither supported language matches, Glancy uses English. Press **⌘,** and open **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English** or **简体中文**. Choose **System Default** (跟随系统) to follow macOS again. Glancy saves the choice immediately. Quit with **⌘Q** and reopen Glancy to apply it. Closing the Settings window alone keeps the current language.
+Current development builds follow the macOS language for Glancy by default. If neither supported language matches, Glancy uses English. Press **⌘,** and open **Glancy → Settings… → General → Language** (设置… → 通用 → 语言). Choose **English** or **简体中文**. Choose **System Default** (跟随系统) to follow macOS again. Glancy saves your choice and updates its menus and open windows immediately. Your reading position and search stay in place. System dialogs follow macOS.
 
 The earlier internal A/B test packages, 0.1.0 (1) and 0.1.0 (2), have a Chinese interface and no language picker. Chinese labels in parentheses below help identify controls in those builds.
 

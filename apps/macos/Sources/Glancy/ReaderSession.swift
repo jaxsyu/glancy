@@ -7,7 +7,7 @@ private enum FileIssue: Error {
 }
 
 private enum Snapshot {
-    case markdown(ReadingDocument, MarkdownStyle.Content)
+    case markdown(ReadingDocument, MarkdownStyle.Content, languageGeneration: Int)
     case pdf(PDFDocument)
 
     static func read(_ url: URL, fromLink: Bool, layout: ReadingPreferences.Layout,
@@ -39,13 +39,14 @@ private enum Snapshot {
             #if GLANCY_BENCH
             let parsing = DispatchTime.now().uptimeNanoseconds
             #endif
+            let languageGeneration = L10n.generation
             let model = ReadingDocument(markdown: source, defaultSummary: L10n.text("html.defaultSummary"))
             #if GLANCY_BENCH
             let styling = DispatchTime.now().uptimeNanoseconds
             #endif
             if task.isCancelled { throw CancellationError() }
             guard allowEmpty || !model.blocks.isEmpty else { throw FileIssue.emptyUpdate }
-            snapshot = .markdown(model, try MarkdownStyle(layout).render(model, task: task))
+            snapshot = .markdown(model, try MarkdownStyle(layout).render(model, task: task), languageGeneration: languageGeneration)
             #if GLANCY_BENCH
             if ScrollProbe.active != nil {
                 let end = DispatchTime.now().uptimeNanoseconds
@@ -316,7 +317,7 @@ final class ReaderSession {
                     return
                 }
                 let model: ReadingDocument?
-                if case .markdown(let document, _) = snapshot { model = document } else { model = nil }
+                if case .markdown(let document, _, _) = snapshot { model = document } else { model = nil }
                 self.history.prepare(model: model) { [weak self] position in
                     guard let self, !self.closed, self.load === task else { return }
                     self.load = nil
@@ -407,13 +408,15 @@ final class ReaderSession {
         // Readers capture the latest scroll position here, not at load start.
         // Replacing the model invalidates the reader's previous search ID.
         switch snapshot {
-        case let .markdown(model, content):
+        case let .markdown(model, content, languageGeneration):
             guard let markdown else { throw ReadError.invalid }
             try markdown.display(model, content: content, relocating: candidate != nil)
             if case let .markdown(marker, destination) = position { markdown.resume(marker, at: destination) }
             let grants = candidate == nil ? images?.grants ?? [:] : [:]
             images = content.references.isEmpty && content.remote.isEmpty && grants.isEmpty ? nil
                 : MarkdownImages(content, file: file, reader: markdown, grants: grants)
+            // A language change can overtake parsing on the loader queue.
+            if languageGeneration != L10n.generation { markdown.refreshLanguage(images: images) }
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query

@@ -76,9 +76,8 @@ internal static class SelectionHit
         {
             int mid = (lo + hi) / 2;
             var start = bound.BlockRoots[mid].ContentStart;
-            if (!start.HasValidLayout)
-                return null;
-            if (start.GetCharacterRect(LogicalDirection.Forward).Top <= point.Y)
+            // During incremental pagination the suffix can still be unlaid.
+            if (start.HasValidLayout && start.GetCharacterRect(LogicalDirection.Forward).Top <= point.Y)
                 lo = mid + 1;
             else
                 hi = mid;

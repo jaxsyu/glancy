@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Documents;
 using System.Windows.Threading;
 using Glancy.Reading;
 using Glancy.View;
@@ -117,8 +118,14 @@ public partial class ReaderWindow
             if (point.Y <= 0 && _bound.First == 0 && view.Offset <= .5)
                 return new ReadingPoint(0, 0);
             if (point.Y >= ReaderView.ActualHeight && _bound.Limit == _reading.Blocks.Count &&
-                view.Offset >= view.Maximum - .5)
-                return ReadingRange.Entire(_reading).End;
+                view.Offset >= view.Maximum - .5 && _bound.BlockRoots.Count > 0)
+            {
+                var tail = _bound.BlockRoots[^1].ContentEnd;
+                if (tail.HasValidLayout &&
+                    view.TryRect(tail.GetInsertionPosition(LogicalDirection.Backward), out var rect,
+                        LogicalDirection.Backward) && view.Visible(rect))
+                    return ReadingRange.Entire(_reading).End;
+            }
         }
         point.Y = Math.Clamp(point.Y, 1, ReaderView.ActualHeight - 1);
         var viewer = ViewerAt(point, out _);

@@ -8,8 +8,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 - Markdown uses a centered column up to 704 DIP wide, 17 DIP system text and 1.79 line spacing. The vertical scrollbar follows the reading theme. Scroll from either margin or over wide blocks without moving the pointer back to the text.
 - 窄栏保持窗口对应的标题比例，列表续段与正文对齐，任务列表只显示只读勾选框。
 - A narrow column keeps the heading scale of the reading area. List continuations align with their text and tasks use a single read-only checkbox.
-- 正文、横向滚动的表格和代码之间可双向连续拖选。复制按可读文字保留缩进、制表符和图片替代文字。拖至窗口外继续选择，Esc 可中止。
-- Drag across text, scrolling tables and code in either direction. Copies preserve indentation, tabs and image descriptions. Drag past the window edge to keep selecting or press Esc to stop.
+- 正文、横向滚动的表格和代码之间可双向连续拖选。复制按可读文字保留缩进、制表符和图片替代文字。拖至窗口外继续选择，Esc 可中止。长文排版中只选至已显示的行。
+- Drag across text, scrolling tables and code in either direction. Copies preserve indentation, tabs and image descriptions. Drag past the window edge to keep selecting or press Esc to stop. Dragging while a long document is being laid out only selects as far as the displayed lines.
 - 空窗和任务栏使用红山茶。文档窗口将文件名、常用操作与系统按钮合为一行，缩窄后保留 Aa。按 F11 专注阅读，Esc 退出，Ctrl+W 关闭。支持单文件拖入，连续小幅滚动和横滚块的水平滚轮。
 - A red camellia marks the launcher and taskbar. The caption keeps reading controls on one line, including Aa in narrow windows. Press F11 to focus, Esc to return and Ctrl+W to close. Drop one document to open it. Precision wheel movements accumulate and horizontal wheels scroll wide blocks.
 - 空窗打开文档时，阅读窗会留在当前显示器的可用区域，支持非整数倍显示缩放。滚动条与窗口缩放边缘分开。

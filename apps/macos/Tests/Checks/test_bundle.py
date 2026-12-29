@@ -12,8 +12,8 @@ import clean
 
 class BundleTests(unittest.TestCase):
     def test_brand_resources_and_app_icon(self):
-        for name in ("Glancy.icns", "Glancy-White.png"):
-            self.assertEqual(check_bundle.RESOURCES.count(name), 1)
+        self.assertEqual(check_bundle.RESOURCES.count("Glancy.icns"), 1)
+        self.assertNotIn("Glancy-White.png", check_bundle.RESOURCES)
         source = Path(__file__).resolve().parents[2] / "Info.plist"
         info = dict(check_bundle.identity(source, False))
         self.assertEqual(info.pop("CFBundleIconFile"), "Glancy.icns")

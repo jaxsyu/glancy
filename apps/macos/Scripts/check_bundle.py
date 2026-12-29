@@ -10,7 +10,7 @@ from build_version import read_info
 
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
 RESOURCES = (
-    "Glancy.icns", "Glancy-White.png",
+    "Glancy.icns",
     "en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings",
     "Glancy-LICENSE.txt", "LICENSE.txt", "NOTICE.txt", "COPYING", "SwiftMath-LICENSE.txt",
     "Prism-LICENSE.txt", "Mermaid-LICENSE.txt",

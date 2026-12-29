@@ -110,12 +110,10 @@ final class AppearanceButton: NSButton {
 
 enum GlancyMark {
     static let size = NSSize(width: 98, height: 94)
-    private static let image = Bundle.main.url(forResource: "Glancy-White", withExtension: "png")
-        .flatMap { NSImage(contentsOf: $0) }
 
     static func view() -> NSImageView {
         let mark = NSImageView(frame: NSRect(origin: .zero, size: size))
-        mark.image = image ?? NSApp.applicationIconImage
+        mark.image = NSApp.applicationIconImage
         mark.imageScaling = .scaleProportionallyUpOrDown
         mark.imageAlignment = .alignCenter
         return mark

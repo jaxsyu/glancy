@@ -7,6 +7,19 @@ namespace Glancy.Tests;
 public sealed class SegmentLayoutTests
 {
     [Fact]
+    public void EachRetryOwnsItsHeightIndexEvenAcrossTheShortDocumentBoundary()
+    {
+        var longDraft = MarkdownReader.Parse(string.Concat(Enumerable.Repeat("一段\n\n", 200)));
+        var replacement = MarkdownReader.Parse("新文\n\n尾段");
+        var first = SegmentHeights.Prepare(longDraft, default)!;
+        Assert.NotNull(first);
+        Assert.True(first.Find(first.Total * .75) >= replacement.Blocks.Count);
+        Assert.Null(SegmentHeights.Prepare(replacement, default));
+        Assert.NotSame(first, SegmentHeights.Prepare(longDraft, default));
+        Assert.Throws<OperationCanceledException>(() => SegmentHeights.Prepare(longDraft, new(true)));
+    }
+
+    [Fact]
     public void FrozenDragAppliesOnlyLatestReadingTypeOnRelease()
     {
         var heights = new SegmentHeights(MarkdownReader.Parse(new string('黄', 100) + "\n\n乙"));

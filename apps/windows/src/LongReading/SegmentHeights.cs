@@ -49,9 +49,18 @@ internal sealed class SegmentHeights
     private Layout _page, _requested;
     private bool _frozen;
 
-    public SegmentHeights(ReadingDocument document)
+    public static SegmentHeights? Prepare(ReadingDocument document, CancellationToken token) =>
+        SegmentRange.BenefitsFromWindow(document.Blocks.Count, document.SourceText.Length)
+            ? new SegmentHeights(document, token) : null;
+
+    public SegmentHeights(ReadingDocument document, CancellationToken token = default)
     {
-        _metrics = document.Blocks.Select(Metrics.Read).ToArray();
+        _metrics = new Metrics[document.Blocks.Count];
+        for (var i = 0; i < _metrics.Length; ++i)
+        {
+            token.ThrowIfCancellationRequested();
+            _metrics[i] = Metrics.Read(document.Blocks[i]);
+        }
         _measured = new bool[_metrics.Length];
         while (_leaves < _metrics.Length)
             _leaves *= 2;

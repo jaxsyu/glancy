@@ -210,28 +210,31 @@ public partial class ReaderWindow : Window
         LoadResult result;
         IReadOnlyDictionary<string, BitmapSource>? images;
 #if GLANCY_LONG_READING
-        SegmentHeights? heights = null;
+        SegmentHeights? heights;
 #endif
         try
         {
             for (var attempt = 0; ; ++attempt)
             {
-                (result, images) = await Task.Run(() =>
+                var prepared = await Task.Run(() =>
                 {
                     var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null);
                     var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
-                    changes = !unchanged && previous != null
+                    var revision = !unchanged && previous != null
                         ? new ReadingRevision(previous, load.Document!.Document, token) : null;
                     var batch = unchanged ? null : LocalImageLoader.Load(load.Document!, token);
 #if GLANCY_LONG_READING
-                    if (!unchanged && load.Document != null && UseLongReading(load.Document.Document))
-                    {
-                        token.ThrowIfCancellationRequested();
-                        heights = new SegmentHeights(load.Document.Document);
-                    }
+                    var index = unchanged ? null : PrepareLongReading(load.Document!.Document, token);
+                    return (load, batch, revision, index);
+#else
+                    return (load, batch, revision);
 #endif
-                    return (load, batch);
                 }, token);
+#if GLANCY_LONG_READING
+                (result, images, changes, heights) = prepared;
+#else
+                (result, images, changes) = prepared;
+#endif
                 if (!_session.IsCurrent(loadId))
                     return;
 

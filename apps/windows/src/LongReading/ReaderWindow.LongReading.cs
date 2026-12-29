@@ -19,10 +19,11 @@ public partial class ReaderWindow
 
 #if GLANCY_DIAG
     private bool _forceSegments;
-    private bool UseLongReading(ReadingDocument document) => _forceSegments && document.Blocks.Count > 0;
+    private SegmentHeights? PrepareLongReading(ReadingDocument document, CancellationToken token) =>
+        _forceSegments && document.Blocks.Count > 0 ? new SegmentHeights(document, token) : null;
 #else
-    private static bool UseLongReading(ReadingDocument document) =>
-        SegmentRange.BenefitsFromWindow(document.Blocks.Count, document.SourceText.Length);
+    private static SegmentHeights? PrepareLongReading(ReadingDocument document, CancellationToken token) =>
+        SegmentHeights.Prepare(document, token);
 #endif
 
     partial void DiagSegmentInput(SegmentState state);
@@ -69,7 +70,7 @@ public partial class ReaderWindow
         bar.Scroll += GlobalScroll;
         bar.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
         {
-            if (!Segmented)
+            if (!Segmented || !Alive)
                 return;
             _segments.Tracking = true;
             _segments.Heights.Freeze();
@@ -148,8 +149,14 @@ public partial class ReaderWindow
     private void GlobalRelease(object sender, DragCompletedEventArgs e)
     {
         var state = _segments;
-        if (!_session.IsAlive || state == null || !state.Tracking)
+        if (!_session.IsAlive || state == null)
             return;
+        if (!state.Tracking)
+        {
+            // A reload replaced the range while the native thumb was captured.
+            WatchSegmentFrame();
+            return;
+        }
         state.Tracking = false;
         state.Heights.Thaw();
         state.Measure = true;

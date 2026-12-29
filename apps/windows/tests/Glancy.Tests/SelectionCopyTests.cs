@@ -58,6 +58,29 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void EmptyCodeLineHasItsOwnInsertionPointWhenDraggingFromProse() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("前文\n\n```\na\n\nLONG_NEXT_LINE_IN_A_WIDE_BLOCK\n```");
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(60, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(1)).Child);
+        var local = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        local.Measure(new System.Windows.Size(local.Width, 320));
+        local.Arrange(new System.Windows.Rect(0, 0, local.Width, local.DesiredSize.Height));
+        local.UpdateLayout();
+        var middle = Assert.IsType<Paragraph>(local.Document.Blocks.FirstBlock).Inlines.OfType<Run>().ElementAt(1);
+        Assert.Empty(middle.Text);
+        var rect = middle.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+        Assert.False(rect.IsEmpty);
+        foreach (var ratio in new[] { .25, .75 })
+        {
+            var hit = SelectionHit.LocalEdge(local, new(local.Width - 10, rect.Y + rect.Height * ratio));
+            Assert.Equal(new ReadingPoint(1, 2), hit);
+            Assert.DoesNotContain("LONG", new ReadingRange(default, hit!.Value).Text(model));
+        }
+    });
+
+    [Fact]
     public void WholeImageAndSurroundingRunsHaveDifferentEndpoints() => StaTest.RunSta(() =>
     {
         var document = MarkdownReader.Parse("前文![山间小路](trail.png) 后文");

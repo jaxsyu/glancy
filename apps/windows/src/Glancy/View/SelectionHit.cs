@@ -38,7 +38,10 @@ internal static class SelectionHit
             var first = run.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             if (!first.IsEmpty && first.Top > point.Y + best.Vertical)
                 break;
-            var candidate = InRun(run, point, true);
+            var candidate = run.Tag is ReadingMark { Length: 0 } empty && !first.IsEmpty
+                ? new Insertion(new(empty.BlockIndex, empty.Offset),
+                    Math.Max(0, Math.Max(first.Top - point.Y, point.Y - first.Bottom)), Math.Abs(first.X - point.X))
+                : InRun(run, point, true);
             if (candidate.NearerThan(best))
                 best = candidate;
         }

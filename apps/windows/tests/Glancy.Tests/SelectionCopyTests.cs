@@ -11,6 +11,25 @@ namespace Glancy.Tests;
 public sealed class SelectionCopyTests
 {
     [Fact]
+    public void LocalInsertionBoundariesRemainInTheirOwnTextContainers() => StaTest.RunSta(() =>
+    {
+        var source = "| one | two |\n| --- | --- |\n| 123 | NB-2049 |\n\n正文\n\n```csv\n  a,b\n\tNIGHT-ROW-END\n```";
+        var model = MarkdownReader.Parse(source);
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(42, null);
+        foreach (var (index, text, _) in bound.SizedBlocks)
+        {
+            var literal = ReadingPlain.BlockText(model.Blocks[index]);
+            Assert.IsType<BlockUIContainer>(bound.RootAt(index));
+            var start = literal.IndexOf(index == 0 ? "NB" : "NIGHT", StringComparison.Ordinal);
+            var a = SelectionHit.Boundary(text, start, false);
+            var b = SelectionHit.Boundary(text, literal.Length, true);
+            Assert.Equal(literal[start..], SelectionCopy.FromSelection(model, new TextRange(a, b)));
+            Assert.Equal(literal[start..], SelectionCopy.FromSelection(model, new TextRange(b, a)));
+        }
+    });
+
+    [Fact]
     public void WholeImageAndSurroundingRunsHaveDifferentEndpoints() => StaTest.RunSta(() =>
     {
         var document = MarkdownReader.Parse("前文![山间小路](trail.png) 后文");

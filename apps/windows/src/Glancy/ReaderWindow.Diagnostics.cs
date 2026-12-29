@@ -241,7 +241,7 @@ public partial class ReaderWindow
         {
             try
             {
-                using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token);
                 using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
@@ -275,6 +275,7 @@ public partial class ReaderWindow
             "target" => DiagAnchor("target", _diagTarget),
             "map" => DiagMap(),
             "feedback" => "ok text=" + Escape(FeedbackText.Text) + " visible=" + (FeedbackBar.Visibility == Visibility.Visible),
+            "spot" => parts.Length == 2 ? DiagSpot(parts[1]) : "err",
             "char" => parts.Length == 2 ? DiagChar(parts[1]) : "err",
             _ => "err unknown",
         };
@@ -373,6 +374,14 @@ public partial class ReaderWindow
             return "ok empty=1";
         }
 
+        if (_joined is { } range)
+        {
+            var selected = range.Text(_reading);
+            return $"ok empty={(range.IsEmpty ? 1 : 0)} owner=joined startBlock={range.Start.Block} startOff={range.Start.Offset} " +
+                $"endBlock={range.End.Block} endOff={range.End.Offset} length={selected.Length} " +
+                (selected.Length <= 8192 ? "mapped64=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(selected)) :
+                    "sha256=" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(selected))));
+        }
         var selection = ActiveSelection();
         var owner = _selectionOwner == ReaderView ? "main" : "local";
         var ownerBlock = owner == "local" && _selectionOwner?.Document?.Blocks.FirstBlock?.Tag is ReadingMark tag
@@ -400,6 +409,44 @@ public partial class ReaderWindow
             "endOff=" + (end?.Offset ?? -1),
             "mapped64=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(mapped)),
             "mapped=" + Escape(mapped));
+    }
+
+    // Observation only. No path to change a selection, scroll, or inject input.
+    private string DiagSpot(string needle)
+    {
+        if (_bound == null || _reading == null || needle.Length is 0 or > 160)
+            return "err";
+        for (var i = _bound.First; i < _bound.Limit; i++)
+        {
+            var text = ReadingPlain.BlockText(_reading.Blocks[i]);
+            var start = text.IndexOf(needle, StringComparison.Ordinal);
+            if (start < 0)
+                continue;
+            var block = _bound.RootAt(i);
+            var viewer = ReaderView;
+            ScrollViewer? host = null;
+            if (block is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer local } wrap })
+            {
+                host = wrap;
+                viewer = local;
+                block = local.Document.Blocks.FirstBlock!;
+            }
+            var a = SelectionCopy.PointerAt(block, start);
+            var b = SelectionHit.Boundary(block, start + needle.Length, true);
+            if (a?.HasValidLayout != true || !b.HasValidLayout)
+                return "err unmeasured";
+            var left = a.GetCharacterRect(LogicalDirection.Forward);
+            var right = b.GetCharacterRect(LogicalDirection.Backward);
+            if (left.IsEmpty || right.IsEmpty)
+                return "err unmeasured";
+            var x = viewer.PointToScreen(new Point(left.X, left.Y + left.Height / 2));
+            var y = viewer.PointToScreen(new Point(right.X, right.Y + right.Height / 2));
+            bool In(FrameworkElement target, Point screen) =>
+                new Rect(target.RenderSize).Contains(target.PointFromScreen(screen));
+            bool Visible(Point screen) => In(ReaderHost, screen) && (host == null || In(host, screen));
+            return FormattableString.Invariant($"ok block={i} offset={start} x1={x.X} y1={x.Y} x2={y.X} y2={y.Y} startVisible={Visible(x)} endVisible={Visible(y)} horizontal={host?.HorizontalOffset} max={host?.ScrollableWidth}");
+        }
+        return "err not-mounted";
     }
 
     private string DiagChar(string spec)

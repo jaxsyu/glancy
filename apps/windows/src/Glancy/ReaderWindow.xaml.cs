@@ -41,6 +41,7 @@ public partial class ReaderWindow : Window
         _appearance.Watch(this);
         InitializeComponent();
         InitializeChrome();
+        HookSelection();
         DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _feedbackTimer.Tick += (_, _) => HideFeedback();
@@ -70,7 +71,7 @@ public partial class ReaderWindow : Window
         ReaderView.AddHandler(Keyboard.KeyUpEvent, new KeyEventHandler((_, _) => FinishDeferredFit()), true);
         ReaderView.GotKeyboardFocus += (_, e) =>
         {
-            if (Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released
+            if (_joined == null && Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released
                 && e.NewFocus is FlowDocumentScrollViewer viewer)
             {
                 SetSelectionOwner(viewer);
@@ -261,6 +262,8 @@ public partial class ReaderWindow : Window
         }
 #endif
 
+        StopDrag();
+        _joined = null;
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
@@ -309,6 +312,8 @@ public partial class ReaderWindow : Window
 
     private void ShowOpenSurface()
     {
+        StopDrag();
+        _joined = null;
         _hasDocument = false;
         _bound = null;
         _reading = null;
@@ -397,7 +402,8 @@ public partial class ReaderWindow : Window
             SegmentWidthChanged(_bound.Document.ColumnWidth);
         }
 #endif
-        _bound.FitBlocks(_bound.Document.ColumnWidth, _selectionOwner);
+        _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
+        ProjectSelection();
         return changed;
     }
 
@@ -436,12 +442,12 @@ public partial class ReaderWindow : Window
     {
         if (Keyboard.FocusedElement is TextBoxBase)
             return;
-#if GLANCY_DIAG
-        if (Segmented && e.Command == ApplicationCommands.SelectAll && _selectionOwner == ReaderView)
+        if (_reading != null && e.Command == ApplicationCommands.SelectAll)
         {
-            PrepareWholeSelection();
+            SelectWhole();
+            e.Handled = true;
+            return;
         }
-#endif
         if (e.Command == ApplicationCommands.Copy)
         {
             OnCopy(sender, e);
@@ -457,19 +463,14 @@ public partial class ReaderWindow : Window
 
     private void OnCopyCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        e.CanExecute = _reading is not null && ActiveSelection() is { IsEmpty: false };
+        e.CanExecute = HasSelection;
         e.Handled = true;
     }
 
     private void OnCopy(object sender, ExecutedRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_reading is null || ActiveSelection() is not { IsEmpty: false } selection)
-        {
-            return;
-        }
-
-        var text = SelectionCopy.FromSelection(_reading, selection);
+        var text = SelectedText();
         if (text.Length == 0)
         {
             return;
@@ -481,6 +482,7 @@ public partial class ReaderWindow : Window
         }
         catch (ExternalException)
         {
+            ShowFeedback("未能复制，请重试。");
         }
     }
 
@@ -574,29 +576,37 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        // Using a scrollbar does not move the text selection. A context
-        // click on a fully selected outer object keeps the same owner too.
-        if (bar is null && !(e.ChangedButton == MouseButton.Right && SelectedInMain(clicked)))
+        if (bar == null && e.ChangedButton == MouseButton.Right && HasSelection)
         {
-            SetSelectionOwner(clicked);
+            e.Handled = true;
+            OpenCopyMenu();
+            return;
         }
-        UserIntervened();
-    }
+        if (bar == null && e.ChangedButton == MouseButton.Left)
+            BeginDrag(e, clicked);
 
-    private bool SelectedInMain(FlowDocumentScrollViewer clicked)
-    {
-        if (clicked == ReaderView || _selectionOwner != ReaderView || _bound is null
-            || ReaderView.Selection is not { IsEmpty: false } main
-            || clicked.Document?.Blocks.FirstBlock?.Tag is not ReadingMark mark || !_bound.Contains(mark.BlockIndex))
-        {
-            return false;
-        }
-        var block = _bound.RootAt(mark.BlockIndex);
-        return main.Start.CompareTo(block.ContentStart) <= 0 && main.End.CompareTo(block.ContentEnd) >= 0;
+        if (bar == null)
+            SetSelectionOwner(clicked);
+        UserIntervened();
     }
 
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SelectWhole();
+            e.Handled = true;
+            return;
+        }
+        if (_joined != null && e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down)
+        {
+            ForgetJoined();
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                return;
+            }
+        }
         if (e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Up or Key.Down or Key.Space
             || (e.Key is Key.Left or Key.Right && _selectionOwner == ReaderView))
         {
@@ -611,7 +621,16 @@ public partial class ReaderWindow : Window
                 }
                 else if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
                 {
-                    PrepareWholeSelection(preservePosition: false);
+                    if (_reading?.Blocks.Count > 0)
+                    {
+                        var all = ReadingRange.Entire(_reading);
+                        var anchor = ActiveSelection()?.Start;
+                        var start = anchor != null && SelectionCopy.TryMap(anchor, out var mark)
+                            ? new ReadingPoint(mark.BlockIndex, mark.Offset) : all.Start;
+                        SetJoined(new(start, e.Key == Key.End ? all.End : all.Start));
+                        NavigateEdge(e.Key == Key.End);
+                        e.Handled = true;
+                    }
                 }
             }
 #endif

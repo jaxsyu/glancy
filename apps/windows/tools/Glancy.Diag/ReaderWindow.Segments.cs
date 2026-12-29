@@ -206,28 +206,16 @@ public partial class ReaderWindow
     private SegmentRange WindowAround(int block) => SegmentRange.Around(_segments.Heights,
         _reading!.Blocks.Count, block, ReaderHost.ActualHeight);
 
-    private bool SelectionPinned() =>
-        ReaderView.IsMouseCaptureWithin || ReaderView.Selection is { IsEmpty: false }
-        || _selectionOwner?.Selection is { IsEmpty: false };
-
-    // Explicit whole-document selection is the exceptional unbounded case.
-    // Let the native command run against all blocks, without fabricating endpoints.
-    private void PrepareWholeSelection(bool preservePosition = true)
-    {
-        if (_reading == null || _segments.Range.Count == _reading.Blocks.Count)
-            return;
-        UserIntervened();
-        var hit = preservePosition ? CaptureVisible() : null;
-        Mount(new SegmentRange(0, _reading.Blocks.Count));
-        _segments.Trim = true;
-        if (hit != null)
-            Schedule(new RestoreRequest(_position, Destination.Character, hit));
-    }
+    private bool SelectionPinned() => _joined == null &&
+        (ReaderView.IsMouseCaptureWithin || ReaderView.Selection is { IsEmpty: false }
+            || _selectionOwner?.Selection is { IsEmpty: false });
 
     private bool Mount(SegmentRange wanted)
     {
         var state = _segments;
         var old = state.Range;
+        if (_joined == null && !ReaderView.IsMouseCaptureWithin)
+            _joined = SelectionRange();
         state.Pinned = SelectionPinned();
         var next = wanted.Retain(old, state.Pinned);
         state.Trim |= next != wanted;
@@ -235,10 +223,11 @@ public partial class ReaderWindow
             return false;
 
         SegmentBlocks.SetRange(_bound!, _reading!, state.Images, next.First, next.Limit);
-        _bound!.FitBlocks(_bound.Document.ColumnWidth, _selectionOwner);
+        _bound!.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         if (_selectionOwner != ReaderView && _selectionOwner?.Document?.Blocks.FirstBlock?.Tag is ReadingMark mark
             && !next.Contains(mark.BlockIndex))
             SetSelectionOwner(ReaderView);
+        ProjectSelection();
         state.Range = next;
         state.Peak = Math.Max(state.Peak, next.Count);
         state.Retired += old.Count - Math.Max(0, Math.Min(old.Limit, next.Limit) - Math.Max(old.First, next.First));

@@ -8,6 +8,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 - Markdown uses a centered column up to 704 DIP wide, 17 DIP system text and 1.79 line spacing. The vertical scrollbar follows the reading theme. Scroll from either margin or over wide blocks without moving the pointer back to the text.
 - 窄栏保持窗口对应的标题比例，列表续段与正文对齐，任务列表只显示只读勾选框。
 - A narrow column keeps the heading scale of the reading area. List continuations align with their text and tasks use a single read-only checkbox.
+- 正文、横向滚动的表格和代码之间可双向连续拖选。复制按可读文字保留缩进、制表符和图片替代文字。
+- Drag across text, scrolling tables and code in either direction. Copies preserve indentation, tabs and image descriptions.
 - 空窗和任务栏使用红山茶。文档窗口将文件名、常用操作与系统按钮合为一行，缩窄后保留 Aa。按 F11 专注阅读，Esc 退出，Ctrl+W 关闭。支持单文件拖入，连续小幅滚动和横滚块的水平滚轮。
 - A red camellia marks the launcher and taskbar. The caption keeps reading controls on one line, including Aa in narrow windows. Press F11 to focus, Esc to return and Ctrl+W to close. Drop one document to open it. Precision wheel movements accumulate and horizontal wheels scroll wide blocks.
 - 空窗打开文档时，阅读窗会留在当前显示器的可用区域，支持非整数倍显示缩放。滚动条与窗口缩放边缘分开。
@@ -41,7 +43,7 @@ dotnet build tools/Glancy.Diag -c Release
 
 - 后台解析一次，保存全文、来源和邻文。只为连续区间 `[first, limit)` 建树。正文位置一律用从零开始的全局块号和可读 UTF-16 偏移。只有访问局部根列表时减去 `first`。
 - 普通阅读在中心块前后分别预留约四屏和五屏，每侧至少尝试取 6 块，最多 48 块，共不超过 97 块。距局部边界约 1.5 屏时增挂、回收。保留原文档和重叠块，用滚动后的可见字及其视口 Y 校正上方增删。只有对象可测时采用实测块边界。
-- 拖选或保留选区时不回收原窗口。可用跨多屏选择或保持选区再远拖复现超限。原生全选、Ctrl+Shift+Home/End 会先挂齐全文。这些操作可能达到全文的时间与内存成本。解除选择和捕获后再按当前视口回收。独立横滚块之间的选择限制仍存在。
+- 单个文字容器内使用原生选区。跨容器、离屏拖选和全选使用同一对全局文字端点，按已挂载范围显示各局部选区。全选不强行挂齐全文，普通原生拖选只在捕获期间临时保留区间。用只读的 `spot NB-2049` 和 `spot NIGHT-ROW-END` 查看已挂载文字的两端坐标和可见性，`map` 核对实际选区。驱动仍须真实鼠标拖选和独立剪贴板读回。
 - 唯一可见的主竖滑块使用全文估算距离。按栏宽、内容和块类型估高，用实际相邻块顶间距修正，换栏宽后失效。拖动期间冻结索引和滑块范围。正文原生滚动仍在局部视口中完成。
 
 **一次同窗取证**。记录进程退出码及输入前后摘要。连续录制窗口，从文首用主滑块到稳定的全局 65%–75%，顺读至区间确实改变且回收计数增加，反滚后观察 1.5 秒。拖到底，回看一屏，再拖到底。两次分别在松手时和 +1.5 秒核对唯一尾句。以真实画面判断停顿、跳读及尾句，不补滚。

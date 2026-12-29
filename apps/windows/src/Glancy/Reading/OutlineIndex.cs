@@ -83,6 +83,9 @@ internal sealed class OutlineIndex
         return result.ToString();
     }
 
+    internal OutlineEntry? ByAnchor(string anchor) =>
+        _anchors.TryGetValue(anchor, out var index) ? _items[index] : null;
+
     internal OutlineEntry? Find(string fragment)
     {
         if (fragment.Length == 0)

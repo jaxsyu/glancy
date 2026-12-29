@@ -41,6 +41,7 @@ public partial class ReaderWindow
     private bool _overlay;
     private bool _browsing;
     private bool _focusChapters;
+    private string? _resumeChapter;
     private double _sideWidth = 210;
     private readonly HashSet<string> _folds = new(StringComparer.Ordinal);
     private readonly Dictionary<int, ChapterRow> _rows = [];
@@ -101,7 +102,12 @@ public partial class ReaderWindow
 
     private void ResetOutline(bool samePath)
     {
+        var focus = samePath && Chapters.IsKeyboardFocusWithin;
+        _resumeChapter = samePath && (focus || _browsing)
+            ? (Chapters.SelectedItem as ChapterRow)?.Entry.Anchor ?? _resumeChapter : null;
         ClearOutline();
+        if (focus)
+            Chapters.Focus();
         if (!samePath)
         {
             _folds.Clear();
@@ -117,23 +123,28 @@ public partial class ReaderWindow
     {
         if (!_hasDocument)
             return;
+        var show = Sidebar.Visibility != Visibility.Visible;
         if (_focusMode)
             ToggleFocus();
         if (Narrow)
-            _overlay = !_overlay;
+            _overlay = show;
         else
         {
-            _pinned = !_pinned;
+            _pinned = show;
             if (Host.Settings.RememberOutline && Host.Settings.OutlineOpen != _pinned)
                 Host.ApplyOptions(Host.Settings with { OutlineOpen = _pinned });
         }
         _browsing = false;
-        _focusChapters = true;
+        _focusChapters = show;
+        _resumeChapter = null;
         ArrangeOutline();
         if (Sidebar.Visibility != Visibility.Visible)
             ReaderView.Focus();
         else if (_outline != null)
+        {
             LocateChapter();
+            _focusChapters = false;
+        }
         else
             Chapters.Focus();
     }
@@ -148,6 +159,8 @@ public partial class ReaderWindow
         ReaderHost.Margin = new Thickness(shown && !compact ? width + 10 : 0, 0, 0, 0);
         OutlineShade.Visibility = shown && compact ? Visibility.Visible : Visibility.Collapsed;
         Splitter.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        if (!shown && Sidebar.IsKeyboardFocusWithin && IsActive && ReaderView.IsVisible)
+            ReaderView.Focus();
         Sidebar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         if (shown)
         {
@@ -181,7 +194,10 @@ public partial class ReaderWindow
             _outline = tree;
             if (_folds.Count > 0)
                 _folds.IntersectWith(tree.Entries.Select(x => x.Anchor));
-            PopulateChapters();
+            var resume = _resumeChapter is { } key ? tree.ByAnchor(key) : null;
+            _resumeChapter = null;
+            PopulateChapters(resume == null ? null : tree.VisibleAncestor(resume.Index, _folds, false),
+                Chapters.IsKeyboardFocusWithin);
             if (_focusChapters && Chapters.IsKeyboardFocusWithin)
                 LocateChapter();
             _focusChapters = false;
@@ -294,7 +310,12 @@ public partial class ReaderWindow
             || Chapters.Items.Count == 0)
             return;
         _browsing = e.Handled = true;
-        int i = Math.Max(0, Chapters.SelectedIndex);
+        if (Chapters.SelectedIndex < 0)
+        {
+            BrowseTo((ChapterRow)Chapters.Items[e.Key is Key.End or Key.Up ? Chapters.Items.Count - 1 : 0], true);
+            return;
+        }
+        int i = Chapters.SelectedIndex;
         var row = (ChapterRow)Chapters.Items[i];
         switch (e.Key)
         {

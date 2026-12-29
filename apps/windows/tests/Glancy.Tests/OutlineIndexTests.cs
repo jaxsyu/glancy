@@ -38,6 +38,9 @@ public class OutlineIndexTests
         Assert.Equal(3, index.Find("café-北岸")!.Block);
         Assert.Equal(4, index.Find("费用-1")!.Block);
         Assert.Equal(5, index.Find("!!!")!.Block);
+        Assert.Same(index.Entries[5], index.ByAnchor(""));
+        Assert.Same(index.Entries[2], index.ByAnchor("cost-2"));
+        Assert.Null(index.ByAnchor("cost!"));
         Assert.Null(index.Find("?"));
         Assert.Null(index.Find(""));
         Assert.Null(index.Find("missing"));

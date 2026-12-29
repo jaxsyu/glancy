@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 保存改稿后，键盘浏览继续跟随同一目录项。专注时 Ctrl+B 可直接显示目录。
+- Keep the keyboard browsing position in the outline after a save. Ctrl+B also opens the outline in focus mode.
+
 - 从横滚代码或表格的行尾留白向前拖选也能跨块连续复制。
 - Dragging backwards from the trailing space of a code or table row now extends the selection across blocks.
 

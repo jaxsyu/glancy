@@ -1,0 +1,33 @@
+using Glancy.Files;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class HandoffTests
+{
+    [Theory]
+    [InlineData(@"C:\Windows\notepad.exe", "Notepad", true)]
+    [InlineData(@"C:\Readers\read.exe", "Glancy", false)]
+    [InlineData(@"C:\Readers\Glancy.Diag.exe", "Preview", false)]
+    [InlineData("Glancy.Reader_123456!Open", "Read", false)]
+    [InlineData("Reader.Example_abc123!App", "Reader", true)]
+    [InlineData(@"\\example\x.exe", "Example", false)]
+    [InlineData(@"C:\tools\cmd.exe", "Command", false)]
+    [InlineData(@"C:\tools\viewer.exe %1", "Viewer", false)]
+    [InlineData(@"C:\link.lnk", "Reader", false)]
+    [InlineData(@"C:\app.exe:run.exe", "Reader", false)]
+    [InlineData(@"C:\app.exe", "Reader\nSpoof", false)]
+    public void OnlyIdentifiedShellApplicationsMayReceiveDocuments(string id, string label, bool allowed) =>
+        Assert.Equal(allowed, Handoff.IsApplication(id, label));
+
+    [Theory]
+    [InlineData(@"C:\资料\夜读 (1).MARKDOWN", true)]
+    [InlineData(@"D:\样本\报告.PdF", true)]
+    [InlineData(@"D:\样本\目录\..\报告.PdF", false)]
+    [InlineData(@"C:\bad.exe", false)]
+    [InlineData(@"C:\bad.md.exe", false)]
+    [InlineData(@"C:\bad.pdf:other.md", false)]
+    [InlineData(@"\\server\share\ok.md", false)]
+    public void ExternalDocumentButtonDoesNotAcceptAttachmentsAndCommands(string file, bool allowed) =>
+        Assert.Equal(allowed, Handoff.Document(file));
+}

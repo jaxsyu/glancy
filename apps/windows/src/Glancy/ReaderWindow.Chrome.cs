@@ -56,7 +56,7 @@ public partial class ReaderWindow
                 ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
         };
         OutlineButton.IsEnabled = FindButton.IsEnabled = false;
-        ExternalButton.IsEnabled = ChooseAppButton.IsEnabled = false;
+        HookHandoff();
         FitHeader();
     }
 
@@ -150,6 +150,9 @@ public partial class ReaderWindow
     {
         switch (action)
         {
+            case "external": External(false); break;
+            case "choose": External(true); break;
+            case "retry-external": External(true, retry: true); break;
             case "settings": Host.ShowSettings(this, false); break;
             case "about": Host.ShowSettings(this, true); break;
             case "min": SystemCommands.MinimizeWindow(this); break;
@@ -203,6 +206,9 @@ public partial class ReaderWindow
             HideFly();
         LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
         _fileName = name;
+        UpdateHandler();
+        if (_documentPath != null)
+            Host.RestoreHandler(Files.Handoff.Pdf(_documentPath));
         AutomationProperties.SetName(this, name + " — Glancy");
         DescribePath();
         FileButton.ToolTip = new TextBlock { Text = name, MaxWidth = 480, TextWrapping = TextWrapping.Wrap };

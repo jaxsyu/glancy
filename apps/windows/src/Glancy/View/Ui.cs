@@ -39,6 +39,15 @@ internal static class Ui
         return button;
     }
 
+    internal static FrameworkElement ApplicationIcon(OpenApplication? app, double size)
+    {
+        if (app?.Icon == null)
+            return new Glyph("external", size);
+        var image = new Image { Width = size, Height = size, Source = app.Icon, IsHitTestVisible = false };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        return image;
+    }
+
     internal static Button Icon(string id, string title, Action? click, double size = 16, int box = 28)
     {
         var button = Button(new Glyph(id, size), title, click);

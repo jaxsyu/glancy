@@ -104,6 +104,8 @@ public partial class ReaderWindow
     {
         if (_fly == Fly.None)
             return;
+        if (_fly == Fly.Applications)
+            _externalOperation?.Cancel();
         _original?.Cancel();
         _original = null;
         _refreshFly = null;

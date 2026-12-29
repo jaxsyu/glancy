@@ -133,6 +133,12 @@ public partial class ReaderWindow
         _changedWhileLoading |= _saveTimer.IsEnabled;
         _saveTimer.Stop();
         _openingTimer.Stop();
+        if (!DocumentPaths.Comparer.Equals(path, _documentPath))
+        {
+            if (_fly == Fly.Applications)
+                HideFly();
+            _externalOperation?.Cancel();
+        }
         _loadingPath = path;
         _retryPath = null;
         UpdateBar.Visibility = Visibility.Collapsed;
@@ -153,6 +159,8 @@ public partial class ReaderWindow
     {
         _retryPath = path;
         _loadIssue = message;
+        ExternalRetry.Visibility = !_hasDocument && Files.Handoff.Document(path)
+            ? Visibility.Visible : Visibility.Collapsed;
         AlertToggle.IsEnabled = true;
         CancelLoad.Visibility = Visibility.Collapsed;
         EmptyAction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;

@@ -40,6 +40,8 @@ public partial class ReaderWindow
         Describe(ExitFocus, T("退出专注阅读", "Leave focus mode"), "Esc");
         Describe(AlertToggle, T("查看文件状态", "Show file status"));
         DescribePath();
+        ExternalRetry.Content = T("用其他应用打开…", "Open with…");
+        UpdateHandler();
         AutomationProperties.SetName(ReaderView, T("Markdown 正文", "Markdown document"));
         DropHint.Text = T("将 Markdown 文件拖到这里", "Drop a Markdown file here");
         LoadingLabel.Text = T("正在打开…", "Opening…");

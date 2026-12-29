@@ -96,7 +96,28 @@ internal partial class SettingsWindow
     {
         var name = pdf ? "PDF" : "Markdown";
         var picker = Picker(name, T("未指定", "Not set"));
-        picker.IsEnabled = false;
+        picker.Name = pdf ? "PdfHandler" : "MarkdownHandler";
+        picker.Click += async (_, _) => await SelectHandler(picker, pdf);
+        _host.RestoreHandler(pdf);
+        _sync += () =>
+        {
+            var id = _host.HandlerId(pdf);
+            var app = _host.PreferredApp(pdf);
+            var caption = id == null ? T("未指定", "Not set") : app?.Name ?? T("应用不可用", "App unavailable");
+            var text = Label(caption, 13);
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            var details = new DockPanel();
+            if (app?.Icon != null)
+            {
+                var icon = Ui.ApplicationIcon(app, 16);
+                icon.Margin = new Thickness(0, 0, 7, 0);
+                details.Children.Add(icon);
+            }
+            details.Children.Add(text);
+            picker.Content = Pair(details, new Glyph("down", 14));
+            picker.ToolTip = caption;
+            AutomationProperties.SetName(picker, name + " " + caption);
+        };
         var label = Row(new Glyph(pdf ? "page" : "doc", 16) { Margin = new Thickness(0, 0, 9, 0) }, Label(name));
         return Field(label, picker, 47);
     }

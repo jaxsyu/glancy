@@ -100,6 +100,7 @@ internal partial class SettingsWindow : Window
         };
         host.SettingsChanged += Changed;
         host.PrivacyChanged += PrivateDataChanged;
+        host.ApplicationIconsChanged += IconChanged;
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && _preview?.Held == true)
@@ -130,6 +131,7 @@ internal partial class SettingsWindow : Window
             _preview?.Cancel();
             host.SettingsChanged -= Changed;
             host.PrivacyChanged -= PrivateDataChanged;
+            host.ApplicationIconsChanged -= IconChanged;
             _reader.DetachSettings(true);
         };
     }
@@ -177,6 +179,8 @@ internal partial class SettingsWindow : Window
         else
             _sync?.Invoke();
     }
+
+    private void IconChanged() => _sync?.Invoke();
 
     private void PrivateDataChanged() => _privacyStatus?.Invoke();
 

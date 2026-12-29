@@ -1,5 +1,6 @@
 // Test-only Launch Services sender. Never add the app or fixtures to Recent Items.
 import AppKit
+import Security
 
 let args = CommandLine.arguments
 guard (4...5).contains(args.count),
@@ -10,7 +11,23 @@ let bundleName = root.lastPathComponent.hasPrefix("glancy-bench-异地 ") ? "改
 guard root.lastPathComponent.hasPrefix("glancy-bench-"),
       root.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
       app.path == root.appendingPathComponent(bundleName).path,
-      Bundle(url: app)?.bundleIdentifier == "org.glancy.reader.bench" else { exit(2) }
+      let bundle = Bundle(url: app), bundle.bundleIdentifier == "org.glancy.reader.bench",
+      bundle.executableURL?.resolvingSymlinksInPath().path == app.appendingPathComponent("Contents/MacOS/Glancy").path,
+      ["cold", "warm"].contains(args[2]), ["front", "back"].contains(args[3]) else { exit(2) }
+
+// A renamed Release or a stale running copy must fail before dispatch.
+var code: SecStaticCode?
+var requirement: SecRequirement?
+let flags = SecCSFlags()
+guard SecStaticCodeCreateWithPath(app as CFURL, flags, &code) == errSecSuccess, let code,
+      SecRequirementCreateWithString(#"identifier "org.glancy.reader.bench""# as CFString, flags, &requirement) == errSecSuccess,
+      let requirement, SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else { exit(2) }
+if args[2] == "warm" {
+    guard let value = ProcessInfo.processInfo.environment["GLANCY_BENCH_PID"], let pid = Int32(value), pid > 0,
+          let owner = NSRunningApplication(processIdentifier: pid), !owner.isTerminated,
+          owner.bundleIdentifier == bundle.bundleIdentifier,
+          owner.bundleURL?.resolvingSymlinksInPath().path == app.path else { exit(2) }
+}
 let options = NSWorkspace.OpenConfiguration()
 options.addsToRecentItems = false
 options.promptsUserIfNeeded = false

@@ -622,14 +622,12 @@ extension SettingsController {
             guard let self, self.window?.isVisible == true else { return }
             guard let browser, ExternalApplication(browser) != nil else { self.browserFailed(); return }
             #if GLANCY_BENCH
-            if let probe = Probe.shared {
-                if probe.interceptHandoff(target, original: Bundle.main.bundleURL) { self.browserFailed() }
-                return
-            }
-            #endif
+            if Probe.shared?.interceptHandoff(target, original: Bundle.main.bundleURL) != false { self.browserFailed() }
+            #else
             NSWorkspace.shared.open([target], withApplicationAt: browser, configuration: .init()) { [weak self] app, error in
                 if error != nil || app == nil { DispatchQueue.main.async { self?.browserFailed() } }
             }
+            #endif
         }
     }
 

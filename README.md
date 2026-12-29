@@ -58,7 +58,7 @@ cd apps/macos
 
 The first build fetches pinned revisions of Swift Markdown, swift-cmark and SwiftMath from GitHub. Subsequent builds can work offline when those sources are cached. The build uses Swift, AppKit, TextKit 2 and PDFKit. The syntax highlighting, diagram and math helpers ship inside the app. No Node.js installation is required.
 
-To try the regular app, run `open "$PWD/out/Glancy.app"` from the same directory. To check both the regular and instrumented builds, run these commands in order.
+Keep fixtures out of your daily account’s recent documents. Use the isolated Bench driver for samples and a separate test account for regular app, Dock and external handoff tests. To launch the regular app without a document, run `open "$PWD/out/Glancy.app"` from the same directory. To check both the regular and instrumented builds, run these commands in order.
 
 ```sh
 ./Scripts/build.sh --bench

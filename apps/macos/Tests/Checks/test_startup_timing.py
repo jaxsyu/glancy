@@ -100,6 +100,18 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run(cold, hot)
 
+    def test_warm_launch_verifies_process_before_delivery(self):
+        driver = Mock(pid=None)
+        with patch.object(bench.sp, "check_output") as send:
+            with self.assertRaises(RuntimeError):
+                bench.Driver.launch(driver, "sample.md")
+            driver.pid = 42
+            driver.verify_process.side_effect = RuntimeError("identity mismatch")
+            with self.assertRaises(RuntimeError):
+                bench.Driver.launch(driver, "sample.md")
+            driver.verify_process.assert_called_once_with(42)
+            send.assert_not_called()
+
     def test_sender_reply_belongs_to_this_launch(self):
         row = sample()
         doc = row["file"]

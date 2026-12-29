@@ -160,6 +160,10 @@ class Driver:
 
     def launch(self, name, cold=False, event="ready", folder=None, *, foreground=False):
         assert not cold or not self.pid
+        if self.pid is not None:
+            self.verify_process(self.pid)
+        elif not cold:
+            raise RuntimeError("Warm launch requires an existing Bench process")
         cmd = [self.sender, self.app, "cold" if cold else "warm", "front" if foreground else "back"]
         if name:
             path = (folder or self.data) / name
@@ -167,6 +171,8 @@ class Driver:
                 raise ValueError("Document outside the Bench workspace")
             cmd.append(path)
         env = dict(os.environ, GLANCY_BENCH_DIR=str(self.tmp), TMPDIR=str(self.tmp.parent))
+        if self.pid is not None:
+            env["GLANCY_BENCH_PID"] = str(self.pid)
         if self.trace:
             env["GLANCY_TRACE"] = "1"
         sent = now()

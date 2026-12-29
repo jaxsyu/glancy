@@ -251,16 +251,16 @@ extension ReaderWindow {
     private func handoff(_ target: URL, to application: URL, completion: @escaping (Bool) -> Void) {
         guard ExternalApplication(application) != nil else { completion(false); return }
         #if GLANCY_BENCH
-        if let probe = Probe.shared {
-            probe.simulateHandoff(target, original: url, completion: completion)
-            return
-        }
-        #endif
+        guard let probe = Probe.shared else { completion(false); return }
+        probe.simulateHandoff(target, original: url, completion: completion)
+        #else
         let options = NSWorkspace.OpenConfiguration()
+        options.allowsRunningApplicationSubstitution = false
         if target.isFileURL { options.addsToRecentItems = false }
         NSWorkspace.shared.open([target], withApplicationAt: application, configuration: options) { app, error in
             DispatchQueue.main.async { completion(error == nil && app != nil) }
         }
+        #endif
     }
 }
 

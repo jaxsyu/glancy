@@ -41,7 +41,7 @@ If you see two icons with the same name, select each in Finder and choose **Get 
 
 ### Missing recent documents
 
-After an update, File → Open Recent (文件 → 打开最近使用) may be empty even when your documents and saved positions are intact. Press **⌘O** to reopen a file from its original path.
+Starting with build 4, File → Open Recent keeps its list across upgrades in the same Mac account. The first upgrade can import only entries macOS still provides. Press **⌘O** to reopen a missing entry. Selecting a confirmed missing local file silently removes that entry from the app menu. macOS manages the Dock separately.
 
 ### Reading positions
 
@@ -70,7 +70,7 @@ To remove the app only, quit with **⌘Q** and move Glancy from Applications to 
 
 To remove history as well, open Settings → Privacy (隐私) before uninstalling. You can handle each kind of record separately. **Clearing cannot be undone.**
 
-- **Recent documents.** Record Recent Documents (记录最近打开的文档) is on by default. Turning it off stops new entries. Clear Recent Documents (清除最近文档) clears Glancy’s list and leaves the setting and reading positions unchanged.
+- **Recent documents.** Record Recent Documents (记录最近打开的文档) is on by default. Turning it off stops new entries. Glancy stores up to ten paths in the account’s private `org.glancy.reader.recents` folder in Application Support, independently of reading positions and Keychain access. Clear Recent Documents and Clear Menu clear both Glancy’s local list and its system list. Your settings and reading positions stay in place.
 - **Reading positions.** Clear Reading Positions… (清除阅读位置…) leaves the setting unchanged. To stop saving positions, turn off Remember Reading Position. If you have records, confirm Turn Off and Clear (关闭并清除). Clearing positions leaves recent documents and the Keychain key in place.
 
 **If you see Clear incomplete (清除未完成), old records may remain.** Retry (重试) repeats the previous action, either Clear Reading Positions… (清除阅读位置…) or Turn Off and Clear (关闭并清除), without asking again. Choose it only if you still want to delete those records.

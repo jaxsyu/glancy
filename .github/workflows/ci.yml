@@ -71,6 +71,10 @@ jobs:
         if: steps.scope.outputs.docs != 'true'
         run: /usr/bin/python3 -B Scripts/check_history.py
 
+      - name: Check recent document storage
+        if: steps.scope.outputs.docs != 'true'
+        run: /usr/bin/python3 -B Scripts/check_recent.py
+
       - name: Run PDF protection checks
         if: steps.scope.outputs.docs != 'true'
         run: /usr/bin/python3 -B Scripts/check_pdf.py

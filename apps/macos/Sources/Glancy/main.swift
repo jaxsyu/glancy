@@ -1,14 +1,6 @@
 import AppKit
 
 extension URL {
-    static func supportsDocumentExtension(_ value: String) -> Bool {
-        ["md", "markdown", "pdf"].contains(value.lowercased())
-    }
-
-    var isSupportedDocument: Bool {
-        isFileURL && !hasDirectoryPath && Self.supportsDocumentExtension(pathExtension)
-    }
-
     // Standardizing the whole URL can change a system alias when the file
     // appears or disappears. Only normalize the containing directory.
     var readerKey: URL {
@@ -107,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @discardableResult
     func openDocuments(_ urls: [URL], fromLink: Bool = false, heading: String? = nil,
-                       recordRecent: Bool = true) -> Bool {
+                       recordRecent: Bool = true, reserved: ReaderSession.OpenCompletion? = nil) -> Bool {
         #if GLANCY_BENCH
         let received = DispatchTime.now().uptimeNanoseconds
         #else
@@ -121,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 continue
             }
             target = openDocument(url, fromLink: fromLink, received: received)
-            if recordRecent { target?.session.requestedOpen() }
+            if recordRecent { target?.session.requestedOpen(reserved: reserved) }
             target?.navigateToHeading(heading)
         }
         if target != nil { emptyWindow?.close() }

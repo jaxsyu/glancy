@@ -102,7 +102,7 @@ flowchart TD
 
 `openDocuments` 返回值只表示接受请求。ReaderSession 在主动打开、首次失败后主动重试或重新定位时取得一次性回调。当前读取通过任务身份校验、提交内容并通知窗口展示后，才以 ready 或 empty 完成。再次主动打开可读窗口只聚焦并登记，加载中重复请求取最新顺序。失败、取消和关窗结束待处理请求。被动恢复位置、刷新和图片回填不申请回调。
 
-`RecentDocuments` 在主线程按请求顺序暂存待完成项，不持有窗口。下一轮主队列依次将已完成的成功项交给 [NSDocumentController.shared](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/shared) 的 `noteNewRecentDocumentURL(_:)`。较早的慢请求会延后后续登记，不阻塞各窗显示。退出前只提交已展示项。菜单更新时读取 `recentDocumentURLs`，不预检路径。取 [maximumRecentDocumentCount](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/maximumrecentdocumentcount) 与 10 的较小值作为菜单上限，上限为零时停止登记。该值未必直接对应系统偏好，不能由它推断 Dock 条数。
+`RecentDocuments` 在主线程按请求顺序暂存待完成项，不持有窗口。下一轮主队列依次将已完成的成功项交给 [NSDocumentController.shared](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/shared) 的 `noteNewRecentDocumentURL(_:)`。较早的慢请求会延后后续登记，不阻塞各窗显示。退出前只提交已展示项。普通版从私有快照恢复。只有尚无快照、允许登记时，才从 `recentDocumentURLs` 迁入系统仍提供的项目。空列表与尚未迁入分开处理。菜单只读内存，不预检路径。取 [maximumRecentDocumentCount](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/maximumrecentdocumentcount) 与 10 的较小值作为菜单上限，上限为零时停止登记。该值未必直接对应系统偏好，不能由它推断 Dock 条数。
 
 **首次读取与刷新分开。** 首次失败时显示具体原因和重试入口。刷新中或刷新失败时，旧内容仍可阅读。把已有内容与加载状态分开表示，避免一个加载标志清空整个阅读区。
 
@@ -347,7 +347,7 @@ PDF 换版前，阅读器取当前页可见部分的中心，通过 PDFKit 转�
 | --- | --- |
 | 正文、PDF、图片、搜索词、选区 | 当前会话内存。关闭时取消未完成任务并释放引用，应用不持久化这些内容 |
 | 主题、Markdown 字体、字号、行距和正文宽度、PDF 默认缩放、远程图片开关、目录记忆及两种外部应用标识 | 应用级本地偏好。初始跟随系统，切换主题不反转 PDF 和图片 |
-| macOS 最近文档 | AppKit 持有 Glancy 的最近文档 URL。普通偏好只保存 `reading.recentDocuments` 布尔值，不复制路径到位置库或自建列表。GlancyBench 编译时替换为内存列表 |
+| macOS 最近文档 | AppKit 供 Dock 使用。普通版在应用支持目录 `org.glancy.reader.recents`（0700）异步读写最多十条路径（0600），同目录原子替换，退出排空写入。偏好只含开关和清空失败时的防回导标志。独立于位置库和钥匙串。GlancyBench 编译时排除磁盘与系统列表，只用内存 |
 | 阅读位置 | 在应用私有目录保存带版本的记录。使用本机密钥计算路径、标题和段落的带密钥摘要，密钥保存在系统安全存储。保留定位必需的数值和摘要，不保存原文 |
 | 测试数据 | 仅用自制或可再分发样本。探针、截图、测试命令及试验开关只进入 GlancyBench，测试与普通应用分开存储 |
 
@@ -361,7 +361,7 @@ PDF 换版前，阅读器取当前页可见部分的中心，通过 PDFKit 转�
 
 **恢复顺序。** Markdown 先找原段落，重复时用完整标题路径和前后段消歧。不能可靠识别时先回到原章节，最后按全文比例定位，并提示近似恢复。位置记录只在用户再次打开已授权文件时使用，不能据此重新获取文件访问权。
 
-**最近文档清除。** 两个清除入口都调用 `clearRecentDocuments(_:)`，保留开关。关闭开关只停止登记。两种操作均丢弃排队请求并使正在解析的链接登记代次失效，不访问位置库、密钥或系统全局设置。交接本地文件时指定 `addsToRecentItems = false`，接收应用自行决定其记录策略。
+**最近文档清除。** 两个清除入口都保存空列表并调用 `clearRecentDocuments(_:)`，保留开关。应用最近菜单点击时预留登记顺序，后台复查本地父目录与目标。确认原件已缺失时只移除该项，新请求使旧检查失效。AppKit 仅提供整表清除，单项移除不重建系统列表。Dock 投递与 Finder 共用 URL 事件，无法可靠区分，保留正常反馈。关闭开关只停止登记。两种操作均丢弃排队请求并使正在解析的链接登记代次失效，不访问位置库、密钥或系统全局设置。交接本地文件时指定 `addsToRecentItems = false`，接收应用自行决定其记录策略。
 
 **阅读位置清除。** 关闭记忆或清除历史时串行递增存储代次、取消排队写入并清空记录。关闭记忆时继续允许当前窗口内部定位。仅清除历史时，旧窗口在清除后的下一次主动阅读前不得写回旧位置。新位置按停滚或关闭合并落盘，避免每次滚动都写入。
 

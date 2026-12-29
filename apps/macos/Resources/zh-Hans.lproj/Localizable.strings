@@ -276,7 +276,7 @@
 "privacy.paused" = "暂时无法保存或恢复阅读位置。\n%@";
 "privacy.positions" = "阅读位置";
 "privacy.recent" = "最近文档";
-"privacy.recentHint" = "最近文档可能显示在 Dock 等系统菜单中。";
+"privacy.recentHint" = "文件路径保存在本机，最近文档可能显示在 Dock 中。";
 "privacy.recentOff" = "关闭后停止新增，已有项目可单独清除。";
 "privacy.recordRecent" = "记录最近打开的文档";
 "privacy.remember" = "记住阅读位置";

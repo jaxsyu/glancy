@@ -18,6 +18,8 @@ final class BenchRecentDocuments {
         if recentDocumentURLs.count > maximumRecentDocumentCount { recentDocumentURLs.removeLast() }
     }
 
+    func remove(_ url: URL) { recentDocumentURLs.removeAll { $0 == url } }
+
     func clearRecentDocuments(_ sender: Any?) { recentDocumentURLs.removeAll() }
 }
 
@@ -1107,7 +1109,7 @@ final class Probe {
             guard ["拒绝.md", "方案.md", ""].contains(arg) else { break }
             linkSelection = arg.isEmpty ? nil : sampleHome.appendingPathComponent(arg)
         case "panelResult":
-            guard arg == "cancel" || arg == "second.markdown" else { return }
+            guard ["cancel", "second.markdown", "空 白.md"].contains(arg) else { return }
             app.finishChoosing(arg == "cancel" ? [] : [sampleHome.appendingPathComponent(arg)])
         case "openSample", "holdOpen", "holdRestore":
             guard ["sample.md", "sample.pdf", "second.markdown", "bookmarks.pdf"].contains(arg) else { return }

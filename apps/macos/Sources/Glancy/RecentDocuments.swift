@@ -1,11 +1,62 @@
 import AppKit
 
-/// Only pending opens live here. AppKit owns the list, including across launches.
+/// Main-thread request ordering and menu. Only successful displays reach AppKit.
 final class RecentDocuments: NSObject, NSMenuDelegate {
     #if GLANCY_BENCH
     let store = BenchRecentDocuments()
     #else
     private var store: NSDocumentController { .shared }
+    private let file = RecentFile(directory: URL.applicationSupportDirectory
+        .appendingPathComponent("org.glancy.reader.recents", isDirectory: true))
+    private let io = DispatchQueue(label: "org.glancy.reader.recents")
+    private var restoring = true
+    private var needsImport = false
+    private var files: [URL] = []
+    private var canWrite = true
+    private static let clearedKey = "reading.recentCleared"
+
+    private func restore() {
+        io.async { [weak self, file] in
+            let result = Result { try file.read() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.restoring else { return }
+                self.finishRestore(result)
+                self.flush()
+            }
+        }
+    }
+
+    private func finishRestore(_ result: Result<[URL]?, Error>) {
+        restoring = false
+        guard !UserDefaults.standard.bool(forKey: Self.clearedKey) else { return }
+        switch result {
+        case .success(.none):
+            needsImport = true
+            importIfNeeded()
+        case .success(let urls?): files = RecentList.entries(urls, maximum: 10)
+        case .failure: canWrite = false
+        }
+    }
+
+    private func importIfNeeded() {
+        guard needsImport, enabled, store.maximumRecentDocumentCount > 0 else { return }
+        needsImport = false
+        files = RecentList.entries(store.recentDocumentURLs, maximum: store.maximumRecentDocumentCount)
+        save()
+    }
+
+    private func save() {
+        guard canWrite else { return }
+        io.async { [file, files] in
+            do {
+                try file.write(files)
+                UserDefaults.standard.removeObject(forKey: Self.clearedKey)
+            } catch {
+                // Even if storage fails, a clear must not revive an older snapshot.
+                if files.isEmpty { UserDefaults.standard.set(true, forKey: Self.clearedKey) }
+            }
+        }
+    }
     #endif
 
     private final class Request {
@@ -14,6 +65,7 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         init(_ url: URL) { self.url = url }
     }
 
+    private var selections: [URL: UUID] = [:]
     private var pending: [Request] = []
     private var scheduled = false
     private var generation = 0
@@ -24,6 +76,9 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         set {
             ReadingPreferences.recordsRecentDocuments = newValue
             if !newValue { invalidate() }
+            #if !GLANCY_BENCH
+            if newValue { importIfNeeded() }
+            #endif
         }
     }
 
@@ -31,7 +86,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     var currentGeneration: Int? { enabled ? generation : nil }
 
     func begin(_ url: URL) -> ReaderSession.OpenCompletion? {
-        guard enabled else { return nil }
+        selections[url] = nil
+        guard enabled, store.maximumRecentDocumentCount > 0 else { return nil }
         let request = Request(url)
         pending.append(request)
         return { [weak self, weak request] displayed in
@@ -47,6 +103,15 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
 
     func flush(terminating: Bool = false) {
         scheduled = false
+        #if !GLANCY_BENCH
+        defer { if terminating { io.sync {} } }
+        if restoring {
+            guard terminating else { return }
+            // A very fast quit before the read callback can still have displayed a document.
+            guard pending.contains(where: { $0.displayed == true }) else { return }
+            finishRestore(Result { try file.read() })
+        }
+        #endif
         let count = terminating ? pending.count : pending.prefix { $0.displayed != nil }.count
         guard count > 0 else { return }
         let finished = pending.prefix(count)
@@ -54,21 +119,38 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         for request in finished where request.displayed == true {
             guard enabled, store.maximumRecentDocumentCount > 0 else { return }
             store.noteNewRecentDocumentURL(request.url)
+            #if !GLANCY_BENCH
+            files = RecentList.entries([request.url] + files, maximum: store.maximumRecentDocumentCount)
+            #endif
         }
+        #if !GLANCY_BENCH
+        if finished.contains(where: { $0.displayed == true }) { save() }
+        #endif
     }
 
     private func invalidate() {
         generation += 1
+        selections.removeAll()
         pending.removeAll()
     }
 
     @objc func clear() {
         invalidate()
         store.clearRecentDocuments(nil)
+        #if !GLANCY_BENCH
+        restoring = false
+        needsImport = false
+        canWrite = true
+        files.removeAll()
+        save()
+        #endif
     }
 
     func install(in file: NSMenu, opener: AppDelegate) {
         self.opener = opener
+        #if !GLANCY_BENCH
+        restore()
+        #endif
         let menu = NSMenu(title: L10n.text("menu.openRecent"))
         menu.autoenablesItems = false
         menu.delegate = self
@@ -77,15 +159,12 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let limit = min(10, store.maximumRecentDocumentCount)
-        var seen = Set<URL>()
-        var visible: [URL] = []
-        if limit > 0 {
-            for url in store.recentDocumentURLs where url.isSupportedDocument && seen.insert(url).inserted {
-                visible.append(url)
-                if visible.count == limit { break }
-            }
-        }
+        #if GLANCY_BENCH
+        let files = store.recentDocumentURLs
+        #else
+        importIfNeeded()
+        #endif
+        let visible = RecentList.entries(files, maximum: store.maximumRecentDocumentCount)
         for url in visible {
             let name = url.lastPathComponent
             let matches = visible.filter { $0.lastPathComponent == name }
@@ -107,11 +186,36 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         if !visible.isEmpty { menu.addItem(.separator()) }
         let clear = menu.addItem(withTitle: L10n.text("menu.clearRecent"), action: #selector(clear), keyEquivalent: "")
         clear.target = self
-        clear.isEnabled = !visible.isEmpty || !pending.isEmpty
+        clear.isEnabled = !files.isEmpty || !pending.isEmpty
     }
 
     @objc private func openRecent(_ item: NSMenuItem) {
         guard let url = item.representedObject as? URL else { return }
-        opener?.openDocuments([url])
+        // Reserve request order before the asynchronous check. A later explicit
+        // open of the same URL, Clear or turning recording off supersedes it.
+        let completion = begin(url)
+        let token = UUID()
+        selections[url] = token
+        DispatchQueue.global(qos: .userInitiated).async {
+            let missing = RecentList.confirmedMissing(url)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.selections[url] == token, let opener = self.opener else {
+                    completion?(false)
+                    return
+                }
+                self.selections[url] = nil
+                if missing {
+                    completion?(false)
+                    #if GLANCY_BENCH
+                    self.store.remove(url)
+                    #else
+                    self.files.removeAll { $0 == url }
+                    self.save()
+                    #endif
+                    return
+                }
+                opener.openDocuments([url], recordRecent: completion != nil, reserved: completion)
+            }
+        }
     }
 }

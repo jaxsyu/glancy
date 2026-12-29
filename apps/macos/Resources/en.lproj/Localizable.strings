@@ -276,7 +276,7 @@
 "privacy.paused" = "Can’t save or restore reading positions.\n%@";
 "privacy.positions" = "Reading Positions";
 "privacy.recent" = "Recent Documents";
-"privacy.recentHint" = "Recent documents may appear in system menus such as the Dock.";
+"privacy.recentHint" = "File paths are saved on this Mac. Documents may appear in the Dock.";
 "privacy.recentOff" = "Turning this off stops new entries only.";
 "privacy.recordRecent" = "Record Recent Documents";
 "privacy.remember" = "Remember Reading Position";

@@ -122,10 +122,22 @@ def exercise(d):
     d.launch(blank.name, event="emptyDocument")
     d.check("Valid empty Markdown", menu()["names"][0] == blank.name and menu()["notes"] == 18)
     d.send("close", blank.name)
+    before = menu()
     blank.unlink()
     menu(0)
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        removed = menu()
+        if blank.name not in removed["names"]:
+            break
+        time.sleep(.03)
+    d.check("Missing recent removes exactly one without a window",
+            removed["names"] == before["names"][1:] and removed["notes"] == 18
+            and removed["windows"] == before["windows"] and not d.state()["sheet"])
+    # A normal picker request must still surface its original error.
+    d.send("panelResult", MD, blank.name)
     missing = d.wait("error")
-    d.check("Missing recent file uses existing error", "找不到文件" in missing["reason"] and menu()["notes"] == 18)
+    d.check("Missing picker file uses existing error", "找不到文件" in missing["reason"] and menu()["notes"] == 18)
     d.send("close", blank.name)
     (d.data / "bad.md").write_bytes(b"\xff")
     d.launch("bad.md", event="error")
@@ -214,6 +226,17 @@ def exercise(d):
     assert d.wait("ready")["file"] == HOT
     d.check("Picker result enters the same list", menu()["names"] == [HOT, "moved.md", MD] and menu()["notes"] == 4)
     d.send("close", HOT)
+    # The old path is now missing. A selection must leave the relocated reader alone.
+    menu(2)
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        value = menu()
+        if MD not in value["names"]:
+            break
+        time.sleep(.03)
+    d.check("Removing old location keeps the relocated window and order",
+            value["names"] == [HOT, "moved.md"] and value["notes"] == 4 and value["windows"] == 1
+            and not d.state("moved.md")["sheet"])
     (d.data / HOT).chmod(0)
     menu(0)
     denied = d.wait("error")

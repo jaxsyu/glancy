@@ -156,16 +156,16 @@ final class ReaderSession {
 
     // Only explicit requests arm a completion. File events, image loads and
     // late history restores never create one. A repeat supersedes a pending open.
-    func requestedOpen() {
-        guard !closed, candidate == nil else { return }
+    func requestedOpen(reserved: OpenCompletion? = nil) {
+        guard !closed, candidate == nil else { reserved?(false); return }
         switch state {
         case .ready, .empty:
-            beginOpen?(url)?(true)
+            (reserved ?? beginOpen?(url))?(true)
         case .loading:
             completeOpen?(false)
-            completeOpen = beginOpen?(url)
+            completeOpen = reserved ?? beginOpen?(url)
         default:
-            if revision == 0 { retryRead() }
+            if revision == 0 { retryRead(reserved: reserved) } else { reserved?(false) }
         }
     }
 
@@ -234,11 +234,11 @@ final class ReaderSession {
         finish(.cancelled(relocating: candidate != nil))
     }
 
-    func retryRead() {
+    func retryRead(reserved: OpenCompletion? = nil) {
         guard !closed else { return }
         if revision == 0, state != .loading {
             completeOpen?(false)
-            completeOpen = beginOpen?(url)
+            completeOpen = reserved ?? beginOpen?(url)
         }
         if state == .emptyUpdate {
             // This explicit action confirms an empty version, but still read

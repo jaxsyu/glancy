@@ -10,6 +10,8 @@ internal enum DocumentReadStatus
     Missing,
     NotAFile,
     DecodeFailed,
+    Changed,
+    NotLocal,
     AccessDenied,
     Failed,
 }
@@ -17,12 +19,14 @@ internal enum DocumentReadStatus
 internal sealed record DocumentBytes(
     DocumentReadStatus Status,
     byte[] Bytes,
-    bool HasUtf8Bom);
+    bool HasUtf8Bom,
+    FileRevision? Revision = null);
 
 internal sealed record DocumentText(
     DocumentReadStatus Status,
     string Text,
-    bool HasUtf8Bom);
+    bool HasUtf8Bom,
+    FileRevision? Revision = null);
 
 internal static class Utf8DocumentReader
 {
@@ -33,39 +37,25 @@ internal static class Utf8DocumentReader
         token.ThrowIfCancellationRequested();
         try
         {
-            var attributes = File.GetAttributes(path);
-            if ((attributes & FileAttributes.Directory) != 0)
+            if (!OperatingSystem.IsWindows())
             {
-                return new DocumentBytes(DocumentReadStatus.NotAFile, [], false);
+                using var local = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return ReadSnapshot(local, token);
             }
-        }
-        catch (FileNotFoundException)
-        {
-            return new DocumentBytes(DocumentReadStatus.Missing, [], false);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return new DocumentBytes(DocumentReadStatus.Missing, [], false);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return new DocumentBytes(DocumentReadStatus.AccessDenied, [], false);
-        }
-        catch (IOException)
-        {
-            return new DocumentBytes(DocumentReadStatus.Failed, [], false);
-        }
-
-        try
-        {
-            using var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 64 * 1024,
-                FileOptions.SequentialScan);
-            return ReadSnapshot(stream, token);
+            using var handle = LocalFile.Open(path, out var status);
+            if (handle == null)
+                return new DocumentBytes(status, [], false);
+            var revision = LocalFile.Revision(handle);
+            using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
+            var snapshot = ReadSnapshot(stream, token);
+            if (revision != LocalFile.Revision(handle))
+                return new DocumentBytes(DocumentReadStatus.Changed, [], false);
+            // A replace can leave the original handle valid but unreachable
+            // by this name. Check the name again before parsing the snapshot.
+            using var current = LocalFile.Open(path, out status);
+            if (current == null || revision != LocalFile.Revision(current))
+                return new DocumentBytes(DocumentReadStatus.Changed, [], false);
+            return snapshot with { Revision = revision };
         }
         catch (OperationCanceledException)
         {
@@ -92,6 +82,24 @@ internal static class Utf8DocumentReader
     internal static DocumentBytes ReadSnapshot(Stream stream, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (stream.CanSeek)
+        {
+            var length = stream.Length - stream.Position;
+            if (length < 0 || length > Array.MaxLength)
+                return new DocumentBytes(DocumentReadStatus.Failed, [], false);
+            var result = GC.AllocateUninitializedArray<byte>((int)length);
+            for (var offset = 0; offset < result.Length;)
+            {
+                token.ThrowIfCancellationRequested();
+                var count = stream.Read(result, offset, Math.Min(64 * 1024, result.Length - offset));
+                if (count == 0)
+                    return new DocumentBytes(DocumentReadStatus.Changed, [], false);
+                offset += count;
+            }
+            token.ThrowIfCancellationRequested();
+            return stream.Length == stream.Position ? Complete(result) :
+                new DocumentBytes(DocumentReadStatus.Changed, [], false);
+        }
         using var memory = new MemoryStream();
         var buffer = new byte[64 * 1024];
         while (true)
@@ -106,7 +114,11 @@ internal static class Utf8DocumentReader
             memory.Write(buffer, 0, read);
         }
 
-        var bytes = memory.ToArray();
+        return Complete(memory.ToArray());
+    }
+
+    private static DocumentBytes Complete(byte[] bytes)
+    {
         var bom = HasUtf8Bom(bytes);
         if (bytes.Length == 0 || (bom && bytes.Length == 3))
         {
@@ -120,7 +132,7 @@ internal static class Utf8DocumentReader
     {
         if (snapshot.Status is not DocumentReadStatus.Read)
         {
-            return new DocumentText(snapshot.Status, string.Empty, snapshot.HasUtf8Bom);
+            return new DocumentText(snapshot.Status, string.Empty, snapshot.HasUtf8Bom, snapshot.Revision);
         }
 
         var bytes = snapshot.Bytes;
@@ -128,15 +140,15 @@ internal static class Utf8DocumentReader
         try
         {
             var text = StrictUtf8.GetString(bytes, offset, bytes.Length - offset);
-            return new DocumentText(DocumentReadStatus.Read, text, snapshot.HasUtf8Bom);
+            return new DocumentText(DocumentReadStatus.Read, text, snapshot.HasUtf8Bom, snapshot.Revision);
         }
         catch (DecoderFallbackException)
         {
-            return new DocumentText(DocumentReadStatus.DecodeFailed, string.Empty, snapshot.HasUtf8Bom);
+            return new DocumentText(DocumentReadStatus.DecodeFailed, string.Empty, snapshot.HasUtf8Bom, snapshot.Revision);
         }
         catch (ArgumentException)
         {
-            return new DocumentText(DocumentReadStatus.DecodeFailed, string.Empty, snapshot.HasUtf8Bom);
+            return new DocumentText(DocumentReadStatus.DecodeFailed, string.Empty, snapshot.HasUtf8Bom, snapshot.Revision);
         }
     }
 

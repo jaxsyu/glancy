@@ -1,7 +1,5 @@
 using System.Buffers.Binary;
 using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace Glancy.Files;
 
@@ -54,40 +52,13 @@ internal static class LocalImage
 
         try
         {
-            // RequestOpen has already resolved the source before starting the load.
-            var document = documentPath;
-            if (document.Length < 4 || !char.IsAsciiLetter(document[0]) || document[1] != ':'
-                || document[2] != '\\' || document.IndexOf(':', 2) >= 0 || document.Contains('/')
-                || document[3..].Split('\\').Any(part => part is "" or "." or ".."))
-            {
+            using var source = LocalFile.Open(documentPath, out _);
+            if (source == null)
                 return LocalImageStatus.Rejected;
-            }
-
-            // Check the DOS mapping before touching the volume. A drive letter alone
-            // may be a network mapping, a SUBST alias or another device.
-            var target = new char[512];
-            if (QueryDosDeviceW(document[..2], target, target.Length) == 0)
-            {
-                return LocalImageStatus.Rejected;
-            }
-            var volume = new string(target, 0, Array.IndexOf(target, '\0'));
-            if (!IsLocalVolume(volume))
-            {
-                return LocalImageStatus.Rejected;
-            }
-
-            fullPath = Path.Combine(Path.GetDirectoryName(document)!, relativeUrl!);
-            using var source = OpenLocal(volume + document[2..], FileShare.ReadWrite | FileShare.Delete, out _);
-            if (source is null)
-            {
-                return LocalImageStatus.Rejected;
-            }
-
-            using var image = OpenLocal(volume + fullPath[2..], FileShare.Read, out var status);
-            if (image is null)
-            {
-                return status;
-            }
+            fullPath = Path.Combine(Path.GetDirectoryName(documentPath)!, relativeUrl!);
+            using var image = LocalFile.Open(fullPath, out var status, share: FileShare.Read);
+            if (image == null)
+                return status == DocumentReadStatus.Missing ? LocalImageStatus.Missing : LocalImageStatus.Rejected;
 
             using var stream = new FileStream(image, FileAccess.Read, bufferSize: 1);
             return ReadPng(stream, token, out data, budget);
@@ -111,24 +82,11 @@ internal static class LocalImage
             return false;
         }
 
-        var stem = name[..name.IndexOf('.')].TrimEnd(' ').ToUpperInvariant();
-        return stem is not ("CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$")
-            && !(stem.Length == 4 && (stem[..3] is "COM" or "LPT") && "0123456789¹²³".Contains(stem[3]));
+        return LocalFile.ValidComponent(name);
     }
 
-    internal static bool IsLocalVolume(string target)
-    {
-        const string prefix = @"\Device\HarddiskVolume";
-        return target.Length > prefix.Length && target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            && target.Skip(prefix.Length).All(char.IsAsciiDigit);
-    }
-
-    internal static bool IsRegularFile(FileAttributes attributes)
-    {
-        const FileAttributes recall = (FileAttributes)(0x40000 | 0x400000);
-        return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device
-            | FileAttributes.Offline | recall)) == 0;
-    }
+    internal static bool IsLocalVolume(string target) => LocalFile.IsLocalVolume(target);
+    internal static bool IsRegularFile(FileAttributes attributes) => LocalFile.IsRegularFile(attributes);
 
     internal static LocalImageStatus ReadPng(Stream stream, CancellationToken token, out PngData data,
         PngBudget? budget = null)
@@ -231,88 +189,4 @@ internal static class LocalImage
         }
         return crc;
     }).ToArray();
-
-    // Resolve the whole path in one kernel open. Do not follow reparse points
-    // in any parent or reopen a checked path by name before consuming its bytes.
-    private static SafeFileHandle? OpenLocal(string path, FileShare share, out LocalImageStatus status)
-    {
-        status = LocalImageStatus.Rejected;
-        if (path.Length > 32766)
-        {
-            return null;
-        }
-
-        const uint caseInsensitive = 0x40, dontReparse = 0x1000;
-        const uint readData = 1, readAttributes = 0x80, synchronize = 0x100000;
-        const uint synchronous = 0x20, nonDirectory = 0x40, openReparsePoint = 0x200000, noRecall = 0x400000;
-        var text = GCHandle.Alloc(path, GCHandleType.Pinned);
-        GCHandle name = default;
-        SafeFileHandle? handle = null;
-        try
-        {
-            name = GCHandle.Alloc(new UnicodeString
-            {
-                Length = (ushort)(path.Length * 2),
-                MaximumLength = (ushort)((path.Length + 1) * 2),
-                Buffer = text.AddrOfPinnedObject(),
-            }, GCHandleType.Pinned);
-            var attributes = new ObjectAttributes
-            {
-                Length = Marshal.SizeOf<ObjectAttributes>(),
-                ObjectName = name.AddrOfPinnedObject(),
-                Attributes = caseInsensitive | dontReparse,
-            };
-            var result = NtOpenFile(out handle, readData | readAttributes | synchronize,
-                ref attributes, out _, share, synchronous | nonDirectory | openReparsePoint | noRecall);
-            if (result != 0 || handle.IsInvalid)
-            {
-                if (result is 0xC0000034 or 0xC000003A)
-                {
-                    status = LocalImageStatus.Missing;
-                }
-                return null;
-            }
-            if (!IsRegularFile(File.GetAttributes(handle)))
-            {
-                return null;
-            }
-            status = LocalImageStatus.Ready;
-            return handle;
-        }
-        finally
-        {
-            if (status != LocalImageStatus.Ready) handle?.Dispose();
-            if (name.IsAllocated) name.Free();
-            text.Free();
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct UnicodeString
-    {
-        public ushort Length, MaximumLength;
-        public nint Buffer;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ObjectAttributes
-    {
-        public int Length;
-        public nint RootDirectory, ObjectName;
-        public uint Attributes;
-        public nint SecurityDescriptor, SecurityQualityOfService;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct IoStatusBlock
-    {
-        public nint Status, Information;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern uint QueryDosDeviceW(string drive, [Out] char[] target, int capacity);
-
-    [DllImport("ntdll.dll", ExactSpelling = true)]
-    private static extern uint NtOpenFile(out SafeFileHandle handle, uint access,
-        ref ObjectAttributes attributes, out IoStatusBlock io, FileShare share, uint options);
 }

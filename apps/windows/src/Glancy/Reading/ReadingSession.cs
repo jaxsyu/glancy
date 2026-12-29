@@ -8,6 +8,7 @@ internal sealed class SessionDocument
     public required string DisplayName { get; init; }
     public required ReadingDocument Document { get; init; }
     public required DocumentReadStatus Status { get; init; }
+    public FileRevision? Revision { get; init; }
 }
 
 internal sealed class LoadResult
@@ -16,6 +17,7 @@ internal sealed class LoadResult
     public required bool Succeeded { get; init; }
     public required string Feedback { get; init; }
     public SessionDocument? Document { get; init; }
+    public DocumentReadStatus Status { get; init; } = DocumentReadStatus.Failed;
 }
 
 internal sealed class ReadingSession : IDisposable
@@ -104,21 +106,23 @@ internal sealed class ReadingSession : IDisposable
         token.ThrowIfCancellationRequested();
         return decoded.Status switch
         {
-            DocumentReadStatus.Read => ParseOrFail(path, loadId, decoded.Text, decoded.Status),
-            DocumentReadStatus.Empty => ParseOrFail(path, loadId, string.Empty, decoded.Status),
-            DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。"),
-            DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。"),
-            DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。"),
-            DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。"),
+            DocumentReadStatus.Read => ParseOrFail(path, loadId, decoded.Text, decoded.Status, decoded.Revision),
+            DocumentReadStatus.Empty => ParseOrFail(path, loadId, string.Empty, decoded.Status, decoded.Revision),
+            DocumentReadStatus.NotLocal => Fail(loadId, "只能读取已经下载到本机的普通文件。", decoded.Status),
+            DocumentReadStatus.Changed => Fail(loadId, "文件正在更新，请稍后重试。", decoded.Status),
+            DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。", decoded.Status),
+            DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。", decoded.Status),
+            DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。", decoded.Status),
+            DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。", decoded.Status),
             _ => Fail(loadId, "无法打开这份文件。"),
         };
     }
 
-    private static LoadResult ParseOrFail(string path, int loadId, string text, DocumentReadStatus status)
+    private static LoadResult ParseOrFail(string path, int loadId, string text, DocumentReadStatus status, FileRevision? revision)
     {
         try
         {
-            return Complete(path, loadId, MarkdownReader.Parse(text), status);
+            return Complete(path, loadId, MarkdownReader.Parse(text), status, revision);
         }
         catch (ArgumentException)
         {
@@ -126,26 +130,29 @@ internal sealed class ReadingSession : IDisposable
         }
     }
 
-    private static LoadResult Complete(string path, int loadId, ReadingDocument document, DocumentReadStatus status) =>
+    private static LoadResult Complete(string path, int loadId, ReadingDocument document, DocumentReadStatus status, FileRevision? revision) =>
         new()
         {
             LoadId = loadId,
             Succeeded = true,
+            Status = status,
             Feedback = status == DocumentReadStatus.Empty ? "这份文件是空的。" : string.Empty,
             Document = new SessionDocument
             {
                 Path = path,
                 DisplayName = MarkdownPath.DisplayName(path),
                 Document = document,
+                Revision = revision,
                 Status = status,
             },
         };
 
-    private static LoadResult Fail(int loadId, string feedback) =>
+    private static LoadResult Fail(int loadId, string feedback, DocumentReadStatus status = DocumentReadStatus.Failed) =>
         new()
         {
             LoadId = loadId,
             Succeeded = false,
+            Status = status,
             Feedback = feedback,
         };
 

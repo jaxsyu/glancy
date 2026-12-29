@@ -4,6 +4,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 仅从已下载的本地普通文件读取快照。拒绝共享、映射网络卷、设备、特殊流和重解析路径。读取期间允许保存和替换，核对文件身份以免提交过期内容。
+- Local snapshots reject shares, mapped network drives, devices, alternate data streams, reparse points and offline placeholders. Files remain replaceable while reading. Snapshots are checked against the file identity.
 - Markdown 正文按阅读区宽度居中。默认系统字体 17 DIP、行高 1.79、最大栏宽 704 DIP。浅色、暖白、深色和系统模式同时覆盖正文与主滚动条。两侧留白和横滚块上的普通滚轮都用于上下阅读。
 - Markdown uses a centered column up to 704 DIP wide, 17 DIP system text and 1.79 line spacing. The vertical scrollbar follows the reading theme. Scroll from either margin or over wide blocks without moving the pointer back to the text.
 - 窄栏保持窗口对应的标题比例，列表续段与正文对齐，任务列表只显示只读勾选框。

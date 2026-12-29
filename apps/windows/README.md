@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 在同一账户、登录会话和权限级别再次启动同一程序时，已开的路径会回到原窗口。传递内容仅限文件路径。诊断版与普通版相互隔离。
+- Launching the same executable under the same account, session and elevation returns to an existing reader for each open path. Only paths are forwarded. Diagnostic sessions remain separate.
+
 - 命令行、Ctrl+O 和拖放可一次打开多份 Markdown。每份文档有独立窗口。同路径聚焦在读窗口，同名文档在任务栏显示目录，批量失败单独汇总。
 - Open several Markdown files from the command line, Ctrl+O or a drop. The reader reuses windows by path, distinguishes identical file names by folder in the taskbar, and lists failed items separately.
 

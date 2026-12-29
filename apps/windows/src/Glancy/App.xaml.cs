@@ -12,13 +12,39 @@ public partial class App : Application
     private bool _segmented;
 #endif
 
+#if !GLANCY_DIAG
+    private OpenDelivery? _delivery;
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _delivery?.Dispose();
+        base.OnExit(e);
+    }
+
+    private async void OnStartup(object sender, StartupEventArgs e)
+    {
+        var paths = DocumentPaths.Arguments(e.Args);
+        _delivery = new OpenDelivery();
+        var status = await _delivery.Start(paths, batch =>
+            Dispatcher.InvokeAsync(() => OpenDocuments(batch)).Task);
+        if (status != DeliveryStatus.Listening)
+        {
+            if (status == DeliveryStatus.Busy)
+                MessageBox.Show("无法将文档交给已运行的 Glancy。请稍后重试。", "Glancy",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(status == DeliveryStatus.Delivered ? 0 : 1);
+            return;
+        }
+#else
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        var paths = DocumentPaths.Arguments(e.Args);
+#endif
         Appearance = new ReaderAppearance(this);
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
-        OpenDocuments(DocumentPaths.Arguments(e.Args));
+        OpenDocuments(paths);
     }
 
     internal static string? StartupDocumentPath(IReadOnlyList<string> args) =>

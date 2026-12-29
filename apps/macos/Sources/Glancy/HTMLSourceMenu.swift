@@ -35,7 +35,7 @@ extension LinkedText {
     @objc func copyHTML(_ sender: NSMenuItem) {
         guard let context = sender.representedObject as? Context else { return }
         #if GLANCY_BENCH
-        let board = Probe.shared?.htmlPasteboard ?? NSPasteboard.general
+        let board = Probe.shared?.pasteboard ?? NSPasteboard.general
         #else
         let board = NSPasteboard.general
         #endif

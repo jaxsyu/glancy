@@ -104,8 +104,7 @@ final class Probe {
     private let trackedLines = NSHashTable<NSView>.weakObjects()
     private(set) var simulateContrast = false
     private let closedBlocks = NSHashTable<BlockAttachment>.weakObjects()
-    private let pasteboard = NSPasteboard.withUniqueName()
-    var htmlPasteboard: NSPasteboard { pasteboard }
+    let pasteboard = NSPasteboard.withUniqueName()
     private(set) var copyDestination: NSPasteboard?
     private var handoffs = 0
     private var handedTarget = ""
@@ -1139,7 +1138,10 @@ final class Probe {
         case "focus": r.focusSearch()
         case "key":
             // Local NSEvents exercise menu dispatch and the real first responder.
-            if arg == "c" {
+            if arg == "c", let panel = r.locationPanel {
+                guard NSApp.target(forAction: #selector(NSText.copy(_:))) as? LocationPanel === panel else { break }
+                pasteboard.clearContents()
+            } else if arg == "c" {
                 guard let editor = r.field.currentEditor() as? SearchEditor,
                       editor === r.window?.firstResponder, editor.selectedRange().length == 0,
                       !editor.hasMarkedText() else { break }
@@ -1322,10 +1324,23 @@ final class Probe {
             if let panel = r.locationPanel {
                 closedObjects.add(panel)
                 result["name"] = panel.name.string
-                result["directory"] = panel.folder.string.hasSuffix(r.url.deletingLastPathComponent().lastPathComponent)
-                result["root"] = panel.folder.string.hasPrefix("文稿 / ")
-                result["volume"] = LocationPanel.directory(URL(fileURLWithPath: "/Volumes/测试 #1/书 库/方案.md")) == "/Volumes / 测试 #1 / 书 库"
+                if arg == "copy" {
+                    pasteboard.clearContents()
+                    panel.copyButton.performClick(nil)
+                }
+                let parent = r.url.deletingLastPathComponent()
+                result["directory"] = panel.folder.string.hasSuffix(parent.lastPathComponent)
+                result["absolute"] = panel.folder.string.utf8.elementsEqual(parent.path.utf8)
+                result["root"] = ["Desktop", "Documents", "Downloads", "桌面", "测试 100% #1"].allSatisfy { component in
+                    let folder = URL.homeDirectory.appendingPathComponent(component, isDirectory: true)
+                    return LocationPanel.directory(folder.appendingPathComponent("书.md", isDirectory: false)) == folder.path
+                }
+                result["volume"] = LocationPanel.directory(URL(fileURLWithPath: "/Volumes/测试 #1/书 库/方案.md", isDirectory: false)) == "/Volumes/测试 #1/书 库"
                 result["path"] = panel.folder.toolTip == r.url.path && panel.name.toolTip == r.url.path
+                result["copyTitle"] = panel.copyButton.title
+                result["copyFocused"] = r.window?.firstResponder === panel.copyButton
+                result["fullCopy"] = pasteboard.string(forType: .string)?.utf8.elementsEqual(r.url.path.utf8) == true
+                    && pasteboard.types?.contains(.fileURL) == false
                 result["solid"] = panel.solid
                 result["contrast"] = panel.contrast
                 result["focused"] = r.window?.firstResponder === panel.closeButton
@@ -1335,11 +1350,15 @@ final class Probe {
                 result["fits"] = root.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
                     && panel.frame.maxY == r.bar.frame.minY + 4 && panel.name.frame.maxY < panel.folder.frame.minY
                     && panel.name.frame.maxX < panel.closeButton.frame.minX
+                    && panel.folder.frame.maxY < panel.copyButton.frame.minY
+                    && panel.copyButton.frame.width >= panel.copyButton.intrinsicContentSize.width
+                    && panel.copyButton.superview?.bounds.contains(panel.copyButton.frame) == true
                 if let text = r.window?.firstResponder as? NSTextView, text === panel.name || text === panel.folder {
                     pasteboard.clearContents()
                     result["selected"] = text.selectedRange().length
                     result["wrote"] = text.writeSelection(to: pasteboard, types: text.writablePasteboardTypes)
-                    result["copied"] = pasteboard.string(forType: .string) == text.string
+                    let expected = text === panel.name ? r.url.lastPathComponent : parent.path
+                    result["copied"] = text.string == expected && pasteboard.string(forType: .string)?.utf8.elementsEqual(expected.utf8) == true
                     result["types"] = pasteboard.types?.map(\.rawValue)
                 }
             }

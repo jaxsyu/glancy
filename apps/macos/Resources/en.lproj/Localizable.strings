@@ -151,9 +151,7 @@
 "locate.unreadable" = "Glancy couldn’t open the selected file.";
 
 "location.close" = "Close Document Location";
-"location.desktop" = "Desktop";
-"location.documents" = "Documents";
-"location.downloads" = "Downloads";
+"location.copyPath" = "Copy Full Path";
 "location.filename" = "File Name";
 "location.folder" = "Containing Folder";
 "location.show" = "Show the location of %@";

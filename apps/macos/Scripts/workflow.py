@@ -72,6 +72,7 @@ def exercise(d):
     value = panel("toggle")
     d.check("Two rows under filename", value["open"] and value["name"] == plan and value["directory"]
             and value["root"] and value["volume"] and value["path"] and value["tooltip"] and value["expanded"] and value["fits"]
+            and value["absolute"] and value["copyTitle"] == "复制完整路径"
             and value["width"] == 320 and not d.state(name)["sheet"], panel=value)
     shot("location-light")
     send("theme", "深色")
@@ -82,10 +83,18 @@ def exercise(d):
     key("space")
     d.check("Space closes path with keyboard focus", not panel()["open"] and send("keyboard")["focus"] == name)
     key("return")
+    key("c")
+    d.check("Copy absolute file path from panel", panel()["fullCopy"] and panel()["copyTitle"] == "已复制")
     key("tab")
     d.check("Select and copy name", panel().get("copied"), panel=panel())
     key("tab")
     d.check("Select and copy directory", panel().get("copied"), panel=panel())
+    key("tab")
+    d.check("Focus full path action", panel()["copyFocused"])
+    key("space")
+    d.check("Keyboard full path includes name", panel()["fullCopy"] and panel()["open"])
+    key("shift-tab")
+    d.check("Return to directory selection", panel().get("copied"))
     key("esc")
     d.check("Return to filename", send("keyboard")["focus"] == name and not panel()["open"])
     panel("toggle")
@@ -153,8 +162,9 @@ def exercise(d):
     time.sleep(.2)
     value = panel("toggle")
     d.check("Long name, symbols and folders", value["fits"] and value["name"] == name and value["path"]
-            and value["directory"] and min(value["rows"]) > 30, panel=value)
+            and value["directory"] and value["absolute"] and min(value["rows"]) > 30, panel=value)
     shot("location-long")
+    d.check("Long path with literal #, spaces and %", panel("copy")["fullCopy"])
     send("size", "360x320")
     d.check("Short window", panel()["fits"])
     send("close")
@@ -169,7 +179,8 @@ def exercise(d):
     first = d.send("location", a, "toggle")
     second = d.send("location", b, "toggle")
     d.check("Equal names distinct paths", d.state(a)["window"] != d.state(b)["window"]
-            and all(v["directory"] and v["path"] for v in (first, second)))
+            and all(v["directory"] and v["absolute"] and v["path"] for v in (first, second)))
+    d.check("Namesakes copy their own paths", all(d.send("location", key, "copy")["fullCopy"] for key in (a, b)))
     d.send("close", b)
     d.send("location", a, "close")
 
@@ -185,6 +196,7 @@ def exercise(d):
     send("size", "360x500")
     time.sleep(.2)
     d.check("More reveals hidden PDF name", not send("toolbar")["name"] and panel("more")["name"] == name)
+    d.check("Narrow PDF full path", panel()["absolute"] and panel("copy")["fullCopy"])
     key("esc")
     key("f")
     send("type", "维护成本")

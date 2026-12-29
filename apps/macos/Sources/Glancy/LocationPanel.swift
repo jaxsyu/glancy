@@ -38,6 +38,9 @@ final class LocationPanel: ReaderPanel {
     let name = NSTextView()
     let folder = NSTextView()
     let closeButton = ToolbarButton()
+    let copyButton = ToolbarButton()
+    private var path = ""
+    private var feedback: DispatchWorkItem?
     private let documentIcon = NSImageView()
     private let folderIcon = NSImageView()
     override var radius: CGFloat { 17 }
@@ -62,6 +65,13 @@ final class LocationPanel: ReaderPanel {
             text.setAccessibilityLabel(text === name ? L10n.text("location.filename") : L10n.text("location.folder"))
             content.addSubview(text)
         }
+        copyButton.isBordered = false
+        copyButton.font = .systemFont(ofSize: 12, weight: .medium)
+        copyButton.contentTintColor = .linkColor
+        copyButton.imagePosition = .imageLeading
+        copyButton.target = self
+        copyButton.action = #selector(copy(_:))
+        content.addSubview(copyButton)
         closeButton.isBordered = false
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.text("location.close"))?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
@@ -79,25 +89,38 @@ final class LocationPanel: ReaderPanel {
 
     // Work only with the current URL. No directory enumeration, alias resolution or access requests.
     static func directory(_ url: URL) -> String {
-        let parts = url.deletingLastPathComponent().pathComponents
+        url.deletingLastPathComponent().path
+    }
+
+    private func resetCopy() {
+        feedback?.cancel()
+        feedback = nil
+        copyButton.title = L10n.text("location.copyPath")
+        copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+    }
+
+    // The text views handle their own selections. When a button has focus,
+    // the standard Edit > Copy action reaches this panel instead.
+    @objc func copy(_ sender: Any?) {
+        guard window != nil else { return }
         #if GLANCY_BENCH
-        let home = Probe.shared?.sampleHome.pathComponents ?? URL.homeDirectory.pathComponents
+        guard let board = Probe.shared?.pasteboard else { return }
         #else
-        let home = URL.homeDirectory.pathComponents
+        let board = NSPasteboard.general
         #endif
-        if parts.starts(with: home) {
-            var relative = Array(parts.dropFirst(home.count))
-            let common = ["Desktop": L10n.text("location.desktop"),
-                          "Documents": L10n.text("location.documents"),
-                          "Downloads": L10n.text("location.downloads")]
-            if let first = relative.first, let title = common[first] { relative[0] = title }
-            else { relative.insert("~", at: 0) }
-            return relative.joined(separator: " / ")
-        }
-        return "/" + parts.dropFirst().joined(separator: " / ")
+        board.clearContents()
+        let ok = board.setString(path, forType: .string)
+        feedback?.cancel()
+        copyButton.title = ok ? L10n.text("common.copied") : L10n.text("common.copyFailed")
+        copyButton.image = NSImage(systemSymbolName: ok ? "checkmark" : "exclamationmark", accessibilityDescription: nil)
+        let reset = DispatchWorkItem { [weak self] in self?.resetCopy() }
+        feedback = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
     }
 
     func update(_ url: URL) {
+        path = url.path
+        resetCopy()
         name.string = url.lastPathComponent
         folder.string = Self.directory(url)
         for text in [name, folder] {
@@ -106,8 +129,8 @@ final class LocationPanel: ReaderPanel {
             if let storage = text.textStorage {
                 storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: storage.length))
             }
-            text.toolTip = url.path
-            text.setAccessibilityHelp(url.path)
+            text.toolTip = path
+            text.setAccessibilityHelp(path)
         }
         content.frame = .zero
         superview?.needsLayout = true
@@ -128,7 +151,8 @@ final class LocationPanel: ReaderPanel {
             let next = place(name, icon: documentIcon, y: 13, width: w - 86) + 10
             let bottom = place(folder, icon: folderIcon, y: next, width: w - 54)
             closeButton.frame = NSRect(x: w - 37, y: 12, width: 23, height: 23)
-            content.frame.size = NSSize(width: w, height: bottom + 14)
+            copyButton.frame = NSRect(x: w - 146, y: bottom + 7, width: 134, height: 26)
+            content.frame.size = NSSize(width: w, height: copyButton.frame.maxY + 9)
             content.scroll(.zero)
         }
         let anchor = bar.filename.isHidden ? bar.more : bar.filename
@@ -145,13 +169,14 @@ final class LocationPanel: ReaderPanel {
         switch event.keyCode {
         case 53: (window.windowController as? ReaderWindow)?.closeLocation()
         case 36, 49, 76:
-            guard window.firstResponder === closeButton else { return false }
-            closeButton.performClick(nil)
+            guard let button = window.firstResponder as? NSButton,
+                  button === closeButton || button === copyButton else { return false }
+            button.performClick(nil)
         case 48:
             closeButton.focusRingType = .default
-            let views: [NSView] = [closeButton, name, folder]
+            let views: [NSView] = [closeButton, name, folder, copyButton]
             let index = views.firstIndex { $0 === window.firstResponder } ?? 0
-            let next = views[(index + (event.modifierFlags.contains(.shift) ? 2 : 1)) % views.count]
+            let next = views[(index + (event.modifierFlags.contains(.shift) ? views.count - 1 : 1)) % views.count]
             window.makeFirstResponder(next)
             (next as? NSTextView)?.selectAll(nil)
             content.scrollToVisible(next.frame)

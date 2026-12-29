@@ -263,6 +263,7 @@ public partial class ReaderWindow : Window
 #endif
 
         StopDrag();
+        CancelProjection();
         _joined = null;
         _hasDocument = true;
         _documentPath = session.Path;
@@ -313,6 +314,7 @@ public partial class ReaderWindow : Window
     private void ShowOpenSurface()
     {
         StopDrag();
+        CancelProjection();
         _joined = null;
         _hasDocument = false;
         _bound = null;

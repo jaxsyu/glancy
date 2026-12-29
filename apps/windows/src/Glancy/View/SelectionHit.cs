@@ -20,42 +20,97 @@ internal static class SelectionHit
             run = viewer.InputHitTest(new Point(point.X - 4, point.Y)) as Run
                 ?? viewer.InputHitTest(new Point(point.X + 4, point.Y)) as Run;
         }
-        if (run?.Tag is not ReadingMark mark || mark.Length == 0)
-            return null;
+        return run == null ? null : InRun(run, point, false).Point;
+    }
 
+    private readonly record struct Insertion(ReadingPoint? Point, double Vertical, double Horizontal)
+    {
+        internal static Insertion None => new(null, double.PositiveInfinity, double.PositiveInfinity);
+        internal bool NearerThan(Insertion other) => Vertical < other.Vertical ||
+            (Vertical == other.Vertical && Horizontal < other.Horizontal);
+    }
+
+    private static Insertion InRun(Run run, Point point, bool snap)
+    {
+        if (run.Tag is not ReadingMark mark || mark.Length == 0)
+            return Insertion.None;
         var lo = 0;
         var hi = mark.Length;
         var start = run.ContentStart;
-        var distance = double.PositiveInfinity;
-        ReadingPoint? result = null;
+        var result = Insertion.None;
         while (lo <= hi)
         {
             var mid = lo + (hi - lo) / 2;
             var direction = mid == mark.Length ? LogicalDirection.Backward : LogicalDirection.Forward;
             var pointer = start.GetPositionAtOffset(mid, direction);
             if (pointer == null || !pointer.HasValidLayout)
-                return null;
+                return result;
             if (!pointer.IsAtInsertionPosition)
                 pointer = pointer.GetInsertionPosition(LogicalDirection.Backward);
             var offset = start.GetOffsetToPosition(pointer);
             if ((uint)offset > (uint)mark.Length)
-                return null;
+                return result;
             var rect = pointer.GetCharacterRect(direction);
             if (rect.IsEmpty || rect.Height <= 0)
-                return null;
+                return result;
             var onLine = point.Y >= rect.Top && point.Y <= rect.Bottom;
-            var gap = Math.Abs(rect.X - point.X);
-            if (onLine && gap < distance)
-            {
-                result = new ReadingPoint(mark.BlockIndex, mark.Offset + offset);
-                distance = gap;
-            }
+            var vertical = onLine ? 0 : Math.Min(Math.Abs(point.Y - rect.Top), Math.Abs(point.Y - rect.Bottom));
+            var candidate = new Insertion(new ReadingPoint(mark.BlockIndex, mark.Offset + offset),
+                vertical, Math.Abs(rect.X - point.X));
+            if ((onLine || snap) && candidate.NearerThan(result))
+                result = candidate;
             if (rect.Bottom < point.Y || (onLine && rect.X < point.X))
                 lo = mid + 1;
             else
                 hi = mid - 1;
         }
         return result;
+    }
+
+    // Dragging in a gutter must still extend the last short line. A binary
+    // search by laid-out block tops avoids a full scan on every mouse move.
+    public static ReadingPoint? Nearest(BoundReadingView bound, Point point)
+    {
+        int lo = 0, hi = bound.BlockRoots.Count;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            var start = bound.BlockRoots[mid].ContentStart;
+            if (!start.HasValidLayout)
+                return null;
+            if (start.GetCharacterRect(LogicalDirection.Forward).Top <= point.Y)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        var best = Insertion.None;
+        for (var i = Math.Max(0, lo - 2); i < Math.Min(bound.BlockRoots.Count, lo + 1); ++i)
+        {
+            var block = bound.BlockRoots[i];
+            if (block is Paragraph paragraph)
+            {
+                foreach (var run in paragraph.Inlines.OfType<Run>())
+                {
+                    var candidate = InRun(run, point, true);
+                    if (candidate.NearerThan(best))
+                        best = candidate;
+                }
+            }
+            if (block.Tag is not ReadingMark marker || !block.ContentStart.HasValidLayout ||
+                !block.ContentEnd.HasValidLayout)
+                continue;
+            var first = block.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            var last = block.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+            if (!first.IsEmpty && !last.IsEmpty && (block is BlockUIContainer || marker.IsImage))
+            {
+                var before = point.Y < (first.Top + last.Bottom) / 2;
+                var edge = new Insertion(new ReadingPoint(marker.BlockIndex, before ? 0 : marker.Length),
+                    Math.Max(0, Math.Max(first.Top - point.Y, point.Y - last.Bottom)), 0);
+                if (edge.NearerThan(best))
+                    best = edge;
+            }
+        }
+        return best.Point;
     }
 
     public static TextPointer Boundary(Block block, int offset, bool end)
@@ -78,10 +133,12 @@ internal static class SelectionHit
 
     // Only render the intersection with mounted text. Native selections on
     // different TextContainers are never joined using TextPointer.CompareTo.
-    public static void Paint(FlowDocumentScrollViewer reader, BoundReadingView bound, ReadingRange range)
+    public static bool Paint(FlowDocumentScrollViewer reader, BoundReadingView bound, ReadingRange range,
+        ReadingRange? previous = null)
     {
         if (bound.BlockRoots.Count == 0 || reader.Document != bound.Document)
-            return;
+            return true;
+        var ready = reader.Selection != null;
         var last = bound.BlockRoots[^1].Tag as ReadingMark;
         var visible = range.Clip(new(bound.First, 0), new(bound.Limit - 1, last?.Length ?? 0));
         if (visible.IsEmpty)
@@ -99,20 +156,48 @@ internal static class SelectionHit
             else
                 Clear(reader);
         }
-        foreach (var (index, text, _) in bound.SizedBlocks)
+        if (previous is { } old)
+        {
+            // During a drag only the changed ends and newly crossed blocks
+            // need work. Mount and reflow use the full mounted projection.
+            if (old.Start != range.Start)
+                PaintInterval(old.Start.Block, range.Start.Block);
+            if (old.End != range.End)
+                PaintInterval(old.End.Block, range.End.Block);
+        }
+        else
+        {
+            foreach (var (index, _, _) in bound.SizedBlocks)
+                PaintLocal(index);
+        }
+        return ready;
+
+        void PaintInterval(int a, int b)
+        {
+            var lastChanged = Math.Min(bound.Limit - 1, Math.Max(a, b));
+            for (var index = Math.Max(bound.First, Math.Min(a, b)); index <= lastChanged; ++index)
+                PaintLocal(index);
+        }
+
+        void PaintLocal(int index)
         {
             if (bound.RootAt(index) is not BlockUIContainer
                 { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } }
-                || text.Tag is not ReadingMark mark)
-                continue;
+                || viewer.Document?.Blocks.FirstBlock is not { Tag: ReadingMark mark } text)
+                return;
             var part = range.Clip(new(index, 0), new(index, mark.Length));
             if (part.IsEmpty)
             {
                 Clear(viewer);
-                continue;
+                return;
+            }
+            if (viewer.Selection == null)
+            {
+                ready = false;
+                return;
             }
             viewer.IsInactiveSelectionHighlightEnabled = true;
-            viewer.Selection?.Select(Boundary(text, part.Start.Offset, false), Boundary(text, part.End.Offset, true));
+            viewer.Selection.Select(Boundary(text, part.Start.Offset, false), Boundary(text, part.End.Offset, true));
         }
     }
 

@@ -15,6 +15,7 @@ public partial class ReaderWindow
     private ReadingRange? _joined;
     private bool _projecting;
     private bool _joining;
+    private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
 
     private void HookSelection()
@@ -33,7 +34,11 @@ public partial class ReaderWindow
         };
         _selectionScroll.Tick += (_, _) => ScrollDuringDrag();
         Deactivated += (_, _) => StopDrag();
-        Closed += (_, _) => StopDrag();
+        Closed += (_, _) =>
+        {
+            StopDrag();
+            CancelProjection();
+        };
         ReaderView.ContextMenuOpening += (_, e) =>
         {
             if (_joined is not { IsEmpty: false })
@@ -71,8 +76,6 @@ public partial class ReaderWindow
             // over only at a real boundary or when autoscroll must recycle.
             if (viewer == _dragSource && !outside || bar != null)
                 return;
-            if (!outside && SelectionHit.At(viewer, e.GetPosition(viewer)) == null)
-                return;
             if (!Mouse.Capture(ReaderHost))
                 return;
             _joining = true;
@@ -83,7 +86,7 @@ public partial class ReaderWindow
         else
         {
             _selectionScroll.Stop();
-            if (bar == null && SelectionHit.At(viewer, e.GetPosition(viewer)) is { } finish)
+            if (bar == null && DragEndAt(point) is { } finish)
                 SetJoined(new(start, finish));
         }
     }
@@ -100,18 +103,27 @@ public partial class ReaderWindow
         var distance = p.Y < 0 ? p.Y : Math.Max(0, p.Y - height);
         if (distance == 0 || Viewport() is not { } view)
             return;
-        var edge = distance < 0 ? 0 : height;
-        var x = Math.Clamp(p.X, 0, ReaderView.ActualWidth);
-        for (int step = 4; step <= 64; step += 6)
-        {
-            var target = new Point(x, edge - Math.Sign(distance) * step);
-            var viewer = ViewerAt(target, out _);
-            if (SelectionHit.At(viewer, ReaderView.TranslatePoint(target, viewer)) is not { } finish)
-                continue;
+        if (DragEndAt(p) is { } finish)
             SetJoined(new(origin, finish));
-            break;
-        }
         view.MoveTo(view.Offset + Math.Sign(distance) * Math.Clamp(Math.Abs(distance), 6, 64));
+    }
+
+    private ReadingPoint? DragEndAt(Point point)
+    {
+        if (_bound == null || _reading == null || ReaderView.ActualHeight <= 2)
+            return null;
+        if (Viewport() is { } view)
+        {
+            if (point.Y <= 0 && _bound.First == 0 && view.Offset <= .5)
+                return new ReadingPoint(0, 0);
+            if (point.Y >= ReaderView.ActualHeight && _bound.Limit == _reading.Blocks.Count &&
+                view.Offset >= view.Maximum - .5)
+                return ReadingRange.Entire(_reading).End;
+        }
+        point.Y = Math.Clamp(point.Y, 1, ReaderView.ActualHeight - 1);
+        var viewer = ViewerAt(point, out _);
+        var exact = SelectionHit.At(viewer, ReaderView.TranslatePoint(point, viewer));
+        return exact ?? SelectionHit.Nearest(_bound, point);
     }
 
     private void EndDrag(object sender, MouseButtonEventArgs e)
@@ -121,8 +133,7 @@ public partial class ReaderWindow
         if (_joining && _dragStart is { } start)
         {
             e.Handled = true;
-            var viewer = ViewerAt(e.GetPosition(ReaderView), out var bar);
-            if (bar == null && SelectionHit.At(viewer, e.GetPosition(viewer)) is { } finish)
+            if (DragEndAt(e.GetPosition(ReaderView)) is { } finish)
                 SetJoined(new(start, finish));
         }
         StopDrag();
@@ -142,12 +153,19 @@ public partial class ReaderWindow
     {
         if (_joined == range)
             return;
+        var previous = _joined;
         _joined = range;
-        ProjectSelection();
+        ProjectSelection(previous);
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private void ProjectSelection()
+    private void CancelProjection()
+    {
+        _deferredSelection?.Abort();
+        _deferredSelection = null;
+    }
+
+    private void ProjectSelection(ReadingRange? previous = null, bool retry = true)
     {
         if (_bound == null || _joined is not { } range || _projecting)
             return;
@@ -155,7 +173,16 @@ public partial class ReaderWindow
         try
         {
             ReaderView.IsInactiveSelectionHighlightEnabled = true;
-            SelectionHit.Paint(ReaderView, _bound, range);
+            if (!SelectionHit.Paint(ReaderView, _bound, range, previous) && retry && _deferredSelection == null)
+            {
+                var current = _bound;
+                _deferredSelection = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    _deferredSelection = null;
+                    if (_session.IsAlive && _bound == current)
+                        ProjectSelection(retry: false);
+                });
+            }
         }
         finally { _projecting = false; }
     }
@@ -164,8 +191,9 @@ public partial class ReaderWindow
     {
         if (_joined == null)
             return;
+        CancelProjection();
         _joined = default(ReadingRange);
-        ProjectSelection();
+        ProjectSelection(retry: false);
         _joined = null;
     }
 

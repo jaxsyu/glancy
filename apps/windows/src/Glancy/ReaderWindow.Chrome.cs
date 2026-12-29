@@ -87,6 +87,13 @@ public partial class ReaderWindow
 
     private void ShellKey(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && (_dragStart != null || _joining))
+        {
+            StopDrag();
+            ForgetJoined();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.W && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;

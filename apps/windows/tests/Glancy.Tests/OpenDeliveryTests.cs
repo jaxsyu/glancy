@@ -1,5 +1,6 @@
 using System.IO;
 using Xunit;
+using Glancy.Files;
 
 namespace Glancy.Tests;
 
@@ -10,9 +11,9 @@ public class OpenDeliveryTests
     {
         using var owner = new OpenDelivery();
         var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task Receive(string[] paths, CancellationToken token)
+        async Task Receive(LaunchBatch batch, CancellationToken token)
         {
-            if (paths.Length == 0)
+            if (batch.Paths.Length == 0)
                 return;
             try { await Task.Delay(Timeout.Infinite, token); }
             finally { expired.SetResult(); }
@@ -30,9 +31,9 @@ public class OpenDeliveryTests
     {
         var path = Path.GetFullPath("北岸 (1).MD");
         var calls = new List<string[]>();
-        Task Receive(string[] paths, CancellationToken token)
+        Task Receive(LaunchBatch batch, CancellationToken token)
         {
-            lock (calls) calls.Add(paths);
+            lock (calls) calls.Add(batch.Paths);
             return Task.CompletedTask;
         }
         using (var first = new OpenDelivery())

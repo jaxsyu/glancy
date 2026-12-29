@@ -25,7 +25,7 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private Task AcceptDelivery(string[] paths, CancellationToken token)
+    private Task AcceptDelivery(LaunchBatch batch, CancellationToken token)
     {
         // Acknowledge acceptance on the UI thread, before creating any
         // windows. Unstarted deliveries time out without reaching OpenDocuments.
@@ -34,7 +34,7 @@ public partial class App : Application
         {
             token.ThrowIfCancellationRequested();
             accepted.SetResult();
-            OpenDocuments(paths);
+            OpenDocuments(batch.Paths, rejected: batch.Rejected);
         }, System.Windows.Threading.DispatcherPriority.Normal, token);
         return Task.WhenAny(accepted.Task, operation.Task).Unwrap();
     }
@@ -64,7 +64,8 @@ public partial class App : Application
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
-        OpenDocuments(paths);
+        var batch = LaunchBatch.Create(paths);
+        OpenDocuments(batch.Paths, rejected: batch.Rejected);
         if (Preferences.Unavailable)
             NotifyPreferenceFailure();
     }
@@ -119,10 +120,10 @@ public partial class App : Application
     }
 
     internal ReaderWindow? OpenDocuments(IEnumerable<string> sources, ReaderWindow? source = null,
-        bool relocate = false)
+        bool relocate = false, int rejected = 0)
     {
         var paths = DocumentPaths.Ordered(sources.Select(DocumentPaths.Absolute));
-        if (paths.Length == 0)
+        if (paths.Length == 0 && rejected == 0)
         {
             var home = Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
             BringForward(home);
@@ -131,17 +132,19 @@ public partial class App : Application
 
         var pending = new List<(ReaderWindow Window, Task Open, int Version)>();
         var failed = new List<string>();
+        if (rejected != 0)
+            failed.Add($"{rejected} 份文件没有可用的本地绝对路径。");
         ReaderWindow? last = null;
         foreach (var path in paths)
         {
             var reader = Readers.FirstOrDefault(w => w.Owns(path));
             if (reader != null)
             {
-                pending.Add((reader, Task.CompletedTask, reader.OpenVersion));
+                pending.Add((reader, reader.Opening, reader.OpenVersion));
                 last = reader;
                 continue;
             }
-            if (paths.Length > 1 && StartupDocumentPath([path]) == null)
+            if (paths.Length + rejected > 1 && StartupDocumentPath([path]) == null)
             {
                 failed.Add($"{MarkdownPath.DisplayName(path)}　不支持此格式");
                 continue;
@@ -154,13 +157,13 @@ public partial class App : Application
         }
         last ??= source ?? Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
         BringForward(last);
-        if (paths.Length > 1)
-            _ = ReportBatch(pending, failed, pending.Count == 0 ? last : null);
+        if (paths.Length > 1 || rejected > 0)
+            _ = ReportBatch(pending, failed, pending.Count == 0 ? last : null, rejected);
         return last;
     }
 
     private async Task ReportBatch(List<(ReaderWindow Window, Task Open, int Version)> pending,
-        List<string> failed, ReaderWindow? empty)
+        List<string> failed, ReaderWindow? empty, int rejected)
     {
         await Task.WhenAll(pending.Select(item => item.Open));
         if (Dispatcher.HasShutdownStarted)
@@ -184,6 +187,6 @@ public partial class App : Application
         foreach (var window in failedWindows)
             if (window != destination && window.Available)
                 window.Close();
-        destination?.ReportFailures(failed);
+        destination?.ReportFailures(failed, failed.Count + Math.Max(0, rejected - 1));
     }
 }

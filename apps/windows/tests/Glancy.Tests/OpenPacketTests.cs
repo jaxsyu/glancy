@@ -19,6 +19,17 @@ public class OpenPacketTests
     }
 
     [Fact]
+    public async Task InvalidItemsAreCountedWithoutGivingTheReceiverRelativePaths()
+    {
+        var path = Path.GetFullPath("北岸.md");
+        var packet = LaunchBatch.Create(["Z:relative.md", path, "x"]).Encode();
+        using var input = new MemoryStream(packet);
+        var batch = await LaunchBatch.Read(input, default);
+        Assert.Equal(2, batch.Rejected);
+        Assert.Equal(path, Assert.Single(batch.Paths));
+    }
+
+    [Fact]
     public async Task RejectsRelativePathsTruncationAndInvalidData()
     {
         Assert.Throws<InvalidDataException>(() => OpenPacket.Encode(["a\0b"]));

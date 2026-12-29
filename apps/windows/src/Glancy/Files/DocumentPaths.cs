@@ -30,7 +30,14 @@ internal static class DocumentPaths
         var path = value.Replace('/', '\\');
         if (path.StartsWith(@"\\", StringComparison.Ordinal))
             return path;
-        if (path.Length < 2 || path[1] != ':')
+        if (path.Length >= 2 && path[1] == ':' && (path.Length == 2 || path[2] != '\\'))
+        {
+            if (!LocalFile.ValidPath(directory, directory: true) ||
+                !path.StartsWith(directory[..2], StringComparison.OrdinalIgnoreCase))
+                return path;
+            path = directory.TrimEnd('\\') + "\\" + path[2..];
+        }
+        else if (path.Length < 2 || path[1] != ':')
         {
             if (!LocalFile.ValidPath(directory, directory: true))
                 return path;

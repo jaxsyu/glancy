@@ -30,7 +30,8 @@ public class DocumentPathsTests
     [InlineData(@"..\甲/北窗.md", @"C:\甲\北窗.md")]
     [InlineData(@"\甲\北窗.md", @"C:\甲\北窗.md")]
     [InlineData(@"\\host\FOO~1\北窗.md", @"\\host\FOO~1\北窗.md")]
-    [InlineData(@"C:relative.md", @"C:relative.md")]
+    [InlineData(@"C:relative.md", @"C:\起点\relative.md")]
+    [InlineData(@"Z:relative.md", @"Z:relative.md")]
     [InlineData(@"Z:\con\..\文档.md", @"Z:\con\..\文档.md")]
     public void WindowsResolutionIsLexicalAndPreservesShortNames(string path, string expected)
     {

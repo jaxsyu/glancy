@@ -87,6 +87,7 @@ public partial class ReaderWindow : Window
     private App Host => (App)Application.Current;
     internal string? PathInView => _documentPath;
     internal bool Alive => _session.IsAlive;
+    internal Task Opening { get; private set; } = Task.CompletedTask;
     internal int OpenVersion => _session.CurrentLoadId;
     internal bool Available => !_hasDocument && _loadingPath == null;
     internal bool Owns(string path) => DocumentPaths.Comparer.Equals(_documentPath, path) ||
@@ -106,10 +107,10 @@ public partial class ReaderWindow : Window
         AutomationProperties.SetName(this, Title);
     }
 
-    internal void ReportFailures(IReadOnlyList<string> failures)
+    internal void ReportFailures(IReadOnlyList<string> failures, int count)
     {
         BatchDetails.Text = string.Join("\n", failures);
-        BatchLabel.Text = $"{failures.Count} 份文件未能打开";
+        BatchLabel.Text = $"{count} 份文件未能打开";
         BatchBar.Visibility = Visibility.Visible;
     }
 
@@ -171,7 +172,19 @@ public partial class ReaderWindow : Window
         }
 
         BeginOpening(path);
-        return LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
+        var operation = Opening = LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
+        _ = ReleaseOpening(operation);
+        return operation;
+    }
+
+    private async Task ReleaseOpening(Task operation)
+    {
+        try { await operation; }
+        finally
+        {
+            if (Opening == operation)
+                Opening = Task.CompletedTask;
+        }
     }
 
     private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure,

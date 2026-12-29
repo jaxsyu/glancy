@@ -27,10 +27,10 @@ internal sealed class OpenDelivery : IDisposable
         var admin = new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator);
         var image = Environment.ProcessPath?.ToUpperInvariant() ?? "";
         var install = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(image)).AsSpan(0, 16));
-        _name = $"Glancy.Open.1.{self.SessionId}.{user.User?.Value}.{admin}.{install}";
+        _name = $"Glancy.Open.2.{self.SessionId}.{user.User?.Value}.{admin}.{install}";
     }
 
-    internal async Task<DeliveryStatus> Start(string[] paths, Func<string[], CancellationToken, Task> deliver)
+    internal async Task<DeliveryStatus> Start(string[] paths, Func<LaunchBatch, CancellationToken, Task> deliver)
     {
         // Creating the first pipe is the election. A closing owner may
         // disappear before Connect, so retry the election after a broken pipe.
@@ -56,7 +56,7 @@ internal sealed class OpenDelivery : IDisposable
                     return DeliveryStatus.Busy;
                 if (id != Environment.ProcessId)
                     AllowSetForegroundWindow(id);
-                await client.WriteAsync(OpenPacket.Encode(paths), timeout.Token);
+                await client.WriteAsync(LaunchBatch.Create(paths).Encode(), timeout.Token);
                 sent = true;
                 var ack = new byte[1];
                 await client.ReadExactlyAsync(ack, timeout.Token);
@@ -91,7 +91,7 @@ internal sealed class OpenDelivery : IDisposable
             or NotSupportedException) { return false; }
     }
 
-    private static async Task Listen(NamedPipeServerStream pipe, Func<string[], CancellationToken, Task> deliver, CancellationToken stop)
+    private static async Task Listen(NamedPipeServerStream pipe, Func<LaunchBatch, CancellationToken, Task> deliver, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -102,7 +102,7 @@ internal sealed class OpenDelivery : IDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(2));
                 if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var id) || !SameProgram(id))
                     continue;
-                var paths = await OpenPacket.Read(pipe, timeout.Token).ConfigureAwait(false);
+                var paths = await LaunchBatch.Read(pipe, timeout.Token).ConfigureAwait(false);
                 stop.ThrowIfCancellationRequested();
                 await deliver(paths, timeout.Token).ConfigureAwait(false);
                 await pipe.WriteAsync(new byte[] { 1 }, timeout.Token).ConfigureAwait(false);

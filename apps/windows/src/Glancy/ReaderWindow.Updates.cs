@@ -29,7 +29,7 @@ public partial class ReaderWindow
                 else
                 {
                     DiagOnOpen("watch");
-                    RequestOpen(_documentPath, true, automatic: true);
+                    _ = RequestOpen(_documentPath, true, automatic: true);
                 }
             }
         };
@@ -181,8 +181,13 @@ public partial class ReaderWindow
                 break;
             case "retry":
             case "empty":
-                if (_retryPath != null)
-                    RequestOpen(_retryPath, _hasDocument, acceptEmpty: sender == EmptyAction);
+                if (_retryPath is { } path)
+                {
+                    if (!DocumentPaths.Comparer.Equals(path, _documentPath))
+                        Host.OpenDocuments([path], this, relocate: _hasDocument);
+                    else
+                        _ = RequestOpen(path, _hasDocument, acceptEmpty: sender == EmptyAction);
+                }
                 break;
         }
     }

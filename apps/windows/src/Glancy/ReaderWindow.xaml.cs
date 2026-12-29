@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -82,36 +83,54 @@ public partial class ReaderWindow : Window
         CommandManager.AddPreviewExecutedHandler(this, OnPreviewExecuted);
     }
 
-    public void OpenFromPath(string path)
+    private App Host => (App)Application.Current;
+    internal string? PathInView => _documentPath;
+    internal bool Alive => _session.IsAlive;
+    internal int OpenVersion => _session.CurrentLoadId;
+    internal bool Available => !_hasDocument && _loadingPath == null;
+    internal bool Owns(string path) => DocumentPaths.Comparer.Equals(_documentPath, path) ||
+        DocumentPaths.Comparer.Equals(_loadingPath, path);
+    internal string? OpenFailure => !_hasDocument && _retryPath != null ?
+        $"{MarkdownPath.DisplayName(_retryPath)}　{IssueText.Text}" : null;
+
+    internal Task OpenFromPath(string path)
     {
         DiagOnOpen("path");
-        RequestOpen(path, keepExistingOnFailure: _hasDocument);
+        return RequestOpen(path, keepExistingOnFailure: _hasDocument);
+    }
+
+    internal void SetCaption(string label)
+    {
+        Title = label + " — Glancy";
+        AutomationProperties.SetName(this, Title);
+    }
+
+    internal void ReportFailures(IReadOnlyList<string> failures)
+    {
+        BatchDetails.Text = string.Join("\n", failures);
+        BatchLabel.Text = $"{failures.Count} 份文件未能打开";
+        BatchBar.Visibility = Visibility.Visible;
+    }
+
+    private void DismissBatch(object sender, RoutedEventArgs e)
+    {
+        BatchBar.Visibility = Visibility.Collapsed;
+        BatchDetails.Text = "";
     }
 
     private void OnOpen(object sender, ExecutedRoutedEventArgs e)
     {
+        var relocate = e.Parameter is "relocate" && _hasDocument;
         var dialog = new OpenFileDialog
         {
             Filter = "Markdown (*.md;*.markdown)|*.md;*.markdown|所有文件 (*.*)|*.*",
             CheckFileExists = true,
-            Multiselect = false,
-            Title = "打开 Markdown",
+            Multiselect = !relocate,
+            Title = relocate ? "重新定位文档" : "打开文件",
             AddToRecent = false,
         };
-
-        var confirmed = dialog.ShowDialog(this) == true;
-        if (!confirmed)
-        {
-            if (_hasDocument)
-            {
-                ShowFeedback("已取消，仍显示当前正文。");
-            }
-
-            return;
-        }
-
-        DiagOnOpen("dialog");
-        RequestOpen(dialog.FileName, keepExistingOnFailure: _hasDocument);
+        if (dialog.ShowDialog(this) == true && Alive)
+            Host.OpenDocuments(dialog.FileNames, this, relocate);
     }
 
     private void OnReloadCanExecute(object sender, CanExecuteRoutedEventArgs e)
@@ -127,10 +146,10 @@ public partial class ReaderWindow : Window
         }
 
         DiagOnOpen(e.Parameter as string ?? "refresh");
-        RequestOpen(_documentPath, keepExistingOnFailure: true);
+        _ = RequestOpen(_documentPath, keepExistingOnFailure: true);
     }
 
-    private void RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false)
+    private Task RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false)
     {
         int loadId;
         CancellationToken token;
@@ -141,28 +160,9 @@ public partial class ReaderWindow : Window
         }
         catch (ObjectDisposedException)
         {
-            return;
+            return Task.CompletedTask;
         }
-
-        try
-        {
-            // Resolve once, before any asynchronous read (including sibling images).
-            path = MarkdownPath.NormalizeDriveSeparators(path);
-            if (!MarkdownPath.IsNetworkSharePath(path) && !Path.IsPathFullyQualified(path))
-            {
-                path = Path.GetFullPath(path);
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
-        {
-            if (!keepExistingOnFailure)
-            {
-                ShowOpenSurface();
-            }
-            FinishOpening();
-            ShowFeedback("无法打开这份文件。");
-            return;
-        }
+        path = DocumentPaths.Absolute(path);
 
         if (!_hasDocument)
         {
@@ -170,7 +170,7 @@ public partial class ReaderWindow : Window
         }
 
         BeginOpening(path);
-        _ = LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
+        return LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
     }
 
     private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure,
@@ -305,7 +305,10 @@ public partial class ReaderWindow : Window
         _documentPath = session.Path;
         _reading = session.Document;
         if (!samePath)
+        {
             ShowDocumentHeader(session.DisplayName);
+            Host.UpdateCaptions();
+        }
         ReaderView.Visibility = Visibility.Visible;
         _bound = bound;
         SetSelectionOwner(ReaderView);

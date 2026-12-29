@@ -7,41 +7,117 @@ namespace Glancy;
 public partial class App : Application
 {
     internal ReaderAppearance Appearance { get; private set; } = null!;
+    internal IEnumerable<ReaderWindow> Readers => Windows.OfType<ReaderWindow>().Where(w => w.Alive);
+#if GLANCY_DIAG
+    private bool _segmented;
+#endif
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
         Appearance = new ReaderAppearance(this);
-        var path = StartupDocumentPath(e.Args);
-        var window = new ReaderWindow();
-        if (path is not null)
-        {
-            window.ShowLoading();
-        }
-        window.Show();
 #if GLANCY_DIAG
-        window.StartDiagnostics(e.Args.Contains("--segmented", StringComparer.Ordinal));
+        _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
-        if (path is not null)
+        OpenDocuments(DocumentPaths.Arguments(e.Args));
+    }
+
+    internal static string? StartupDocumentPath(IReadOnlyList<string> args) =>
+        args.FirstOrDefault(arg => !string.IsNullOrWhiteSpace(arg) && !arg.StartsWith('-') &&
+            MarkdownPath.IsMarkdownFile(arg));
+
+    private ReaderWindow CreateReader(bool loading)
+    {
+        var reader = new ReaderWindow();
+        if (loading)
+            reader.ShowLoading();
+        reader.Closed += (_, _) => UpdateCaptions();
+        reader.Show();
+#if GLANCY_DIAG
+        reader.StartDiagnostics(_segmented);
+#endif
+        return reader;
+    }
+
+    private static void BringForward(ReaderWindow reader)
+    {
+        if (reader.WindowState == WindowState.Minimized)
+            SystemCommands.RestoreWindow(reader);
+        reader.Activate();
+    }
+
+    internal void UpdateCaptions()
+    {
+        var readers = Readers.Where(w => w.PathInView != null).ToArray();
+        foreach (var group in readers.GroupBy(w => System.IO.Path.GetFileName(w.PathInView!), DocumentPaths.Comparer))
         {
-            window.OpenFromPath(path);
+            var paths = group.Select(w => w.PathInView!).ToArray();
+            foreach (var reader in group)
+                reader.SetCaption(DocumentPaths.Label(reader.PathInView!, paths));
         }
     }
 
-    internal static string? StartupDocumentPath(IReadOnlyList<string> args)
+    internal ReaderWindow? OpenDocuments(IEnumerable<string> sources, ReaderWindow? source = null,
+        bool relocate = false)
     {
-        foreach (var arg in args)
+        var paths = DocumentPaths.Ordered(sources.Select(DocumentPaths.Absolute));
+        if (paths.Length == 0)
         {
-            if (string.IsNullOrWhiteSpace(arg) || arg.StartsWith('-'))
-            {
-                continue;
-            }
-
-            if (MarkdownPath.IsMarkdownFile(arg))
-            {
-                return arg;
-            }
+            var home = Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
+            BringForward(home);
+            return home;
         }
 
-        return null;
+        var pending = new List<(ReaderWindow Window, Task Open, int Version)>();
+        var failed = new List<string>();
+        ReaderWindow? last = null;
+        foreach (var path in paths)
+        {
+            var reader = Readers.FirstOrDefault(w => w.Owns(path));
+            if (reader != null)
+            {
+                last = reader;
+                continue;
+            }
+            if (paths.Length > 1 && StartupDocumentPath([path]) == null)
+            {
+                failed.Add($"{MarkdownPath.DisplayName(path)}　不支持此格式");
+                continue;
+            }
+            reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
+                ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(true);
+            var task = reader.OpenFromPath(path);
+            pending.Add((reader, task, reader.OpenVersion));
+            last = reader;
+        }
+        last ??= source ?? Readers.FirstOrDefault() ?? CreateReader(false);
+        BringForward(last);
+        if (paths.Length > 1)
+            _ = ReportBatch(pending, failed, last);
+        return last;
+    }
+
+    private async Task ReportBatch(List<(ReaderWindow Window, Task Open, int Version)> pending,
+        List<string> failed, ReaderWindow last)
+    {
+        await Task.WhenAll(pending.Select(item => item.Open));
+        if (Dispatcher.HasShutdownStarted)
+            return;
+        var failedWindows = new List<ReaderWindow>();
+        foreach (var (window, _, version) in pending)
+        {
+            if (!window.Alive || window.OpenVersion != version || window.OpenFailure is not { } reason)
+                continue;
+            failed.Add(reason);
+            failedWindows.Add(window);
+        }
+        if (failed.Count == 0)
+            return;
+        var destination = last.Alive && last.PathInView != null ? last :
+            Readers.FirstOrDefault(w => w.PathInView != null) ?? failedWindows.FirstOrDefault() ??
+            Readers.FirstOrDefault();
+        foreach (var window in failedWindows)
+            if (window != destination && window.Available)
+                window.Close();
+        destination?.ReportFailures(failed);
     }
 }

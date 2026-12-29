@@ -168,11 +168,26 @@
                         <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" Tag="empty"
                                 Padding="7,0" Click="UpdateAction" Content="查看空版"/>
                         <Button x:Name="ReopenButton" Style="{StaticResource QuietButton}" Padding="7,0"
-                                Command="ApplicationCommands.Open"/>
+                                Command="ApplicationCommands.Open" CommandParameter="relocate"/>
                         <Button x:Name="DismissIssue" Style="{StaticResource QuietButton}" Tag="dismiss"
                                 Padding="7,0" Click="UpdateAction" Content="关闭"/>
                     </WrapPanel>
                 </StackPanel>
+            </StackPanel>
+        </Border>
+        <Border x:Name="BatchBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="14" Padding="10,4,5,10"
+                BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="450">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                            Padding="8,0" Click="DismissBatch" Content="关闭"/>
+                    <TextBlock x:Name="BatchLabel" VerticalAlignment="Center" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+                <ScrollViewer MaxHeight="125" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="BatchDetails" TextWrapping="Wrap" Margin="0,2,7,0" FontSize="13"/>
+                </ScrollViewer>
             </StackPanel>
         </Border>
         <Border x:Name="FeedbackBar" Grid.Row="1" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"

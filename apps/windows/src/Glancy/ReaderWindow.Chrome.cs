@@ -139,10 +139,10 @@ public partial class ReaderWindow
     private void OnFilesDropped(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
-            OpenFromPath(files[0]);
+        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files)
+            Host.OpenDocuments(files, this);
         else
-            ShowFeedback("请选择一份 Markdown 文档。");
+            ShowFeedback("请拖入本地文档。");
     }
 
     internal void ShowLoading()

@@ -7,6 +7,37 @@ namespace Glancy.Tests;
 
 public class ReaderLayoutTests
 {
+    [Fact]
+    public void SmallPreferredWidthDoesNotAlterBreakpoint() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("# Title\n\nBody");
+        var bound = ReadingDocumentView.Create(model, null);
+        foreach (var width in new[] { 920, 600, 601 })
+        {
+            var type = ReadingType.Default with { Width = 420 };
+            bound.ApplyType(model, type, width);
+            ViewportLayout.TryApply(bound.Document, ViewportLayout.CappedReaderWidth(width, 420), 420);
+            Assert.Equal(420, bound.Document.ColumnWidth);
+            Assert.Equal(width <= 600 ? 26 : 32, bound.Document.PagePadding.Top);
+            Assert.Equal(17 * (width <= 600 ? 1.655 : 1.79), bound.RootAt(0).FontSize, 4);
+        }
+    });
+
+    [Fact]
+    public void ContinuationsAlignWithoutAnExtraTaskBullet() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("123. First\n\n     Second\n\n- [x] Done");
+        var view = ReadingDocumentView.Create(model, null);
+        Assert.Equal("123. First", ReadingPlain.BlockText(model.Blocks[0]));
+        Assert.Equal("Second", ReadingPlain.BlockText(model.Blocks[1]));
+        Assert.Equal("☑ Done", ReadingPlain.BlockText(model.Blocks[2]));
+        var first = Assert.IsType<Paragraph>(view.RootAt(0));
+        var continuation = Assert.IsType<Paragraph>(view.RootAt(1));
+        Assert.Equal(first.Margin.Left, continuation.Margin.Left);
+        Assert.True(first.TextIndent < 0);
+        Assert.Equal(0, continuation.TextIndent);
+    });
+
     [Theory]
     [InlineData(1920, 704, 32, 1.79)]
     [InlineData(920, 704, 32, 1.79)]

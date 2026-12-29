@@ -230,8 +230,12 @@ internal static class ReadingDocumentView
                 gap = 1.04 * paragraph.FontSize;
                 break;
             case ReadingBlockKind.ListItem:
-                indent = em * 1.45 * Math.Max(1, block.ListLevel);
-                paragraph.TextIndent = -em * 1.25;
+                var prefix = new FormattedText(block.ListPrefix ?? "", CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight, new Typeface(type.Family, FontStyles.Normal,
+                        FontWeights.Normal, FontStretches.Normal), em, Brushes.Black, 1)
+                    .WidthIncludingTrailingWhitespace;
+                indent = em * 1.45 * Math.Max(0, block.ListLevel - 1) + Math.Max(prefix, em * 1.45);
+                paragraph.TextIndent = block.Continuation ? 0 : -prefix;
                 if (previous?.Kind == ReadingBlockKind.ListItem)
                     gap = .26 * em;
                 break;
@@ -408,6 +412,8 @@ internal static class ReadingDocumentView
             Width = page,
             Document = innerDocument,
         };
+        viewer.SetResourceReference(FlowDocumentScrollViewer.SelectionBrushProperty, "SelectionBrush");
+        viewer.SelectionOpacity = .36;
         var host = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,

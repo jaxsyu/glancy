@@ -7,7 +7,7 @@ internal static class ViewportLayout
 {
     // Only the text presenter is capped. The scroll host spans both margins.
     public static double CappedReaderWidth(double hostWidth, double maxColumn = ReadingTheme.MaxColumnWidth) =>
-        Math.Clamp(hostWidth, 0, Math.Max(600, maxColumn + 2 * ReadingTheme.RegularGutter));
+        Math.Clamp(hostWidth, 0, Math.Max(601, maxColumn + 2 * ReadingTheme.RegularGutter));
 
     public static bool TryApply(FlowDocument document, double readerWidth,
         double maxColumn = ReadingTheme.MaxColumnWidth)

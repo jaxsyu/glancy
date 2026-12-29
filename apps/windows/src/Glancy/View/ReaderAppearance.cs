@@ -131,6 +131,7 @@ internal sealed class ReaderAppearance
             ["AsideBrush"] = Tone(0xF4F6F9, 0x292C30, 0xF4EDDF, paper),
             ["TileBrush"] = Tone(0xFFFFFF, 0x393C41, 0xFFFCF5, paper),
             ["ScrollBrush"] = Tone(0x919BA5, 0x969DA6, 0xA89D88, ink),
+            ["SelectionBrush"] = highContrast ? highlight : ReadingTheme.Solid(0x66ACFB),
             ["SelectedBrush"] = Tone(0xDFEDFA, 0x344961, 0xF2E5CF, highlight),
             ["FoundBrush"] = Tone(0xFFE998, 0x65532B, 0xFFE998, highlight),
             ["PickBrush"] = Tone(0xFFC452, 0xFFC66D, 0xFFC452, highlight),

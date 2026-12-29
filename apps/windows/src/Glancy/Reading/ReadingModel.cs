@@ -44,7 +44,9 @@ internal sealed record ReadingBlock(
     string? Language = null,
     string? Literal = null,
     int QuoteDepth = 0,
-    int ListLevel = 0);
+    int ListLevel = 0,
+    string? ListPrefix = null,
+    bool Continuation = false);
 
 internal sealed record ReadingDocument(
     string SourceText,

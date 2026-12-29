@@ -144,9 +144,13 @@ internal static class MarkdownReader
                 if (child is ParagraphBlock paragraph)
                 {
                     var inlines = CollectInlines(paragraph.Inline);
+                    var continuation = !first;
                     if (first)
                     {
-                        inlines.Insert(0, new InlineSpan(marker, InlineStyle.None, RangeOf(listItem)));
+                        if (paragraph.Inline?.FirstChild is TaskList && inlines.Count > 0)
+                            marker = inlines[0].Text + " ";
+                        else
+                            inlines.Insert(0, new InlineSpan(marker, InlineStyle.None, RangeOf(listItem)));
                         first = false;
                     }
 
@@ -155,7 +159,7 @@ internal static class MarkdownReader
                         inlines,
                         RangeOf(paragraph),
                         QuoteDepth: quoteDepth,
-                        ListLevel: listLevel));
+                        ListLevel: listLevel, ListPrefix: marker, Continuation: continuation));
                     continue;
                 }
 
@@ -279,7 +283,7 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(autolink.Url, style, RangeOf(autolink)));
                 break;
             case TaskList task:
-                spans.Add(new InlineSpan(task.Checked ? "☑ " : "☐ ", style, RangeOf(task)));
+                spans.Add(new InlineSpan(task.Checked ? "☑" : "☐", style, RangeOf(task)));
                 break;
             case LinkInline link when link.IsImage:
                 var altSpans = new List<InlineSpan>();

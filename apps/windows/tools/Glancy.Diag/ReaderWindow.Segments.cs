@@ -170,7 +170,7 @@ public partial class ReaderWindow
         }
 
         // The index and native thumb range stay fixed for the entire drag.
-        var target = SegmentTarget.At(state.Heights, e.NewValue - ReadingTheme.TopPadding);
+        var target = SegmentTarget.At(state.Heights, e.NewValue - _bound!.Document.PagePadding.Top);
         if (target.Block < 0)
             return;
         DiagBeforeLayout();
@@ -408,7 +408,7 @@ public partial class ReaderWindow
         var completeTail = range.Count > 0 && range.Limit == total
             && _bound!.BlockRoots[^1].ContentEnd.HasValidLayout;
         var maximum = completeTail ? heights.Top(range.First) + v.Maximum
-            : Math.Max(0, heights.Total + ReadingTheme.TopPadding + ReadingTheme.BottomPadding - v.Height);
+            : Math.Max(0, heights.Total + _bound!.Document.PagePadding.Top + ReadingTheme.BottomPadding - v.Height);
         state.Estimate = heights.Top(range.First) + v.Offset;
         bar.ViewportSize = bar.LargeChange = v.Height;
         bar.Maximum = maximum;

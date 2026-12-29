@@ -1,8 +1,30 @@
 import AppKit
+#if !GLANCY_BENCH
+import CryptoKit
+#endif
 
 /// Main-thread request ordering and menu. Only successful displays reach AppKit.
 final class RecentDocuments: NSObject, NSMenuDelegate {
+    enum Failure: String {
+        case read, save, remove, clear
+
+        var message: String {
+            switch self {
+            case .read: return L10n.text("recent.readFailed")
+            case .save: return L10n.text("recent.saveFailed")
+            case .remove: return L10n.text("recent.removeFailed")
+            case .clear: return L10n.text("recent.clearFailed")
+            }
+        }
+    }
+
+    var statusChanged: (() -> Void)?
+    private(set) var failure: Failure? {
+        didSet { if failure != oldValue { statusChanged?() } }
+    }
+
     #if GLANCY_BENCH
+    func simulateFailure(_ value: Failure) { failure = value }
     let store = BenchRecentDocuments()
     #else
     private var store: NSDocumentController { .shared }
@@ -13,6 +35,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     private var needsImport = false
     private var files: [URL] = []
     private var canWrite = true
+    private var writeVersion = 0
+    private static let removedKey = "reading.recentRemoved"
     private static let clearedKey = "reading.recentCleared"
     private static let ownerKey = "reading.recentOwner"
     private var checkedOwner = false
@@ -69,34 +93,86 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         }
     }
 
+    // If a disk update failed, hide just the discarded entries on restart.
+    // Never copy the paths into preferences. A successful write retires the markers.
+    private static var removed: [Data] {
+        UserDefaults.standard.array(forKey: removedKey) as? [Data] ?? []
+    }
+
+    private static func removalKey(_ url: URL) -> Data {
+        Data(SHA256.hash(data: Data(url.path.utf8)))
+    }
+
+    private static func markRemoved(_ url: URL) {
+        var entries = removed
+        let key = removalKey(url)
+        guard !entries.contains(key) else { return }
+        entries.append(key)
+        UserDefaults.standard.set(entries, forKey: removedKey)
+    }
+
+    private func merge(_ saved: [URL], maximum: Int) {
+        let excluded = Self.removed
+        let kept = excluded.isEmpty ? saved : saved.filter { !excluded.contains(Self.removalKey($0)) }
+        files = RecentList.entries(files + kept, maximum: maximum)
+        if !excluded.isEmpty { failure = .remove }
+    }
+
     private func finishRestore(_ result: Result<[URL]?, Error>) {
         restoring = false
-        guard !UserDefaults.standard.bool(forKey: Self.clearedKey) else { return }
+        if UserDefaults.standard.bool(forKey: Self.clearedKey) {
+            failure = .clear
+            return
+        }
+        let retrying = !canWrite
+        canWrite = true
+        failure = nil
         switch result {
         case .success(.none):
             needsImport = true
             importIfNeeded()
-        case .success(let urls?): files = RecentList.entries(urls, maximum: 10)
-        case .failure: canWrite = false
+        case .success(let urls?):
+            merge(urls, maximum: 10)
+            if retrying { save() }
+        case .failure:
+            canWrite = false
+            failure = .read
         }
     }
 
     private func importIfNeeded() {
         guard needsImport, enabled, store.maximumRecentDocumentCount > 0 else { return }
         needsImport = false
-        files = RecentList.entries(store.recentDocumentURLs, maximum: store.maximumRecentDocumentCount)
+        merge(store.recentDocumentURLs, maximum: store.maximumRecentDocumentCount)
         save()
     }
 
-    private func save() {
-        guard canWrite else { return }
-        io.async { [file, files] in
+    private func save(removing url: URL? = nil, clearing: Bool = false) {
+        guard canWrite, !needsImport else {
+            // Do not replace unreadable history with a partial session.
+            if let url { Self.markRemoved(url) }
+            return
+        }
+        writeVersion += 1
+        io.async { [weak self, file, files, writeVersion] in
+            var problem: Failure?
             do {
                 try file.write(files)
                 UserDefaults.standard.removeObject(forKey: Self.clearedKey)
+                UserDefaults.standard.removeObject(forKey: Self.removedKey)
             } catch {
-                // Even if storage fails, a clear must not revive an older snapshot.
-                if files.isEmpty { UserDefaults.standard.set(true, forKey: Self.clearedKey) }
+                if clearing || UserDefaults.standard.bool(forKey: Self.clearedKey) {
+                    UserDefaults.standard.set(true, forKey: Self.clearedKey)
+                    UserDefaults.standard.removeObject(forKey: Self.removedKey)
+                    problem = .clear
+                } else {
+                    if let url { Self.markRemoved(url) }
+                    problem = Self.removed.isEmpty ? .save : .remove
+                }
+            }
+            DispatchQueue.main.async { [weak self, problem] in
+                guard let self, self.writeVersion == writeVersion else { return }
+                self.failure = problem
             }
         }
     }
@@ -111,7 +187,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     private var selections: [URL: UUID] = [:]
     private var pending: [Request] = []
     private var scheduled = false
-    private var generation = 0
+    private final class LinkRequest { var removed = Set<URL>() }
+    private lazy var resolving = NSHashTable<LinkRequest>.weakObjects()
     private weak var opener: AppDelegate?
 
     var enabled: Bool {
@@ -125,8 +202,15 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         }
     }
 
-    // A link may still be resolving when the user stops or clears recording.
-    var currentGeneration: Int? { enabled ? generation : nil }
+    // The target is not known until path and permission checks finish.
+    func linkRegistration() -> ((URL) -> Bool)? {
+        guard enabled else { return nil }
+        let request = LinkRequest()
+        resolving.add(request)
+        return { [weak self] url in
+            self?.resolving.contains(request) == true && !request.removed.contains(url)
+        }
+    }
 
     func begin(_ url: URL) -> ReaderSession.OpenCompletion? {
         selections[url] = nil
@@ -151,8 +235,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         if restoring {
             guard terminating else { return }
             // A very fast quit before the read callback can still have displayed a document.
-            guard pending.contains(where: { $0.displayed == true }) else { return }
-            finishRestore(Result { try file.read() })
+            guard failure == .read || pending.contains(where: { $0.displayed == true }) else { return }
+            finishRestore(io.sync { Result { try file.read() } })
         }
         #endif
         let count = terminating ? pending.count : pending.prefix { $0.displayed != nil }.count
@@ -177,12 +261,45 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     }
 
     private func invalidate() {
-        generation += 1
+        resolving.removeAllObjects()
         #if !GLANCY_BENCH
         dockCheck = nil
         #endif
         selections.removeAll()
         pending.removeAll()
+    }
+
+    @objc func retry() {
+        #if GLANCY_BENCH
+        failure = nil
+        #else
+        guard let failure else { return }
+        if failure == .read {
+            guard !restoring else { return }
+            restoring = true
+            restore()
+        } else {
+            save()
+        }
+        #endif
+    }
+
+    @objc private func removeRecent(_ item: NSMenuItem) {
+        if let url = item.representedObject as? URL { remove(url) }
+    }
+
+    private func remove(_ url: URL) {
+        selections[url] = nil
+        pending.removeAll { $0.url == url }
+        for request in resolving.allObjects { request.removed.insert(url) }
+        #if GLANCY_BENCH
+        store.remove(url)
+        #else
+        dockCheck = nil
+        files.removeAll { $0 == url }
+        save(removing: url)
+        #endif
+        flush()
     }
 
     @objc func clear() {
@@ -193,7 +310,7 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         needsImport = false
         canWrite = true
         files.removeAll()
-        save()
+        save(clearing: true)
         #endif
     }
 
@@ -217,6 +334,8 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         importIfNeeded()
         #endif
         let visible = RecentList.entries(files, maximum: store.maximumRecentDocumentCount)
+        let removal = NSMenu(title: L10n.text("menu.removeRecent"))
+        removal.autoenablesItems = false
         for url in visible {
             let name = url.lastPathComponent
             let matches = visible.filter { $0.lastPathComponent == name }
@@ -234,11 +353,29 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
             item.toolTip = url.path
             item.representedObject = url
             item.target = self
+            let remove = removal.addItem(withTitle: title, action: #selector(removeRecent(_:)), keyEquivalent: "")
+            remove.toolTip = url.path
+            remove.representedObject = url
+            remove.target = self
         }
         if !visible.isEmpty { menu.addItem(.separator()) }
+        if let failure {
+            menu.addItem(withTitle: failure.message, action: nil, keyEquivalent: "").isEnabled = false
+            let retry = menu.addItem(withTitle: L10n.text("common.retry"), action: #selector(retry), keyEquivalent: "")
+            retry.target = self
+            menu.addItem(.separator())
+        }
+        if !visible.isEmpty {
+            let hint = L10n.text("menu.removeRecentHint")
+            removal.addItem(.separator())
+            removal.addItem(withTitle: hint, action: nil, keyEquivalent: "").isEnabled = false
+            let item = menu.addItem(withTitle: removal.title, action: nil, keyEquivalent: "")
+            item.submenu = removal
+            item.setAccessibilityHelp(hint)
+        }
         let clear = menu.addItem(withTitle: L10n.text("menu.clearRecent"), action: #selector(clear), keyEquivalent: "")
         clear.target = self
-        clear.isEnabled = !files.isEmpty || !pending.isEmpty
+        clear.isEnabled = !files.isEmpty || !pending.isEmpty || failure == .read
     }
 
     @objc private func openRecent(_ item: NSMenuItem) {
@@ -258,12 +395,7 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
                 self.selections[url] = nil
                 if missing {
                     completion?(false)
-                    #if GLANCY_BENCH
-                    self.store.remove(url)
-                    #else
-                    self.files.removeAll { $0 == url }
-                    self.save()
-                    #endif
+                    self.remove(url)
                     return
                 }
                 opener.openDocuments([url], recordRecent: completion != nil, reserved: completion)

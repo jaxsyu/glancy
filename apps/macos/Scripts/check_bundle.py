@@ -152,7 +152,7 @@ def isolation(executable, bench):
         "simulateContrast", "resizeSamples",
     )
     keychain = ("SecKeychainCopyDefault", "SecItemCopyMatching", "SecItemAdd")
-    recents = ("noteNewRecentDocumentURL:", "clearRecentDocuments:", "reading.recentCleared", "org.glancy.reader.recents")
+    recents = ("noteNewRecentDocumentURL:", "clearRecentDocuments:", "reading.recentCleared", "reading.recentRemoved", "org.glancy.reader.recents")
     if bench:
         required, forbidden = probes, keychain
         present = ("GLANCY_BENCH_DIR", "GLANCY_SCROLL_DETAIL", "GLANCY_SCROLL_MARGIN", "GLANCY_SCROLL_READING")

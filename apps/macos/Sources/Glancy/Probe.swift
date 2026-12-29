@@ -447,26 +447,40 @@ final class Probe {
         if action.hasPrefix("limit "), let count = Int(action.dropFirst(6)), count >= 0 {
             store.maximumRecentDocumentCount = count
         }
-        if action == "shot", let window = reader?.window, let view = window.contentView {
+        if action.hasPrefix("fail "), let failure = RecentDocuments.Failure(rawValue: String(action.dropFirst(5))) {
+            app.recent.simulateFailure(failure)
+        }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        let removal = menu.items.compactMap(\.submenu).first
+        if ["shot", "removalShot"].contains(action), let window = reader?.window, let view = window.contentView {
+            let popup = action == "removalShot" ? removal ?? menu : menu
             let existing = Set(NSWindow.windowNumbers(options: []) ?? [])
             let timer = Timer(fire: Date(timeIntervalSinceNow: 0.3), interval: 0, repeats: false) { _ in
                 self.captureMenu(in: window, excluding: existing)
-                menu.cancelTracking()
+                popup.cancelTracking()
             }
             RunLoop.main.add(timer, forMode: .common)
-            menu.popUp(positioning: nil, at: NSPoint(x: 40, y: view.isFlipped ? 60 : view.bounds.height - 60), in: view)
+            popup.popUp(positioning: nil, at: NSPoint(x: 40, y: view.isFlipped ? 60 : view.bounds.height - 60), in: view)
             timer.invalidate()
-        } else {
-            menu.delegate?.menuNeedsUpdate?(menu)
         }
+        let removable = removal?.items.filter { $0.representedObject is URL } ?? []
         let entries = menu.items.filter { $0.representedObject is URL }
         let urls = entries.compactMap { $0.representedObject as? URL }
         let clear = menu.items.last
         emit("recent", reader, ["names": urls.map(\.lastPathComponent), "titles": entries.map(\.title),
                                 "paths": zip(entries, urls).allSatisfy { $0.toolTip == $1.path },
                                 "empty": app.emptyWindow != nil, "enabled": app.recent.enabled,
+                                "removal": removable.map(\.title), "removalTitle": removal?.title ?? "",
+                                "failure": app.recent.failure?.message ?? "",
                                 "notes": store.notes, "clear": clear?.title == "清除菜单" && clear?.isEnabled == true])
         if action == "clear", let clear, clear.isEnabled { menu.performActionForItem(at: menu.index(of: clear)) }
+        if action == "retry", let item = menu.items.first(where: { $0.action == #selector(RecentDocuments.retry) }) {
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        if action.hasPrefix("remove "), let index = Int(action.dropFirst(7)),
+           let removal, removable.indices.contains(index) {
+            removal.performActionForItem(at: removal.index(of: removable[index]))
+        }
         if let index = Int(action), entries.indices.contains(index) {
             menu.performActionForItem(at: menu.index(of: entries[index]))
         }

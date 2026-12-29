@@ -203,6 +203,8 @@
 "menu.quit" = "Quit Glancy";
 "menu.readingPreferences" = "Reading Preferences…";
 "menu.recentItem" = "%@ — %@";
+"menu.removeRecent" = "Remove from Glancy List";
+"menu.removeRecentHint" = "Keeps the file, reading position and Dock entry";
 "menu.resetSize" = "Reset Font Size";
 "menu.selectAll" = "Select All";
 "menu.settings" = "Settings…";
@@ -324,6 +326,11 @@
 "reading.widthError" = "Enter a whole number from 420 to 900.";
 "reading.widthLabel" = "Text width in points";
 "reading.zoom" = "Default Zoom";
+
+"recent.clearFailed" = "Couldn’t clear the list. Paths may still be on disk.";
+"recent.readFailed" = "Couldn’t read the list. Previous entries are intact.";
+"recent.removeFailed" = "Couldn’t save removal. The path may still be on disk.";
+"recent.saveFailed" = "Couldn’t save the list. New entries may be lost on restart.";
 
 "refresh.cancelled" = "Update canceled. You’re viewing the previous version.";
 "refresh.empty" = "The file is now empty. You’re viewing the previous version.";

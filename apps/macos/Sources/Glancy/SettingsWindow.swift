@@ -53,6 +53,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     private var pickers: [NSPopUpButton] = []
     private weak var remoteSwitch: NSSwitch?
     private weak var recentSwitch: NSSwitch?
+    private weak var recentStatus: NSTextField?
+    private weak var recentRetry: NSButton?
     private weak var memorySwitch: NSSwitch?
     private weak var memoryStatus: NSTextField?
     private weak var clearButton: NSButton?
@@ -72,6 +74,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
                                     styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
         super.init(window: window)
+        app.recent.statusChanged = { [weak self] in self?.refreshRecent() }
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -418,7 +421,9 @@ extension SettingsController {
         label(L10n.text("privacy.recent"), 14, x: 27, weight: .semibold)
         recentSwitch = toggle(L10n.text("privacy.recordRecent"), L10n.text("privacy.recentHint"), 42,
                               action: #selector(toggleRecent))
-        label(L10n.text("privacy.recentOff"), 128, width: 298, note: true)
+        recentStatus = label("", 128, width: 298, note: true)
+        recentRetry = button(L10n.text("common.retry"), #selector(retryRecent),
+                             NSRect(x: 278, y: 122, width: 56, height: 30), link: true)
         button(L10n.text("privacy.clearRecent"), #selector(clearRecent),
                NSRect(x: 346, y: 122, width: 176, height: 30))
         label(L10n.text("privacy.positions"), 184, x: 27, weight: .semibold)
@@ -469,6 +474,25 @@ extension SettingsController {
 
     @objc private func clearRecent() { app.recent.clear() }
 
+    @objc private func retryRecent() { app.recent.retry() }
+
+    private func refreshRecent() {
+        guard page == .privacy, let recentStatus else { return }
+        let failure = app.recent.failure
+        recentStatus.stringValue = failure?.message ?? L10n.text("privacy.recentOff")
+        recentStatus.textColor = failure == nil ? MarkdownStyle.secondary : MarkdownStyle.color(0xAD301E, 0xFF998B)
+        recentStatus.frame.size.width = failure == nil ? 298 : 232
+        recentStatus.cell?.wraps = true
+        recentStatus.maximumNumberOfLines = 2
+        let size = recentStatus.attributedStringValue.size()
+        let height: CGFloat = size.width > recentStatus.bounds.width - 4 ? 38 : 20
+        recentStatus.frame.size.height = height
+        recentStatus.frame.origin.y = 138 - height / 2
+        if failure == nil, window?.firstResponder === recentRetry, let recentSwitch { move(to: recentSwitch) }
+        recentRetry?.isHidden = failure == nil
+        recentRetry?.setAccessibilityHelp(failure?.message)
+    }
+
     @objc private func toggleMemory() {
         memorySwitch?.state = app.remember.state
         app.toggleMemory()
@@ -501,6 +525,7 @@ extension SettingsController {
         let failed = failure != nil || unavailable
         let canRequest = failure == nil && HistoryWrites.status?.canRequestAccess == true
         remoteSwitch?.state = ReadingPreferences.loadsRemoteImages ? .on : .off
+        refreshRecent()
         recentSwitch?.state = app.recent.enabled ? .on : .off
         memorySwitch?.state = app.remember.state
         memorySwitch?.isEnabled = app.remember.isEnabled && failure == nil
@@ -718,6 +743,8 @@ extension SettingsController {
             "theme": ReadingPreferences.theme.title, "pdfPage": ReadingPreferences.pdfFitPage,
             "remote": remoteSwitch?.state == .on,
             "recent": recentSwitch?.state == .on,
+            "recentRetry": recentRetry?.isHidden == false,
+            "recentStatus": recentStatus?.stringValue ?? "",
             "memory": memorySwitch?.state == .on, "history": memoryStatus?.stringValue ?? "",
             "clear": clearButton?.isEnabled == true, "error": memoryError?.isHidden == false,
             "ready": !app.memoryBusy, "sheet": window.attachedSheet != nil,

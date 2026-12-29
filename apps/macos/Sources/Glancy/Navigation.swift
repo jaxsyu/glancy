@@ -76,9 +76,9 @@ extension ReaderWindow {
                 showMessage(L10n.text("link.unsupportedFile"))
                 return
             }
-            openLinkedDocument(relative, heading: heading, generation: opener?.recent.currentGeneration)
+            openLinkedDocument(relative, heading: heading, register: opener?.recent.linkRegistration())
         case .pdf(let relative, let page):
-            openLinkedDocument(relative, heading: nil, page: page, generation: opener?.recent.currentGeneration)
+            openLinkedDocument(relative, heading: nil, page: page, register: opener?.recent.linkRegistration())
         case .invalidPage:
             showPageHint(L10n.text("link.invalidPage"))
         case .web(let url):
@@ -88,7 +88,7 @@ extension ReaderWindow {
         }
     }
 
-    private func openLinkedDocument(_ path: String, heading: String?, page: Int? = nil, generation: Int?, selected: URL? = nil) {
+    private func openLinkedDocument(_ path: String, heading: String?, page: Int? = nil, register: ((URL) -> Bool)?, selected: URL? = nil) {
         guard let opener else { return }
         let open = opener.readers.compactMapValues { $0.session.displayedStamp }
         session.resolveLink(path, open: open, selected: selected) { [weak self] result in
@@ -109,7 +109,7 @@ extension ReaderWindow {
                     }
                 }
                 opener.openDocuments([target], fromLink: true, heading: heading, pdfPage: destination,
-                                     recordRecent: generation != nil && generation == opener.recent.currentGeneration)
+                                     recordRecent: register?(target) == true)
             case .failure(ImageFailure.missing):
                 self.showMessage(L10n.text("link.missing"))
             case .failure(ImageFailure.unauthorized):
@@ -127,7 +127,7 @@ extension ReaderWindow {
                     #if GLANCY_BENCH
                     if let probe = Probe.shared {
                         if let selected = probe.linkSelection {
-                            self.openLinkedDocument(path, heading: heading, page: page, generation: generation, selected: selected)
+                            self.openLinkedDocument(path, heading: heading, page: page, register: register, selected: selected)
                         }
                         return
                     }
@@ -141,7 +141,7 @@ extension ReaderWindow {
                     panel.beginSheetModal(for: window) { [weak self] choice in
                         guard choice == .OK, let file = panel.url, let self, self.session.revision == revision,
                               self.session.linkGeneration == request else { return }
-                        self.openLinkedDocument(path, heading: heading, page: page, generation: generation, selected: file)
+                        self.openLinkedDocument(path, heading: heading, page: page, register: register, selected: file)
                     }
                 }
             case .failure(ImageFailure.mismatch):

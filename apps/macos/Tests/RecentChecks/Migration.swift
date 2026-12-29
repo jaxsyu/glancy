@@ -29,6 +29,9 @@ private final class Preferences {
     private let lock = NSLock()
     private var flags = Set<String>()
     private var data = [String: Data]()
+    private var arrays = [String: [Data]]()
+    func array(forKey key: String) -> [Any]? { lock.withLock { arrays[key] } }
+    func set(_ value: [Data], forKey key: String) { lock.withLock { arrays[key] = value } }
     func data(forKey key: String) -> Data? { lock.withLock { data[key] } }
     func set(_ value: Data, forKey key: String) { lock.withLock { data[key] = value } }
     func resetOwner() { lock.withLock { data.removeAll() } }
@@ -42,7 +45,9 @@ private final class Preferences {
         defer { lock.unlock() }
         if value { flags.insert(key) } else { flags.remove(key) }
     }
-    func removeObject(forKey key: String) { set(false, forKey: key) }
+    func removeObject(forKey key: String) {
+        lock.withLock { flags.remove(key); data[key] = nil; arrays[key] = nil }
+    }
 }
 
 enum ReaderSession { typealias OpenCompletion = (Bool) -> Void }
@@ -66,6 +71,7 @@ extension RecentDocuments {
         while restoring && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         precondition(!restoring)
         flush(terminating: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
 
     static func checkMigration(in root: URL) throws {
@@ -291,5 +297,103 @@ extension RecentDocuments {
         check(system.notes == [a, b] && system.items == [b, a], "quit preserves history and skips unfinished opens")
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         check(system.notes == [a, b] && system.imports == 1, "no duplicate registration or new system import")
+
+        let managed = try replaceBuild(with: [a, twin, c])
+        let originalClears = system.clears
+        let oldLink = managed.linkRegistration()!
+        let oldOpen = managed.begin(twin)!
+        managed.begin(d)!(true)
+        managed.remove(twin)
+        check(!oldLink(twin) && oldLink(a) && managed.linkRegistration()!(twin),
+              "exclude only the removed target from earlier link resolutions")
+        oldOpen(true)
+        managed.flush(terminating: true)
+        check(try disk.read() == [d, a, c] && start().files == [d, a, c],
+              "late completion and fast quit cannot revive a namesake")
+        check(system.notes == [c, a, d] && system.clears == originalClears && fm.fileExists(atPath: twin.path),
+              "first registration preserves eligible neighbors without touching the original")
+        managed.begin(twin)!(true)
+        managed.settle()
+        check(start().files == [twin, d, a, c], "a new explicit open records the removed URL")
+        let beforeStop = managed.linkRegistration()!
+        managed.enabled = false
+        managed.remove(c)
+        managed.enabled = true
+        managed.settle()
+        check(!beforeStop(a) && start().files == [twin, d, a] && system.items == [twin, d, a, c],
+              "remove while off leaves the system registry untouched")
+
+        let checking = try replaceBuild(with: [a, b, c])
+        let gate = DispatchSemaphore(value: 0)
+        checking.io.async { _ = gate.wait(timeout: .now() + 3) }
+        checking.begin(b)!(true)
+        checking.flush()
+        checking.remove(b)
+        gate.signal()
+        checking.settle()
+        check(try disk.read() == [a, c] && system.items == [a, b, c] && system.notes.isEmpty,
+              "pending owner validation cannot replay a removed entry")
+        checking.begin(d)!(true)
+        checking.settle()
+        check(system.notes == [c, a, d], "the next registration checks the updated snapshot")
+
+        func protect(_ writable: Bool) throws {
+            try fm.setAttributes([.posixPermissions: writable ? 0o700 : 0o755], ofItemAtPath: disk.directory.path)
+        }
+        try protect(false)
+        checking.begin(b)!(true)
+        checking.settle()
+        check(checking.failure == .save && checking.files == [b, d, a, c], "save failure keeps live entries")
+        try protect(true)
+        checking.retry()
+        checking.settle()
+        check(try disk.read() == [b, d, a, c] && checking.failure == nil, "save retry writes the latest state")
+        try protect(false)
+        checking.remove(d)
+        checking.remove(a)
+        checking.settle()
+        check(checking.failure == .remove && checking.files == [b, c], "failed removals remain visible as errors")
+        try protect(true)
+        let restart = start()
+        check(try disk.read() == [b, d, a, c] && restart.files == [b, c] && restart.failure == .remove,
+              "restart masks failed removals without losing neighbors")
+        restart.retry()
+        restart.settle()
+        check(try disk.read() == [b, c] && restart.failure == nil && UserDefaults.standard.array(forKey: removedKey) == nil,
+              "retry repairs disk and drops suppression markers")
+        try protect(false)
+        restart.clear()
+        restart.settle()
+        check(restart.failure == .clear && start().failure == .clear, "failed clear remains explicit across restarts")
+        let clearCount = system.clears
+        try protect(true)
+        restart.retry()
+        restart.settle()
+        check(try disk.read() == [] && restart.failure == nil && system.clears == clearCount,
+              "retry clears only local storage")
+
+        try disk.write([b, c, d])
+        try protect(false)
+        let unavailable = start()
+        unavailable.begin(a)!(true)
+        unavailable.begin(b)!(true)
+        unavailable.settle()
+        unavailable.remove(b)
+        unavailable.retry()
+        unavailable.settle()
+        check(unavailable.failure == .read && unavailable.files == [a], "read retry retains live changes on failure")
+        try protect(true)
+        unavailable.retry()
+        unavailable.settle()
+        check(try disk.read() == [a, c, d] && unavailable.failure == nil && system.imports == 1,
+              "read retry merges earlier records, excluding in-session removals")
+        try protect(false)
+        let racing = start()
+        try protect(true)
+        racing.retry()
+        racing.clear()
+        racing.settle()
+        check(try disk.read() == [] && racing.files.isEmpty && racing.failure == nil,
+              "late read retry cannot undo a clear")
     }
 }

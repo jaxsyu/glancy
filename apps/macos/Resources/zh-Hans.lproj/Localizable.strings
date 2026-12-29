@@ -203,6 +203,8 @@
 "menu.quit" = "退出 Glancy";
 "menu.readingPreferences" = "阅读偏好…";
 "menu.recentItem" = "%@ — %@";
+"menu.removeRecent" = "从 Glancy 列表移除";
+"menu.removeRecentHint" = "保留原件、阅读位置和 Dock 记录";
 "menu.resetSize" = "还原字号";
 "menu.selectAll" = "全选";
 "menu.settings" = "设置…";
@@ -280,7 +282,7 @@
 "privacy.positions" = "阅读位置";
 "privacy.recent" = "最近文档";
 "privacy.recentHint" = "文件路径保存在本机，最近文档可能显示在 Dock 中。";
-"privacy.recentOff" = "关闭后停止新增，已有项目可单独清除。";
+"privacy.recentOff" = "关闭后停止新增，保留已有记录。";
 "privacy.recordRecent" = "记录最近打开的文档";
 "privacy.remember" = "记住阅读位置";
 "privacy.rememberHint" = "重新打开文档时，回到上次读到的地方。";
@@ -324,6 +326,11 @@
 "reading.widthError" = "请输入 420 至 900 之间的整数";
 "reading.widthLabel" = "正文宽度，单位为磅";
 "reading.zoom" = "默认缩放";
+
+"recent.clearFailed" = "清除未完成，磁盘上可能仍有路径";
+"recent.readFailed" = "无法读取列表，原记录已保留";
+"recent.removeFailed" = "移除未保存，磁盘上可能仍有路径";
+"recent.saveFailed" = "保存失败，重启后可能丢失新记录";
 
 "refresh.cancelled" = "已取消更新，当前显示上次读取的内容。";
 "refresh.empty" = "文件现在为空，当前显示上次读取的内容。";

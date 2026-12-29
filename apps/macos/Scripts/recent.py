@@ -12,7 +12,7 @@ def recent(d):
         exercise(d)
     finally:
         d.stop()
-        for suffix in ("", ".recentDocuments", ".markdownApp"):
+        for suffix in ("", ".recentDocuments", ".markdownApp", ".language"):
             key = ["org.glancy.reader.bench", d.tmp.name + ".theme" + suffix]
             if subprocess.run(["defaults", "read", *key], capture_output=True).returncode == 0:
                 subprocess.run(["defaults", "delete", *key], check=True)
@@ -39,8 +39,8 @@ def exercise(d):
         d.send("holdOpen", MD, HOT)
         assert d.state(HOT, lambda x: x["held"])["held"]
 
-    def release():
-        d.send("release")
+    def release(source=MD):
+        d.send("release", source)
         assert d.wait("ready")["file"] == HOT
         d.send("close", HOT)
 
@@ -67,6 +67,10 @@ def exercise(d):
     d.check("11 mixed opens, latest 10 in native popup", shown["names"] == names[:10] and shown["notes"] == 11
             and shown["clear"] and shown["paths"], names=shown["names"], titles=shown["titles"])
     shot("recent")
+    d.check("Remove submenu repeats only the same ten distinct titles",
+            shown["removal"] == shown["titles"] and shown["removalTitle"] == "从 Glancy 列表移除")
+    menu("removalShot")
+    shot("remove")
     d.check("Shortest distinct parent suffix", shown["titles"][:2] == ["同 名.md — 乙/资料", "同 名.md — 甲/资料"])
     menu(1)
     assert d.wait("ready")["file"] == names[1]
@@ -176,10 +180,35 @@ def exercise(d):
     time.sleep(.35)
     ui("snapshot")
     shot("privacy-dark")
+    problem = menu("fail clear")["failure"]
+    state = ui()
+    d.check("Local clear error is explicit in both surfaces", "磁盘" in problem
+            and state["recentStatus"] == problem and state["recentRetry"] and not state["sheet"] and not state["clipped"])
+    ui("snapshot")
+    shot("clear-failure-dark")
+    ui("重试")
+    d.check("Privacy retry clears error only", not ui()["recentRetry"] and not menu()["failure"]
+            and menu()["names"] == [PDF, MD, HOT] and rows(d) == saved)
     d.send("theme", MD, "浅色")
     time.sleep(.35)
     ui("snapshot")
     shot("privacy-light")
+    menu("fail remove")
+    ui("tab general")
+    ui("language en")
+    state = ui("tab privacy")
+    failed = menu()
+    d.check("Language change preserves the pending error", failed["removalTitle"] == "Remove from Glancy List"
+            and "disk" in failed["failure"] and state["recentStatus"] == failed["failure"]
+            and state["recentRetry"] and not state["clipped"], clipped=state["clipped"])
+    time.sleep(.3)
+    ui("snapshot")
+    shot("remove-failure-light")
+    menu("retry")
+    d.check("Menu retry updates privacy", not ui()["recentRetry"] and not menu()["failure"])
+    ui("tab general")
+    ui("language system")
+    ui("tab privacy")
     ui("清除最近文档")
     d.check("Clear recents keeps positions", not menu()["names"] and ui()["recent"] and rows(d) == saved)
     hold()
@@ -254,3 +283,25 @@ def exercise(d):
     d.send("release", HOT)
     assert d.wait("updated")["file"] == "bad.md"
     d.check("Old relocation after clear", not menu()["names"] and menu()["notes"] == 5)
+
+    for parent in ("甲", "乙"):
+        d.launch("同 名.md", folder=d.data / parent / "资料", foreground=True)
+        d.send("close", "同 名.md")
+    d.launch(HOT, event="focused")
+    prior = menu()
+    (d.data / "乙").rename(d.data / "乙-已移动")
+    menu("remove 1")
+    after = menu()
+    d.check("Remove the namesake with a missing directory", prior["titles"][1] == "同 名.md — 乙/资料"
+            and after["titles"] == [HOT, "同 名.md"] and prior["notes"] == after["notes"]
+            and prior["windows"] == after["windows"] and (d.data / "甲/资料/同 名.md").is_file()
+            and (d.data / "乙-已移动/资料/同 名.md").is_file())
+    d.send("close", HOT)
+    d.send("holdOpen", "bad.md", HOT)
+    assert d.state(HOT, lambda x: x["held"])["held"]
+    menu("remove 0")
+    release("bad.md")
+    d.check("Delayed display cannot undo removal", menu()["names"] == ["同 名.md"] and menu()["notes"] == after["notes"])
+    d.launch(HOT, foreground=True)
+    d.check("Explicit reopen records the file again", menu()["names"] == [HOT, "同 名.md"]
+            and menu()["notes"] == after["notes"] + 1)

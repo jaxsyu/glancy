@@ -6,7 +6,7 @@
         Background="{DynamicResource PaperBrush}" Foreground="{DynamicResource BodyBrush}"
         FontFamily="{StaticResource UiFont}" SnapsToDevicePixels="True"
         UseLayoutRounding="True" TextOptions.TextRenderingMode="Grayscale" WindowStartupLocation="CenterScreen"
-        AllowDrop="True" Drop="OnFilesDropped" DragOver="OnFilesOver">
+        AllowDrop="True" PreviewDrop="OnFilesDropped" PreviewDragOver="OnFilesOver" PreviewDragEnter="OnFilesOver">
     <Window.InputBindings>
         <KeyBinding Command="ApplicationCommands.Open" Gesture="Ctrl+O"/>
         <KeyBinding Command="NavigationCommands.Refresh" Gesture="F5"/>
@@ -313,6 +313,7 @@
                        AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
         </Border>
         <Canvas x:Name="FlyShade" Grid.RowSpan="2" Background="Transparent" Visibility="Collapsed"
+                Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.IsTabStop="False"
                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabNavigation="Cycle">
             <Grid x:Name="FlyBox">
                 <Border x:Name="FlyPlate" Background="{DynamicResource PanelBrush}" CornerRadius="9"

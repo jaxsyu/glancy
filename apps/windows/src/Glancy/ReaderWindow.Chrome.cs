@@ -196,8 +196,13 @@ public partial class ReaderWindow
     private void OnFilesDropped(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files)
+        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files &&
+            (e.AllowedEffects & DragDropEffects.Copy) != 0)
+        {
+            e.Effects = DragDropEffects.Copy;
+            HideFly();
             Host.OpenDocuments(files, this);
+        }
         else
             ShowFeedback("请拖入本地文档。");
     }
@@ -263,7 +268,8 @@ public partial class ReaderWindow
         var square = width <= 555 ? 30 : 34;
         OutlineButton.Width = BackButton.Width = FindButton.Width = MoreButton.Width = square;
         AppearanceButton.Width = square + 2;
-        Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : width > 740 ? 15 : 9, 0);
+        FindButton.Margin = width > 740 ? new Thickness(2, 0, 2, 0) : default;
+        Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : width > 740 ? 20 : 9, 0);
         if (!layout.Name || _fileName.Length == 0)
             return;
         var dpi = VisualTreeHelper.GetDpi(TitleLabel).PixelsPerDip;

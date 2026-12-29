@@ -29,7 +29,13 @@ public partial class ReaderWindow
         };
         FlyShade.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && _original?.Held == true)
+            if (e.OriginalSource == FlyShade && e.Key is Key.Up or Key.Down or Key.Tab && FlyScroll.Content is UIElement root)
+            {
+                root.MoveFocus(new TraversalRequest(e.Key == Key.Up || Keyboard.Modifiers == ModifierKeys.Shift
+                    ? FocusNavigationDirection.Last : FocusNavigationDirection.First));
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && _original?.Held == true)
             {
                 _original.Cancel();
                 e.Handled = true;
@@ -70,6 +76,10 @@ public partial class ReaderWindow
         FlyShade.Visibility = Visibility.Visible;
         PlaceFly();
         FlyScroll.ScrollToTop();
+        // Pointer opening leaves the controls unmarked until keyboard
+        // navigation begins. Keep copy and Esc routed to this window.
+        if (InputManager.Current.MostRecentInputDevice is MouseDevice && IsActive)
+            FlyShade.Focus();
         Dispatcher.InvokeAsync(() =>
         {
             if (FlyScroll.Content == panel && IsActive && !FlyShade.IsKeyboardFocusWithin)

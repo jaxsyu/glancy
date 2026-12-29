@@ -6,8 +6,6 @@ using Microsoft.Win32;
 
 namespace Glancy.View;
 
-internal enum AppearanceChoice { System, Light, Warm, Dark }
-
 // One palette for every reading surface, including embedded documents and menus.
 internal sealed class ReaderAppearance
 {

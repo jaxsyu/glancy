@@ -1,0 +1,80 @@
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using Glancy.Files;
+using Glancy.View;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class PreferencesTests
+{
+    [Theory]
+    [InlineData("１２", 12)]
+    [InlineData(" ３2 ", 32)]
+    [InlineData("17", 17)]
+    public void AcceptsFullWidthAndMixedIntegerDigits(string input, int expected)
+    {
+        Assert.True(Options.TryNumber(input, 12, 32, out var number));
+        Assert.Equal(expected, number);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("１１")]
+    [InlineData("33")]
+    [InlineData("17.0")]
+    [InlineData("1e1")]
+    [InlineData("１７．５")]
+    [InlineData("١٧")]
+    [InlineData("+12")]
+    [InlineData("4294967313")]
+    public void RequiresADecimalIntegerInRange(string text) =>
+        Assert.False(Options.TryNumber(text, 12, 32, out _));
+
+    [Fact]
+    public void OnlyLayoutIsReset()
+    {
+        var stored = new Options { WindowWidth = 860, OutlineOpen = true, FitPage = true,
+            Theme = AppearanceChoice.Warm, Language = LanguageChoice.English, RemoteImages = false };
+        var changed = stored with { Face = BodyFace.Song, Size = 32, Width = 420, Spacing = 1.56 };
+        Assert.Equal(stored, changed.ResetLayout());
+        Assert.True(changed.Valid());
+        Assert.False((changed with { Width = 419 }).Valid());
+        Assert.False((changed with { Spacing = 1.8 }).Valid());
+        Assert.False((changed with { WindowHeight = 319 }).Valid());
+        Assert.False((changed with { Theme = (AppearanceChoice)8 }).Valid());
+        Assert.False((changed with { Version = 2 }).Valid());
+        Assert.Equal(65, Options.Zoom(70, -1));
+        Assert.Equal(200, Options.Zoom(195, 1));
+        Assert.Equal(100, Options.Zoom(160, 0));
+    }
+
+    [Fact]
+    public void AtomicReplacementRoundTripsAndLeavesNoIntermediateFile()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-options-");
+        var file = Path.Combine(directory.FullName, "app.json");
+        var conflict = directory.CreateSubdirectory("target");
+        try
+        {
+            Assert.Null(UserFile.Read(file, 128));
+            UserFile.Replace(file, Encoding.UTF8.GetBytes("invalid"));
+            Assert.Throws<InvalidDataException>(() => UserFile.Read(file, 4));
+            var value = new Options { WindowWidth = 1168, WindowHeight = 711, RememberOutline = false };
+            UserFile.Replace(file, JsonSerializer.SerializeToUtf8Bytes(value));
+            Assert.Equal(value, JsonSerializer.Deserialize<Options>(UserFile.Read(file, 4096)!));
+            Assert.Single(directory.GetFiles());
+            var failure = Record.Exception(() => UserFile.Replace(conflict.FullName, [1]));
+            Assert.True(failure is IOException or UnauthorizedAccessException);
+            Assert.True(conflict.Exists);
+            Assert.Single(directory.GetFiles());
+        }
+        finally
+        {
+            File.Delete(file);
+            conflict.Delete();
+            directory.Delete();
+        }
+    }
+}

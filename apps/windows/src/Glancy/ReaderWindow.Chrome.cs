@@ -67,6 +67,13 @@ public partial class ReaderWindow
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (message == 0x0119) // WM_GESTURE
+        {
+            handled = Pinch(lParam);
+            return 0;
+        }
+        if (message is 0x0231 or 0x0214 or 0x02E0 or 0x0232)
+            TrackSizing(hwnd, message);
         if (message is not (0x84 or 0x020E))
             return 0;
         var screen = new Point((short)(long)lParam, (short)((long)lParam >> 16));
@@ -91,6 +98,11 @@ public partial class ReaderWindow
         {
             StopDrag();
             ForgetJoined();
+            e.Handled = true;
+            return;
+        }
+        if (ZoomKey(e))
+        {
             e.Handled = true;
             return;
         }
@@ -151,7 +163,7 @@ public partial class ReaderWindow
         {
             var area = WindowPlacement.WorkArea(this);
             var original = IsVisible ? new Rect(Left, Top, ActualWidth, ActualHeight) : area;
-            var bounds = WindowPlacement.Fit(area, original, 920, 710);
+            var bounds = WindowPlacement.Fit(area, original, Host.Settings.WindowWidth, Host.Settings.WindowHeight);
             if (IsVisible)
             {
                 Left = bounds.Left;
@@ -284,7 +296,7 @@ public partial class ReaderWindow
         void Add(string title, AppearanceChoice choice)
         {
             var item = new MenuItem { Header = title, IsCheckable = true, IsChecked = _appearance.Choice == choice };
-            item.Click += (_, _) => _appearance.Choose(choice);
+            item.Click += (_, _) => Host.ApplyOptions(Host.Settings with { Theme = choice });
             menu.Items.Add(item);
         }
         Add("跟随系统", AppearanceChoice.System);

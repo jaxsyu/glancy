@@ -6,6 +6,9 @@ namespace Glancy;
 
 public partial class App : Application
 {
+    internal Preferences Preferences { get; private set; } = null!;
+    internal Options Settings => Preferences.Current;
+    internal event Action? SettingsChanged;
     internal ReaderAppearance Appearance { get; private set; } = null!;
     internal IEnumerable<ReaderWindow> Readers => Windows.OfType<ReaderWindow>().Where(w => w.Alive);
 #if GLANCY_DIAG
@@ -17,6 +20,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Preferences?.Flush();
         _delivery?.Dispose();
         base.OnExit(e);
     }
@@ -53,11 +57,30 @@ public partial class App : Application
     {
         var paths = DocumentPaths.Arguments(e.Args);
 #endif
+        Preferences = new Preferences();
+        Preferences.Failed += NotifyPreferenceFailure;
         Appearance = new ReaderAppearance(this);
+        Appearance.Choose(Settings.Theme);
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
         OpenDocuments(paths);
+        if (Preferences.Unavailable)
+            NotifyPreferenceFailure();
+    }
+
+    private void NotifyPreferenceFailure() =>
+        (Readers.FirstOrDefault(w => w.IsActive) ?? Readers.FirstOrDefault())?.PreferenceFailure();
+
+    internal void ApplyOptions(Options next, ReaderWindow? resetZoom = null)
+    {
+        if (!next.Valid() || (Settings == next && resetZoom == null))
+            return;
+        Preferences.Set(next);
+        Appearance.Choose(next.Theme);
+        foreach (var reader in Readers.ToArray())
+            reader.ApplyOptions(next, resetZoom == reader);
+        SettingsChanged?.Invoke();
     }
 
     internal static string? StartupDocumentPath(IReadOnlyList<string> args) =>

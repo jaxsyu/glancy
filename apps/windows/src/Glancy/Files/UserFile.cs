@@ -1,0 +1,84 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Glancy.Files;
+
+// App-owned state only. Each domain has its own version and commit point.
+internal static class UserFile
+{
+    internal static string PathFor(string name)
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify);
+        if (string.IsNullOrEmpty(root) || !LocalFile.ValidPath(root, directory: true))
+            throw new IOException("Local application data unavailable.");
+        using var appData = LocalFile.Open(root, out var status, directory: true);
+        if (appData == null)
+            throw StorageFailure(status);
+        return Path.Combine(root, "Glancy", name);
+    }
+
+    private static Exception StorageFailure(DocumentReadStatus status) =>
+        status == DocumentReadStatus.AccessDenied ? new UnauthorizedAccessException() :
+            new IOException("Local storage unavailable.");
+
+    internal static byte[]? Read(string path, int maxBytes)
+    {
+        try
+        {
+            var status = DocumentReadStatus.Read;
+            using var handle = OperatingSystem.IsWindows() ?
+                LocalFile.Open(path, out status, share: FileShare.Read | FileShare.Delete) : null;
+            if (OperatingSystem.IsWindows() && handle == null)
+            {
+                if (status == DocumentReadStatus.Missing)
+                    return null;
+                throw StorageFailure(status);
+            }
+            using var input = handle != null ? new FileStream(handle, FileAccess.Read) :
+                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var length = input.Length;
+            if (length is 0 || length > maxBytes)
+                throw new InvalidDataException();
+            var bytes = new byte[(int)length];
+            input.ReadExactly(bytes);
+            return bytes;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    internal static void Replace(string path, byte[] bytes)
+    {
+        var folder = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(folder);
+        var status = DocumentReadStatus.Read;
+        using var lease = OperatingSystem.IsWindows() ? LocalFile.Open(folder, out status,
+            directory: true, share: FileShare.ReadWrite) : null;
+        if (OperatingSystem.IsWindows() && lease == null)
+            throw StorageFailure(status);
+        var pending = Path.Combine(folder, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        var created = false;
+        try
+        {
+            using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                output.Write(bytes);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(pending, path, overwrite: true);
+            created = false;
+        }
+        finally
+        {
+            if (created)
+                File.Delete(pending);
+        }
+    }
+
+    internal static bool Expected(Exception error) => error is IOException or UnauthorizedAccessException
+        or InvalidDataException or JsonException or NotSupportedException or System.Security.SecurityException;
+}

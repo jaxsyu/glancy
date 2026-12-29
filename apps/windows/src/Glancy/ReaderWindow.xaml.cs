@@ -42,6 +42,7 @@ public partial class ReaderWindow : Window
         _appearance.Watch(this);
         InitializeComponent();
         InitializeChrome();
+        ApplyOptions(Host.Settings, false);
         HookSelection();
         HookUpdates();
         DpiChanged += (_, _) => FitHeader();
@@ -595,6 +596,12 @@ public partial class ReaderWindow : Window
         if (!_hasDocument || _documentScroll == null || e.Handled || e.Delta == 0)
             return;
 
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            ZoomWheel(e.Delta);
+            return;
+        }
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
             ScrollAcross(e.GetPosition(ReaderView), -e.Delta))
         {
@@ -602,8 +609,6 @@ public partial class ReaderWindow : Window
             return;
         }
         UserIntervened();
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-            return;
 
         // Route once, before an embedded horizontal document can swallow a
         // vertical wheel. Retain partial deltas from precision touchpads.

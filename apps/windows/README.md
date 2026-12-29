@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 阅读窗口共用外观和上次手动拖边后的常规尺寸。最大化、移动、贴靠和换屏不改变该尺寸。Ctrl 与加减号、Ctrl+滚轮或支持的捏合手势只缩放当前窗口的正文，Ctrl+0 回到偏好字号。
+- Reader windows share appearance and the last size chosen by dragging a normal window’s edge. Moving, snapping, maximizing or switching displays keeps that size. Ctrl with plus or minus, Ctrl+wheel and supported pinch gestures zoom the active reader only. Ctrl+0 restores the preferred size.
+
 - 在同一账户、登录会话和权限级别再次启动同一程序时，已开的路径会回到原窗口。传递内容仅限文件路径。诊断版与普通版相互隔离。
 - Launching the same executable under the same account, session and elevation returns to an existing reader for each open path. Only paths are forwarded. Diagnostic sessions remain separate.
 

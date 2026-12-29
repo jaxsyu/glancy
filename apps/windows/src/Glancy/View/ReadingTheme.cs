@@ -4,8 +4,6 @@ using System.Windows.Media;
 
 namespace Glancy.View;
 
-internal enum BodyFace { System, Song, Kai }
-
 internal readonly record struct ReadingType(BodyFace Face, double Size, double Spacing, double Width)
 {
     public static ReadingType Default => new(BodyFace.System, 17, 1.79, 704);

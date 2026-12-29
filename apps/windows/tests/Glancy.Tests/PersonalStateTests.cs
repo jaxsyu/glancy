@@ -129,6 +129,8 @@ public class PersonalStateTests
             var reopened = Create();
             await reopened.Load();
             Assert.Equal(DataFault.None, reopened.Fault);
+            Assert.False(state.Busy);
+            Assert.False(reopened.Busy);
             Assert.Equal(!clear, reopened.Value.Enabled);
             Assert.Empty(reopened.Value.Items);
         }

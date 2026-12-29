@@ -173,7 +173,6 @@ internal partial class SettingsWindow
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         DataFault Fault() => positions ? places.Fault : recents.Fault;
         var clear = positions ? T("清除阅读位置…", "Clear positions…") : T("清除最近文档", "Clear recents");
-        var pending = false;
         var toggle = Switch(name, help);
         var action = Command(clear);
         toggle.Click += (_, _) => Toggle(toggle.IsChecked == true);
@@ -188,6 +187,7 @@ internal partial class SettingsWindow
             var count = positions ? places.Value.Items.Length : recents.Value.Items.Length;
             var fault = Fault();
             var failed = fault != DataFault.None;
+            var pending = positions ? places.Busy : recents.Busy;
             toggle.IsEnabled = !failed && !pending;
             toggle.IsChecked = positions ? places.Value.Enabled : recents.Value.Enabled;
             action.IsEnabled = !pending && (failed || count > 0);
@@ -208,14 +208,12 @@ internal partial class SettingsWindow
 
         async void Run(Task write)
         {
-            pending = true;
             Refresh();
             try { await write; }
             finally
             {
-                pending = false;
                 if (!_closing)
-                    Refresh();
+                    PrivateDataChanged();
             }
         }
 

@@ -21,6 +21,7 @@ internal sealed class PersonalState<T> where T : class
     private volatile T _value;
     private volatile DataFault _fault;
     private long _generation;
+    private int _pendingOperations;
     private T? _retry;
     private readonly List<Func<T, T>> _pendingEdits = [];
 #if !GLANCY_DIAG
@@ -43,6 +44,7 @@ internal sealed class PersonalState<T> where T : class
     internal DataFault Fault => _fault;
     internal long Generation => Interlocked.Read(ref _generation);
     internal event Action? Changed;
+    internal bool Busy => Volatile.Read(ref _pendingOperations) != 0;
     internal Task Pending { get { lock (_gate) return _queue; } }
 
     private string StorePath => _folder == null ? UserFile.PathFor(_file) : Path.Combine(_folder, _file);
@@ -53,6 +55,7 @@ internal sealed class PersonalState<T> where T : class
     {
         lock (_gate)
         {
+            Interlocked.Increment(ref _pendingOperations);
             return _queue = _queue.ContinueWith(_ =>
             {
                 try { operation(); }
@@ -67,6 +70,7 @@ internal sealed class PersonalState<T> where T : class
                         _ => DataFault.Unavailable,
                     };
                 }
+                finally { Interlocked.Decrement(ref _pendingOperations); }
                 Changed?.Invoke();
             }, default, TaskContinuationOptions.None, TaskScheduler.Default);
         }

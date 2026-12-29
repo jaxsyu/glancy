@@ -86,10 +86,11 @@ internal sealed class BoundReadingView
         foreach (var (index, paragraph, width) in SizedBlocks)
         {
             var old = RootAt(index);
-            TableLayout.For(paragraph)?.Arrange(paragraph, column);
             var overflow = width > column;
+            var table = TableLayout.For(paragraph);
             if (overflow == (old is BlockUIContainer))
             {
+                table?.Arrange(paragraph, column);
                 continue;
             }
 
@@ -112,6 +113,9 @@ internal sealed class BoundReadingView
                 viewer.Document = null;
             }
 
+            // A selected inner paragraph still occupies its narrow local
+            // page. Expand the gaps only when it can actually move out.
+            table?.Arrange(paragraph, column);
             var next = old.NextBlock;
             Document.Blocks.Remove(old);
             var replacement = overflow ? ReadingDocumentView.Overflow(paragraph, width) : paragraph;
@@ -383,7 +387,14 @@ internal static class ReadingDocumentView
                 }
             }
         }
-        return Math.Ceiling(formatted.WidthIncludingTrailingWhitespace + paragraph.Padding.Left + paragraph.Padding.Right);
+        var natural = Math.Ceiling(formatted.WidthIncludingTrailingWhitespace + paragraph.Padding.Left + paragraph.Padding.Right);
+        return ValidPage(natural) ? natural : ReadingTheme.MaxColumnWidth;
+    }
+
+    internal static bool ValidPage(double width)
+    {
+        return width is >= 1 and <= 100000 && FlowDocument.PageWidthProperty.IsValidValue(width) &&
+            FlowDocument.ColumnWidthProperty.IsValidValue(width);
     }
 
     internal static Block Overflow(Paragraph inner, double page)

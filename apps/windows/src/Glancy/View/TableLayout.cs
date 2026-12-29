@@ -36,6 +36,7 @@ internal sealed class TableLayout
     private readonly bool _header;
     private double _natural;
     private double _width;
+    private bool _plain;
 
     internal TableLayout(Paragraph paragraph, ReadingBlock block, int index,
         IReadOnlyDictionary<string, BitmapSource>? images)
@@ -116,6 +117,18 @@ internal sealed class TableLayout
         }
         _natural = Math.Ceiling(_columns.Sum() + (1.8 * _columns.Length + .19) * em + 3);
         _width = 0;
+        _plain = !ReadingDocumentView.ValidPage(_natural);
+        if (_plain)
+        {
+            // Several extremely wide cells on different rows can exceed
+            // a WPF page even when each source line fits. Keep every Run
+            // and its logical separator, allowing WPF to wrap natively.
+            foreach (var row in _rows)
+                foreach (var cell in row)
+                    cell.Gap.Width = .9 * em;
+            paragraph.ClearValue(TextElement.BackgroundProperty);
+            return ReadingTheme.MaxColumnWidth;
+        }
         Arrange(paragraph, _natural);
         return _natural;
     }
@@ -123,7 +136,7 @@ internal sealed class TableLayout
     internal void Arrange(Paragraph paragraph, double column)
     {
         var width = Math.Max(_natural, column);
-        if (!double.IsFinite(width) || Math.Abs(width - _width) < .1 || _columns.Length == 0)
+        if (_plain || !double.IsFinite(width) || Math.Abs(width - _width) < .1 || _columns.Length == 0)
             return;
         _width = width;
         var em = paragraph.FontSize;

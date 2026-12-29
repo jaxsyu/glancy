@@ -82,6 +82,24 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void ExtremelyWideDiagonalCellsKeepTheirFullTextOnAValidPage() => StaTest.RunSta(() =>
+    {
+        string Row(Func<int, string> cell) => "| " + string.Join(" | ", Enumerable.Range(0, 32).Select(cell)) + " |";
+        var source = Row(_ => "列") + "\n" + Row(_ => "---") + "\n" +
+            string.Join("\n", Enumerable.Range(0, 32).Select(r => Row(c => r == c ? new string('宽', 3000) : "1")));
+        var document = MarkdownReader.Parse(source);
+        var view = ReadingDocumentView.Create(document, null);
+        var sized = Assert.Single(view.SizedBlocks);
+        Assert.True(FlowDocument.PageWidthProperty.IsValidValue(sized.Width));
+        Assert.True(FlowDocument.ColumnWidthProperty.IsValidValue(sized.Width));
+        Assert.True(sized.Width <= 100000);
+        view.FitBlocks(320, null);
+        var text = SelectionCopy.FromSelection(document, new TextRange(sized.Text.ContentStart, sized.Text.ContentEnd));
+        Assert.Equal(96000, text.Count(c => c == '宽'));
+        Assert.Equal(ReadingPlain.BlockText(document.Blocks[0]), text);
+    });
+
+    [Fact]
     public void ResizingMeasuredCellsKeepsNativeTextAndLogicalSeparators() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("| 时刻 | 座位 | 用途 |\n| :--- | ---: | --- |\n"

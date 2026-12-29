@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 修正部分目录无法启动自动更新的问题，保留对离线占位和重解析路径的保护。
+- Corrected an incompatible directory-open option that could prevent watching for saves. Offline placeholders and reparse points remain excluded.
+
 - 阅读窗口共用外观和上次手动拖边后的常规尺寸。最大化、移动、贴靠和换屏不改变该尺寸。Ctrl 与加减号、Ctrl+滚轮或支持的捏合手势只缩放当前窗口的正文，Ctrl+0 回到偏好字号。
 - Reader windows share appearance and the last size chosen by dragging a normal window’s edge. Moving, snapping, maximizing or switching displays keeps that size. Ctrl with plus or minus, Ctrl+wheel and supported pinch gestures zoom the active reader only. Ctrl+0 restores the preferred size.
 

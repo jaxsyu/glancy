@@ -117,8 +117,10 @@ internal static class LocalFile
                 ObjectName = name.AddrOfPinnedObject(),
                 Attributes = caseInsensitive | dontReparse,
             };
-            const uint directoryFile = 1;
-            var options = (directory ? directoryFile : synchronous | nonDirectory) | openReparsePoint | noRecall;
+            // FILE_DIRECTORY_FILE only permits a narrow subset of open
+            // options. Keep NO_RECALL and OPEN_REPARSE_POINT for watches,
+            // then require a real directory on this same asynchronous handle.
+            var options = (directory ? 0u : synchronous | nonDirectory) | openReparsePoint | noRecall;
             var result = NtOpenFile(out handle, readData | readAttributes | synchronize,
                 ref attributes, out _, share, options);
             if (result != 0 || handle.IsInvalid)

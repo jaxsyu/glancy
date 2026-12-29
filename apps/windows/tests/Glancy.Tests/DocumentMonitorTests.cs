@@ -8,6 +8,30 @@ namespace Glancy.Tests;
 public class DocumentMonitorTests
 {
     [Fact]
+    public void VerifiedDirectoryHandleCannotBeReplacedByARegularFile()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-dir-");
+        var path = Path.Combine(directory.FullName, "稿.md");
+        try
+        {
+            File.WriteAllText(path, "open");
+            using var folder = LocalFile.Open(directory.FullName, out var status, directory: true);
+            Assert.Equal(DocumentReadStatus.Read, status);
+            Assert.NotNull(folder);
+            Assert.True(File.GetAttributes(folder).HasFlag(FileAttributes.Directory));
+            using var wrong = LocalFile.Open(path, out var invalid, directory: true);
+            Assert.Null(wrong);
+            Assert.NotEqual(DocumentReadStatus.Read, invalid);
+            Assert.Equal("open", Utf8DocumentReader.ReadText(path).Text);
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task SnapshotReplacedDuringPreparationIsNotCurrentAtPresentation()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-snapshot-");
@@ -81,6 +105,8 @@ public class DocumentMonitorTests
             var revision = Utf8DocumentReader.ReadText(path).Revision;
             Assert.NotNull(revision);
             watch = DocumentMonitor.Run(path, revision, Changed, stop.Token);
+            if (watch.IsFaulted)
+                await watch;
             Assert.False(watch.IsCompleted);
             File.WriteAllText(next, "new");
             File.SetLastWriteTimeUtc(next, File.GetLastWriteTimeUtc(path));

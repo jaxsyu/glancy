@@ -16,9 +16,9 @@ internal static class DocumentMonitor
     {
         if (token.IsCancellationRequested || Path.GetDirectoryName(path) is not { } parent)
             return;
-        using var folder = LocalFile.Open(parent, out _, directory: true);
+        using var folder = LocalFile.Open(parent, out var status, directory: true);
         if (folder == null)
-            return;
+            throw new IOException($"Unable to monitor local directory ({status}).");
         var file = Path.GetFileName(path);
         using var signal = new ManualResetEvent(false);
         var memory = Marshal.AllocHGlobal(BufferSize + Marshal.SizeOf<Operation>());
@@ -34,7 +34,7 @@ internal static class DocumentMonitor
                 const uint name = 1, attributes = 4, size = 8, written = 16, created = 64, access = 256;
                 if (!ReadDirectoryChangesW(folder, memory, BufferSize, false,
                     name | attributes | size | written | created | access, 0, op, 0))
-                    return;
+                    throw new IOException($"ReadDirectoryChanges failed ({Marshal.GetLastPInvokeError()}).");
                 pending = true;
                 // Cover the race between the initial snapshot and arming the watch.
                 if (initial && !Matches(path, revision) && !token.IsCancellationRequested)
@@ -44,8 +44,10 @@ internal static class DocumentMonitor
                     await WaitAsync(signal).ConfigureAwait(false);
                 var succeeded = GetOverlappedResult(folder, op, out var used, true);
                 pending = false;
-                if (!succeeded || token.IsCancellationRequested)
+                if (token.IsCancellationRequested)
                     return;
+                if (!succeeded)
+                    throw new IOException($"Directory monitoring failed ({Marshal.GetLastPInvokeError()}).");
                 if (used == 0 || RefersTo(memory, used, file))
                     changed();
             }
@@ -115,17 +117,17 @@ internal static class DocumentMonitor
         public nint Event;
     }
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReadDirectoryChangesW(SafeFileHandle directory, nint buffer, int length,
         [MarshalAs(UnmanagedType.Bool)] bool subtree, uint filter, nint count, nint operation, nint callback);
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetOverlappedResult(SafeFileHandle handle, nint operation, out int count,
         [MarshalAs(UnmanagedType.Bool)] bool wait);
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CancelIoEx(SafeFileHandle handle, nint operation);
 }

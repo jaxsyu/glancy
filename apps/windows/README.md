@@ -47,3 +47,15 @@ dotnet build tools/Glancy.Diag -c Release
 **一次同窗取证**。记录进程退出码及输入前后摘要。连续录制窗口，从文首用主滑块到稳定的全局 65%–75%，顺读至区间确实改变且回收计数增加，反滚后观察 1.5 秒。拖到底，回看一屏，再拖到底。两次分别在松手时和 +1.5 秒核对唯一尾句。以真实画面判断停顿、跳读及尾句，不补滚。
 
 复用管道只读观测。`metrics` 的 `offset/scrollable/remain` 是局部量。拖动目标用 `requested/requestedMax`，稳定滑块比例用 `globalOffset/globalMax`。另列 `estimatedOffset`、不含页边距的 `estimatedTotal`、实测间距数 `measured`、目标块 `targetBlock` 和块内高度比例 `fraction`。用 `hit` 取实际全局块、原字偏移和 Y，`char 全局块,偏移` 复查同字。估算比例不能证明命中字。检查 `first/limit/mounted/peak/changes/retired/pinned`、`user/inputMs` 和 `endIntent`。`tailMounted` 只表示挂载了全文末块，`releaseMs/tailAtRelease` 记录最后一次松手，`tailVisible/tailY` 是查询时的末端几何。缺测时保留未判定。
+
+### 可复现的连续阅读样本
+
+在仓库外创建一个空目录，按以下命令传给测试生成器。该工具不随阅读器分发。混合换行和随机种子固定，写入前校验 5,242,948 字节和 SHA-256，拒绝覆盖已有 sample.md。测试改稿另用副本。
+
+```powershell
+dotnet run --project tests/Glancy.Sample -c Release -- $fresh
+Copy-Item "../../docs/design/samples/图件 样本/北窗席位.png" (Join-Path $fresh "trail.png")
+Get-FileHash (Join-Path $fresh "trail.png") -Algorithm SHA256
+```
+
+配图为 516 字节，摘要 `9A75BE728BE228D8FAE6E4C89B3ED7385CFF6B5C73DE13B110AD2F83DFF679C4`。另用《排版测试》十列表格末列到 CSV 末尾做实窗双向拖选。模型测试只核对可读文字，系统输入及剪贴板另验。

@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 表格按实际文字分配列宽，保留列对齐、表头底色、行间分隔和独立横滚。复制仍以制表符分列，显式换行保留在单元格内。
+- Tables size their columns from measured text and retain alignment, shaded headers, row separators and local scrolling. Copies keep tabs between cells and explicit line breaks within them.
+
 - 修正部分目录无法启动自动更新的问题，保留对离线占位和重解析路径的保护。
 - Corrected an incompatible directory-open option that could prevent watching for saves. Offline placeholders and reparse points remain excluded.
 

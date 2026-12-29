@@ -36,6 +36,13 @@ internal sealed record InlineSpan(
     SourceRange Source,
     string? ImageUrl = null);
 
+internal enum CellAlignment { Auto, Left, Center, Right }
+
+internal readonly record struct TableCellContent(int Offset, int Length, int FirstSpan, int SpanCount,
+    CellAlignment Alignment);
+
+internal sealed record TableRowContent(bool Header, IReadOnlyList<TableCellContent> Cells);
+
 internal sealed record ReadingBlock(
     ReadingBlockKind Kind,
     IReadOnlyList<InlineSpan> Inlines,
@@ -46,7 +53,8 @@ internal sealed record ReadingBlock(
     int QuoteDepth = 0,
     int ListLevel = 0,
     string? ListPrefix = null,
-    bool Continuation = false);
+    bool Continuation = false,
+    IReadOnlyList<TableRowContent>? Rows = null);
 
 internal sealed record ReadingDocument(
     string SourceText,

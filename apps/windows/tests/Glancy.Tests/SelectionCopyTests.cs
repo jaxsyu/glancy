@@ -82,6 +82,31 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void ResizingMeasuredCellsKeepsNativeTextAndLogicalSeparators() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 时刻 | 座位 | 用途 |\n| :--- | ---: | --- |\n"
+            + "| 19:30 | 1 | **北**窗 |\n| 20:30 | 24 |  |\n");
+        var view = ReadingDocumentView.Create(model, null);
+        view.FitBlocks(530, null);
+        var paragraph = Assert.IsType<Paragraph>(view.RootAt(0));
+        Assert.IsType<DrawingBrush>(paragraph.Background);
+        var runs = paragraph.Inlines.OfType<Run>().ToArray();
+        var time = Assert.Single(runs, r => r.Text == "19:30");
+        var last = Assert.Single(runs, r => r.Text == "24");
+        var range = new TextRange(time.ContentStart, last.ContentEnd);
+        Assert.Equal("19:30\t1\t北窗\n20:30\t24", SelectionCopy.FromSelection(model, range));
+        var gaps = paragraph.Inlines.OfType<InlineUIContainer>().ToArray();
+        Assert.Equal(9, gaps.Length);
+        double Width(int cell) => Assert.IsType<Border>(gaps[cell].Child).Width;
+        Assert.True(Width(4) > Width(7));
+        var initial = Width(4);
+        view.FitBlocks(704, null);
+        Assert.True(Width(4) > initial);
+        Assert.Same(time, SelectionCopy.PointerAt(paragraph, 9)?.Parent);
+        Assert.Equal("19:30\t1\t北窗\n20:30\t24", SelectionCopy.FromSelection(model, range));
+    });
+
+    [Fact]
     public void TableAndCodeBecomeSeparateTextContainersOnlyWhenTheyOverflow() => StaTest.RunSta(() =>
     {
         var document = MarkdownReader.Parse("| a | b | c | d |\n| --- | --- | --- | --- |\n"

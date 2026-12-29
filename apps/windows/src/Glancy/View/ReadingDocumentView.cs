@@ -86,6 +86,7 @@ internal sealed class BoundReadingView
         foreach (var (index, paragraph, width) in SizedBlocks)
         {
             var old = RootAt(index);
+            TableLayout.For(paragraph)?.Arrange(paragraph, column);
             var overflow = width > column;
             if (overflow == (old is BlockUIContainer))
             {
@@ -193,7 +194,7 @@ internal static class ReadingDocumentView
             ReadingBlockKind.Heading => Heading(block, index),
             ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
                 Code(block, index),
-            ReadingBlockKind.Table => Table(block, index),
+            ReadingBlockKind.Table => Table(block, index, images),
             ReadingBlockKind.Rule => Rule(index),
             ReadingBlockKind.Quote => Quote(block, index, images),
             ReadingBlockKind.Image => ImageParagraph(block, index, images),
@@ -243,11 +244,15 @@ internal static class ReadingDocumentView
                 gap = 1.4 * em;
                 break;
             case ReadingBlockKind.Table:
+                paragraph.FontSize = .88 * em;
+                // R3.1 uses 1.6 em of type and .64 em top and bottom per row.
+                paragraph.LineHeight = paragraph.FontSize * (1.6 + 2 * .64);
+                break;
             case ReadingBlockKind.FencedCode:
             case ReadingBlockKind.IndentedCode:
             case ReadingBlockKind.Html:
                 paragraph.FontSize = .88 * em;
-                paragraph.LineHeight = paragraph.FontSize * (block.Kind == ReadingBlockKind.Table ? 1.6 : 1.64);
+                paragraph.LineHeight = paragraph.FontSize * 1.64;
                 break;
         }
         if (previous is null)
@@ -341,30 +346,26 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph Table(ReadingBlock block, int index)
+    private static Paragraph Table(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
     {
-        var literal = ReadingPlain.BlockText(block);
         var paragraph = new Paragraph
         {
-            FontFamily = ReadingTheme.MonoFont,
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0),
-            Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
+            Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
-        AddInlines(paragraph, block, index, images: null);
-        // Style the existing first row, including tab runs. Keep every mark,
-        // separator and paragraph in its original text container.
-        foreach (Inline inline in paragraph.Inlines)
-        {
-            if (inline is LineBreak)
-                break;
-            ReadingTheme.Soft.Apply(inline, TextElement.BackgroundProperty);
-        }
+        paragraph.FontFamily = ReadingTheme.BodyFont;
+        paragraph.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        paragraph.Padding = new Thickness(0);
+        if (block.Rows is { Count: > 0 })
+            _ = new TableLayout(paragraph, block, index, images);
+        else
+            AddInlines(paragraph, block, index, images);
         return paragraph;
     }
 
     internal static double RequiredWidth(Paragraph paragraph, string text)
     {
+        if (TableLayout.For(paragraph) is { } table)
+            return table.Measure(paragraph);
         var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(paragraph.FontFamily, paragraph.FontStyle, paragraph.FontWeight, paragraph.FontStretch),
             paragraph.FontSize, Brushes.Black, 1);
@@ -447,32 +448,22 @@ internal static class ReadingDocumentView
         var offset = 0;
         foreach (var span in block.Inlines)
         {
-            if (span.Text == "\n")
-            {
-                var br = new LineBreak
-                {
-                    Tag = new ReadingMark(index, offset, 1, block.Kind, false),
-                };
-                paragraph.Inlines.Add(br);
-                offset += 1;
-                continue;
-            }
-
-            if (!string.IsNullOrEmpty(span.ImageUrl))
-            {
-                paragraph.Inlines.Add(CreateImageInline(span, index, offset, block.Kind, images));
-                offset += span.Text.Length;
-                continue;
-            }
-
-            var run = new Run(span.Text)
-            {
-                Tag = new ReadingMark(index, offset, span.Text.Length, block.Kind, false),
-            };
-            ApplyStyle(run, span.Style);
-            paragraph.Inlines.Add(run);
+            paragraph.Inlines.Add(CreateInline(span, index, offset, block.Kind, images));
             offset += span.Text.Length;
         }
+    }
+
+    internal static Inline CreateInline(InlineSpan span, int index, int offset, ReadingBlockKind kind,
+        IReadOnlyDictionary<string, BitmapSource>? images)
+    {
+        if (!string.IsNullOrEmpty(span.ImageUrl))
+            return CreateImageInline(span, index, offset, kind, images);
+        var mark = new ReadingMark(index, offset, span.Text.Length, kind, false);
+        if (span.Text == "\n")
+            return new LineBreak { Tag = mark };
+        var run = new Run(span.Text) { Tag = mark };
+        ApplyStyle(run, span.Style);
+        return run;
     }
 
     private static Inline CreateImageInline(

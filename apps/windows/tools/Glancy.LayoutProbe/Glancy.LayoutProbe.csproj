@@ -19,6 +19,7 @@
     <Compile Include="..\..\src\Glancy\View\ReadingDocumentView.cs" Link="View\ReadingDocumentView.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingMark.cs" Link="View\ReadingMark.cs" />
     <Compile Include="..\..\src\Glancy\View\Options.cs" Link="View\Options.cs" />
+    <Compile Include="..\..\src\Glancy\View\TableLayout.cs" Link="View\TableLayout.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingTheme.cs" Link="View\ReadingTheme.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingViewport.cs" Link="View\ReadingViewport.cs" />
     <Compile Include="..\..\src\Glancy\View\SelectionCopy.cs" Link="View\SelectionCopy.cs" />

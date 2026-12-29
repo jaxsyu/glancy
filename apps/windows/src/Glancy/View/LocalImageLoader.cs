@@ -20,7 +20,7 @@ internal static class LocalImageLoader
         foreach (var block in session.Document.Blocks)
         {
             token.ThrowIfCancellationRequested();
-            if (block.Kind is not (ReadingBlockKind.Paragraph or ReadingBlockKind.Image))
+            if (block.Kind is not (ReadingBlockKind.Paragraph or ReadingBlockKind.Image or ReadingBlockKind.Table))
             {
                 continue;
             }

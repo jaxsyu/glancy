@@ -174,7 +174,7 @@ internal static class MarkdownReader
     {
         var readable = new StringBuilder();
         var inlines = new List<InlineSpan>();
-        var firstRow = true;
+        var rows = new List<TableRowContent>();
         foreach (var rowBlock in table)
         {
             if (rowBlock is not TableRow row)
@@ -182,14 +182,13 @@ internal static class MarkdownReader
                 continue;
             }
 
-            if (!firstRow)
+            if (rows.Count > 0)
             {
                 readable.Append('\n');
                 inlines.Add(new InlineSpan("\n", InlineStyle.None, RangeOf(row)));
             }
 
-            firstRow = false;
-            var firstCell = true;
+            var cells = new List<TableCellContent>(row.Count);
             foreach (var cellBlock in row)
             {
                 if (cellBlock is not TableCell cell)
@@ -197,33 +196,41 @@ internal static class MarkdownReader
                     continue;
                 }
 
-                if (!firstCell)
+                if (cells.Count > 0)
                 {
                     readable.Append('\t');
                     inlines.Add(new InlineSpan("\t", InlineStyle.None, RangeOf(cell)));
                 }
 
-                firstCell = false;
+                var start = readable.Length;
+                var first = inlines.Count;
                 var cellInlines = CollectCellInlines(cell);
                 var style = row.IsHeader ? InlineStyle.Strong : InlineStyle.None;
-                if (cellInlines.Count == 0)
-                {
-                    continue;
-                }
-
                 foreach (var span in cellInlines)
                 {
                     readable.Append(span.Text);
                     inlines.Add(span with { Style = span.Style | style });
                 }
+
+                var align = cells.Count >= table.ColumnDefinitions.Count ? CellAlignment.Auto :
+                    table.ColumnDefinitions[cells.Count].Alignment switch
+                    {
+                        TableColumnAlign.Left => CellAlignment.Left,
+                        TableColumnAlign.Center => CellAlignment.Center,
+                        TableColumnAlign.Right => CellAlignment.Right,
+                        _ => CellAlignment.Auto,
+                    };
+                cells.Add(new(start, readable.Length - start, first, inlines.Count - first, align));
             }
+            rows.Add(new(row.IsHeader, cells));
         }
 
         return new ReadingBlock(
             ReadingBlockKind.Table,
             inlines,
             RangeOf(table),
-            Literal: readable.ToString());
+            Literal: readable.ToString(),
+            Rows: rows);
     }
 
     private static List<InlineSpan> CollectCellInlines(TableCell cell)
@@ -274,7 +281,12 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(breakInline.IsHard ? "\n" : " ", style, RangeOf(breakInline)));
                 break;
             case HtmlInline html:
-                spans.Add(new InlineSpan(html.Tag, style, RangeOf(html)));
+                var tag = html.Tag;
+                if (tag.Equals("<br>", StringComparison.OrdinalIgnoreCase) ||
+                    tag.Equals("<br/>", StringComparison.OrdinalIgnoreCase) ||
+                    tag.Equals("<br />", StringComparison.OrdinalIgnoreCase))
+                    tag = "\n";
+                spans.Add(new InlineSpan(tag, style, RangeOf(html)));
                 break;
             case HtmlEntityInline entity:
                 spans.Add(new InlineSpan(entity.Transcoded.ToString(), style, RangeOf(entity)));

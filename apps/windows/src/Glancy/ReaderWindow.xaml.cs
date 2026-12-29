@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -33,7 +34,9 @@ public partial class ReaderWindow : Window
 
     public ReaderWindow()
     {
+        _appearance = new ReaderAppearance(this);
         InitializeComponent();
+        DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _feedbackTimer.Tick += (_, _) => HideFeedback();
         _captureTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
@@ -154,8 +157,7 @@ public partial class ReaderWindow : Window
 
         if (!_hasDocument)
         {
-            TitleLabel.Text = "正在打开…";
-            OpenSurface.Visibility = Visibility.Collapsed;
+            ShowLoading();
         }
 
         _ = LoadAsync(path, loadId, token, keepExistingOnFailure);
@@ -257,10 +259,7 @@ public partial class ReaderWindow : Window
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
-        Title = session.DisplayName;
-        TitleLabel.Text = session.DisplayName;
-        TitleLabel.ToolTip = session.DisplayName;
-        OpenSurface.Visibility = Visibility.Collapsed;
+        ShowDocumentHeader(session.DisplayName);
         ReaderView.Visibility = Visibility.Visible;
         _bound = bound;
         _selectionOwner = ReaderView;
@@ -311,9 +310,7 @@ public partial class ReaderWindow : Window
         _documentPath = null;
         StopRestore();
         _position.Intervene();
-        Title = "Glancy";
-        TitleLabel.Text = "打开一份 Markdown 文件";
-        TitleLabel.ToolTip = null;
+        LoadingLabel.Visibility = DocumentBar.Visibility = Visibility.Collapsed;
         UnhookDocumentScroll();
         _selectionOwner = null;
         ReaderView.Document = null;
@@ -956,6 +953,10 @@ public partial class ReaderWindow : Window
 
         FeedbackText.Text = message;
         FeedbackBar.Visibility = Visibility.Visible;
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+        {
+            UIElementAutomationPeer.CreatePeerForElement(FeedbackText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
         _feedbackTimer.Stop();
         _feedbackTimer.Start();
     }

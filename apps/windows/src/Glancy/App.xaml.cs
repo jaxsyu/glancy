@@ -9,6 +9,10 @@ public partial class App : Application
     {
         var path = StartupDocumentPath(e.Args);
         var window = new ReaderWindow();
+        if (path is not null)
+        {
+            window.ShowLoading();
+        }
         window.Show();
 #if GLANCY_DIAG
         window.StartDiagnostics(e.Args.Contains("--segmented", StringComparer.Ordinal));

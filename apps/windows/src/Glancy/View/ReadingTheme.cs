@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace Glancy.View;
@@ -11,32 +12,73 @@ internal static class ReadingTheme
     public const double RegularGutter = 28;
     public const double NarrowGutter = 21;
     public const double NarrowWindowWidth = 460;
-    public const double TopPadding = 28;
+    public const double TopPadding = 26;
     public const double BottomPadding = 100;
     public const double ParagraphSpace = 13.6;
 
-    public static readonly Color Paper = Color.FromRgb(0xFF, 0xFF, 0xFF);
-    public static readonly Color Body = Color.FromRgb(0x26, 0x27, 0x2A);
-    public static readonly Color Heading = Color.FromRgb(0x15, 0x16, 0x19);
-    public static readonly Color Secondary = Color.FromRgb(0x50, 0x55, 0x5E);
-    public static readonly Color QuoteBar = Color.FromRgb(0xC8, 0xCD, 0xD4);
-    public static readonly Color CodeBackground = Color.FromRgb(0xF5, 0xF6, 0xF8);
-    public static readonly Color InlineCodeBackground = Color.FromRgb(0xEF, 0xF0, 0xF3);
-    public static readonly Color Rule = Color.FromRgb(0xDF, 0xE1, 0xE6);
-    public static readonly Color ChromeText = Color.FromRgb(0x23, 0x24, 0x28);
-    public static readonly Color ChromeMuted = Color.FromRgb(0x68, 0x6B, 0x72);
-    public static readonly Color Accent = Color.FromRgb(0x00, 0x6E, 0xE6);
-    public static readonly Color FeedbackFill = Color.FromRgb(0xFF, 0xF8, 0xEA);
-    public static readonly Color FeedbackInk = Color.FromRgb(0xA8, 0x5B, 0x06);
+    internal sealed class Ink
+    {
+        public Ink(string key, int light, int dark)
+        {
+            Key = key;
+            Light = Solid(light);
+            Dark = Solid(dark);
+        }
+
+        public string Key { get; }
+        public Brush Light { get; }
+        public Brush Dark { get; }
+
+        public void Apply(FrameworkContentElement element, DependencyProperty property) =>
+            element.SetResourceReference(property, Key);
+    }
+
+    internal static Brush Solid(int rgb)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        brush.Freeze();
+        return brush;
+    }
+
+    public static readonly Ink Body = new("BodyBrush", 0x26272A, 0xE3E4E7);
+    public static readonly Ink Heading = new("HeadingBrush", 0x151619, 0xF7F8FA);
+    public static readonly Ink Secondary = new("QuoteBrush", 0x50555E, 0xBDC2CA);
+    public static readonly Ink QuoteBar = new("QuoteBarBrush", 0xC8CDD4, 0x686E78);
+    public static readonly Ink Soft = new("SoftBrush", 0xF5F6F8, 0x2B2D31);
+    public static readonly Ink InlineCode = new("InlineCodeBrush", 0xEFF0F3, 0x35383D);
+    public static readonly Ink Rule = new("RuleBrush", 0xDFE1E6, 0x45474E);
+
+    internal static void AddInks(ResourceDictionary resources, bool dark, bool highContrast)
+    {
+        void Add(Ink ink, bool background = false) =>
+            resources[ink.Key] = highContrast
+                ? (background ? SystemColors.WindowBrush : SystemColors.WindowTextBrush)
+                : (dark ? ink.Dark : ink.Light);
+
+        Add(Body);
+        Add(Heading);
+        Add(Secondary);
+        Add(QuoteBar);
+        Add(Soft, background: true);
+        Add(InlineCode, background: true);
+        Add(Rule);
+    }
+
+    internal static void Bind(FlowDocument flow)
+    {
+        // The standalone layout probe and STA tests have no application palette.
+        if (Application.Current?.TryFindResource(Body.Key) is not Brush)
+            AddInks(flow.Resources, dark: false, highContrast: false);
+        Body.Apply(flow, FlowDocument.ForegroundProperty);
+    }
 
     public static readonly FontFamily BodyFont = new(
-        "Microsoft YaHei UI, Microsoft YaHei, Segoe UI, sans-serif");
+        "Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif");
 
-    public static readonly FontFamily HeadingFont = new(
-        "Microsoft YaHei UI, Microsoft YaHei, Segoe UI, sans-serif");
+    public static readonly FontFamily HeadingFont = BodyFont;
 
     public static readonly FontFamily MonoFont = new(
-        "Cascadia Mono, Cascadia Code, Consolas, Courier New, monospace");
+        "Consolas, Cascadia Mono, Courier New, monospace");
 
     public static (double Left, double Right, double Column) ColumnMetrics(double viewportWidth)
     {

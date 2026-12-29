@@ -90,7 +90,6 @@ internal static class ReadingDocumentView
             FontFamily = ReadingTheme.BodyFont,
             FontSize = ReadingTheme.BodyFontSize,
             LineHeight = ReadingTheme.BodyLineHeight,
-            Foreground = new SolidColorBrush(ReadingTheme.Body),
             Background = Brushes.Transparent,
             TextAlignment = TextAlignment.Left,
             PagePadding = new Thickness(
@@ -103,6 +102,7 @@ internal static class ReadingDocumentView
             IsColumnWidthFlexible = false,
         };
 
+        ReadingTheme.Bind(flow);
         return new BoundReadingView { Document = flow };
     }
 
@@ -111,6 +111,12 @@ internal static class ReadingDocumentView
     {
         var block = document.Blocks[index];
         var element = CreateBlock(block, index, first: index == 0, images);
+        if (index > 0 && block.Kind == ReadingBlockKind.Paragraph
+            && document.Blocks[index - 1].Kind == ReadingBlockKind.Heading)
+        {
+            // The heading already specifies its own trailing space.
+            element.Margin = new Thickness(0);
+        }
         if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
             or ReadingBlockKind.Html or ReadingBlockKind.Table)
         {
@@ -158,11 +164,11 @@ internal static class ReadingDocumentView
             FontFamily = ReadingTheme.HeadingFont,
             FontSize = ReadingTheme.HeadingSize(level),
             FontWeight = level == 1 ? FontWeights.Bold : FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(level >= 6 ? ReadingTheme.Secondary : ReadingTheme.Heading),
             LineHeight = ReadingTheme.HeadingLineHeight(level),
             Margin = ReadingTheme.HeadingMargin(level, first),
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
+        (level >= 6 ? ReadingTheme.Secondary : ReadingTheme.Heading).Apply(paragraph, TextElement.ForegroundProperty);
         AddInlines(paragraph, block, index, images: null);
         return paragraph;
     }
@@ -182,11 +188,11 @@ internal static class ReadingDocumentView
     private static Paragraph Quote(ReadingBlock block, int index, bool first)
     {
         var paragraph = Body(block, index, first, null);
-        paragraph.Foreground = new SolidColorBrush(ReadingTheme.Secondary);
-        paragraph.BorderBrush = new SolidColorBrush(ReadingTheme.QuoteBar);
+        ReadingTheme.Secondary.Apply(paragraph, TextElement.ForegroundProperty);
+        ReadingTheme.QuoteBar.Apply(paragraph, Block.BorderBrushProperty);
         paragraph.BorderThickness = new Thickness(3, 0, 0, 0);
         paragraph.Padding = new Thickness(16, 0, 0, 0);
-        paragraph.Margin = new Thickness(0, first ? 0 : 18, 0, 0);
+        paragraph.Margin = new Thickness(0, first ? 0 : 18, 0, 18);
         return paragraph;
     }
 
@@ -218,13 +224,13 @@ internal static class ReadingDocumentView
             FontFamily = ReadingTheme.MonoFont,
             FontSize = 14.5,
             LineHeight = 23.93,
-            Background = new SolidColorBrush(ReadingTheme.CodeBackground),
             Padding = new Thickness(16, 12, 20, 16),
             Margin = new Thickness(0),
             TextAlignment = TextAlignment.Left,
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
         };
 
+        ReadingTheme.Soft.Apply(paragraph, TextElement.BackgroundProperty);
         var offset = 0;
         var lines = literal.Split('\n');
         for (var i = 0; i < lines.Length; i++)
@@ -258,12 +264,19 @@ internal static class ReadingDocumentView
             FontFamily = ReadingTheme.MonoFont,
             FontSize = 15,
             LineHeight = 23.25,
-            Background = new SolidColorBrush(ReadingTheme.CodeBackground),
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0),
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
         };
         AddInlines(paragraph, block, index, images: null);
+        // Style the existing first row, including tab runs. Keep every mark,
+        // separator and paragraph in its original text container.
+        foreach (Inline inline in paragraph.Inlines)
+        {
+            if (inline is LineBreak)
+                break;
+            ReadingTheme.Soft.Apply(inline, TextElement.BackgroundProperty);
+        }
         paragraph.Margin = new Thickness(0, first ? 0 : 15, 0, 0);
         return paragraph;
     }
@@ -305,8 +318,10 @@ internal static class ReadingDocumentView
             TextAlignment = TextAlignment.Left,
             Background = Brushes.Transparent,
         };
+        ReadingTheme.Bind(innerDocument);
         var viewer = new FlowDocumentScrollViewer
         {
+            Background = Brushes.Transparent,
             IsToolBarVisible = false,
             IsSelectionEnabled = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -330,9 +345,8 @@ internal static class ReadingDocumentView
 
     private static Paragraph Rule(int index, bool first)
     {
-        return new Paragraph
+        var rule = new Paragraph
         {
-            BorderBrush = new SolidColorBrush(ReadingTheme.Rule),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Margin = new Thickness(0, first ? 0 : 24, 0, 24),
             Padding = new Thickness(0),
@@ -340,6 +354,8 @@ internal static class ReadingDocumentView
             LineHeight = 1,
             Tag = new ReadingMark(index, 0, 0, ReadingBlockKind.Rule, false),
         };
+        ReadingTheme.Rule.Apply(rule, Block.BorderBrushProperty);
+        return rule;
     }
 
     private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
@@ -385,13 +401,13 @@ internal static class ReadingDocumentView
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, true);
         var alt = new Run(span.Text)
         {
-            Foreground = new SolidColorBrush(ReadingTheme.Secondary),
             FontSize = 14,
             Tag = mark,
         };
 
         if (images is null || span.ImageUrl is null || !images.TryGetValue(span.ImageUrl, out var bitmap))
         {
+            ReadingTheme.Secondary.Apply(alt, TextElement.ForegroundProperty);
             return alt;
         }
 
@@ -419,7 +435,7 @@ internal static class ReadingDocumentView
         if (style.HasFlag(InlineStyle.Strong))
         {
             run.FontWeight = FontWeights.SemiBold;
-            run.Foreground = new SolidColorBrush(ReadingTheme.Heading);
+            ReadingTheme.Heading.Apply(run, TextElement.ForegroundProperty);
         }
 
         if (style.HasFlag(InlineStyle.Emphasis))
@@ -430,14 +446,14 @@ internal static class ReadingDocumentView
         if (style.HasFlag(InlineStyle.Strikethrough))
         {
             run.TextDecorations = TextDecorations.Strikethrough;
-            run.Foreground = new SolidColorBrush(ReadingTheme.Secondary);
+            ReadingTheme.Secondary.Apply(run, TextElement.ForegroundProperty);
         }
 
         if (style.HasFlag(InlineStyle.Code))
         {
             run.FontFamily = ReadingTheme.MonoFont;
             run.FontSize = 15.13;
-            run.Background = new SolidColorBrush(ReadingTheme.InlineCodeBackground);
+            ReadingTheme.InlineCode.Apply(run, TextElement.BackgroundProperty);
         }
     }
 }

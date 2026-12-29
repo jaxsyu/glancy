@@ -1,0 +1,62 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Glancy.Reading;
+using Glancy.View;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class ReaderAppearanceTests
+{
+    [Fact]
+    public void SessionColorsRespectSystemContrast() => StaTest.RunSta(() =>
+    {
+        var light = ReaderAppearance.Palette(false, false);
+        var dark = ReaderAppearance.Palette(true, false);
+        var contrast = ReaderAppearance.Palette(true, true);
+        Assert.Equal(Colors.White, Assert.IsType<SolidColorBrush>(light["PaperBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x26, 0x27, 0x2A), Assert.IsType<SolidColorBrush>(light["BodyBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x20, 0x21, 0x23), Assert.IsType<SolidColorBrush>(dark["PaperBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0xE3, 0xE4, 0xE7), Assert.IsType<SolidColorBrush>(dark["BodyBrush"]).Color);
+        Assert.Same(SystemColors.WindowBrush, contrast["PaperBrush"]);
+        Assert.Same(SystemColors.WindowTextBrush, contrast["BodyBrush"]);
+        Assert.Same(SystemColors.HighlightTextBrush, contrast["HoverTextBrush"]);
+    });
+
+    [Fact]
+    public void ChangingBrushesKeepsTextRangesAndStylesNewBlocks() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("# 标题\n\n甲乙丙丁\n\n```\nlong line\n```\n\n> 引用");
+        var view = ReadingDocumentView.CreateEmpty();
+        ReadingDocumentView.AppendTo(view, model, null, 3);
+        view.FitBlocks(Assert.Single(view.SizedBlocks).Width - 1, null);
+        var container = Assert.IsType<BlockUIContainer>(view.RootAt(2));
+        var nested = Assert.IsType<FlowDocumentScrollViewer>(Assert.IsType<ScrollViewer>(container.Child).Content);
+        var code = nested.Document.Blocks.FirstBlock!;
+        var body = view.RootAt(1);
+        var text = new TextRange(SelectionCopy.PointerAt(body, 1)!, SelectionCopy.PointerAt(body, 3)!);
+
+        // Exercise the two native resource scopes without starting an Application in the test process.
+        foreach (var flow in new[] { view.Document, nested.Document })
+        {
+            flow.Resources = new ResourceDictionary();
+            flow.Resources.MergedDictionaries.Add(ReaderAppearance.Palette(false, false));
+        }
+        Assert.Same(ReadingTheme.Heading.Light, view.RootAt(0).Foreground);
+        Assert.Same(ReadingTheme.Soft.Light, code.Background);
+        foreach (var flow in new[] { view.Document, nested.Document })
+            flow.Resources.MergedDictionaries[0] = ReaderAppearance.Palette(true, false);
+
+        Assert.Equal(3, view.Limit);
+        Assert.Same(ReadingTheme.Body.Dark, view.Document.Foreground);
+        Assert.Same(ReadingTheme.Heading.Dark, view.RootAt(0).Foreground);
+        Assert.Same(ReadingTheme.Soft.Dark, code.Background);
+        Assert.Same(ReadingTheme.Body.Dark, nested.Document.Foreground);
+        ReadingDocumentView.AppendTo(view, model, null, model.Blocks.Count);
+        Assert.Same(ReadingTheme.QuoteBar.Dark, view.RootAt(3).BorderBrush);
+        Assert.Same(body, view.RootAt(1));
+        Assert.Equal("乙丙", SelectionCopy.FromSelection(model, text));
+    });
+}

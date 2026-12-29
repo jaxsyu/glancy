@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.8.0" />
     <Compile Include="..\..\src\Glancy\Files\LocalImage.cs" Link="Files\LocalImage.cs" />
+    <Compile Include="..\..\src\Glancy\Files\LocalFile.cs" Link="Files\LocalFile.cs" />
+    <Compile Include="..\..\src\Glancy\Files\Utf8DocumentReader.cs" Link="Files\Utf8DocumentReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\ReadingModel.cs" Link="Reading\ReadingModel.cs" />
     <Compile Include="..\..\src\Glancy\Reading\MarkdownReader.cs" Link="Reading\MarkdownReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\LocationMatcher.cs" Link="Reading\LocationMatcher.cs" />

@@ -22,8 +22,18 @@ public partial class ReaderWindow
 
     private void HookSelection()
     {
-        _marks = new TextMarks { Reader = ReaderView, Content = () => _bound, Selection = () => _joined };
+        _marks = new TextMarks { Reader = ReaderView, Content = () => _bound, Selection = () => _joined, Manual = SelectionRange };
         ReaderHost.Children.Add(_marks);
+        ReaderHost.AddHandler(Mouse.MouseMoveEvent, new MouseEventHandler((_, e) =>
+        {
+            if (e.LeftButton == MouseButtonState.Pressed && _marks.Matches.Count > 0)
+                _marks.InvalidateVisual();
+        }), true);
+        ReaderHost.AddHandler(Keyboard.KeyUpEvent, new KeyEventHandler((_, _) =>
+        {
+            if (_marks.Matches.Count > 0)
+                _marks.InvalidateVisual();
+        }), true);
         ReaderHost.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
         {
             if (_marks.Needed)

@@ -44,6 +44,7 @@ public partial class ReaderWindow : Window
         InitializeChrome();
         ApplyOptions(Host.Settings, false);
         HookSelection();
+        HookFind();
         HookUpdates();
         HookHistory();
         DpiChanged += (_, _) => FitHeader();
@@ -342,6 +343,7 @@ public partial class ReaderWindow : Window
         _marks.InvalidateVisual();
         _hasDocument = true;
         _documentPath = session.Path;
+        var previousModel = _reading;
         _reading = session.Document;
         if (!samePath)
         {
@@ -356,6 +358,11 @@ public partial class ReaderWindow : Window
         HookDocumentScroll();
         FitReaderWidth();
         ApplyReaderLayout();
+
+        if (!samePath)
+            CloseFind(reset: true);
+        else if (Finding)
+            FindText(previousModel);
 
         if (!keepFocus && IsActive)
             ReaderView.Focus();
@@ -401,6 +408,7 @@ public partial class ReaderWindow : Window
         _bound = null;
         _reading = null;
         ResetOutline(false);
+        CloseFind(reset: true);
         _documentPath = null;
         StopRestore();
         _position.Intervene();
@@ -496,6 +504,7 @@ public partial class ReaderWindow : Window
 #endif
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         ProjectSelection();
+        QueueFindReveal();
         return changed;
     }
 
@@ -629,6 +638,7 @@ public partial class ReaderWindow : Window
             ? trackOwner : viewer.Parent as ScrollViewer;
         if (host == null || ClientOf(host) is not { } client || client.ExtentWidth <= client.ViewportWidth)
             return false;
+        StopFollowingHit();
         client.SetHorizontalOffset(_horizontal.Next(client, client is UIElement { IsArrangeValid: true },
             client.HorizontalOffset, client.ExtentWidth - client.ViewportWidth, delta * .65));
         return true;
@@ -670,6 +680,7 @@ public partial class ReaderWindow : Window
         var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
         if (bar?.Orientation == Orientation.Horizontal)
         {
+            StopFollowingHit();
             return;
         }
 
@@ -749,6 +760,7 @@ public partial class ReaderWindow : Window
 
     private void UserIntervened()
     {
+        StopFollowingHit();
         StopRestore();
         _position.Intervene();
         DiagOnRestore("input", null);
@@ -796,6 +808,7 @@ public partial class ReaderWindow : Window
         {
             StopRestore();
             ReadingAction();
+            StopFollowingHit();
             _position.BeginVerticalDrag();
             DiagOnRestore("thumb-down", null);
         }
@@ -1089,6 +1102,13 @@ public partial class ReaderWindow : Window
             return;
         }
         var root = _bound.RootAt(anchor.BlockIndex);
+        FlowDocumentScrollViewer? owner = null;
+        if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } } &&
+            inner.Document?.Blocks.FirstBlock is Paragraph local)
+        {
+            root = local;
+            owner = inner;
+        }
         var target = SelectionCopy.PointerAt(root, anchor.CharOffset);
         if (target is null || !ReadingViewport.SameCharacter(target, anchor))
         {
@@ -1102,7 +1122,7 @@ public partial class ReaderWindow : Window
             DiagOnRestore("unlaid-character", anchor);
             return; // Background formatting has not reached this paragraph.
         }
-        if (!viewport.TryRect(target, out var rect))
+        if (!viewport.TryRect(target, out var rect, owner: owner))
         {
             FinishRestore("invalid-rect");
             return;
@@ -1137,6 +1157,7 @@ public partial class ReaderWindow : Window
     private void FinishRestore(string state, double y = double.NaN)
     {
         TrackChapter();
+        QueueFindReveal();
         DiagOnRestore(state, _pending?.Anchor, y);
         DiagOnFinish();
         StopRestore();

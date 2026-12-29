@@ -21,6 +21,7 @@ public partial class ReaderWindow
             return;
         _english = English;
         OutlineLanguage();
+        FindLanguage();
         static void Describe(Button button, string name, string? shortcut = null)
         {
             AutomationProperties.SetName(button, name);

@@ -1,0 +1,326 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Glancy.Reading;
+using Glancy.View;
+using static Glancy.View.Ui;
+using SearchResults = Glancy.Reading.TextSearch;
+
+namespace Glancy;
+
+public partial class ReaderWindow
+{
+    private CancellationTokenSource? _findJob;
+    private bool _composing;
+    private bool _settingQuery;
+    private bool _followingHit;
+    private RestoreRequest? _findPlacement;
+    private (ReadingDocument Model, ReadingRange Hit)? _originalHit;
+    private bool Finding => Finder.Visibility == Visibility.Visible;
+    private ReadingRange? CurrentHit => _findJob == null && !_composing &&
+        (uint)_marks.Current < (uint)_marks.Matches.Count ? _marks.Matches[_marks.Current] : null;
+
+    private void HookFind()
+    {
+        Finder.IsKeyboardFocusWithinChanged += (_, _) => FindLine.Visibility =
+            Finder.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
+        Query.TextChanged += (_, _) =>
+        {
+            if (!_settingQuery && !_composing && Finding)
+                FindText();
+        };
+        TextCompositionManager.AddPreviewTextInputStartHandler(Query, (_, e) =>
+        {
+            if (e.TextComposition.AutoComplete == TextCompositionAutoComplete.On)
+                return;
+            _composing = true;
+            CancelFind();
+            UpdateFindStatus();
+        });
+        Query.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_, _) =>
+        {
+            if (!_composing)
+                return;
+            _composing = false;
+            // TextBox commits the composed text after the preview event.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (Finding && !_composing && _findJob == null)
+                    FindText();
+            }, DispatcherPriority.Input);
+        }), true);
+        Query.LostKeyboardFocus += (_, _) =>
+        {
+            if (!_composing)
+                return;
+            _composing = false;
+            if (Finding)
+                FindText();
+        };
+        ReaderHost.SizeChanged += (_, _) => QueueFindReveal();
+        Closed += (_, _) => CancelFind();
+        FindLanguage();
+    }
+
+    private void FindLanguage()
+    {
+        if (_marks == null)
+            return;
+        FindHint.Text = T("查找", "Find");
+        AutomationProperties.SetName(Query, T("在文档中查找", "Find in document"));
+        void LabelAction(Button button, string title)
+        {
+            AutomationProperties.SetName(button, title);
+            button.ToolTip = title;
+        }
+        LabelAction(ClearFind, T("清空查找", "Clear search"));
+        LabelAction(PreviousHit, T("上一处", "Previous match") + " (Shift+F3)");
+        LabelAction(NextHit, T("下一处", "Next match") + " (F3)");
+        LabelAction(EndFind, T("结束查找", "Close find") + " (Esc)");
+        UpdateFindStatus();
+    }
+
+    private void UpdateFindStatus()
+    {
+        bool pending = _findJob != null || _composing;
+        var count = _marks.Matches.Count;
+        var current = _marks.Current;
+        var empty = string.IsNullOrWhiteSpace(Query.Text);
+        ClearFind.Visibility = Query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FindHint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PreviousHit.IsEnabled = NextHit.IsEnabled = !pending && count != 0;
+        string message = empty ? "" : pending ? T("正在查找…", "Searching…") :
+            count == 0 ? T("无匹配", "No matches") :
+            current >= 0 ? $"{current + 1} / {count}" :
+            T($"共 {count} 处", count == 1 ? "1 match" : $"{count} matches");
+        if (FindCount.Text != message)
+        {
+            FindCount.Text = message;
+            FindCount.ToolTip = message.Length == 0 ? null : message;
+            if (Finding && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                UIElementAutomationPeer.CreatePeerForElement(FindCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
+    private bool FindKey(KeyEventArgs e)
+    {
+        if (!_hasDocument || e.Handled || e.Key == Key.ImeProcessed || _composing)
+            return false;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            OpenFind(useSelection: true);
+            return true;
+        }
+        if (_fly != Fly.None)
+            return false;
+        if (e.Key == Key.F3 && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        {
+            if (!Finding)
+                OpenFind(false);
+            else
+                StepFind(Keyboard.Modifiers == ModifierKeys.Shift);
+            return true;
+        }
+        if (!Finding)
+            return false;
+        if (e.Key == Key.Escape && !_overlay)
+        {
+            CloseFind();
+            return true;
+        }
+        if (!Query.IsKeyboardFocused)
+            return false;
+        if (e.Key == Key.Enter && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        {
+            StepFind(Keyboard.Modifiers == ModifierKeys.Shift);
+            return true;
+        }
+        if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && Query.SelectionLength == 0)
+        {
+            if (_reading != null && CurrentHit is { } hit && !Copy(hit.Text(_reading)))
+                ShowFeedback("未能复制，请重试。");
+            // Never pass a stale copy command through to the document.
+            return true;
+        }
+        return false;
+    }
+
+    private void OnFindAction(object sender, RoutedEventArgs e)
+    {
+        switch (((Button)sender).Tag as string)
+        {
+            case "clear": Query.Clear(); break;
+            case "end": CloseFind(); return;
+            case "next": StepFind(false); break;
+            case "previous": StepFind(true); break;
+        }
+        Query.Focus();
+    }
+
+    private void OpenFind(bool useSelection)
+    {
+        if (_reading == null)
+            return;
+        HideFly();
+        if (_overlay)
+        {
+            _overlay = false;
+            ArrangeOutline();
+        }
+        bool wasOpen = Finding;
+        Finder.Visibility = Visibility.Visible;
+        FindButton.SetResourceReference(BackgroundProperty, "SelectedBrush");
+        var term = useSelection && SelectionRange() is { } range ? SearchResults.ShortTerm(_reading, range) : null;
+        if (term != null && Query.Text != term)
+            Query.Text = term;
+        else if (!wasOpen)
+            FindText();
+        Query.Focus();
+        Query.SelectAll();
+    }
+
+    private void CloseFind(bool reset = false)
+    {
+        Finder.Visibility = Visibility.Collapsed;
+        _composing = false;
+        CancelFind();
+        FindButton.ClearValue(BackgroundProperty);
+        if (reset)
+        {
+            _settingQuery = true;
+            try { Query.Clear(); }
+            finally { _settingQuery = false; }
+        }
+        else
+            ReaderView.Focus();
+    }
+
+    private void CancelFind()
+    {
+        _findJob?.Cancel();
+        _findJob?.Dispose();
+        _findJob = null;
+        _originalHit = null;
+        StopFollowingHit();
+        _marks.Current = -1;
+        _marks.Matches = [];
+        _marks.InvalidateVisual();
+    }
+
+    private void StopFollowingHit()
+    {
+        _followingHit = false;
+        if (_findPlacement != null && _pending == _findPlacement)
+            StopRestore();
+        _findPlacement = null;
+    }
+
+    private async void FindText(ReadingDocument? previous = null)
+    {
+        var restore = previous == null ? null : _originalHit;
+        if (previous != null && CurrentHit is { } prior)
+            restore = (previous, prior);
+        var follow = previous != null && _followingHit;
+        CancelFind();
+        var term = Query.Text.Trim();
+        if (!Finding || _composing || _reading is not { } model || term.Length == 0)
+        {
+            UpdateFindStatus();
+            return;
+        }
+        _originalHit = restore;
+        _followingHit = follow;
+        var sequence = _position.UserSequence;
+        var job = _findJob = new CancellationTokenSource();
+        var token = job.Token;
+        UpdateFindStatus();
+        try
+        {
+            if (previous == null && model.SourceText.Length > 64 * 1024)
+                await Task.Delay(65, token);
+            var (matches, index) = await Task.Run(() =>
+            {
+                var result = SearchResults.Find(model, term, token);
+                int active = restore is { } old ? result.Restore(old.Model, old.Hit, model, token) :
+                    previous == null && result.Count > 0 ? 0 : -1;
+                return (result, active);
+            }, token);
+            if (token.IsCancellationRequested || _findJob != job || !ReferenceEquals(_reading, model) || !Finding || !Alive)
+                return;
+            _findJob = null;
+            job.Dispose();
+            _originalHit = null;
+            _marks.Matches = matches;
+            _marks.Current = index;
+            _marks.InvalidateVisual();
+            UpdateFindStatus();
+            if (previous == null && sequence == _position.UserSequence)
+                RevealHit();
+            else if (_followingHit && index >= 0)
+                QueueFindReveal();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void StepFind(bool backwards)
+    {
+        if (_findJob != null || _marks.Matches.Count == 0)
+            return;
+        _marks.Current = SearchResults.Step(_marks.Current, _marks.Matches.Count, backwards);
+        UpdateFindStatus();
+        _marks.InvalidateVisual();
+        RevealHit();
+    }
+
+    private void RevealHit()
+    {
+        if (CurrentHit is not { } hit)
+            return;
+        GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);
+        _findPlacement = _pending;
+        _followingHit = true;
+        QueueFindReveal();
+    }
+
+    private DispatcherOperation? _revealCheck;
+    private void QueueFindReveal()
+    {
+        if (_revealCheck != null || !_followingHit || CurrentHit == null)
+            return;
+        _revealCheck = Dispatcher.InvokeAsync(() =>
+        {
+            _revealCheck = null;
+            if (_followingHit && Alive && CurrentHit is { } hit && _bound != null && _bound.Contains(hit.Start.Block))
+                RevealColumn(hit);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void RevealColumn(ReadingRange hit)
+    {
+        if (_bound == null || !TextMarks.TrySurface(_bound.RootAt(hit.Start.Block), ReaderView,
+            out var paragraph, out _, out var host) || host == null || ClientOf(host) is not { } client ||
+            client.ViewportWidth < 1 || !host.IsArrangeValid || client.ExtentWidth <= client.ViewportWidth)
+            return;
+
+        var a = SelectionCopy.PointerAt(paragraph, hit.Start.Offset);
+        var b = SelectionHit.Boundary(paragraph, hit.End.Offset, true);
+        if (a == null || !a.HasValidLayout || !b.HasValidLayout)
+            return;
+        var left = a.GetCharacterRect(LogicalDirection.Forward);
+        var right = b.GetCharacterRect(LogicalDirection.Backward);
+        if (left.IsEmpty || right.IsEmpty)
+            return;
+        var end = right.Top > left.Bottom - .5 ? left.Right : right.Right;
+        var start = Math.Min(left.X, end);
+        var width = Math.Abs(end - left.X);
+        if (start < client.HorizontalOffset + 13 || start + width > client.HorizontalOffset + client.ViewportWidth - 13)
+        {
+            var x = width > client.ViewportWidth - 26 ? start - 13 : start + .5 * (width - client.ViewportWidth);
+            client.SetHorizontalOffset(Math.Clamp(x, 0, client.ExtentWidth - client.ViewportWidth));
+        }
+    }
+}

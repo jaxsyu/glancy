@@ -56,7 +56,6 @@ public partial class ReaderWindow
                 ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
         };
         HookOutline();
-        FindButton.IsEnabled = false;
         HookHandoff();
         FitHeader();
     }
@@ -105,6 +104,11 @@ public partial class ReaderWindow
             if (e.Key == Key.F11 || e.Key == Key.F5 || (Keyboard.Modifiers == ModifierKeys.Control &&
                 e.Key is Key.O or Key.F or Key.B or Key.OemComma or Key.R))
                 HideFly();
+        }
+        if (FindKey(e))
+        {
+            e.Handled = true;
+            return;
         }
         if (e.Key == Key.Escape && (_dragStart != null || _joining))
         {
@@ -170,6 +174,10 @@ public partial class ReaderWindow
     {
         switch (action)
         {
+            case "find":
+                if (Finding) CloseFind();
+                else OpenFind(false);
+                break;
             case "outline": ToggleOutline(); break;
             case "external": External(false); break;
             case "choose": External(true); break;
@@ -248,6 +256,8 @@ public partial class ReaderWindow
     {
         var width = BarContent.ActualWidth > 0 ? BarContent.ActualWidth : Width;
         var layout = TitleLayout.For(width, pdf: false, empty: !_hasDocument);
+        Finder.Margin = new Thickness(10, _focusMode ? 8 : 53 - layout.Height, 14, 0);
+        Finder.MaxWidth = Math.Max(0, width - 24);
         DocumentBar.Height = layout.Height;
         _frame.CaptionHeight = _focusMode ? 0 :
             layout.Height + Client.Margin.Top - _frame.ResizeBorderThickness.Top;

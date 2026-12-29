@@ -82,7 +82,8 @@ internal sealed class ReadingViewport
         _scroll.SetVerticalOffset(Math.Clamp(offset, 0, Maximum));
     }
 
-    public bool TryRect(TextPointer pointer, out Rect rect, LogicalDirection direction = LogicalDirection.Forward)
+    public bool TryRect(TextPointer pointer, out Rect rect, LogicalDirection direction = LogicalDirection.Forward,
+        FlowDocumentScrollViewer? owner = null)
     {
         rect = Rect.Empty;
         // GetCharacterRect would synchronously format up to an unready pointer.
@@ -96,7 +97,9 @@ internal sealed class ReadingViewport
         {
             return false;
         }
-        var origin = _reader.TranslatePoint(raw.Location, _viewport);
+        if (owner != null && (!owner.IsArrangeValid || !_reader.IsAncestorOf(owner)))
+            return false;
+        var origin = (owner ?? _reader).TranslatePoint(raw.Location, _viewport);
         if (!double.IsFinite(origin.X) || !double.IsFinite(origin.Y))
         {
             return false;

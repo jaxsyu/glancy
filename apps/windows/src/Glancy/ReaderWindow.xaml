@@ -312,6 +312,53 @@
             <TextBlock x:Name="FeedbackText" FontSize="13" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
         </Border>
+        <Grid x:Name="Finder" Grid.Row="1" VerticalAlignment="Top" HorizontalAlignment="Right"
+              Width="346" Margin="10,1,14,0" Height="43" Visibility="Collapsed">
+            <Border Background="{DynamicResource PanelBrush}" CornerRadius="9"
+                    BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity=".16" Color="#101D32"/>
+                </Border.Effect>
+            </Border>
+            <Border x:Name="FindLine" VerticalAlignment="Bottom" Margin="6,0,6,0"
+                    Height="2" CornerRadius="1" Background="{DynamicResource AccentBrush}"/>
+            <DockPanel Margin="13,5,6,5">
+                <view:Glyph Symbol="search" Width="16" Height="16" Margin="0,0,3,0"/>
+                <Button x:Name="EndFind" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                        Tag="end" Click="OnFindAction" Width="27" Height="28" Margin="3,0,0,0" TabIndex="5">
+                    <view:Glyph Symbol="x" Width="16" Height="16"/>
+                </Button>
+                <Button x:Name="NextHit" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                        Tag="next" Click="OnFindAction" Width="27" Height="28" Margin="3,0,0,0" TabIndex="4">
+                    <view:Glyph Symbol="down" Width="16" Height="16"/>
+                </Button>
+                <Button x:Name="PreviousHit" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                        Tag="previous" Click="OnFindAction" Width="27" Height="28" Margin="3,0,0,0" TabIndex="3">
+                    <view:Glyph Symbol="up" Width="16" Height="16"/>
+                </Button>
+                <TextBlock x:Name="FindCount" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="3,0,6,0"
+                           MaxWidth="115" TextTrimming="CharacterEllipsis"
+                           Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite"/>
+                <Button x:Name="ClearFind" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                        Tag="clear" Click="OnFindAction" Width="21" Height="21" TabIndex="2">
+                    <Grid>
+                        <Ellipse Width="14" Height="14" Fill="{DynamicResource MutedBrush}"/>
+                        <view:Glyph Symbol="x" Width="10" Height="10"
+                                    TextElement.Foreground="{DynamicResource PanelBrush}"/>
+                    </Grid>
+                </Button>
+                <Grid>
+                    <TextBlock x:Name="FindHint" VerticalAlignment="Center" Margin="6,0,0,0"
+                               Foreground="{DynamicResource MutedBrush}" FontSize="14" IsHitTestVisible="False"/>
+                    <TextBox x:Name="Query" Height="30" BorderThickness="0" Padding="4,0" TabIndex="1"
+                             VerticalContentAlignment="Center" Foreground="{DynamicResource BodyBrush}"
+                             Background="Transparent" CaretBrush="{DynamicResource BodyBrush}"
+                             SelectionBrush="{DynamicResource SelectionBrush}" FontSize="14"
+                             IsUndoEnabled="False" SpellCheck.IsEnabled="False"/>
+                </Grid>
+            </DockPanel>
+        </Grid>
         <Canvas x:Name="FlyShade" Grid.RowSpan="2" Background="Transparent" Visibility="Collapsed"
                 Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.IsTabStop="False"
                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabNavigation="Cycle">

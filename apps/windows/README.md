@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- Ctrl+F 可用短选文查找全文，F3 或 Enter 前往下一处，配合 Shift 返回上一处。保留原文大小写，当前命中可复制。保存后只保留能确认的当前项，宽表自动揭示命中列。
+- Use Ctrl+F to search the entire document with a short selection. F3 or Enter advances, Shift reverses. Copy a match in its original case. Saves retain only recognizable matches. Wide tables reveal the matching column.
+
 - 正文区域也可直接接收拖入的文件，拒绝仅允许移动的投递。宽窗工具间距稍作调整。鼠标打开菜单后可按 Tab 或方向键开始键盘浏览。
 - Drop a file directly on the reading surface. Move-only drops are rejected. Wide windows have more space between tools. Press Tab or an arrow to enter a menu opened with the mouse.
 

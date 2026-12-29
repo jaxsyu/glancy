@@ -14,6 +14,7 @@ internal sealed class TextMarks : FrameworkElement
     internal required FlowDocumentScrollViewer Reader { get; init; }
     internal required Func<BoundReadingView?> Content { get; init; }
     internal required Func<ReadingRange?> Selection { get; init; }
+    internal Func<ReadingRange?>? Manual { get; init; }
     internal IReadOnlyList<ReadingRange> Matches { get; set; } = [];
     internal int Current { get; set; } = -1;
     internal bool Needed => Matches.Count > 0 || Selection() is { IsEmpty: false };
@@ -35,7 +36,8 @@ internal sealed class TextMarks : FrameworkElement
         var first = new ReadingPoint(bound.First + Math.Max(0, top - 1), 0);
         var limit = bound.First + Math.Min(bound.BlockRoots.Count,
             SelectionHit.BlockAt(bound, ActualHeight - origin.Y) + 1);
-        var selected = Selection();
+        var projected = Selection();
+        var selected = projected ?? Manual?.Invoke();
         var lo = 0;
         var hi = Matches.Count;
         while (lo < hi)
@@ -54,7 +56,7 @@ internal sealed class TextMarks : FrameworkElement
                 continue;
             Draw(hit, i == Current ? "PickBrush" : "FoundBrush", i == Current, .53);
         }
-        if (selected is { IsEmpty: false } joined)
+        if (projected is { IsEmpty: false } joined)
             Draw(joined, "SelectionBrush", false, .36);
 
         void Draw(ReadingRange range, string color, bool underline, double opacity)

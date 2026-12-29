@@ -6,37 +6,15 @@
     <Application.Resources>
         <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
 
-        <!-- One original folded page for the caption, file label and empty window. -->
-        <DrawingImage x:Key="DocumentGlyph">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Geometry="M 3,0 H 13 L 20,7 V 22 Q 20,25 17,25 H 3 Q 0,25 0,22 V 3 Q 0,0 3,0 Z">
-                        <GeometryDrawing.Brush>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1">
-                                <GradientStop Offset="0" Color="#4098ED"/>
-                                <GradientStop Offset="1" Color="#0963C7"/>
-                            </LinearGradientBrush>
-                        </GeometryDrawing.Brush>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#A7D6FF" Geometry="M 13,0 L 20,7 H 15 Q 13,7 13,5 Z"/>
-                    <GeometryDrawing Geometry="M 5,11 H 15 M 5,15 H 15 M 5,19 H 11">
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="White" Thickness="1.6" StartLineCap="Round" EndLineCap="Round"/>
-                        </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-
         <Style x:Key="QuietButton" TargetType="Button">
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlEdgeBrush}"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Height" Value="32"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -44,11 +22,11 @@
                         <Grid Background="Transparent">
                             <Border x:Name="Face" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                                    CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                    CornerRadius="6" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <Border x:Name="FocusRing" BorderThickness="2" CornerRadius="7"
-                                    IsHitTestVisible="False" Margin="-3"/>
+                            <Border x:Name="FocusRing" BorderThickness="2" CornerRadius="6"
+                                    IsHitTestVisible="False"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -59,6 +37,9 @@
                                 <Setter Property="Background" Value="{DynamicResource PressBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource HoverTextBrush}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value=".4"/>
+                            </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="FocusRing" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
                             </Trigger>
@@ -68,11 +49,49 @@
             </Setter>
         </Style>
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
-            <Setter Property="Width" Value="32"/>
-            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+        </Style>
+        <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="Auto"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderThickness="1"
+                                BorderBrush="{TemplateBinding BorderBrush}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="Tag" Value="close"/>
+                                </MultiTrigger.Conditions>
+                                <Setter Property="Background" Value="#C42B1C"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="AaButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI, Global User Interface"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="Content" Value="Aa"/>
         </Style>
         <Style x:Key="OpenFileButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
-            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Padding" Value="15,0"/>
+            <Setter Property="MinWidth" Value="132"/>
             <Setter Property="Height" Value="36"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
@@ -100,7 +119,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ToolTip">
                         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
                             <ContentPresenter/>
                         </Border>
                     </ControlTemplate>

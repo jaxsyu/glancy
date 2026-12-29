@@ -6,6 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Interop;
+using System.Windows.Shell;
 using Glancy.View;
 
 namespace Glancy;
@@ -17,8 +19,122 @@ public partial class ReaderWindow
     private WeakReference<IInputElement>? _beforeMenu;
     private ContextMenu? _menu;
 
+    private bool _focusMode;
+    private readonly WindowChrome _frame = new()
+    {
+        ResizeBorderThickness = new Thickness(5),
+        CaptionHeight = 38, GlassFrameThickness = new Thickness(0),
+        CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false,
+    };
+
+    private void InitializeChrome()
+    {
+        WindowChrome.SetWindowChrome(this, _frame);
+        SourceInitialized += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(this) is not HwndSource source)
+                return;
+            source.AddHook(WindowMessage);
+            Closed += (_, _) => source.RemoveHook(WindowMessage);
+        };
+        StateChanged += (_, _) =>
+        {
+            var restored = WindowState == WindowState.Maximized;
+            MaxIcon.Symbol = restored ? "restore" : "max";
+            MaxButton.ToolTip = restored ? "向下还原" : "最大化";
+            AutomationProperties.SetName(MaxButton, (string)MaxButton.ToolTip);
+        };
+        PreviewKeyDown += ShellKey;
+        PreviewMouseMove += (_, e) =>
+        {
+            if (_focusMode)
+                ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        GearButton.IsEnabled = OutlineButton.IsEnabled = FindButton.IsEnabled = false;
+        ExternalButton.IsEnabled = ChooseAppButton.IsEnabled = false;
+        FitHeader();
+    }
+
+    private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message is not (0x84 or 0x020E))
+            return 0;
+        var screen = new Point((short)(long)lParam, (short)((long)lParam >> 16));
+        if (message == 0x020E) // WM_MOUSEHWHEEL is not routed as WPF MouseWheel.
+        {
+            if (ReaderView.IsVisible && ReaderHost.IsMouseOver)
+                handled = ScrollAcross(ReaderView.PointFromScreen(screen), (short)((long)wParam >> 16));
+            return 0;
+        }
+        // Keep non-client maximize hit testing for the Windows snap menu.
+        if (MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
+        {
+            handled = true;
+            return 9; // HTMAXBUTTON
+        }
+        return 0;
+    }
+
+    private void ShellKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.W && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            Close();
+        }
+        else if (_hasDocument && (e.Key == Key.F11 || (_focusMode && e.Key == Key.Escape)))
+        {
+            e.Handled = true;
+            ToggleFocus();
+        }
+    }
+
+    private void ToggleFocus()
+    {
+        _focusMode = !_focusMode;
+        DocumentBar.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
+        ExitFocus.Visibility = Visibility.Collapsed;
+        _frame.CaptionHeight = _focusMode ? 0 : DocumentBar.Height - 5;
+        ReaderView.Focus();
+    }
+
+    private void OnShellAction(object sender, RoutedEventArgs e)
+    {
+        switch (((Button)sender).Tag)
+        {
+            case "min": SystemCommands.MinimizeWindow(this); break;
+            case "max":
+                if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+                else SystemCommands.MaximizeWindow(this);
+                break;
+            case "close": SystemCommands.CloseWindow(this); break;
+            case "focus": ToggleFocus(); break;
+        }
+    }
+
+    private void OnFilesOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop, false)
+            ? DragDropEffects.Copy & e.AllowedEffects : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnFilesDropped(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
+            OpenFromPath(files[0]);
+        else
+            ShowFeedback("请选择一份 Markdown 文档。");
+    }
+
     internal void ShowLoading()
     {
+        if (OpenSurface.Visibility == Visibility.Visible && WindowState == WindowState.Normal)
+        {
+            Width = Math.Min(920, SystemParameters.WorkArea.Width);
+            Height = Math.Min(710, SystemParameters.WorkArea.Height);
+        }
         OpenSurface.Visibility = Visibility.Collapsed;
         LoadingLabel.Visibility = Visibility.Visible;
     }
@@ -27,12 +143,10 @@ public partial class ReaderWindow
     {
         _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
         LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
-        DocumentBar.Visibility = Visibility.Visible;
         _fileName = name;
         AutomationProperties.SetName(this, name + " — Glancy");
         AutomationProperties.SetName(FileButton, name + "，查看文件路径");
-        TitleLabel.ToolTip = null;
-        FileButton.ToolTip = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap };
+        FileButton.ToolTip = new TextBlock { Text = name, MaxWidth = 480, TextWrapping = TextWrapping.Wrap };
         FitHeader();
     }
 
@@ -40,32 +154,44 @@ public partial class ReaderWindow
 
     private void FitHeader()
     {
-        if (BarContent.ActualWidth <= 0 || _fileName.Length == 0)
+        var width = BarContent.ActualWidth > 0 ? BarContent.ActualWidth : Width;
+        var layout = TitleLayout.For(width, pdf: false, empty: !_hasDocument);
+        DocumentBar.Height = layout.Height;
+        _frame.CaptionHeight = _focusMode ? 0 : layout.Height - 5;
+        static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+        BrandTitle.Visibility = GearButton.Visibility = Show(!_hasDocument);
+        LeadingTools.Visibility = Tools.Visibility = Show(_hasDocument);
+        MinButton.Width = MaxButton.Width = CloseButton.Width = layout.SystemWidth;
+        CaptionRule.Visibility = Show(layout.Divider);
+        if ((!layout.Find && FindButton.IsKeyboardFocused) ||
+            (!layout.External && Handoff.IsKeyboardFocusWithin))
+            MoreButton.Focus();
+        FileButton.Visibility = Show(layout.Name);
+        FileArrow.Visibility = Show(layout.Arrow);
+        Handoff.Visibility = Show(layout.External);
+        FindButton.Visibility = Show(layout.Find);
+        OutlineButton.Visibility = Show(layout.Outline);
+        AppearanceButton.Visibility = Show(layout.Scale);
+        LeadingTools.Margin = new Thickness(layout.LeftInset, 0, 0, 0);
+        var square = width <= 555 ? 30 : 34;
+        OutlineButton.Width = BackButton.Width = FindButton.Width = MoreButton.Width = square;
+        AppearanceButton.Width = square + 2;
+        Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : 9, 0);
+        if (!layout.Name || _fileName.Length == 0)
             return;
-
         var dpi = VisualTreeHelper.GetDpi(TitleLabel).PixelsPerDip;
         var face = new Typeface(TitleLabel.FontFamily, TitleLabel.FontStyle,
             TitleLabel.FontWeight, TitleLabel.FontStretch);
         double Measure(string value) => new FormattedText(value, CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight, face, TitleLabel.FontSize, Brushes.Black, dpi).WidthIncludingTrailingWhitespace;
-        static double Slot(FrameworkElement element) => element.Width + element.Margin.Left + element.Margin.Right;
-
-        // Leave space for the title padding, stroke and gap to the action group.
-        var room = BarContent.ActualWidth - Slot(PageIcon) - Slot(MoreButton)
-            - FileButton.Padding.Left - FileButton.Padding.Right - 14;
-        var reserve = Math.Clamp(Math.Ceiling(Measure(_fileName)), 180, 254);
-        void Arrange(Button button)
-        {
-            var fits = room >= reserve + Slot(button);
-            if (!fits && button.IsKeyboardFocused)
-                MoreButton.Focus();
-            button.Visibility = fits ? Visibility.Visible : Visibility.Collapsed;
-            if (fits)
-                room -= Slot(button);
-        }
-
-        Arrange(AppearanceButton);
-        Arrange(OpenButton);
+        // Use measured slots so additional actions and native button widths
+        // never force the file name through the edge of the caption.
+        var space = new Size(double.PositiveInfinity, layout.Height);
+        LeadingTools.Measure(space);
+        Tools.Measure(space);
+        SystemButtons.Measure(space);
+        var room = width - LeadingTools.DesiredSize.Width - Tools.DesiredSize.Width -
+            SystemButtons.DesiredSize.Width - (layout.Arrow ? 19 : 0) - 20;
         TitleLabel.Text = FileNameLabel.Fit(_fileName, Math.Floor(room), Measure);
     }
 
@@ -144,11 +270,13 @@ public partial class ReaderWindow
     private void ShowMoreMenu(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
-        if (!OpenButton.IsVisible)
-            menu.Items.Add(new MenuItem { Header = "打开文件…", CommandTarget = this,
+        menu.Items.Add(new MenuItem { Header = "打开文件…", CommandTarget = this,
                 Command = ApplicationCommands.Open, InputGestureText = "Ctrl+O" });
         menu.Items.Add(new MenuItem { Header = "重新读取", CommandTarget = this,
             Command = NavigationCommands.Refresh, InputGestureText = "F5" });
+        var focus = new MenuItem { Header = "专注阅读", InputGestureText = "F11" };
+        focus.Click += (_, _) => ToggleFocus();
+        menu.Items.Add(focus);
         menu.Items.Add(CopyPathItem());
         if (!AppearanceButton.IsVisible)
             AddAppearanceChoices(menu);

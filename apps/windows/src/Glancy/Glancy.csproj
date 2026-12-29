@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <ApplicationIcon>Assets\Glancy.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Glancy</AssemblyName>
     <RootNamespace>Glancy</RootNamespace>
@@ -16,6 +18,7 @@
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets\Glancy-256.png" Link="Assets\Glancy-256.png" />
     <PackageReference Include="Markdig" Version="1.8.0" />
   </ItemGroup>
   <ItemGroup>

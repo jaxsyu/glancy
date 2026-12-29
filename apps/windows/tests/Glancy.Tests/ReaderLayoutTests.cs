@@ -8,6 +8,13 @@ namespace Glancy.Tests;
 public class ReaderLayoutTests
 {
     [Fact]
+    public void EveryWindowSymbolHasValidNativeGeometry() => StaTest.RunSta(() =>
+    {
+        foreach (var symbol in Glyph.Symbols)
+            Assert.NotNull(new Glyph(symbol).Child);
+    });
+
+    [Fact]
     public void SmallPreferredWidthDoesNotAlterBreakpoint() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("# Title\n\nBody");

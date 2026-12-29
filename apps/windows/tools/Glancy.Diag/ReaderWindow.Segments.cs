@@ -238,7 +238,7 @@ public partial class ReaderWindow
         _bound!.FitBlocks(_bound.Document.ColumnWidth, _selectionOwner);
         if (_selectionOwner != ReaderView && _selectionOwner?.Document?.Blocks.FirstBlock?.Tag is ReadingMark mark
             && !next.Contains(mark.BlockIndex))
-            _selectionOwner = ReaderView;
+            SetSelectionOwner(ReaderView);
         state.Range = next;
         state.Peak = Math.Max(state.Peak, next.Count);
         state.Retired += old.Count - Math.Max(0, Math.Min(old.Limit, next.Limit) - Math.Max(old.First, next.First));

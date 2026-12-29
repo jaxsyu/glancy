@@ -23,6 +23,8 @@ public partial class ReaderWindow : Window
     private readonly DispatcherTimer _captureTimer;
     private BoundReadingView? _bound;
     private ScrollViewer? _documentScroll;
+    private readonly WheelMotion _vertical = new();
+    private readonly WheelMotion _horizontal = new();
     private FlowDocumentScrollViewer? _selectionOwner;
     private ReadingDocument? _reading;
     private string? _documentPath;
@@ -38,6 +40,7 @@ public partial class ReaderWindow : Window
         _appearance = ((App)Application.Current).Appearance;
         _appearance.Watch(this);
         InitializeComponent();
+        InitializeChrome();
         DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _feedbackTimer.Tick += (_, _) => HideFeedback();
@@ -70,7 +73,7 @@ public partial class ReaderWindow : Window
             if (Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released
                 && e.NewFocus is FlowDocumentScrollViewer viewer)
             {
-                _selectionOwner = viewer;
+                SetSelectionOwner(viewer);
             }
         };
         CommandManager.AddPreviewCanExecuteHandler(this, OnPreviewCanExecute);
@@ -264,7 +267,7 @@ public partial class ReaderWindow : Window
         ShowDocumentHeader(session.DisplayName);
         ReaderView.Visibility = Visibility.Visible;
         _bound = bound;
-        _selectionOwner = ReaderView;
+        SetSelectionOwner(ReaderView);
         ReaderView.Document = _bound.Document;
         HookDocumentScroll();
         FitReaderWidth();
@@ -312,7 +315,9 @@ public partial class ReaderWindow : Window
         _documentPath = null;
         StopRestore();
         _position.Intervene();
-        LoadingLabel.Visibility = DocumentBar.Visibility = Visibility.Collapsed;
+        LoadingLabel.Visibility = Visibility.Collapsed;
+        _fileName = "";
+        FitHeader();
         UnhookDocumentScroll();
         _selectionOwner = null;
         ReaderView.Document = null;
@@ -419,6 +424,8 @@ public partial class ReaderWindow : Window
 
     private void OnPreviewCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
+        if (Keyboard.FocusedElement is TextBoxBase)
+            return;
         if (e.Command == ApplicationCommands.Copy)
         {
             OnCopyCanExecute(sender, e);
@@ -427,6 +434,8 @@ public partial class ReaderWindow : Window
 
     private void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
     {
+        if (Keyboard.FocusedElement is TextBoxBase)
+            return;
 #if GLANCY_DIAG
         if (Segmented && e.Command == ApplicationCommands.SelectAll && _selectionOwner == ReaderView)
         {
@@ -475,6 +484,18 @@ public partial class ReaderWindow : Window
         }
     }
 
+    private void SetSelectionOwner(FlowDocumentScrollViewer next)
+    {
+        if (_selectionOwner != null && _selectionOwner != next)
+        {
+            _selectionOwner.IsInactiveSelectionHighlightEnabled = false;
+            if (_selectionOwner.Selection is { IsEmpty: false } selection)
+                selection.Select(selection.Start, selection.Start);
+        }
+        _selectionOwner = next;
+        next.IsInactiveSelectionHighlightEnabled = true;
+    }
+
     private TextSelection? ActiveSelection() =>
         _selectionOwner?.Document is null ? null : _selectionOwner.Selection;
 
@@ -499,16 +520,32 @@ public partial class ReaderWindow : Window
         return ReaderView;
     }
 
+    private static IScrollInfo? ClientOf(ScrollViewer host)
+    {
+        if (host.Content is IScrollInfo client && client.ScrollOwner == host)
+            return client;
+        var presenter = host.Template?.FindName("PART_ScrollContentPresenter", host) as IScrollInfo;
+        return presenter?.ScrollOwner == host ? presenter : null;
+    }
+
+    private bool ScrollAcross(Point point, double delta)
+    {
+        if (ViewerAt(point, out _) is not { Parent: ScrollViewer host }
+            || ClientOf(host) is not { } client || client.ExtentWidth <= client.ViewportWidth)
+            return false;
+        client.SetHorizontalOffset(_horizontal.Next(client, client is UIElement { IsArrangeValid: true },
+            client.HorizontalOffset, client.ExtentWidth - client.ViewportWidth, delta * .65));
+        return true;
+    }
+
     private void OnUserScrollInput(object sender, MouseWheelEventArgs e)
     {
         if (!_hasDocument || _documentScroll == null || e.Handled || e.Delta == 0)
             return;
 
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
-            ViewerAt(e.GetPosition(ReaderView), out _) is { Parent: ScrollViewer horizontal } &&
-            horizontal.ScrollableWidth > 0)
+            ScrollAcross(e.GetPosition(ReaderView), -e.Delta))
         {
-            horizontal.ScrollToHorizontalOffset(horizontal.HorizontalOffset - e.Delta * .65);
             e.Handled = true;
             return;
         }
@@ -520,10 +557,10 @@ public partial class ReaderWindow : Window
         // vertical wheel. Retain partial deltas from precision touchpads.
         var lines = SystemParameters.WheelScrollLines;
         var step = lines < 0 ? _documentScroll.ViewportHeight : lines * _type.LineHeight;
-        if (Viewport() is { } view)
-            view.MoveTo(view.Offset - e.Delta * step / 120);
-        else
-            _documentScroll.ScrollToVerticalOffset(_documentScroll.VerticalOffset - e.Delta * step / 120);
+        if (ClientOf(_documentScroll) is not { } client)
+            return;
+        client.SetVerticalOffset(_vertical.Next(client, client is UIElement { IsArrangeValid: true },
+            client.VerticalOffset, client.ExtentHeight - client.ViewportHeight, -e.Delta * step / 120));
         e.Handled = true;
     }
 
@@ -539,7 +576,7 @@ public partial class ReaderWindow : Window
         // click on a fully selected outer object keeps the same owner too.
         if (bar is null && !(e.ChangedButton == MouseButton.Right && SelectedInMain(clicked)))
         {
-            _selectionOwner = clicked;
+            SetSelectionOwner(clicked);
         }
         UserIntervened();
     }
@@ -608,6 +645,8 @@ public partial class ReaderWindow : Window
 
     private void UnhookDocumentScroll()
     {
+        _vertical.Reset();
+        _horizontal.Reset();
         if (_documentScroll is not null)
         {
             _documentScroll.ScrollChanged -= OnReaderScrollChanged;

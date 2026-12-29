@@ -82,6 +82,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Fixed
 
+- Editing a neighboring value in a Markdown table keeps your place and the active search result when the original cell is unchanged.
+
 - A full-size image stays sharp when another relative path to the same local file loads as a thumbnail first.
 
 - Fixed an issue where opening the first document after an ad hoc update could remove older entries from the Dock. With recent document recording on, Glancy registers available local documents from Open Recent again after the first successful open.

@@ -420,6 +420,41 @@ public struct ReadingDocument {
                       viewportOffset: viewportOffset, fraction: min(1, max(0, fraction)))
     }
 
+    /// During a live save, one edited value need not invalidate the other cells.
+    /// Require the same table context, header, row labels and all separators.
+    public func remappedTableAnchor(_ point: Anchor, length: Int = 1) -> Anchor? {
+        let previous = point.block
+        guard previous.kind == .table, previous.html == nil, blocks.indices.contains(point.index) else { return nil }
+        let current = blocks[point.index]
+        guard current.kind == .table, current.html == nil, previous.headingPath == current.headingPath,
+              previous.alignments == current.alignments, previous.text != current.text,
+              neighbor(point.index - 1) == point.previous, neighbor(point.index + 1) == point.next else { return nil }
+
+        let old = previous.text as NSString
+        let new = current.text as NSString
+        var start = 0
+        for (a, b) in zip(previous.text.utf16, current.text.utf16) {
+            if a != b { break }
+            start += 1
+        }
+        let separators = CharacterSet(charactersIn: "\t\n")
+        let left = old.rangeOfCharacter(from: separators, options: .backwards, range: NSRange(location: 0, length: start))
+        guard left.location != NSNotFound, old.substring(with: left) == "\t",
+              old.range(of: "\n").location < left.location else { return nil }
+        func cellEnd(_ text: NSString) -> Int {
+            let rest = NSRange(location: start, length: text.length - start)
+            return min(text.length, text.rangeOfCharacter(from: separators, options: [], range: rest).location)
+        }
+        let end = cellEnd(old)
+        let tail = old.length - end
+        guard tail == new.length - cellEnd(new),
+              previous.text.utf16.suffix(tail).elementsEqual(current.text.utf16.suffix(tail)) else { return nil }
+        let offset = point.localOffset
+        guard length > 0, length <= old.length - offset, offset + length <= left.location || offset > end else { return nil }
+        return anchor(at: point.index, localOffset: offset > end ? offset + new.length - old.length : offset,
+                      viewportOffset: point.viewportOffset, fraction: point.fraction)
+    }
+
     /// Unlike a reading anchor, a hit must not fall back to a heading or a nearby index.
     public func restoredIndex(of hit: Hit, from old: ReadingDocument, in hits: [Hit]) -> Int? {
         guard old.blocks.indices.contains(hit.block), !hits.isEmpty else { return nil }
@@ -466,9 +501,13 @@ public struct ReadingDocument {
             let rank = (identical ? 2 : 1, block.headingPath == original.headingPath ? 1 : 0,
                         context(hit.block, index))
             guard rank >= bestRank else { continue }
+            let cell = !identical && original.kind == .table && index == hit.block
+                ? remappedTableAnchor(old.anchor(at: index, localOffset: local.location, fraction: 0), length: local.length)
+                : nil
             for i in start..<end {
                 let range = hits[i].local
-                guard identical ? range == local : sameContext(text, range) else { continue }
+                let sameCell = cell?.localOffset == range.location && range.length == local.length
+                guard identical ? range == local : sameCell || sameContext(text, range) else { continue }
                 best = rank == bestRank ? nil : i
                 bestRank = rank
             }

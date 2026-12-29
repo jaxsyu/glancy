@@ -1743,7 +1743,7 @@ final class MarkdownReader {
     func display(_ model: ReadingDocument, content: MarkdownStyle.Content, relocating: Bool) throws {
         guard let storage = text.textStorage else { throw ReadError.invalid }
         cancelFullScreenTransition()
-        let anchor = captureAnchor()
+        let anchor = captureAnchor().map { relocating ? $0 : model.remappedTableAnchor($0) ?? $0 }
         let target = searchTarget
         let selection = userSelection(in: model)
         temporarySource = nil

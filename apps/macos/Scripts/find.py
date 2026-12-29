@@ -90,6 +90,12 @@ def find(d):
     cell = check("Table after narrow refresh", "1 / 1", "断开桌面电源")
     d.check("Local scrolling only", cell.get("fullyVisible") and cell["outerX"] == 0 and cell["offset"] > 0,
             state=cell)
+    table = path.read_text()
+    assert table.count("独立台灯 | 24 |") == 1
+    save(table.replace("独立台灯 | 24 |", "独立台灯 | 26 |"))
+    retained = check("Adjacent cell edit keeps the current result", "1 / 1", "断开桌面电源")
+    d.check("Unchanged table result remains visible", retained.get("fullyVisible") and retained["outerX"] == 0
+            and retained["offset"] > 0, state=retained)
     key("shift-o")
     key("esc")
     d.check("One Esc dismisses outline", not command("sidebar")["open"] and d.state(name)["focused"])

@@ -179,6 +179,39 @@ check(rematch(west, east + west, word: "Twin") == 1, "match with full heading pa
 check(rematch(west, sibling + west, word: "Twin") == 1, "match with adjacent paragraphs")
 check(rematch(west, east + deleted, word: "Twin") == nil, "never use section fallback for hits")
 check(rematch(sample, "导言\n\n" + sample, word: "末列") == 0, "table local range")
+let survey = """
+## 山地样线
+
+| 地点 | 植物 | 记录 |
+|:---|:---|:---|
+| 北坡 | 山茶花 | 清晨盛开 |
+| 湖畔 | 雪松 | 风向偏北 |
+| 林缘 | 枫香 | 叶片已红 |
+"""
+let revisedSurvey = survey.replacingOccurrences(of: "风向偏北", with: "风向偏南")
+check(rematch(survey, revisedSurvey, word: "雪松") == 0, "keep a table hit beside a changed cell")
+let insertedTree = survey.replacingOccurrences(of: "山茶花", with: "雪松 🌲 与山茶花")
+check(rematch(survey, insertedTree, word: "雪松") == 1, "renumber a later table hit past an edited UTF-16 cell")
+check(rematch(insertedTree, survey, word: "雪松") == nil, "a removed table hit cannot adopt the surviving one")
+check(rematch(survey, revisedSurvey.replacingOccurrences(of: "湖畔", with: "山谷"), word: "雪松") == nil,
+      "a changed row and value do not identify the old hit")
+check(rematch(survey, survey.replacingOccurrences(of: "湖畔", with: "山谷"), word: "雪松") == nil,
+      "changing a row label does not identify the old hit")
+let oldSurvey = ReadingDocument(markdown: survey)
+let tallerSurvey = ReadingDocument(markdown: insertedTree)
+let tree = oldSurvey.anchor(at: 1, localOffset: oldSurvey.matches("雪松")[0].local.location,
+                            viewportOffset: -6.25, fraction: 0.3)
+let shifted = tallerSurvey.remappedTableAnchor(tree)
+check(shifted?.localOffset == tallerSurvey.matches("雪松")[1].local.location && shifted?.viewportOffset == -6.25
+      && shifted?.fraction == 0.3, "restore the same table line past a longer cell")
+let flower = oldSurvey.anchor(at: 1, localOffset: oldSurvey.matches("山茶花")[0].local.location, fraction: 0)
+check(tallerSurvey.remappedTableAnchor(flower) == nil, "never claim a changed cell is unchanged")
+for invalid in [survey.replacingOccurrences(of: "植物", with: "树种"),
+                survey.replacingOccurrences(of: "| 湖畔 | 雪松 | 风向偏北 |\n", with: ""),
+                revisedSurvey + "\n\n新段落", revisedSurvey.replacingOccurrences(of: "林缘", with: "东坡")] {
+    check(ReadingDocument(markdown: invalid).remappedTableAnchor(tree) == nil,
+          "reject a changed table header, shape, neighbor or second cell")
+}
 check(rematch(sample, "导言\n\n" + sample, word: "code") == 0, "code local range")
 let titled = "# 预算\n\n" + equipment
 check(rematch(similar, titled, 0) == nil, "new heading must not hide a surviving hit's owner")

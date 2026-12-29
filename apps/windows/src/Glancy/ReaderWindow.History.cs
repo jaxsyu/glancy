@@ -58,7 +58,7 @@ public partial class ReaderWindow
         if (!Alive || action != _recentAction || generation != Host.Recents.Generation)
             return;
         if (missing)
-            await Host.Recents.Edit(list => list.Remove(path));
+            await Host.RemoveRecent(path);
         else
             Host.OpenDocuments([path], this);
     }

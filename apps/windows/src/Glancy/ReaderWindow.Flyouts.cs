@@ -296,7 +296,7 @@ public partial class ReaderWindow
                 file.ToolTip = path;
                 file.Padding = new Thickness(10, 0, 4, 0);
                 var remove = Ui.Icon("x", T("从最近文档移除 ", "Remove from recent files ") + Path.GetFileName(path),
-                    () => _ = UpdateRecents(recents.Edit(list => list.Remove(path))), 14);
+                    () => _ = UpdateRecents(Host.RemoveRecent(path)), 14);
                 panel.Children.Add(Pair(file, remove, 46));
             }
         }

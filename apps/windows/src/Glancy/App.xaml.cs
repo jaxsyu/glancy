@@ -184,6 +184,9 @@ public partial class App : Application
         return last;
     }
 
+    // Keep failed edits independent of menu closures and their reader windows.
+    internal Task RemoveRecent(string path) => Recents.Edit(list => list.Remove(path));
+
     internal void KeepRecent(string path, long order, long generation) =>
         _ = Recents.Record(generation, state => state.Opened(path, order));
 

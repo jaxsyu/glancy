@@ -30,6 +30,24 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void ALongSingleCodeLineClipsOccurrencesAtBothHorizontalEdges() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("~~~\n" + new string('a', 6000) + "\n~~~");
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(320, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(0)).Child);
+        var local = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        local.Measure(new System.Windows.Size(local.Width, 320));
+        local.Arrange(new System.Windows.Rect(0, 0, local.Width, local.DesiredSize.Height));
+        local.UpdateLayout();
+        var run = Assert.Single(Assert.IsType<Paragraph>(local.Document.Blocks.FirstBlock).Inlines.OfType<Run>());
+        var middle = run.ContentStart.GetPositionAtOffset(3000)!.GetCharacterRect(LogicalDirection.Forward);
+        var clip = new System.Windows.Rect(middle.X - 160, 0, 320, 320);
+        Assert.InRange(TextMarks.VisibleEdge(run, 6000, clip, false), 2900, 2999);
+        Assert.InRange(TextMarks.VisibleEdge(run, 6000, clip, true), 3001, 3100);
+    });
+
+    [Fact]
     public void WideBlockRightPaddingExtendsToEndOfTheActualLine() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("前文\n\n```csv\nhead,first\nlong second row,NIGHT-ROW-END\n```");

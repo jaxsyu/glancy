@@ -159,6 +159,16 @@ internal sealed class TextMarks : FrameworkElement
     {
         int lo = 0, hi = length;
         var start = run.ContentStart;
+        // Within one left-to-right code line geometry is monotonic in X.
+        // Keep the vertical path for wraps and bidirectional content.
+        var horizontal = false;
+        if (start.HasValidLayout && run.ContentEnd.HasValidLayout && run.FlowDirection == FlowDirection.LeftToRight)
+        {
+            var first = start.GetCharacterRect(LogicalDirection.Forward);
+            var last = run.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+            horizontal = !first.IsEmpty && !last.IsEmpty && Math.Abs(first.Top - last.Top) < .5 &&
+                last.X - first.X > clip.Width && run.Text.AsSpan().IndexOfAnyExceptInRange((char)9, (char)126) < 0;
+        }
         while (lo < hi)
         {
             int mid = lo + (hi - lo) / 2;
@@ -171,7 +181,8 @@ internal sealed class TextMarks : FrameworkElement
             var rect = at.GetCharacterRect(LogicalDirection.Forward);
             if (rect.IsEmpty)
                 return end ? length : 0;
-            if (end ? rect.Top <= clip.Bottom : rect.Bottom < clip.Top)
+            if (horizontal ? end ? rect.X <= clip.Right : rect.X < clip.Left
+                : end ? rect.Top <= clip.Bottom : rect.Bottom < clip.Top)
                 lo = mid + 1;
             else
                 hi = mid;

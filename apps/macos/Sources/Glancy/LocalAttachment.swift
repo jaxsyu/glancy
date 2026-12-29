@@ -70,10 +70,18 @@ struct LocalAttachment {
                                     "{\\rtf", "bplist00", "begin tell", "tell application"].contains(where: start.hasPrefix)
             else { throw ImageFailure.unsafe }
         case .plist:
-            guard type.conforms(to: .propertyList), !inspectOnly else { throw ImageFailure.unsupported }
-            var format = PropertyListSerialization.PropertyListFormat.xml
-            guard (try? PropertyListSerialization.propertyList(from: data, format: &format)) != nil,
-                  format == .xml || format == .binary else { throw ImageFailure.unsupported }
+            guard type.conforms(to: .propertyList) else { throw ImageFailure.unsupported }
+            if inspectOnly {
+                // A recognizable header suffices for a reveal, never for opening.
+                let header = String(decoding: data, as: UTF8.self).drop(while: { $0.isWhitespace || $0 == "\u{feff}" })
+                guard data.starts(with: "bplist00".utf8) || ["<plist ", "<plist>"].contains(where: {
+                    header.hasPrefix($0) || (header.hasPrefix("<?xml ") && header.contains($0))
+                }) else { throw ImageFailure.unsupported }
+            } else {
+                var format = PropertyListSerialization.PropertyListFormat.xml
+                guard (try? PropertyListSerialization.propertyList(from: data, format: &format)) != nil,
+                      format == .xml || format == .binary else { throw ImageFailure.unsupported }
+            }
         case .image:
             guard let expected, expected.conforms(to: .image), type.conforms(to: expected),
                   let image = CGImageSourceCreateWithData(data as CFData, nil),
@@ -125,7 +133,7 @@ struct LocalAttachment {
                 guard index < data.count else { return false }
                 if [92, 123, 125].contains(data[index]) { index += 1; continue }
                 let start = index
-                while index < data.count, (97...122).contains(data[index]) { index += 1 }
+                while index < data.count, (65...90).contains(data[index]) || (97...122).contains(data[index]) { index += 1 }
                 guard allowed.contains(String(decoding: data[start..<index], as: UTF8.self)) else { return false }
             case 9, 10, 13, 32...126: break
             default: return false

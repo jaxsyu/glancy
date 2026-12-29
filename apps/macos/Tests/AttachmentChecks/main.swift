@@ -95,3 +95,24 @@ let copy = try LocalAttachment(note)
 try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: note.path)
 precondition(!copy.isCurrent)
 print("PASS mode change invalidates the previous decision")
+
+// Large property lists exceed the direct handoff budget. Check only the
+// prologue for Finder, and reject disguised binaries with the same suffix.
+let large = Data(repeating: 65, count: 4 * 1024 * 1024 + 1)
+var failed = false
+for (name, bytes) in [
+    ("large-xml.plist", try PropertyListSerialization.data(fromPropertyList: ["bytes": large], format: .xml, options: 0)),
+    ("large-binary.plist", try PropertyListSerialization.data(fromPropertyList: ["bytes": large], format: .binary, options: 0)),
+    ("unknown.rtf", Data(#"{\rtf1\ansi\bUnknown text}"#.utf8))
+] {
+    let target = path(name)
+    try bytes.write(to: target)
+    guard let item = try? LocalAttachment(target), item.isCurrent, item.revealOnly, item.application == nil else {
+        print("FAIL expected Finder only", name)
+        failed = true
+        continue
+    }
+    print("PASS Finder only", name)
+}
+try check("disguised.plist", Data("#! /bin/sh\n".utf8) + large)
+if failed { exit(1) }

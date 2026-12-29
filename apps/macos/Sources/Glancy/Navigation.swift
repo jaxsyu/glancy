@@ -176,8 +176,9 @@ extension ReaderWindow {
         guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         let request = session.linkGeneration
-        let reason = item.revealOnly ? "link.revealOnly" : "link.noApplication"
-        alert.messageText = L10n.text(failed ? "link.failed" : reason)
+        if failed { alert.messageText = L10n.text("link.failed") }
+        else if item.revealOnly { alert.messageText = L10n.text("link.revealOnly") }
+        else { alert.messageText = L10n.text("link.noApplication") }
         alert.informativeText = item.url.lastPathComponent
         alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: L10n.text("link.reveal"))

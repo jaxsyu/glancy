@@ -5,6 +5,15 @@ namespace Glancy.Tests;
 
 public class LocalFileTests
 {
+    [Fact]
+    public void OnlyDrivePathsGetAlternateSeparatorsNormalized()
+    {
+        Assert.Equal(@"C:\资料\方案.md", MarkdownPath.NormalizeDriveSeparators("C:/资料/方案.md"));
+        Assert.Equal("//server/share/a.md", MarkdownPath.NormalizeDriveSeparators("//server/share/a.md"));
+        Assert.False(LocalFile.ValidPath(MarkdownPath.NormalizeDriveSeparators("C:/a:stream.md")));
+        Assert.False(LocalFile.ValidPath(MarkdownPath.NormalizeDriveSeparators("//?/C:/a.md")));
+    }
+
     [Theory]
     [InlineData(@"C:\资料\普通 # (12).md", true)]
     [InlineData(@"D:\长 路径\组合 é.MARKDOWN", true)]

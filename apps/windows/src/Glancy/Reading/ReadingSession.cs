@@ -89,7 +89,7 @@ internal sealed class ReadingSession : IDisposable
         }
     }
 
-    public static LoadResult LoadMarkdown(string path, int loadId, CancellationToken token)
+    public static LoadResult LoadMarkdown(string path, int loadId, CancellationToken token, ReadingDocument? previous = null)
     {
         token.ThrowIfCancellationRequested();
         if (!MarkdownPath.IsMarkdownFile(path))
@@ -104,12 +104,15 @@ internal sealed class ReadingSession : IDisposable
 
         var decoded = Utf8DocumentReader.ReadText(path, token);
         token.ThrowIfCancellationRequested();
+        if (previous != null && decoded.Status is DocumentReadStatus.Read or DocumentReadStatus.Empty
+            && previous.SourceText == decoded.Text)
+            return Complete(path, loadId, previous, decoded.Status, decoded.Revision);
         return decoded.Status switch
         {
             DocumentReadStatus.Read => ParseOrFail(path, loadId, decoded.Text, decoded.Status, decoded.Revision),
             DocumentReadStatus.Empty => ParseOrFail(path, loadId, string.Empty, decoded.Status, decoded.Revision),
             DocumentReadStatus.NotLocal => Fail(loadId, "只能读取已经下载到本机的普通文件。", decoded.Status),
-            DocumentReadStatus.Changed => Fail(loadId, "文件正在更新，请稍后重试。", decoded.Status),
+            DocumentReadStatus.Changed => Changed(loadId),
             DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。", decoded.Status),
             DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。", decoded.Status),
             DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。", decoded.Status),
@@ -146,6 +149,9 @@ internal sealed class ReadingSession : IDisposable
                 Status = status,
             },
         };
+
+    internal static LoadResult Changed(int loadId) =>
+        Fail(loadId, "文件正在更新，请稍后重试。", DocumentReadStatus.Changed);
 
     private static LoadResult Fail(int loadId, string feedback, DocumentReadStatus status = DocumentReadStatus.Failed) =>
         new()

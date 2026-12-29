@@ -4,6 +4,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 外部保存后自动更新，重新激活时复核文件。新版读取失败或暂时写空会保留旧内容，可重试、取消等待或主动查看空版。
+- The reader follows saves and replacements, and rechecks on activation. A failed or empty update leaves the current document readable. Retry, cancel a pending load or explicitly open an empty revision.
 - 仅从已下载的本地普通文件读取快照。拒绝共享、映射网络卷、设备、特殊流和重解析路径。读取期间允许保存和替换，核对文件身份以免提交过期内容。
 - Local snapshots reject shares, mapped network drives, devices, alternate data streams, reparse points and offline placeholders. Files remain replaceable while reading. Snapshots are checked against the file identity.
 - Markdown 正文按阅读区宽度居中。默认系统字体 17 DIP、行高 1.79、最大栏宽 704 DIP。浅色、暖白、深色和系统模式同时覆盖正文与主滚动条。两侧留白和横滚块上的普通滚轮都用于上下阅读。
@@ -28,7 +30,7 @@ dotnet test tests/Glancy.Tests/Glancy.Tests.csproj -c Release
 dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=false -p:PublishTrimmed=false -p:PublishSingleFile=false -p:PublishAot=false -o <仓库外的发布目录>
 ```
 
-无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，不会监听文件。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
+无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，命名管道 `glancy-w31-<pid>`）。该构建复用同一阅读路径，不进入正式发布目录。
 

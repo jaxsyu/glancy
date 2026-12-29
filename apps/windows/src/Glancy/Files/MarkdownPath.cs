@@ -4,6 +4,10 @@ namespace Glancy.Files;
 
 internal static class MarkdownPath
 {
+    public static string NormalizeDriveSeparators(string path) =>
+        path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '/' or '\\'
+            ? path.Replace('/', '\\') : path;
+
     public static bool IsMarkdownFile(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))

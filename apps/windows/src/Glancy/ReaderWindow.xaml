@@ -147,6 +147,34 @@
                 VerticalAlignment="Top" HorizontalAlignment="Right" ToolTip="退出专注阅读 (Esc)">
             <view:Glyph Symbol="shrink"/>
         </Button>
+        <Border x:Name="UpdateBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
+                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,6,14,14" Padding="4"
+                BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="420">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AlertToggle" Style="{StaticResource QuietButton}" Padding="8,0" Tag="details"
+                            Click="UpdateAction" AutomationProperties.Name="查看文件状态">
+                        <TextBlock x:Name="AlertLabel" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
+                    <Button x:Name="CancelLoad" Style="{StaticResource QuietButton}" Padding="8,0"
+                            Tag="cancel" Click="UpdateAction" Content="取消"/>
+                </StackPanel>
+                <StackPanel x:Name="AlertDetails" Margin="7,0,7,4">
+                    <TextBlock x:Name="IssueText" TextWrapping="Wrap" FontSize="13" MaxWidth="295"
+                               AutomationProperties.LiveSetting="Polite" Margin="2,0,2,6"/>
+                    <WrapPanel>
+                        <Button x:Name="RetryButton" Style="{StaticResource QuietButton}" Tag="retry"
+                                Padding="7,0" Click="UpdateAction" Content="重试"/>
+                        <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" Tag="empty"
+                                Padding="7,0" Click="UpdateAction" Content="查看空版"/>
+                        <Button x:Name="ReopenButton" Style="{StaticResource QuietButton}" Padding="7,0"
+                                Command="ApplicationCommands.Open"/>
+                        <Button x:Name="DismissIssue" Style="{StaticResource QuietButton}" Tag="dismiss"
+                                Padding="7,0" Click="UpdateAction" Content="关闭"/>
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         <Border x:Name="FeedbackBar" Grid.Row="1" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"
                 BorderThickness="1" BorderBrush="{DynamicResource ControlEdgeBrush}"
                 Background="{DynamicResource FeedbackFillBrush}" Visibility="Collapsed"

@@ -1,0 +1,85 @@
+using System.IO;
+using Glancy.Files;
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class DocumentMonitorTests
+{
+    [Fact]
+    public async Task SnapshotReplacedDuringPreparationIsNotCurrentAtPresentation()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-snapshot-");
+        var path = Path.Combine(directory.FullName, "稿.md");
+        var next = Path.Combine(directory.FullName, "稿2.md");
+        try
+        {
+            File.WriteAllText(path, "第一版");
+            File.WriteAllText(next, "第二版");
+            File.SetLastWriteTimeUtc(next, File.GetLastWriteTimeUtc(path));
+            var permit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var check = Task.Run(async () =>
+            {
+                var result = ReadingSession.LoadMarkdown(path, 1, default);
+                read.SetResult();
+                await permit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.NotNull(result.Document);
+                return DocumentMonitor.Matches(path, result.Document.Revision);
+            });
+            await read.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            File.Move(next, path, true);
+            permit.SetResult();
+            Assert.False(await check);
+            var current = ReadingSession.LoadMarkdown(path, 2, default).Document;
+            Assert.NotNull(current);
+            Assert.True(DocumentMonitor.Matches(path, current.Revision));
+            var unchanged = ReadingSession.LoadMarkdown(path, 3, default, current.Document);
+            Assert.Same(current.Document, unchanged.Document?.Document);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(next);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task AtomicReplaceAndRecreationDoNotRequireAPersistentFileHandle()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-watch-");
+        var path = Path.Combine(directory.FullName, "方案 (1).md");
+        var next = Path.Combine(directory.FullName, "copy.md");
+        using var stop = new CancellationTokenSource();
+        using var changed = new SemaphoreSlim(0);
+        Task? watch = null;
+        try
+        {
+            File.WriteAllText(path, "old");
+            var revision = Utf8DocumentReader.ReadText(path).Revision;
+            Assert.NotNull(revision);
+            watch = DocumentMonitor.Run(path, revision, () => changed.Release(), stop.Token);
+            Assert.False(watch.IsCompleted);
+            File.WriteAllText(next, "new");
+            File.SetLastWriteTimeUtc(next, File.GetLastWriteTimeUtc(path));
+            File.Move(next, path, true);
+            Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(DocumentMonitor.Matches(path, revision));
+            File.Delete(path);
+            File.WriteAllText(path, "created");
+            Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal("created", Utf8DocumentReader.ReadText(path).Text);
+        }
+        finally
+        {
+            stop.Cancel();
+            if (watch != null)
+                await watch.WaitAsync(TimeSpan.FromSeconds(5));
+            File.Delete(path);
+            File.Delete(next);
+            directory.Delete();
+        }
+    }
+}

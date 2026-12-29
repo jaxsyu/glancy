@@ -42,6 +42,7 @@ public partial class ReaderWindow : Window
         InitializeComponent();
         InitializeChrome();
         HookSelection();
+        HookUpdates();
         DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _feedbackTimer.Tick += (_, _) => HideFeedback();
@@ -129,7 +130,7 @@ public partial class ReaderWindow : Window
         RequestOpen(_documentPath, keepExistingOnFailure: true);
     }
 
-    private void RequestOpen(string path, bool keepExistingOnFailure)
+    private void RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false)
     {
         int loadId;
         CancellationToken token;
@@ -146,6 +147,7 @@ public partial class ReaderWindow : Window
         try
         {
             // Resolve once, before any asynchronous read (including sibling images).
+            path = MarkdownPath.NormalizeDriveSeparators(path);
             if (!MarkdownPath.IsNetworkSharePath(path) && !Path.IsPathFullyQualified(path))
             {
                 path = Path.GetFullPath(path);
@@ -157,6 +159,7 @@ public partial class ReaderWindow : Window
             {
                 ShowOpenSurface();
             }
+            FinishOpening();
             ShowFeedback("无法打开这份文件。");
             return;
         }
@@ -166,11 +169,16 @@ public partial class ReaderWindow : Window
             ShowLoading();
         }
 
-        _ = LoadAsync(path, loadId, token, keepExistingOnFailure);
+        BeginOpening(path);
+        _ = LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
     }
 
-    private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure)
+    private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure,
+        bool automatic, bool acceptEmpty)
     {
+        var samePath = string.Equals(_documentPath, path, StringComparison.OrdinalIgnoreCase);
+        var previous = samePath ? _reading : null;
+        var protectEmpty = !acceptEmpty && previous?.SourceText.Length > 0;
         LoadResult result;
         IReadOnlyDictionary<string, BitmapSource>? images;
 #if GLANCY_DIAG
@@ -179,35 +187,62 @@ public partial class ReaderWindow : Window
 #endif
         try
         {
-            (result, images) = await Task.Run(() =>
+            for (var attempt = 0; ; ++attempt)
             {
-                var load = ReadingSession.LoadMarkdown(path, loadId, token);
-                var batch = load.Document is null ? null : LocalImageLoader.Load(load.Document, token);
-#if GLANCY_DIAG
-                if (segmented && load.Document != null)
+                (result, images) = await Task.Run(() =>
                 {
-                    token.ThrowIfCancellationRequested();
-                    heights = new SegmentHeights(load.Document.Document);
-                }
+                    var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null);
+                    var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
+                    var batch = unchanged ? null : LocalImageLoader.Load(load.Document!, token);
+#if GLANCY_DIAG
+                    if (segmented && !unchanged && load.Document != null)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        heights = new SegmentHeights(load.Document.Document);
+                    }
 #endif
-                return (load, batch);
-            }, token);
+                    return (load, batch);
+                }, token);
+                if (!_session.IsCurrent(loadId))
+                    return;
+
+                if (result.Document is { } candidate)
+                {
+                    // Let pending input and its arrange pass reach the old document.
+                    if (_hasDocument)
+                        await Dispatcher.Yield(DispatcherPriority.Background);
+                    var epoch = Volatile.Read(ref _watchEpoch);
+                    var valid = await Task.Run(() => DocumentMonitor.Matches(path, candidate.Revision), token);
+                    if (!_session.IsCurrent(loadId))
+                        return;
+                    if (!valid || samePath && epoch != Volatile.Read(ref _watchEpoch))
+                        result = ReadingSession.Changed(loadId);
+                }
+                if (attempt >= 3 || !(result.Status == DocumentReadStatus.Changed ||
+                    samePath && result.Status == DocumentReadStatus.Missing ||
+                    protectEmpty && result.Status == DocumentReadStatus.Empty))
+                    break;
+                await Task.Delay(70 << attempt, token);
+            }
         }
         catch (OperationCanceledException)
         {
             return;
         }
-
-        if (result.Succeeded && _hasDocument)
-        {
-            // Let pending input and its arrange pass reach the old document.
-            await Dispatcher.Yield(DispatcherPriority.Background);
-        }
         if (!_session.IsCurrent(loadId))
+            return;
+
+        FinishOpening();
+        if (result.Succeeded && result.Document != null && ReferenceEquals(result.Document.Document, previous))
         {
+            StartMonitoring(path, result.Document.Revision);
             return;
         }
-
+        if (protectEmpty && result.Status == DocumentReadStatus.Empty)
+        {
+            ShowLoadIssue(path, "新版暂时为空，仍显示原来的内容。", true);
+            return;
+        }
         if (!result.Succeeded || result.Document is null || images is null)
         {
             if (!keepExistingOnFailure)
@@ -215,7 +250,7 @@ public partial class ReaderWindow : Window
                 ShowOpenSurface();
             }
 
-            ShowFeedback(result.Feedback);
+            ShowLoadIssue(path, result.Feedback, false);
             return;
         }
 
@@ -224,6 +259,7 @@ public partial class ReaderWindow : Window
             , heights
 #endif
         );
+        StartMonitoring(path, result.Document.Revision);
         if (!string.IsNullOrEmpty(result.Feedback))
         {
             ShowFeedback(result.Feedback);
@@ -268,7 +304,8 @@ public partial class ReaderWindow : Window
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
-        ShowDocumentHeader(session.DisplayName);
+        if (!samePath)
+            ShowDocumentHeader(session.DisplayName);
         ReaderView.Visibility = Visibility.Visible;
         _bound = bound;
         SetSelectionOwner(ReaderView);
@@ -277,10 +314,8 @@ public partial class ReaderWindow : Window
         FitReaderWidth();
         ApplyReaderLayout();
 
-        if (!keepFocus)
-        {
+        if (!keepFocus && IsActive)
             ReaderView.Focus();
-        }
 
         DiagOnPresented(live, restore);
         if (!samePath)
@@ -316,6 +351,7 @@ public partial class ReaderWindow : Window
         StopDrag();
         CancelProjection();
         _joined = null;
+        StopMonitoring();
         _hasDocument = false;
         _bound = null;
         _reading = null;

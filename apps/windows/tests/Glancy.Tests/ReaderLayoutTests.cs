@@ -11,6 +11,8 @@ public class ReaderLayoutTests
     [Fact]
     public void OpeningFromTheLauncherStaysOnItsDisplay()
     {
+        var scaled = new Rect(48 * .8, 48 * .8, 768 * .8 - 48 * .8, 768 * .8 - 48 * .8);
+        Assert.Equal(scaled, WindowPlacement.Fit(scaled, new Rect(80, 90, 510, 368), 920, 710));
         Assert.Equal(new Rect(180, 0, 920, 680), WindowPlacement.Fit(
             new Rect(0, 0, 1280, 680), new Rect(385, 156, 510, 368), 920, 710));
         Assert.Equal(new Rect(-920, 58, 920, 710), WindowPlacement.Fit(

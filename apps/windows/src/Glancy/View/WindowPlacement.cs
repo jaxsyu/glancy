@@ -39,8 +39,8 @@ internal static class WindowPlacement
         height = Math.Min(work.Height, height);
         var left = original.Left + (original.Width - width) / 2;
         var top = original.Top + (original.Height - height) / 2;
-        return new Rect(Math.Clamp(left, work.Left, work.Right - width),
-            Math.Clamp(top, work.Top, work.Bottom - height), width, height);
+        return new Rect(Math.Clamp(left, work.Left, work.Left + (work.Width - width)),
+            Math.Clamp(top, work.Top, work.Top + (work.Height - height)), width, height);
     }
 
     [StructLayout(LayoutKind.Sequential)]

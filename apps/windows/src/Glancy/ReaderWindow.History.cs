@@ -107,6 +107,8 @@ public partial class ReaderWindow
     private void CommitPosition()
     {
         _rememberDelay.Stop();
+        if (_pending is { Destination: Destination.Progress } pending && pending.IsCurrent(_position))
+            return; // Keep the previous durable location until the new view settles.
         var generation = _readingGeneration;
         _readingGeneration = -1;
         if (!_locationChanged)

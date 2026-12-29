@@ -33,8 +33,8 @@ public partial class ReaderWindow
 
         DiscardExpiredHistory();
         var atTop = _bound.First == 0 && _documentScroll is { VerticalOffset: <= .5 } &&
-            _pending?.Anchor == null && !_position.FollowEnd;
-        if (!atTop && !_position.FollowEnd)
+            (_pending == null || _pending.Destination == Destination.Start) && !_position.FollowEnd;
+        if (!atTop && !_position.FollowEnd && _pending?.Destination != Destination.Progress)
             _position.BeforeResize(_pending?.Anchor ?? CaptureVisible());
         _type = type;
         DiagBeforeLayout();

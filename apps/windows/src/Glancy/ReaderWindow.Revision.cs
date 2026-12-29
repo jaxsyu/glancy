@@ -21,8 +21,8 @@ public partial class ReaderWindow
                 ReadingTheme.BottomPadding - ReaderHost.ActualHeight);
             var target = SegmentTarget.At(heights, max * fraction - _bound.Document.PagePadding.Top);
             Mount(WindowAround(target.Block));
-            SeekBlock(target, 0);
-            return;
+            _segments.Target = target;
+            _segments.TargetY = 0;
         }
 #endif
         Schedule(new RestoreRequest(_position, Destination.Progress) { Fraction = fraction });

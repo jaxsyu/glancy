@@ -486,7 +486,7 @@ public partial class ReaderWindow : Window
             // baseline, is the reference when crossing a width breakpoint.
             Schedule(new RestoreRequest(_position, Destination.Start));
         }
-        else if (!_position.FollowEnd && _pending?.Destination != Destination.Start)
+        else if (!_position.FollowEnd && _pending?.Destination is not (Destination.Start or Destination.Progress))
         {
             _position.BeforeResize(_pending?.Anchor ??
                 (_position.ResizeOrigin is null && _position.Cached is null ? CaptureVisible() : null));
@@ -503,6 +503,8 @@ public partial class ReaderWindow : Window
         {
             Schedule(end);
         }
+        else if (_pending is { Destination: Destination.Progress } progress && progress.IsCurrent(_position))
+            RestoreProgress(progress.Fraction);
         else if (_pending is not null)
         {
             QueueCheck();
@@ -1057,6 +1059,13 @@ public partial class ReaderWindow : Window
 
         if (request.Destination == Destination.Progress)
         {
+#if GLANCY_LONG_READING
+            if (Segmented)
+            {
+                PlaceSegment(request, viewport);
+                return;
+            }
+#endif
             var progress = request.CheckProgress(_bound.Document.PageWidth, viewport.Offset, viewport.Maximum,
                 viewport.Height, _bound.BlockRoots[^1].ContentEnd.HasValidLayout, out var desired);
             if (progress == CharacterStep.Stop)
@@ -1217,6 +1226,8 @@ public partial class ReaderWindow : Window
     {
         TrackChapter();
         QueueFindReveal();
+        if (_pending?.Destination == Destination.Progress && _locationChanged)
+            PositionMoved();
         DiagOnRestore(state, _pending?.Anchor, y);
         DiagOnFinish();
         StopRestore();

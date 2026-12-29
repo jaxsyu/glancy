@@ -70,6 +70,35 @@ def pdf(kind):
             catalog = catalog.replace(b"/Fields", b"/XFA [] /Fields")
         elif kind == "form-other":
             extra[0] = extra[0].replace(b"6400", b"Value 951")
+        elif kind.startswith("form-cjk"):
+            value = {"form-cjk": "预算金额", "form-cjk-mixed": "研发部 Q4 预算 6400 元",
+                     "form-cjk-overflow": "采购计划" * 8, "form-cjk-control": "预算\n金额",
+                     "form-cjk-missing": "预算\u0378", "form-cjk-bidi": "预算\u202e123"}[kind]
+            encoded = b"<FEFF" + value.encode("utf-16-be").hex().encode() + b">"
+            extra[0] = extra[0].replace(b"(6400)", encoded)
+        elif kind.startswith("form-static"):
+            catalog = catalog.replace(b"/NeedAppearances true", b"")
+            extra[0] = extra[0].replace(b"/FT", b"/AP << /N 7 0 R >> /FT")
+            appearance = (b"/Type /XObject /Subtype /Form /BBox [0 0 200 30] "
+                          b"/Resources << /Font << /Helv 4 0 R >> >>")
+            ink = (b"/Tx BMC q 0 0 200 30 re W n BT /Helv 14 Tf 0.1 0.3 0.6 rg "
+                   b"1 0 0 1 84 10 Tm (6400) Tj ET Q EMC")
+            if kind == "form-static-left":
+                ink = b"q BT /Helv 12 Tf 0 g 3 11 Td (6400) Tj ET Q"
+            elif kind == "form-static-wrong":
+                ink = ink.replace(b"(6400)", b"(9400)")
+            elif kind == "form-static-clip":
+                ink = ink.replace(b"200 30 re", b"90 30 re")
+            elif kind == "form-static-matrix":
+                appearance += b" /Matrix [1 0 0 1 2 3]"
+            elif kind == "form-static-action":
+                extra[0] = extra[0].replace(b"/FT", b"/A << /S /Launch >> /FT")
+            elif kind == "form-static-extra":
+                ink += b" /X1 Do"
+            elif kind == "form-static-compressed":
+                ink = zlib.compress(ink)
+                appearance += b" /Filter /FlateDecode"
+            extra.append(stream(ink, appearance))
     elif kind.startswith("action"):
         catalog = b"/OpenAction << /S /Named /N /FirstPage >>"
         if kind == "action-fit":
@@ -233,6 +262,9 @@ def create_pdfs(folder):
     for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional",
                  "form-unsafe", "form-hidden", "form-missing", "form-appearance", "form-narrow", "form-xfa",
                  "form-other", "form-orphan", "form-wrong-page", "attachment", "action-fit", "action-goto",
+                 "form-cjk", "form-cjk-mixed", "form-cjk-overflow", "form-cjk-control", "form-cjk-missing", "form-cjk-bidi",
+                 "form-static", "form-static-left", "form-static-wrong", "form-static-clip", "form-static-matrix",
+                 "form-static-action", "form-static-extra", "form-static-compressed",
                  "action-wrong", "action-remote", "action-unsafe", "action-chain", "action-page", "action-extra", "action-files", "action-script"):
         (folder / f"{kind}.pdf").write_bytes(pdf(kind))
 

@@ -2258,7 +2258,8 @@ def pdf_range(d):
 
 
 def pdf_passive(d):
-    for kind in ("text", "mixed", "highlight", "form", "action", "form-unsafe", "action-chain"):
+    fields = {"form": "6400", "form-cjk-mixed": "研发部 Q4 预算 6400 元", "form-static": "6400"}
+    for kind in ("text", "mixed", "highlight", *fields, "action", "form-unsafe", "action-chain"):
         name = f"{kind}.pdf"
         protected = kind in ("form-unsafe", "action-chain")
         before = (d.data / name).read_bytes()
@@ -2283,15 +2284,28 @@ def pdf_passive(d):
             match = d.state(name, lambda s: s.get("selection") == "Budget")
             value = d.send("copy", name, "72846")["copy"]
             d.check(kind, match["hits"] == 1 and value == "72846", state=match, copied=value)
-            if kind in ("form", "action"):
+            if kind in fields or kind == "action":
                 d.send("snapshot", name)
                 snapshot, = d.tmp.glob("check-*.png")
                 snapshot.rename(d.tmp / f"{kind}-1-1.png")
-                if kind == "form":
-                    d.send("find", name, "6400")
-                    field = d.state(name, lambda s: s.get("selection") == "6400")
-                    d.check("field is searchable and copyable", field["hits"] == 1
-                            and d.send("copy", name, "6400")["copy"] == "6400" and not field["handoffs"])
+                if kind in fields:
+                    text = fields[kind]
+                    d.send("find", name, text)
+                    # The explicit 72846 selection still owns the native selection.
+                    # Check the actual find hit before making a fresh copy selection.
+                    field = d.state(name, lambda s: not s["finding"] and s.get("currentPDF") == text)
+                    d.check(kind + " field is searchable and copyable", field["hits"] == 1 and field["currentPDF"] == text
+                            and field["hitVisible"] and field["selection"] == "72846" and field["explicitPDF"]
+                            and d.send("copy", name, text)["copy"] == text and not field["handoffs"], state=field)
+                    if kind != "form":
+                        d.send("zoom", name)
+                        scaled = d.state(name, lambda s: s["zoom"] > field["zoom"])
+                        d.check(kind + " zoom retains field", scaled["zoom"] > field["zoom"] and scaled["page"] == 1
+                                and scaled["hits"] == 1 and d.send("copy", name, text)["copy"] == text)
+                        time.sleep(.18)
+                        d.send("snapshot", name)
+                        snapshot, = d.tmp.glob("check-*.png")
+                        snapshot.rename(d.tmp / f"{kind}-zoom.png")
             if kind == "mixed":
                 d.send("find", name, "314")
                 time.sleep(.35)

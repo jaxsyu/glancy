@@ -437,10 +437,10 @@ final class ReaderSession {
             let selection = url.map(ImageSelection.init)
             guard let self, self.imageTask === task else { return }
             guard let selection else { self.imageTask = nil; return }
-            guard let targets = self.images?.choices else { return }
+            guard let targets = self.images?.selectionPixels else { return }
             task.addExecutionBlock { [weak self, weak task] in
                 guard let task, !task.isCancelled else { return }
-                guard let path = DocumentDirectory.canonical(selection.url), targets[path] != nil else {
+                guard let path = DocumentDirectory.canonical(selection.url), let pixels = targets[path] else {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.imageTask === task else { return }
                         self.imageTask = nil
@@ -448,8 +448,7 @@ final class ReaderSession {
                     }
                     return
                 }
-                let width = targets[path]?.map(\.width).max() ?? 630
-                let result = autoreleasepool { Result { try ImageGrant.read(path, width: width) } }
+                let result = autoreleasepool { Result { try ImageGrant.read(path, pixels: pixels) } }
                 guard !task.isCancelled else { return }
                 let commit = { [weak self] in
                     guard let self, self.imageTask === task else { return }

@@ -91,7 +91,7 @@ final class RemoteImage {
             let start = ScrollProbe.active?.start()
             defer { ScrollProbe.active?.stages?.record("decode", since: start) }
             #endif
-            return try ImageDecoder.decode(provider, width: width)
+            return try ImageDecoder.decode(provider, pixels: 2 * width)
         }
         throw ImageFailure.limit
     }

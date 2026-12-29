@@ -69,7 +69,7 @@ struct ImageGrant {
 
     /// The path is resolved on the loader before opening. A panel grant is
     /// tied to the identity of the selected file, not just its name.
-    static func read(_ path: String, width: Int, previous: ImageGrant? = nil) throws -> (stat, DecodedPicture) {
+    static func read(_ path: String, pixels: Int, previous: ImageGrant? = nil) throws -> (stat, DecodedPicture) {
         let (info, handle) = try DocumentDirectory.openFile(path) { info in
             guard let old = previous else { return }
             guard old.device == info.st_dev, old.inode == info.st_ino,
@@ -96,7 +96,7 @@ struct ImageGrant {
             context.release()
             throw ImageFailure.unreadable
         }
-        return (info, try ImageDecoder.decode(provider, width: width))
+        return (info, try ImageDecoder.decode(provider, pixels: pixels))
     }
 }
 
@@ -104,9 +104,12 @@ struct ImageGrant {
 // inline case can hand TextKit a bitmap without a floating-point drawing pass.
 struct DecodedPicture {
     let original: NSImage
+    // At the source or safety limit no larger request can add detail.
+    let coveredPixels: Int
     var rounded: CGImage?
 
-    init(_ source: CGImage, size: CGSize) {
+    init(_ source: CGImage, size: CGSize, coveredPixels: Int) {
+        self.coveredPixels = coveredPixels
         original = NSImage(cgImage: source, size: size)
         guard min(size.width, size.height) >= 32, source.width * source.height <= 1024 * 1024,
               source.bitsPerComponent == 8, let space = source.colorSpace, space.model == .rgb else { return }
@@ -129,7 +132,7 @@ struct DecodedPicture {
 enum ImageDecoder {
     static let maxBytes = 20 * 1024 * 1024
 
-    static func decode(_ provider: CGDataProvider, width: Int) throws -> DecodedPicture {
+    static func decode(_ provider: CGDataProvider, pixels: Int) throws -> DecodedPicture {
         guard let input = CGImageSourceCreateWithDataProvider(provider, nil),
               let type = CGImageSourceGetType(input) else { throw ImageFailure.decode }
         guard [UTType.png, .jpeg, .webP, .gif].contains(where: { $0.identifier == type as String }) else {
@@ -141,11 +144,11 @@ enum ImageDecoder {
         guard max(w, h) <= 32768, w * h <= 48_000_000, max(w, h) <= 100 * min(w, h) else {
             throw ImageFailure.limit
         }
-        // Decode once at twice the largest requested display width. Account
-        // for EXIF rotation and bound the long edge of tall images as well.
+        // Convert the oriented width to ImageIO's long-edge limit.
         let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         let intrinsic = (5...8).contains(orientation) ? h : w
-        let edge = min(1800, max(w, h) * 2 * width / intrinsic)
+        let limit = min(1800, max(w, h))
+        let edge = min(limit, (max(w, h) * pixels + intrinsic - 1) / intrinsic)
         #if GLANCY_BENCH
         let live = ScrollProbe.active?.live, began = live?.start()
         #endif
@@ -162,7 +165,7 @@ enum ImageDecoder {
         #if GLANCY_BENCH
         live?.finish("thumbnail", began, Double(edge))
         #endif
-        return DecodedPicture(cg, size: size)
+        return DecodedPicture(cg, size: size, coveredPixels: edge == limit ? .max : pixels)
     }
 }
 

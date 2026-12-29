@@ -271,30 +271,58 @@ final class MarkdownImages {
         }
     }
 
+    // Targets already cap explicit sizes at the column or cell width. Resolve
+    // the screen scale here on the main thread, never in an ImageIO worker.
+    var selectionPixels: [String: Int] { choices.mapValues(pixels) }
+
+    private func pixels(_ targets: [MarkdownStyle.Target]) -> Int {
+        let width = targets.lazy.map(\.width).max() ?? 630
+        return Int(ceil(CGFloat(width) * (reader?.view.window?.backingScaleFactor ?? 2)))
+    }
+
     private func read(_ path: String, relative: String) {
+        guard let targets = pending[relative] else { return }
+        let requested = pixels(targets)
         if let result = cache[path] {
-            display(result, for: [relative], path: path)
-            return
+            switch result {
+            case .success(let image) where image.coveredPixels < requested: break
+            default:
+                display(result, for: [relative], path: path)
+                return
+            }
         }
-        let grant = grants[path]
         #if GLANCY_BENCH
-        if grant == nil, Probe.shared?.deniedImage == path {
+        if grants[path] == nil, Probe.shared?.deniedImage == path {
             display(.failure(.unauthorized), for: [relative], path: path)
             return
         }
         #endif
         aliases[path, default: []].append(relative)
         guard aliases[path]?.count == 1 else { return }
-        let width = pending[relative]?.map(\.width).max() ?? 630
+        decode(path, pixels: requested)
+    }
+
+    private func decode(_ path: String, pixels: Int) {
+        let grant = grants[path]
         submit({
             #if GLANCY_BENCH
             ScrollProbe.active?.stages?.record("localOpen")
             #endif
-            return Result { try ImageGrant.read(path, width: width, previous: grant).1 }
+            return Result { try ImageGrant.read(path, pixels: pixels, previous: grant).1 }
                 .mapError { $0 as? ImageFailure ?? .unreadable }
         }) { batch, decoded in
+            // Aliases can resolve while an earlier thumbnail is in flight.
+            // Keep one job per path and admit only the finished size.
+            if case let .success(picture) = decoded,
+               let largest = batch.aliases[path]?.compactMap({ batch.pending[$0] }).map(batch.pixels).max(),
+               largest > picture.coveredPixels {
+                batch.decode(path, pixels: largest)
+                return
+            }
             let result = batch.admitted(decoded)
-            batch.cache[path] = result
+            // A failed upgrade must not evict an already usable thumbnail.
+            if case .success = result { batch.cache[path] = result }
+            else if batch.cache[path] == nil { batch.cache[path] = result }
             let names = batch.aliases.removeValue(forKey: path) ?? []
             batch.display(result, for: names, path: path)
         }

@@ -25,7 +25,7 @@ from find import find
 from feedback import feedback
 from sidebar import sidebar
 from slow_images import slow_images
-from image_compatibility import remote_images
+from image_compatibility import local_resolution, remote_images
 import hashlib
 import os
 from pathlib import Path
@@ -917,6 +917,7 @@ def images(d):
     html_images(d)
     (d.tmp / "deny-image").unlink()
     local_images(d)
+    local_resolution(d)
 
 
 def files(d):

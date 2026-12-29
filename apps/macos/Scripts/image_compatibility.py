@@ -5,7 +5,7 @@ import zlib
 REMOTE = "https://dummyimage.com/640x240/e8eef7/294766.png&text=Yworld+Remote+Image"
 
 
-def strip(path, index, width=560, height=72):
+def strip(path, index, width=560, height=72, *, stripes=False):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
@@ -15,8 +15,40 @@ def strip(path, index, width=560, height=72):
     color = rgb(["267786", "d28448", "5269ae", "936187", "294766"][index])
     pale = bytes((value + 4 * 255) // 5 for value in color)
     row = color * (80 + 68 * index) + pale * (width - 80 - 68 * index)
+    if stripes:
+        row = (color * 8 + pale * 8) * (width // 16)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0))
                      + chunk(b"IDAT", zlib.compress((b"\0" + row) * height)) + chunk(b"IEND", b""))
+
+
+def local_resolution(d):
+    import time
+    from bench import MD, HOT
+
+    strip(d.data / "slow.png", 0, 2880, 480, stripes=True)
+    (d.data / "detail.png").symlink_to("slow.png")
+    detail = '<img src="./detail.png" width="720" alt="细条纹">'
+    thumb = '<img src="slow.png" width="72" alt="缩略图">\n\n'
+    scores = []
+    for name, prefix in [(MD, thumb), (HOT, "")]:
+        (d.data / name).write_text("# 本地图片清晰度\n\n" + prefix + detail + "\n\n正文。\n" * 100)
+        d.launch(name, name == MD)
+        state = d.images_ready(name)
+        time.sleep(.24)
+        width, height = d.send("decorations", name, "save")["pixels"]
+        pixels = (d.tmp / "window.rgba").read_bytes()
+        # Count high-contrast transitions across the centre of the 720 pt image.
+        rows = []
+        for y in range(85, height - 45):
+            start = (y * width + width // 2 - 300) * 4
+            red = pixels[start:start + 2400:4]
+            rows.append(sum(abs(a - b) > 55 for a, b in zip(red, red[1:])))
+        scores.append(sorted(rows)[-60])
+        d.check("Local alias size " + name, state["picture"] == [True] * (2 if prefix else 1)
+                and state["imageSizes"][-1] == [720, 120] and state["topBlock"] == 0, state=state)
+    d.check("Large alias retains standalone stripe contrast", scores[1] >= 270 and scores[0] >= .97 * scores[1],
+            transitions=scores)
+    d.stop()
 
 
 def compatibility(d):

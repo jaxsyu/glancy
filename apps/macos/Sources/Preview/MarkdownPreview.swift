@@ -1,8 +1,8 @@
 import AppKit
 import ReaderCore
 
-/// Only the URL supplied by Quick Look is opened. Rendering consumes values,
-/// never destinations, resources, reader state or helper processes.
+/// The system supplies the document URL. No link activation, application
+/// state, helper processes or network access is involved.
 enum MarkdownPreview {
     private static let body = NSFont.systemFont(ofSize: 17)
     private static let mono = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
@@ -14,38 +14,56 @@ enum MarkdownPreview {
               ["md", "markdown"].contains(url.pathExtension.lowercased()) else { throw CocoaError(.fileReadUnsupportedScheme) }
         let (info, file) = try LocalFile.readOnly(url.path)
         defer { try? file.close() }
-        var bytes = try file.read(upToCount: limit + 1) ?? Data()
-        let truncated = bytes.count > limit
-        if truncated {
-            // The extra byte tells us if the cut falls inside a UTF-8 scalar.
-            var boundary = limit
-            while boundary > limit - 3 && bytes[boundary] & 0xC0 == 0x80 { boundary -= 1 }
-            bytes.removeSubrange(boundary...)
+        let bytes = try file.read(upToCount: limit + 1) ?? Data()
+        guard !bytes.contains(0), bytes.count == min(info.st_size, off_t(limit + 1)) else {
+            throw CocoaError(.fileReadCorruptFile)
         }
-        guard !bytes.contains(0), let source = String(data: bytes, encoding: .utf8),
-              truncated || bytes.count == info.st_size else { throw CocoaError(.fileReadCorruptFile) }
+        func decode(_ count: Int) throws -> String {
+            var end = count
+            if end < bytes.count {
+                while end > max(0, count - 3), bytes[end] & 0xC0 == 0x80 { end -= 1 }
+            }
+            guard let text = String(data: bytes.prefix(end), encoding: .utf8) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return text
+        }
         guard !task.isCancelled else { throw CancellationError() }
-        if truncated || bytes.count > 256 * 1024 || bytes.lazy.filter({ $0 == 10 }).prefix(4097).count > 4096 {
-            let result = notice(truncated ? "preview.truncated" : "preview.source")
-            result.append(NSAttributedString(string: source, attributes: [.font: mono, .foregroundColor: MarkdownBase.ink]))
+        var lines = 0, end = min(bytes.count, 256 * 1024)
+        for i in 0..<end where bytes[i] == 10 || (bytes[i] == 13 && (i + 1 == end || bytes[i + 1] != 10)) {
+            lines += 1
+            if lines > 4096 { end = i; break }
+        }
+        let partial = end < bytes.count
+        let document = ReadingDocument(markdown: try decode(end), defaultSummary: NSLocalizedString("preview.detail", comment: ""),
+                                       incompleteTail: partial)
+        guard !task.isCancelled else { throw CancellationError() }
+        if partial, document.blocks.isEmpty {
+            // One giant block cannot be safely presented as complete Markdown.
+            let result = notice("preview.source")
+            result.append(NSAttributedString(string: try decode(min(bytes.count, limit)),
+                                             attributes: [.font: mono, .foregroundColor: MarkdownBase.ink]))
             return result
         }
-        let document = ReadingDocument(markdown: source, defaultSummary: NSLocalizedString("preview.detail", comment: ""))
-        let result = NSMutableAttributedString()
-        for block in document.blocks {
+        var images = PreviewImages(url, task: task)
+        let result = partial ? notice("preview.truncated") : NSMutableAttributedString()
+        for (index, block) in document.blocks.enumerated() {
             guard !task.isCancelled else { throw CancellationError() }
             if block.kind == .table {
                 appendTable(block, to: result)
             } else {
-                result.append(paragraph(block, first: result.length == 0))
+                result.append(paragraph(block, first: index == 0, pictures: &images))
             }
         }
         return result.length == 0 ? notice("preview.empty") : result
     }
 
     private static func notice(_ key: String) -> NSMutableAttributedString {
-        NSMutableAttributedString(string: NSLocalizedString(key, comment: "") + "\n\n",
-                                  attributes: [.font: body, .foregroundColor: MarkdownBase.secondary])
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = 14
+        style.minimumLineHeight = 19
+        return NSMutableAttributedString(string: NSLocalizedString(key, comment: "") + "\n",
+            attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: MarkdownBase.secondary, .paragraphStyle: style])
     }
 
     private static func frame() -> NSTextTableBlock {
@@ -55,7 +73,7 @@ enum MarkdownPreview {
         return NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: 0, columnSpan: 1)
     }
 
-    private static func paragraph(_ block: Block, first: Bool) -> NSAttributedString {
+    private static func paragraph(_ block: Block, first: Bool, pictures: inout PreviewImages) -> NSAttributedString {
         let kind = block.presentation
         var attrs = MarkdownBase.attributes(for: kind, bodyFont: body, lineHeight: body.pointSize * 1.7,
                                             gap: block.list == nil ? body.pointSize * 0.8 : 4)
@@ -99,8 +117,13 @@ enum MarkdownPreview {
         for (range, span) in block.spans {
             guard range.length > 0, NSMaxRange(range) < line.length else { continue }
             switch span {
-            case .image(_, let alt, _):
-                images.append((range, alt.isEmpty ? NSLocalizedString("preview.image", comment: "") : alt))
+            case .image(let source, let alt, let options):
+                let label = alt.isEmpty ? NSLocalizedString("preview.image", comment: "") : alt
+                if let image = pictures.attachment(source, alt: label, options: options) {
+                    line.addAttribute(.attachment, value: image, range: range)
+                } else {
+                    images.append((range, label))
+                }
             case .mono, .key:
                 line.addAttributes([.font: mono, .backgroundColor: MarkdownBase.inlineCode], range: range)
             case .bold:

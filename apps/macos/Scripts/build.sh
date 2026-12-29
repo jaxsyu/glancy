@@ -206,7 +206,7 @@ build_app() (
         preview=$app/Contents/$plugin
         "$swiftc" "${flags[@]}" -module-name GlancyPreview -parse-as-library -application-extension \
             -Xlinker -e -Xlinker _NSExtensionMain "$root"/Sources/Preview/*.swift \
-            "$root"/Sources/Glancy/{MarkdownBase,LocalFile}.swift -L . -lReader -o GlancyPreview
+            "$root"/Sources/Glancy/{MarkdownBase,LocalFile,ImageThumbnail}.swift -L . -lReader -o GlancyPreview
         mkdir -p "$preview/Contents/"{MacOS,Resources}
         cp GlancyPreview "$preview/Contents/MacOS/"
         if [[ $archive == 1 ]]; then xcrun strip -S "$preview/Contents/MacOS/GlancyPreview"; fi

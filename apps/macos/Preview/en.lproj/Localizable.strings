@@ -1,5 +1,5 @@
-"preview.truncated" = "Showing the beginning of a large file. Open it to read the rest.";
-"preview.source" = "Showing Markdown source for this large document.";
+"preview.truncated" = "Previewing the beginning. Open the file to read more.";
+"preview.source" = "The first block is too long. Showing the beginning as Markdown source.";
 "preview.empty" = "This document is empty.";
 "preview.image" = "Image";
 "preview.detail" = "Details";

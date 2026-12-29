@@ -24,7 +24,7 @@ Glancy is read-only. When you save changes in another app, Glancy reloads the fi
 
 ## What you can read
 
-- **Quick Look.** Select a local `.md` or `.markdown` file in Finder and press Space for a scrollable offline preview. Images use alternative text. Previewing alone saves no history or position. [Quick Look setup](docs/macos-install.en.md#preview-markdown-in-finder)
+- **Quick Look.** Select a local `.md` or `.markdown` file in Finder and press Space for a scrollable offline preview. Long files show a formatted beginning. Local images appear when the extension can already read them. Other images use their descriptions. Previewing alone saves no history or position. [Quick Look setup](docs/macos-install.en.md#preview-markdown-in-finder)
 - **Markdown.** Navigate by heading, search across the document, and copy text or tables. Wide tables and long lines of code scroll inside their own blocks.
 - **Code, diagrams and math.** Read syntax-highlighted code, 11 kinds of Mermaid diagrams and common TeX expressions offline. Switch back to the source when you need it.
 - **HTML inside Markdown.** Read supported text, images, tables and expandable sections. Glancy does not run scripts from your documents.

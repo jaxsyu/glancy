@@ -1,0 +1,53 @@
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+enum ImageFailure: Error {
+    case unauthorized, missing, remote, disabled, network, timeout, tls, response
+    case invalid, unsafe, offline, loop, unsupported, unreadable, limit, decode, mismatch
+}
+
+/// Shared, bounded raster decoding. The caller owns all file access, image
+/// sizing and memory budgets. No application preferences in Quick Look.
+struct ImageThumbnail {
+    let image: CGImage
+    let size: CGSize
+    let coveredPixels: Int
+
+    init(_ provider: CGDataProvider, pixels: Int, edgeLimit: Int = 1800, sourceLimit: Int = 48_000_000) throws {
+        guard let input = CGImageSourceCreateWithDataProvider(provider, nil),
+              let type = CGImageSourceGetType(input) else { throw ImageFailure.decode }
+        guard [UTType.png, .jpeg, .webP, .gif].contains(where: { $0.identifier == type as String }) else {
+            throw ImageFailure.unsupported
+        }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil) as? [CFString: Any],
+              let w = properties[kCGImagePropertyPixelWidth] as? Int,
+              let h = properties[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { throw ImageFailure.decode }
+        guard max(w, h) <= 32768, w * h <= sourceLimit, max(w, h) <= 100 * min(w, h) else {
+            throw ImageFailure.limit
+        }
+        // Convert the oriented width to ImageIO's long-edge limit.
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let intrinsic = (5...8).contains(orientation) ? h : w
+        let limit = min(edgeLimit, max(w, h))
+        let edge = min(limit, (max(w, h) * pixels + intrinsic - 1) / intrinsic)
+        #if GLANCY_BENCH
+        let live = ScrollProbe.active?.live, began = live?.start()
+        #endif
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(input, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: edge
+        ] as [CFString: Any] as CFDictionary), CGImageSourceGetStatusAtIndex(input, 0) == .statusComplete else {
+            throw ImageFailure.decode
+        }
+        let orientedHeight = (5...8).contains(orientation) ? w : h
+        #if GLANCY_BENCH
+        live?.finish("thumbnail", began, Double(edge))
+        #endif
+        image = cg
+        size = CGSize(width: intrinsic, height: orientedHeight)
+        coveredPixels = edge == limit ? .max : pixels
+    }
+}

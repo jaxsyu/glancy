@@ -279,11 +279,18 @@ struct Builder {
 public struct ReadingDocument {
     public private(set) var blocks: [Block]
     public private(set) var disclosures: [HTMLDisclosure]
-    public init(markdown: String, defaultSummary: String = "") {
+    public init(markdown: String, defaultSummary: String = "", incompleteTail: Bool = false) {
         let markdown = markdown.utf8.starts(with: [0xef, 0xbb, 0xbf]) ? String(markdown.dropFirst()) : markdown
         var builder = Builder(source: LiteralSource(markdown),
                               defaultSummary: defaultSummary.isEmpty ? HTMLLayout.legacySummary : defaultSummary)
-        builder.build(Document(parsing: markdown))
+        var document = Document(parsing: markdown)
+        // A preview prefix can end inside a table, list, fence or paragraph.
+        // Drop that entire top-level subtree before converting it to blocks.
+        if incompleteTail, document.childCount > 0 {
+            let count = document.childCount
+            document.replaceChildrenInRange((count - 1)..<count, with: [BlockMarkup]())
+        }
+        builder.build(document)
         blocks = builder.blocks
         disclosures = builder.disclosures
     }

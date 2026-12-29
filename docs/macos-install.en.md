@@ -27,7 +27,7 @@ Press **⌘O** or drop a Markdown or PDF file into the window. Earlier test buil
 
 ## Preview Markdown in Finder
 
-Starting with build 5, the regular app includes a Quick Look extension. Open Glancy once from Applications, then quit. Select a downloaded `.md` or `.markdown` file in Finder and press Space. Press Space again to close the preview. Previewing alone opens no reading window, loads no images and saves no recent documents or reading positions. PDFs keep their system preview.
+Starting with build 5, the regular app includes a Quick Look extension. Open Glancy once from Applications, then quit. Select a downloaded `.md` or `.markdown` file in Finder and press Space. Press Space again to close the preview. Long files show a formatted beginning when possible. Local images appear within the preview limits if the extension already has access. Other images use their descriptions. Previewing stays offline, opens no reading window and saves no recent documents or reading positions. PDFs keep their system preview.
 
 If you see raw source or a different preview, search System Settings for Quick Look and check whether Glancy is enabled. If multiple Markdown extensions compete, choose which one to keep enabled. Finder handles double-clicking and previewing separately. This locally signed extension has yet to be verified on other Macs. Keep macOS security protections in place.
 

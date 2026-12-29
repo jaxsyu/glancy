@@ -1,0 +1,21 @@
+<Project>
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\..\..\..\LICENSE" LogicalName="Notices/Glancy (MIT)" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Notices\Markdig.txt" LogicalName="Notices/Markdig 1.8.0 (BSD-2-Clause)" />
+  </ItemGroup>
+  <!-- Resolve the exact runtime shipped by this build, including patch updates. -->
+  <Target Name="IncludeWindowsRuntimeNotices" DependsOnTargets="ResolveFrameworkReferences"
+          BeforeTargets="AssignTargetPaths" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)\LICENSE.TXT"
+                        Condition="'%(ResolvedRuntimePack.Identity)' == 'Microsoft.NETCore.App.Runtime.win-x64'"
+                        LogicalName="Notices/Microsoft .NET %(ResolvedRuntimePack.NuGetPackageVersion)" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)\THIRD-PARTY-NOTICES.TXT"
+                        Condition="'%(ResolvedRuntimePack.Identity)' == 'Microsoft.NETCore.App.Runtime.win-x64'"
+                        LogicalName="Notices/Third-party notices for .NET %(ResolvedRuntimePack.NuGetPackageVersion)" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)\LICENSE"
+                        Condition="'%(ResolvedRuntimePack.Identity)' == 'Microsoft.WindowsDesktop.App.Runtime.win-x64'"
+                        LogicalName="Notices/Microsoft Windows Desktop %(ResolvedRuntimePack.NuGetPackageVersion)" />
+    </ItemGroup>
+  </Target>
+</Project>

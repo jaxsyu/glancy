@@ -318,8 +318,8 @@ public partial class ReaderWindow
         }
     }
 
-    internal bool ConfirmClear(bool positions) =>
-        MessageBox.Show(this, positions ? T("清除所有阅读位置？不会移动当前页面。", "Clear all saved positions? Open pages will stay in place.") :
+    internal bool ConfirmClear(bool positions, Window? parent = null) =>
+        MessageBox.Show(parent ?? this, positions ? T("清除所有阅读位置？不会移动当前页面。", "Clear all saved positions? Open pages will stay in place.") :
             T("清空最近文档？原文件会保留。", "Clear recent documents? The files will be kept."),
             "Glancy", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
 }

@@ -66,6 +66,7 @@ public partial class App : Application
 #endif
         Preferences = new Preferences();
         Preferences.Failed += NotifyPreferenceFailure;
+        Ui.Language(Settings.Language);
         Appearance = new ReaderAppearance(this);
         Appearance.Choose(Settings.Theme);
         Recents.Changed += OnPrivateDataChanged;
@@ -95,6 +96,7 @@ public partial class App : Application
         if (!next.Valid() || (Settings == next && resetZoom == null))
             return;
         Preferences.Set(next);
+        Ui.Language(next.Language);
         Appearance.Choose(next.Theme);
         foreach (var reader in Readers.ToArray())
             reader.ApplyOptions(next, resetZoom == reader);

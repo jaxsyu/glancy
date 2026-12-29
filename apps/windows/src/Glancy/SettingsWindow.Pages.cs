@@ -1,0 +1,248 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Glancy.Reading;
+using Glancy.View;
+using static Glancy.View.Ui;
+
+namespace Glancy;
+
+internal partial class SettingsWindow
+{
+    private Button Picker(string name, string caption)
+    {
+        var value = Label(caption, 13);
+        value.TextTrimming = TextTrimming.CharacterEllipsis;
+        var item = Pair(value, new Glyph("down", 14));
+        var button = Command("");
+        button.Content = item;
+        button.Width = _small ? 146 : 196;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Padding = new Thickness(11, 0, 10, 0);
+        AutomationProperties.SetName(button, name + " " + caption);
+        return button;
+    }
+
+    private void General()
+    {
+        var options = _host.Settings;
+        var title = T("外观", "Appearance");
+        var names = new[] { T("跟随系统", "System"), T("浅色", "Light"), T("暖白", "Warm"), T("深色", "Dark") };
+        var choices = LayoutEditor.Choices(title, names, i => _host.ApplyOptions(_host.Settings with { Theme = (AppearanceChoice)i }));
+        for (int i = 0; i < choices.Length; i++)
+        {
+            var choice = choices[i];
+            choice.Style = (Style)FindResource("Look");
+            choice.Tag = names[i];
+            choice.Content = new ThemeSample((AppearanceChoice)i);
+        }
+        var samples = LayoutEditor.Group(choices);
+        samples.MaxWidth = 420;
+        FrameworkElement appearance;
+        if (_narrow)
+        {
+            samples.Margin = new Thickness(0, 9, 0, 0);
+            var stack = new StackPanel { Margin = new Thickness(0, 11, 0, 10) };
+            stack.Children.Add(Label(title));
+            stack.Children.Add(samples);
+            appearance = stack;
+        }
+        else
+        {
+            samples.Width = Math.Min(420, Math.Max(328, (ActualWidth > 0 ? ActualWidth : Width) - 184));
+            samples.Margin = new Thickness(0, 0, -6, 0);
+            samples.VerticalAlignment = VerticalAlignment.Center;
+            appearance = Field(Label(title), samples, 121);
+        }
+        var languageTitle = T("语言", "Language");
+        var languages = new[] { T("跟随系统", "System default"), "简体中文", "English" };
+        var picker = Picker(languageTitle, languages[(int)options.Language]);
+        picker.Name = "LanguageChoice";
+        picker.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { Style = Ui.Style("Flyout"), PlacementTarget = picker,
+                Placement = PlacementMode.Bottom, MinWidth = picker.ActualWidth };
+            for (var i = 0; i < languages.Length; i++)
+            {
+                var language = (LanguageChoice)i;
+                var item = new MenuItem { Header = languages[i], IsCheckable = true,
+                    IsChecked = language == _host.Settings.Language };
+                item.Click += (_, _) => _host.ApplyOptions(_host.Settings with { Language = language });
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        var sidebar = T("记住目录展开状态", "Remember sidebar state");
+        var description = T("缩窄窗口时自动收起，恢复宽度后仍按上次状态显示。",
+            "Narrow windows hide the sidebar without changing this preference.");
+        var remember = Switch(sidebar, description,
+            enabled => _host.ApplyOptions(_host.Settings with { RememberOutline = enabled }));
+        _sync += () =>
+        {
+            remember.IsChecked = _host.Settings.RememberOutline;
+            choices[(int)_host.Settings.Theme].IsChecked = true;
+        };
+        Card(appearance, Field(Label(languageTitle), picker, 55), DescriptionRow(sidebar, description, remember));
+        TitleRow(T("用其他应用打开", "Open with another app"));
+        Card(HandlerRow(false), HandlerRow(true));
+        Hint(T("仅影响 Glancy 工具栏中的打开方式。Windows 默认应用保持不变。",
+            "These choices only affect the Glancy toolbar. Windows defaults stay unchanged."));
+    }
+
+    private DockPanel HandlerRow(bool pdf)
+    {
+        var name = pdf ? "PDF" : "Markdown";
+        var picker = Picker(name, T("未指定", "Not set"));
+        picker.IsEnabled = false;
+        var label = Row(new Glyph(pdf ? "page" : "doc", 16) { Margin = new Thickness(0, 0, 9, 0) }, Label(name));
+        return Field(label, picker, 47);
+    }
+
+    private void ReadingPage()
+    {
+        var reset = ActionText(T("恢复默认排版", "Reset layout"), () => _host.ApplyOptions(_host.Settings.ResetLayout(), _reader));
+        reset.Content = Row(new Glyph("reset", 15) { Margin = new Thickness(0, 0, 4, 0) },
+            Label((string)reset.Content, 12.5, "AccentBrush"));
+        TitleRow("Markdown", reset);
+        var editor = new LayoutEditor(_host, compact: false, narrow: _small);
+        if (_reader.HasText)
+        {
+            _preview = new HoldButton { Height = 29, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 7, 0, 7) };
+            var caption = T("按住看正文", "Hold to preview");
+            AutomationProperties.SetName(_preview, caption);
+            _preview.Content = Row(new Glyph("glance", 16) { Margin = new Thickness(0, 0, 6, 0) },
+                Label(caption, 12.5, "AccentBrush"));
+            _preview.Holding += ShowReader;
+            Card(editor, _preview);
+        }
+        else
+            Card(editor);
+        TitleRow("PDF");
+        var zoom = T("默认缩放", "Default zoom");
+        var fit = LayoutEditor.Choices(zoom, [T("适合宽度", "Fit width"), T("适合页面", "Fit page")],
+            i => _host.ApplyOptions(_host.Settings with { FitPage = i == 1 }));
+        _sync += () => fit[_host.Settings.FitPage ? 1 : 0].IsChecked = true;
+        Card(Field(Label(zoom), LayoutEditor.Inset(LayoutEditor.Group(fit), _small ? 172 : 216)));
+        Hint(T("仅用于没有阅读记录的 PDF，已打开的文档保留当前缩放。",
+            "Only for PDFs without a saved position. Open documents keep their current zoom."));
+    }
+
+    private void ShowReader(bool pressed)
+    {
+        // Keep the same native window, focused control and capture until release.
+        _reader.ShowSettingsShade(!pressed && !_closing);
+        Opacity = pressed ? 0 : 1;
+    }
+
+    private void Privacy()
+    {
+        PrivacyGroup(false);
+        PrivacyGroup(true);
+        var images = T("自动加载远程图片", "Load remote images automatically");
+        var detail = T("图片提供方可能获知你的 IP 地址和访问时间。", "Image hosts may see your IP address and access time.");
+        var remote = Switch(images, detail, on => _host.ApplyOptions(_host.Settings with { RemoteImages = on }));
+        _sync += () => remote.IsChecked = _host.Settings.RemoteImages;
+        PageBody.Children.Add(new Border { Height = 12 });
+        Card(DescriptionRow(images, detail, remote));
+        var bottom = new DockPanel { Margin = new Thickness(4, 14, 4, 0) };
+        bottom.Children.Add(new Glyph("shield", 19) { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 11, 0) });
+        var privacy = new StackPanel();
+        privacy.Children.Add(Label(T("仅保存在此设备上", "Stored only on this device"), 13, bold: true));
+        privacy.Children.Add(Description(T("最近文档和阅读位置由当前 Windows 账户保护。",
+            "Your Windows account protects recent documents and reading positions.")));
+        bottom.Children.Add(privacy);
+        PageBody.Children.Add(bottom);
+    }
+
+    private void PrivacyGroup(bool positions)
+    {
+        TitleRow(positions ? T("阅读位置", "Reading position") : T("最近文档", "Recent documents"));
+        var name = positions ? T("记住阅读位置", "Remember reading position") :
+            T("记录最近打开的文档", "Keep recent documents");
+        var help = positions ? T("重新打开时回到上次读到的地方。关闭会清除记录。",
+                "Reopen where you left off. Turning this off clears saved positions.") :
+            T("关闭后停止新增。清除列表会保留阅读位置。", "Turning this off stops new entries. Clearing the list keeps saved positions.");
+        var recents = _host.Recents;
+        var places = _host.Positions;
+        var status = Description("");
+        status.Margin = new Thickness(0, 5, 8, 5);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        DataFault Fault() => positions ? places.Fault : recents.Fault;
+        var clear = positions ? T("清除阅读位置…", "Clear positions…") : T("清除最近文档", "Clear recents");
+        var pending = false;
+        var toggle = Switch(name, help);
+        var action = Command(clear);
+        toggle.Click += (_, _) => Toggle(toggle.IsChecked == true);
+        action.Click += (_, _) => ClearOrRetry();
+        action.FontSize = 12.5;
+        action.Height = 28;
+        _privacyStatus += Refresh;
+        Card(DescriptionRow(name, help, toggle), Field(status, action, 44));
+
+        void Refresh()
+        {
+            var count = positions ? places.Value.Items.Length : recents.Value.Items.Length;
+            var fault = Fault();
+            var failed = fault != DataFault.None;
+            toggle.IsEnabled = !failed && !pending;
+            toggle.IsChecked = positions ? places.Value.Enabled : recents.Value.Enabled;
+            action.IsEnabled = !pending && (failed || count > 0);
+            action.Content = failed ? T("重试", "Retry") : clear;
+            AutomationProperties.SetName(action, (string)action.Content);
+            status.Text = fault switch
+            {
+                DataFault.Access => T("访问被拒，已暂停读写。", "Access denied. Storage paused."),
+                DataFault.Key => T("当前账户密钥不可用，已保留原记录。", "Account key unavailable. Existing data is preserved."),
+                DataFault.Damaged => T("记录损坏或已更改，已暂停读写。", "Data is damaged or changed. Storage paused."),
+                DataFault.Unavailable => T("本地存储不可用，已保留原记录。", "Storage unavailable. Existing data is preserved."),
+                _ when positions => count == 0 ? T("暂无保存的阅读位置", "No saved positions") :
+                    T($"已保存 {count} 份文档的阅读位置", count == 1 ? "1 saved position" : $"{count} saved positions"),
+                _ => count == 0 ? T("暂无最近文档", "No recent documents") :
+                    T($"已记录 {count} 份文档", count == 1 ? "1 recent document" : $"{count} recent documents")
+            };
+        }
+
+        async void Run(Task write)
+        {
+            pending = true;
+            Refresh();
+            try { await write; }
+            finally
+            {
+                pending = false;
+                if (!_closing)
+                    Refresh();
+            }
+        }
+
+        void Toggle(bool enabled)
+        {
+            if (positions && !enabled && places.Value.Items.Length > 0 && !_reader.ConfirmClear(true, this))
+            {
+                Refresh();
+                return;
+            }
+            // Keep pending edits independent of this page and window.
+            Run(positions ? SetPositions(places, enabled) : SetRecent(recents, enabled));
+        }
+
+        void ClearOrRetry()
+        {
+            if (Fault() != DataFault.None)
+                Run(positions ? places.Retry() : recents.Retry());
+            else if (_reader.ConfirmClear(positions, this))
+                Run(positions ? places.Edit(static v => v with { Items = [] }) :
+                    recents.Edit(static v => v with { Items = [] }));
+        }
+    }
+
+    private static Task SetPositions(PersonalState<PositionList> store, bool on) =>
+        store.Edit(v => on ? v with { Enabled = true } : PositionList.Default);
+
+    private static Task SetRecent(PersonalState<RecentList> store, bool on) =>
+        store.Edit(v => v with { Enabled = on });
+}

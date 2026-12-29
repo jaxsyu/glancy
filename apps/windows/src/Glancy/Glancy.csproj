@@ -24,4 +24,5 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Glancy.Tests" />
   </ItemGroup>
+  <Import Project="Notices.targets" />
 </Project>

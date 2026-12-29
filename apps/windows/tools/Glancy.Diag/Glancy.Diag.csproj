@@ -23,4 +23,8 @@
     <Page Include="..\..\src\Glancy\ReaderWindow.xaml" Link="ReaderWindow.xaml" />
     <Compile Include="..\..\src\Glancy\**\*.cs" Exclude="..\..\src\Glancy\obj\**\*;..\..\src\Glancy\bin\**\*" />
   </ItemGroup>
+  <ItemGroup>
+    <Page Include="..\..\src\Glancy\SettingsWindow.xaml" Link="SettingsWindow.xaml" />
+  </ItemGroup>
+  <Import Project="..\..\src\Glancy\Notices.targets" />
 </Project>

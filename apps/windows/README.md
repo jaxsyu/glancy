@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 新增独立设置窗和通用、阅读、隐私、关于四页。可按住查看正在阅读的文档，清理本机记录或在写入失败后重试。关于页提供离线许可、真实版本及由用户确认的更新页面入口。
+- A single Settings window includes General, Reading, Privacy and About. Hold to preview the current document, manage local records and retry failed writes. About includes offline licenses, build information and a confirmation before opening the releases page.
+
 - 跨宽表、代码和正文的选区按实际行高亮，选择与复制共用位置，横向滚动后仍可辨认。
 - Selections across tables, code and paragraphs highlight the same text that is copied, including after horizontal scrolling.
 
@@ -52,7 +55,7 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 - 空窗打开文档时，阅读窗会留在当前显示器的可用区域，支持非整数倍显示缩放。滚动条与窗口缩放边缘分开。
 - Opening a document from the launcher keeps the reader within the current display’s work area, including at fractional display scales. The scrollbar clears the resize border.
 
-原生窗口仍在开发。目录、查找、外部打开和设置图标暂不可用。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
+原生窗口仍在开发。目录、查找与外部打开仍在实现中。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
 
 ## 构建
 

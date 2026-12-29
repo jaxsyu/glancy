@@ -45,12 +45,17 @@ public partial class ReaderWindow
         SizeChanged += (_, _) => UpdateFrameInsets();
         InitializeFlyouts();
         PreviewKeyDown += ShellKey;
+        SettingsShade.MouseDown += (_, e) =>
+        {
+            e.Handled = true;
+            OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
+        };
         PreviewMouseMove += (_, e) =>
         {
             if (_focusMode)
                 ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
         };
-        GearButton.IsEnabled = OutlineButton.IsEnabled = FindButton.IsEnabled = false;
+        OutlineButton.IsEnabled = FindButton.IsEnabled = false;
         ExternalButton.IsEnabled = ChooseAppButton.IsEnabled = false;
         FitHeader();
     }
@@ -107,6 +112,12 @@ public partial class ReaderWindow
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            Host.ShowSettings(this, false);
+            return;
+        }
         if (ZoomKey(e))
         {
             e.Handled = true;
@@ -139,6 +150,8 @@ public partial class ReaderWindow
     {
         switch (action)
         {
+            case "settings": Host.ShowSettings(this, false); break;
+            case "about": Host.ShowSettings(this, true); break;
             case "min": SystemCommands.MinimizeWindow(this); break;
             case "max":
                 if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);

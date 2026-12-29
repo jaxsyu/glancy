@@ -18,15 +18,15 @@ internal sealed class LayoutEditor : StackPanel
     private readonly TextBlock _inputError;
     private bool _updating;
 
-    internal LayoutEditor(App host, bool compact)
+    internal LayoutEditor(App host, bool compact, bool narrow = false)
     {
         _host = host;
-        var width = compact ? 184 : 218;
-        var row = compact ? 46 : 48;
-        var font = T("字体", "Font");
-        var size = T("字号", "Size");
-        var spacing = T("行距", "Spacing");
-        var column = T("正文最大宽度", "Max. text width");
+        var width = compact ? 184 : narrow ? 174 : 216;
+        var row = compact ? 46 : 53;
+        var font = !compact ? T("正文字体", "Typeface") : T("字体", "Font");
+        var size = !compact ? T("默认字号", "Font size") : T("字号", "Size");
+        var spacing = !compact ? T("行距", "Line spacing") : T("行距", "Spacing");
+        var column = !compact ? T("正文最大宽度", "Maximum width") : T("正文最大宽度", "Max. text width");
         _faces = Choices(font, [T("系统", "System"), T("宋体", "Song"), T("楷体", "Kai")],
             index => Change(host.Settings with { Face = (BodyFace)index }));
         _faces[1].FontFamily = new FontFamily("SimSun, NSimSun, Georgia");
@@ -46,14 +46,13 @@ internal sealed class LayoutEditor : StackPanel
             step.Height = 27;
         }
         Children.Add(Pair(Label(font), Inset(Group(_faces), width), row));
+        if (!compact) Children.Add(Divider(0));
         Children.Add(Pair(Label(size), Inset(Row(_minus, _size, _plus), width), row));
+        if (!compact) Children.Add(Divider(0));
         Children.Add(Pair(Label(spacing), Inset(Group(_spacing), width), row));
 
         _width = Number(column, 50, 420, 900, () => host.Settings.Width,
             value => Change(host.Settings with { Width = value }));
-        var top = Pair(Label(column), _width, 25);
-        top.Margin = new Thickness(0, compact ? 11 : 8, 0, 0);
-        Children.Add(top);
         _measure = new Slider
         {
             Minimum = 420, Maximum = 900, TickFrequency = 1, SmallChange = 1, LargeChange = 10,
@@ -67,7 +66,22 @@ internal sealed class LayoutEditor : StackPanel
             if (!_updating)
                 Change(host.Settings with { Width = (int)Math.Round(_measure.Value) });
         };
-        Children.Add(_measure);
+        if (compact || narrow)
+        {
+            var top = Pair(Label(column), _width, 25);
+            top.Margin = new Thickness(0, compact ? 11 : 8, 0, 0);
+            Children.Add(top);
+            Children.Add(_measure);
+        }
+        else
+        {
+            Children.Add(Divider(0));
+            _measure.Width = 207;
+            _measure.Margin = new Thickness(0, 0, 12, 0);
+            _width.Height = 30;
+            _width.Width = 54;
+            Children.Add(Pair(Label(column), Row(_measure, _width), row));
+        }
         _inputError = Label("", 12, "FeedbackInkBrush");
         _inputError.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(_inputError, AutomationLiveSetting.Assertive);

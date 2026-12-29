@@ -126,6 +126,14 @@ internal sealed class ReaderAppearance
         var selected = SystemColors.HighlightTextBrush;
         var resources = new ResourceDictionary
         {
+            ["SettingsCanvasBrush"] = highContrast ? paper : new LinearGradientBrush(
+                ((SolidColorBrush)Tone(0xE5EEF9, 0x303C4B, 0xF4E5CD, paper)).Color,
+                ((SolidColorBrush)Tone(0xF4F6F9, 0x24272B, 0xF6F1E7, paper)).Color,
+                new Point(0, 0), new Point(0, 112)) { MappingMode = BrushMappingMode.Absolute },
+            ["SettingsTileBrush"] = Tone(0xFFFFFF, 0x2E3136, 0xFFFBF3, paper),
+            ["SettingsButtonBrush"] = Tone(0xFFFFFF, 0x3C4046, 0xFFFDF8, paper),
+            ["SettingsEdgeBrush"] = Tone(0xEAEFF3, 0x404348, 0xEBE4D9, ink),
+            ["SettingsControlBrush"] = Tone(0xE2E6ED, 0x53575D, 0xE6DED1, ink),
             ["PaperBrush"] = Tone(0xFFFFFF, 0x202225, 0xFCF7EC, paper),
             ["InkBrush"] = Tone(0x20232A, 0xECEEF0, 0x392F26, ink),
             ["MutedBrush"] = Tone(0x626771, 0xAFB5BE, 0x756856, ink),

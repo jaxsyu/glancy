@@ -210,5 +210,7 @@
                               VerticalScrollBarVisibility="Auto" Focusable="False"/>
             </Grid>
         </Canvas>
+        <Border x:Name="SettingsShade" Grid.RowSpan="2" Visibility="Collapsed"
+                Background="#27162332" WindowChrome.IsHitTestVisibleInChrome="True"/>
     </Grid>
 </Window>

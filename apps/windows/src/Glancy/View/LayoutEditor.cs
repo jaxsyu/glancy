@@ -1,0 +1,193 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using static Glancy.View.Ui;
+
+namespace Glancy.View;
+
+internal sealed class LayoutEditor : StackPanel
+{
+    private readonly App _host;
+    private readonly TextBox _size, _width;
+    private readonly Button _minus, _plus;
+    private readonly Slider _measure;
+    private readonly RadioButton[] _faces, _spacing;
+    private readonly TextBlock _inputError;
+    private bool _updating;
+
+    internal LayoutEditor(App host, bool compact)
+    {
+        _host = host;
+        var width = compact ? 184 : 218;
+        var row = compact ? 46 : 48;
+        var font = T("字体", "Font");
+        var size = T("字号", "Size");
+        var spacing = T("行距", "Spacing");
+        var column = T("正文最大宽度", "Max. text width");
+        _faces = Choices(font, [T("系统", "System"), T("宋体", "Song"), T("楷体", "Kai")],
+            index => Change(host.Settings with { Face = (BodyFace)index }));
+        _faces[1].FontFamily = new FontFamily("SimSun, NSimSun, Georgia");
+        _faces[2].FontFamily = new FontFamily("KaiTi, STKaiti, Georgia");
+        _faces[1].FontSize = _faces[2].FontSize = English ? 14 : 15;
+        _spacing = Choices(spacing, [T("紧凑", "Tight"), T("标准", "Normal"), T("宽松", "Loose")],
+            index => Change(host.Settings with { Spacing = index switch { 0 => 1.56, 1 => 1.79, _ => 2.02 } }));
+        _size = Number(size, 64, 12, 32, () => host.Settings.Size,
+            value => Change(host.Settings with { Size = value }));
+        _size.FontWeight = FontWeights.SemiBold;
+        _size.FontSize = 14;
+        _minus = Icon("min", T("减小字号", "Decrease size"), () => Change(host.Settings with { Size = host.Settings.Size - 1 }));
+        _plus = Icon("plus", T("增大字号", "Increase size"), () => Change(host.Settings with { Size = host.Settings.Size + 1 }));
+        foreach (var step in new[] { _minus, _plus })
+        {
+            step.Width = (width - 70) / 2;
+            step.Height = 27;
+        }
+        Children.Add(Pair(Label(font), Inset(Group(_faces), width), row));
+        Children.Add(Pair(Label(size), Inset(Row(_minus, _size, _plus), width), row));
+        Children.Add(Pair(Label(spacing), Inset(Group(_spacing), width), row));
+
+        _width = Number(column, 50, 420, 900, () => host.Settings.Width,
+            value => Change(host.Settings with { Width = value }));
+        var top = Pair(Label(column), _width, 25);
+        top.Margin = new Thickness(0, compact ? 11 : 8, 0, 0);
+        Children.Add(top);
+        _measure = new Slider
+        {
+            Minimum = 420, Maximum = 900, TickFrequency = 1, SmallChange = 1, LargeChange = 10,
+            Height = 24, IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
+            Template = (ControlTemplate)Application.Current.FindResource("ReadingSlider"),
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        AutomationProperties.SetName(_measure, column);
+        _measure.ValueChanged += (_, _) =>
+        {
+            if (!_updating)
+                Change(host.Settings with { Width = (int)Math.Round(_measure.Value) });
+        };
+        Children.Add(_measure);
+        _inputError = Label("", 12, "FeedbackInkBrush");
+        _inputError.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(_inputError, AutomationLiveSetting.Assertive);
+        Children.Add(_inputError);
+        Refresh();
+        Loaded += (_, _) => { Refresh(); _host.SettingsChanged += Refresh; };
+        Unloaded += (_, _) => _host.SettingsChanged -= Refresh;
+    }
+
+    private void Change(Options options)
+    {
+        if (!_updating)
+            _host.ApplyOptions(options);
+    }
+
+    private void Refresh()
+    {
+        _updating = true;
+        var options = _host.Settings;
+        _faces[(int)options.Face].IsChecked = true;
+        _spacing[options.Spacing switch { 1.56 => 0, 1.79 => 1, _ => 2 }].IsChecked = true;
+        if (!_size.IsKeyboardFocused)
+            _size.Text = options.Size.ToString();
+        if (!_width.IsKeyboardFocused)
+            _width.Text = options.Width.ToString();
+        _measure.Value = options.Width;
+        _minus.IsEnabled = options.Size > 12;
+        _plus.IsEnabled = options.Size < 32;
+        _updating = false;
+    }
+
+    private TextBox Number(string label, double width, int minimum, int maximum, Func<int> current, Action<int> set)
+    {
+        var input = new TextBox
+        {
+            Width = width, Height = 25, Style = Ui.Style("Number"),
+            TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(input, label);
+        AutomationProperties.SetHelpText(input, $"{minimum}–{maximum}");
+        void Revert()
+        {
+            input.Text = current().ToString();
+            input.ClearValue(Control.BorderBrushProperty);
+            _inputError.Visibility = Visibility.Collapsed;
+        }
+        input.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Escape or Key.Enter))
+                return;
+            e.Handled = true;
+            if (e.Key == Key.Enter)
+            {
+                if (!Options.TryNumber(input.Text, minimum, maximum, out var number))
+                {
+                    _inputError.Text = T($"{label}请输入 {minimum}–{maximum} 的整数。",
+                        $"{label} requires a whole number from {minimum} to {maximum}.");
+                    _inputError.TextWrapping = TextWrapping.Wrap;
+                    _inputError.Visibility = Visibility.Visible;
+                    input.SetResourceReference(Control.BorderBrushProperty, "FeedbackInkBrush");
+                    input.SelectAll();
+                    return;
+                }
+                set(number);
+            }
+            Revert();
+            input.SelectAll();
+        };
+        input.GotKeyboardFocus += (_, _) => input.SelectAll();
+        input.LostKeyboardFocus += (_, _) => Revert();
+        return input;
+    }
+
+    internal static Border Inset(UIElement control, double width)
+    {
+        var border = new Border
+        {
+            Width = width, Height = 33, CornerRadius = new CornerRadius(7),
+            BorderThickness = new Thickness(1), Padding = new Thickness(2),
+            VerticalAlignment = VerticalAlignment.Center, Child = control
+        };
+        border.SetResourceReference(Border.BackgroundProperty, "HoverBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "RuleBrush");
+        return border;
+    }
+
+    internal static UniformGrid Group(RadioButton[] options)
+    {
+        var grid = new UniformGrid { Rows = 1, Columns = options.Length };
+        KeyboardNavigation.SetTabNavigation(grid, KeyboardNavigationMode.Once);
+        KeyboardNavigation.SetDirectionalNavigation(grid, KeyboardNavigationMode.Cycle);
+        foreach (var option in options)
+            grid.Children.Add(option);
+        return grid;
+    }
+
+    internal static RadioButton[] Choices(string title, string[] labels, Action<int> change)
+    {
+        var choices = labels.Select(text =>
+        {
+            var button = new RadioButton { Style = Ui.Style("Option"), Content = text, Margin = new Thickness(1, 0, 1, 0) };
+            AutomationProperties.SetName(button, title + " " + text);
+            return button;
+        }).ToArray();
+        for (var i = 0; i < choices.Length; i++)
+        {
+            var index = i;
+            choices[i].Click += (_, _) => change(index);
+            choices[i].PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key is not (Key.Left or Key.Up or Key.Right or Key.Down or Key.Enter))
+                    return;
+                e.Handled = true;
+                var delta = e.Key == Key.Enter ? 0 : e.Key is Key.Left or Key.Up ? -1 : 1;
+                var target = (index + delta + choices.Length) % choices.Length;
+                choices[target].Focus();
+                choices[target].IsChecked = true;
+                change(target);
+            };
+        }
+        return choices;
+    }
+}

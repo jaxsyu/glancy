@@ -111,6 +111,10 @@ internal sealed class ReaderAppearance
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    internal static ResourceDictionary Preview(AppearanceChoice choice) =>
+        Palette(choice == AppearanceChoice.Dark || (choice == AppearanceChoice.System && SystemDark()),
+            SystemParameters.HighContrast, choice == AppearanceChoice.Warm);
+
     internal static ResourceDictionary Palette(bool dark, bool highContrast, bool warm = false)
     {
         Brush Tone(int light, int night, int cream, Brush system) =>

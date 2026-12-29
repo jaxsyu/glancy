@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 点击文件名可选择原名和目录，分别复制名称与完整路径。打开菜单支持最近文件和单条移除。Aa 可输入字号、调整行距和列宽，按住预览进入面板前的排版和主题。
+- Click the title to select the name or folder and copy the name or full path. The Open menu includes recent documents and per-item removal. Aa adjusts type, spacing and column width, with a press-and-hold preview of the original layout and theme.
+
 - 最近文档按主动打开顺序保留最多十项，重新读取不改变顺序。阅读位置默认关闭，开启后只在主动阅读时记录，重开会按原字和邻文恢复。两类数据分别使用 Windows 当前账户保护，无法读取旧记录时暂停写入。
 - Up to ten recent documents follow the order of explicit open requests, unaffected by refresh. Optional reading positions follow active navigation and restore the original text using its context. Each list uses separate Windows current-user protection and suspends writes if its previous data is unreadable.
 

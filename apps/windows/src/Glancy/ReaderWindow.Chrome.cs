@@ -1,9 +1,7 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Interop;
@@ -17,7 +15,6 @@ public partial class ReaderWindow
     private readonly ReaderAppearance _appearance;
     private string _fileName = string.Empty;
     private WeakReference<IInputElement>? _beforeMenu;
-    private ContextMenu? _menu;
 
     private bool _focusMode;
     private readonly WindowChrome _frame = new()
@@ -46,6 +43,7 @@ public partial class ReaderWindow
             AutomationProperties.SetName(MaxButton, (string)MaxButton.ToolTip);
         };
         SizeChanged += (_, _) => UpdateFrameInsets();
+        InitializeFlyouts();
         PreviewKeyDown += ShellKey;
         PreviewMouseMove += (_, e) =>
         {
@@ -84,7 +82,7 @@ public partial class ReaderWindow
             return 0;
         }
         // Keep non-client maximize hit testing for the Windows snap menu.
-        if (MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
+        if (_fly == Fly.None && MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
         {
             handled = true;
             return 9; // HTMAXBUTTON
@@ -94,6 +92,14 @@ public partial class ReaderWindow
 
     private void ShellKey(object sender, KeyEventArgs e)
     {
+        if (_fly != Fly.None)
+        {
+            if (e.Key == Key.Escape)
+                return;
+            if (e.Key == Key.F11 || e.Key == Key.F5 || (Keyboard.Modifiers == ModifierKeys.Control &&
+                e.Key is Key.O or Key.F or Key.B or Key.OemComma or Key.R))
+                HideFly();
+        }
         if (e.Key == Key.Escape && (_dragStart != null || _joining))
         {
             StopDrag();
@@ -127,9 +133,11 @@ public partial class ReaderWindow
         ReaderView.Focus();
     }
 
-    private void OnShellAction(object sender, RoutedEventArgs e)
+    private void OnShellAction(object sender, RoutedEventArgs e) => ShellAction((string)((Button)sender).Tag);
+
+    private void ShellAction(string action)
     {
-        switch (((Button)sender).Tag)
+        switch (action)
         {
             case "min": SystemCommands.MinimizeWindow(this); break;
             case "max":
@@ -178,7 +186,8 @@ public partial class ReaderWindow
 
     private void ShowDocumentHeader(string name)
     {
-        _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
+        if (name != _fileName)
+            HideFly();
         LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
         _fileName = name;
         AutomationProperties.SetName(this, name + " — Glancy");
@@ -238,119 +247,5 @@ public partial class ReaderWindow
         // A mouse press focuses a Button before Click. Give the native menu
         // the original focus owner, including an embedded wide-block viewer.
         _beforeMenu = Keyboard.FocusedElement is { } focused ? new WeakReference<IInputElement>(focused) : null;
-    }
-
-    private void ShowMenu(Button trigger, ContextMenu menu)
-    {
-        if (InputManager.Current.MostRecentInputDevice is MouseDevice &&
-            _beforeMenu != null && _beforeMenu.TryGetTarget(out var previous) && IsVisibleHere(previous))
-            Keyboard.Focus(previous);
-        _beforeMenu = null;
-
-        var origin = Keyboard.FocusedElement ?? trigger;
-        _menu = menu;
-        menu.Style = (Style)FindResource("Flyout");
-        menu.PlacementTarget = trigger;
-        menu.Placement = PlacementMode.Custom;
-        menu.CustomPopupPlacementCallback = (popup, target, _) =>
-        {
-            var x = trigger == FileButton ? 0 : target.Width - popup.Width;
-            return new[]
-            {
-                new CustomPopupPlacement(new Point(x, target.Height + 5), PopupPrimaryAxis.Horizontal),
-                new CustomPopupPlacement(new Point(x, -popup.Height - 5), PopupPrimaryAxis.Horizontal),
-            };
-        };
-        menu.PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key == Key.Escape)
-            {
-                args.Handled = true;
-                menu.IsOpen = false;
-            }
-        };
-        menu.Closed += (_, _) =>
-        {
-            if (_menu != menu)
-                return;
-            _menu = null;
-            if (IsActive && IsVisibleHere(origin) && (Keyboard.FocusedElement == null ||
-                Keyboard.FocusedElement == trigger || menu.IsKeyboardFocusWithin))
-                Keyboard.Focus(origin);
-        };
-        menu.IsOpen = true;
-    }
-
-    private bool IsVisibleHere(IInputElement input) =>
-        input is UIElement { IsVisible: true, IsEnabled: true } element && Window.GetWindow(element) == this;
-
-    private void ShowAppearanceMenu(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        AddAppearanceChoices(menu);
-        ShowMenu((Button)sender, menu);
-    }
-
-    private void AddAppearanceChoices(ContextMenu menu)
-    {
-        void Add(string title, AppearanceChoice choice)
-        {
-            var item = new MenuItem { Header = title, IsCheckable = true, IsChecked = _appearance.Choice == choice };
-            item.Click += (_, _) => Host.ApplyOptions(Host.Settings with { Theme = choice });
-            menu.Items.Add(item);
-        }
-        Add("跟随系统", AppearanceChoice.System);
-        Add("浅色", AppearanceChoice.Light);
-        Add("暖白", AppearanceChoice.Warm);
-        Add("深色", AppearanceChoice.Dark);
-    }
-
-    private void ShowMoreMenu(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "打开文件…", CommandTarget = this,
-                Command = ApplicationCommands.Open, InputGestureText = "Ctrl+O" });
-        menu.Items.Add(new MenuItem { Header = "重新读取", CommandTarget = this,
-            Command = NavigationCommands.Refresh, InputGestureText = "F5" });
-        var focus = new MenuItem { Header = "专注阅读", InputGestureText = "F11" };
-        focus.Click += (_, _) => ToggleFocus();
-        menu.Items.Add(focus);
-        menu.Items.Add(CopyPathItem());
-        if (!AppearanceButton.IsVisible)
-            AddAppearanceChoices(menu);
-        ShowMenu(MoreButton, menu);
-    }
-
-    private void ShowFileMenu(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu { MaxHeight = Math.Max(140, ActualHeight - 120) };
-        var path = new TextBlock
-        {
-            Text = _documentPath,
-            TextWrapping = TextWrapping.Wrap,
-            MaxWidth = Math.Clamp(BarContent.ActualWidth - 100, 120, 300),
-        };
-        menu.Items.Add(new MenuItem { Header = path, Focusable = false, StaysOpenOnClick = true });
-        menu.Items.Add(CopyPathItem());
-        ShowMenu(FileButton, menu);
-    }
-
-    private MenuItem CopyPathItem()
-    {
-        var item = new MenuItem { Header = "复制完整路径" };
-        item.Click += (_, _) =>
-        {
-            if (_documentPath == null)
-                return;
-            try
-            {
-                Clipboard.SetText(_documentPath);
-            }
-            catch (ExternalException)
-            {
-                ShowFeedback("未能复制路径，请重试。");
-            }
-        };
-        return item;
     }
 }

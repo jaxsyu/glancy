@@ -113,7 +113,7 @@
                                Margin="0,9,0,23" LineHeight="36" LineStackingStrategy="BlockLineHeight"
                                Foreground="{DynamicResource HeadingBrush}"/>
                     <Button x:Name="StartButton" Style="{StaticResource OpenFileButton}" HorizontalAlignment="Center"
-                            Command="ApplicationCommands.Open" AutomationProperties.Name="打开文件"
+                            Click="StartOpen" AutomationProperties.Name="打开文件"
                             AutomationProperties.AcceleratorKey="Ctrl+O" ToolTip="打开文件 (Ctrl+O)">
                         <StackPanel Orientation="Horizontal">
                             <view:Glyph Symbol="folder" Margin="0,0,7,0"/>
@@ -197,5 +197,18 @@
             <TextBlock x:Name="FeedbackText" FontSize="13" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
         </Border>
+        <Canvas x:Name="FlyShade" Grid.RowSpan="2" Background="Transparent" Visibility="Collapsed"
+                WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabNavigation="Cycle">
+            <Grid x:Name="FlyBox">
+                <Border x:Name="FlyPlate" Background="{DynamicResource PanelBrush}" CornerRadius="9"
+                        BorderThickness="1" BorderBrush="{DynamicResource RuleBrush}">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity=".16" Color="#101D32"/>
+                    </Border.Effect>
+                </Border>
+                <ScrollViewer x:Name="FlyScroll" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto" Focusable="False"/>
+            </Grid>
+        </Canvas>
     </Grid>
 </Window>

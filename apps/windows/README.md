@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 移除最后一项不再触发文件选择，退出数值编辑后可继续按 Esc 关闭 Aa。回到开头也会更新已开启的阅读记忆。
+- Removing the last entry keeps the picker closed. Esc leaves a clean field and closes Aa. Returning to the top updates saved positions when enabled.
+
 - 点击文件名可选择原名和目录，分别复制名称与完整路径。打开菜单支持最近文件和单条移除。Aa 可输入字号、调整行距和列宽，按住预览进入面板前的排版和主题。
 - Click the title to select the name or folder and copy the name or full path. The Open menu includes recent documents and per-item removal. Aa adjusts type, spacing and column width, with a press-and-hold preview of the original layout and theme.
 

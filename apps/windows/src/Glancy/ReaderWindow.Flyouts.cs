@@ -192,6 +192,7 @@ public partial class ReaderWindow
     {
         ReaderView.Focus();
         UserIntervened();
+        ReadingAction();
 #if GLANCY_DIAG
         if (Segmented)
         {
@@ -255,7 +256,7 @@ public partial class ReaderWindow
 
     private void StartOpen(object sender, RoutedEventArgs e) => ShowOpenMenu(StartButton);
 
-    private void ShowOpenMenu(Button trigger)
+    private void ShowOpenMenu(Button trigger, bool refresh = false)
     {
         var recents = Host.Recents;
         var panel = new StackPanel();
@@ -299,7 +300,7 @@ public partial class ReaderWindow
                 panel.Children.Add(Pair(file, remove, 46));
             }
         }
-        else if (trigger == StartButton)
+        else if (!refresh && trigger == StartButton)
         {
             HideFly();
             ApplicationCommands.Open.Execute(null, this);
@@ -311,7 +312,7 @@ public partial class ReaderWindow
         {
             await operation;
             if (Alive && FlyScroll.Content == panel)
-                ShowOpenMenu(trigger);
+                ShowOpenMenu(trigger, refresh: true);
             else if (Alive && recents.Fault != DataFault.None)
                 ShowFeedback(T("最近文档未能更新，请在设置中重试。", "Recent files did not update. Retry in Settings."));
         }

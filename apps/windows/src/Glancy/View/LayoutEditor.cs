@@ -118,6 +118,8 @@ internal sealed class LayoutEditor : StackPanel
         {
             if (e.Key is not (Key.Escape or Key.Enter))
                 return;
+            if (e.Key == Key.Escape && input.Text == current().ToString() && !_inputError.IsVisible)
+                return;
             e.Handled = true;
             if (e.Key == Key.Enter)
             {

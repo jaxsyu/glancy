@@ -2232,21 +2232,26 @@ def pdf_range(d):
     pdf_zoom(d)
     pdf_text(d)
     d.trace = True
-    for kind in ("text", "mixed", "highlight", "form", "action"):
+    pdf_passive(d)
+
+
+def pdf_passive(d):
+    for kind in ("text", "mixed", "highlight", "form", "action", "form-unsafe", "action-chain"):
         name = f"{kind}.pdf"
-        protected = kind in ("form", "action")
+        protected = kind in ("form-unsafe", "action-chain")
+        before = (d.data / name).read_bytes()
         result = d.launch(name, cold=True, event="error" if protected else "ready")
         d.record("open", kind=kind, sha256=hashlib.sha256((d.data/name).read_bytes()).hexdigest(), **result)
         if protected:
             d.check(kind, "主动内容" in result["reason"] and result["version"] == 0)
             controls = d.state(name)["controls"]
             d.check(kind + " no pager", not controls["visible"] and not controls["total"], controls=controls)
-            reason = "表单" if kind == "form" else "文档动作"
+            reason = "表单" if kind == "form-unsafe" else "文档动作"
             d.check(kind + " explanation", reason in result["reason"] and "其他应用" in result["reason"]
                     and not d.state(name)["handoffs"])
             d.send("snapshot", name)
             snapshot, = d.tmp.glob("check-*.png")
-            snapshot.rename(d.tmp / f"{kind}-blocked.png")
+            snapshot.rename(d.tmp / f"{kind.split('-')[0]}-blocked.png")
         else:
             if kind == "text":
                 controls = d.state(name)["controls"]
@@ -2256,6 +2261,15 @@ def pdf_range(d):
             match = d.state(name, lambda s: s.get("selection") == "Budget")
             value = d.send("copy", name, "72846")["copy"]
             d.check(kind, match["hits"] == 1 and value == "72846", state=match, copied=value)
+            if kind in ("form", "action"):
+                d.send("snapshot", name)
+                snapshot, = d.tmp.glob("check-*.png")
+                snapshot.rename(d.tmp / f"{kind}-1-1.png")
+                if kind == "form":
+                    d.send("find", name, "6400")
+                    field = d.state(name, lambda s: s.get("selection") == "6400")
+                    d.check("field is searchable and copyable", field["hits"] == 1
+                            and d.send("copy", name, "6400")["copy"] == "6400" and not field["handoffs"])
             if kind == "mixed":
                 d.send("find", name, "314")
                 time.sleep(.35)
@@ -2263,6 +2277,7 @@ def pdf_range(d):
                 number = d.send("copy", name, "314")["copy"]
                 d.check("raster-only", scan["hits"] == 0 and not number, state=scan, copied=number)
         d.stop()
+        d.check(kind + " untouched", (d.data / name).read_bytes() == before)
 
 
 def environment(driver):

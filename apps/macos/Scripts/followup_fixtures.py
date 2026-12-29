@@ -46,14 +46,54 @@ def pdf(kind):
                  "highlight-additional": b"/AA << /U " + action + b" >>"}.get(kind, b"")
         extra = [b"<< /Type /Annot /Subtype /Highlight /Rect [57 614 219 642] "
                  b"/QuadPoints [57 642 219 642 57 614 219 614] /C [1 1 0] /F 4 " + entry + b">>"]
-    elif kind == "form":
+    elif kind.startswith("form"):
         catalog = (b"/AcroForm << /Fields [6 0 R] /DR << /Font << /F1 4 0 R >> >> "
                    b"/DA (/F1 12 Tf 0 g) /NeedAppearances true >>")
         annotations = b"/Annots [6 0 R]"
         extra = [b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (Amount) /V (6400) "
                  b"/Rect [60 490 260 520] /P 3 0 R /F 4 >>"]
-    elif kind == "action":
+        if kind == "form-orphan":
+            catalog = b""
+        elif kind == "form-wrong-page":
+            extra[0] = extra[0].replace(b"/P 3", b"/P 2")
+        elif kind == "form-unsafe":
+            extra[0] = extra[0].replace(b"/FT", b"/AA << /K << /S /JavaScript /JS () >> >> /FT")
+        elif kind == "form-hidden":
+            extra[0] = extra[0].replace(b"/F 4", b"/F 2")
+        elif kind == "form-missing":
+            annotations = b""
+        elif kind == "form-appearance":
+            extra[0] = extra[0].replace(b"/FT", b"/AP << >> /FT")
+        elif kind == "form-narrow":
+            extra[0] = extra[0].replace(b"260 520", b"62 520")
+        elif kind == "form-xfa":
+            catalog = catalog.replace(b"/Fields", b"/XFA [] /Fields")
+        elif kind == "form-other":
+            extra[0] = extra[0].replace(b"6400", b"Value 951")
+    elif kind.startswith("action"):
         catalog = b"/OpenAction << /S /Named /N /FirstPage >>"
+        if kind == "action-fit":
+            catalog = b"/OpenAction [3 0 R /Fit]"
+        elif kind == "action-goto":
+            catalog = b"/OpenAction << /S /GoTo /D [3 0 R /Fit] >>"
+        elif kind == "action-wrong":
+            catalog = b"/OpenAction [2 0 R /Fit]"
+        elif kind == "action-remote":
+            catalog = b"/OpenAction << /S /GoToR /D [0 /Fit] /F (remote.pdf) >>"
+        elif kind == "action-chain":
+            catalog = catalog.replace(b"/N /FirstPage", b"/N /FirstPage /Next << /S /Launch >>")
+        elif kind == "action-unsafe":
+            catalog = b"/OpenAction << /S /JavaScript /JS () >>"
+        elif kind == "action-page":
+            annotations = b"/AA << /O << /S /JavaScript /JS () >> >>"
+        elif kind == "action-extra":
+            catalog += b" /AA << /WC << /S /JavaScript /JS () >> >>"
+        elif kind == "action-files":
+            catalog += b" /Names << /EmbeddedFiles << /Names [] >> >>"
+        elif kind == "action-script":
+            catalog += b" /Names << /JavaScript << /Names [] >> >>"
+    elif kind == "attachment":
+        annotations = b"/Annots [<< /Subtype /FileAttachment /FS << /Type /Filespec /F (note.txt) >> >>]"
     elif kind == "unreadable":
         # Visible glyphs with only replacement characters in the Unicode map.
         mapping = b"/ToUnicode 6 0 R"
@@ -190,7 +230,10 @@ def create_pdfs(folder):
     (folder / "sizes.pdf").write_bytes(sizes())
     (folder / "bookmarks.pdf").write_bytes(bookmarks())
     (folder / "short.pdf").write_bytes(bookmarks(short=True))
-    for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional"):
+    for kind in ("text", "mixed", "highlight", "form", "action", "highlight-action", "highlight-additional",
+                 "form-unsafe", "form-hidden", "form-missing", "form-appearance", "form-narrow", "form-xfa",
+                 "form-other", "form-orphan", "form-wrong-page", "attachment", "action-fit", "action-goto",
+                 "action-wrong", "action-remote", "action-unsafe", "action-chain", "action-page", "action-extra", "action-files", "action-script"):
         (folder / f"{kind}.pdf").write_bytes(pdf(kind))
 
 

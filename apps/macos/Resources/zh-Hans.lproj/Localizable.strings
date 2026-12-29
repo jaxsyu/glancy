@@ -231,7 +231,7 @@
 "open.unsupportedDetail" = "请选择 Markdown（.md、.markdown）或 PDF 文件。\n%@";
 
 "pdf.content.documentActions" = "文档动作";
-"pdf.content.forms" = "表单";
+"pdf.content.forms" = "无法可靠静态显示的表单";
 "pdf.content.pageActions" = "页面动作";
 "pdf.content.scriptsOrFiles" = "脚本或嵌入文件";
 "pdf.copyFailed" = "无法复制所选文本";

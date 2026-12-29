@@ -231,7 +231,7 @@
 "open.unsupportedDetail" = "Choose a Markdown (.md, .markdown) or PDF file.\n%@";
 
 "pdf.content.documentActions" = "document actions";
-"pdf.content.forms" = "forms";
+"pdf.content.forms" = "a form that cannot be displayed reliably in read-only mode";
 "pdf.content.pageActions" = "page actions";
 "pdf.content.scriptsOrFiles" = "scripts or embedded files";
 "pdf.copyFailed" = "Couldn’t copy the selected text.";

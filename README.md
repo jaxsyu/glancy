@@ -29,7 +29,7 @@ Glancy is read-only. When you save changes in another app, Glancy reloads the fi
 - **HTML inside Markdown.** Read supported text, images, tables and expandable sections. Glancy does not run scripts from your documents.
 - **PDF.** Follow bookmarks, jump to a page and choose fit-to-width, fit-to-page or manual zoom. Text search requires a text layer. You can read scanned pages, but Glancy does not perform OCR.
 
-Glancy respects PDF copying restrictions. Use another reader for PDFs that require a password, contain forms or trigger actions when opened.
+Glancy respects PDF copying restrictions. It can show simple text fields and PDFs that only request the first page, without running actions. If a file needs a password or a form cannot be displayed faithfully, Glancy explains why and offers to open it in another app.
 
 ## Privacy and reading history
 

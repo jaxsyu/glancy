@@ -41,13 +41,15 @@ def fingerprint(folder):
             for f in sorted(folder.iterdir())}
 
 
-def action_pdf():
+def action_pdf(*, chained=False):
     # A valid one-page file with a harmless named OpenAction. No external destination.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Named /N /FirstPage >> >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     ]
+    if chained:
+        objects[0] = objects[0].replace(b"/FirstPage", b"/FirstPage /Next << /S /Launch >>")
     body = b"%PDF-1.4\n"
     offsets = []
     for i, obj in enumerate(objects, 1):
@@ -322,6 +324,11 @@ class Driver:
         self.refresh()
         active = self.data / "action.pdf"
         active.write_bytes(action_pdf())
+        safe = self.launch(active.name)
+        self.check("Passive PDF initial page", safe["version"] == 1 and safe["page"] == 1, result=safe)
+        self.send("close", active.name)
+        active = self.data / "chained.pdf"
+        active.write_bytes(action_pdf(chained=True))
         denied = self.launch(active.name, event="error")
         self.check("PDF actions blocked", "主动内容" in denied["reason"], result=denied)
         self.stop()

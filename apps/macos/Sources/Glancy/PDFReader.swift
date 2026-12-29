@@ -29,8 +29,8 @@ enum ReadError: LocalizedError {
     }
 }
 
-/// Inspect the same immutable bytes we pass to PDFKit. Do not load form
-/// scripts or open actions, and detach interactive annotations in memory.
+/// Preflight immutable bytes before using PDFKit. Catalog actions and forms
+/// can only enter the viewer via a validated static copy.
 enum PassivePDF {
     static func open(_ data: Data, task: Operation? = nil) throws -> PDFDocument {
         guard let source = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(source) else {
@@ -45,14 +45,32 @@ enum PassivePDF {
             keys.contains { CGPDFDictionaryGetObject(dict, $0, nil) }
         }
         var names: CGPDFDictionaryRef?
-        if contains(root, ["AcroForm"]) { throw ReadError.active(.forms) }
-        if contains(root, ["AA", "OpenAction"]) { throw ReadError.active(.documentActions) }
+        if contains(root, ["AA"]) { throw ReadError.active(.documentActions) }
+        if contains(root, ["AF", "JavaScript", "EmbeddedFiles"]) { throw ReadError.active(.scriptsOrFiles) }
         if CGPDFDictionaryGetDictionary(root, "Names", &names), let names,
            contains(names, ["JavaScript", "EmbeddedFiles"]) { throw ReadError.active(.scriptsOrFiles) }
+        let needsCopy = contains(root, ["AcroForm", "OpenAction"])
         for n in 1...pdf.numberOfPages {
             if task?.isCancelled == true { throw CancellationError() }
             guard let dict = pdf.page(at: n)?.dictionary else { throw ReadError.damaged }
             if contains(dict, ["AA"]) { throw ReadError.active(.pageActions) }
+            if contains(dict, ["AF"]) { throw ReadError.active(.scriptsOrFiles) }
+            // Orphan widgets must not silently disappear when annotations
+            // are removed. The static path checks every widget separately.
+            var annotations: CGPDFArrayRef?
+            if !needsCopy, CGPDFDictionaryGetArray(dict, "Annots", &annotations), let annotations {
+                for index in 0..<CGPDFArrayGetCount(annotations) {
+                    var entry: CGPDFDictionaryRef?
+                    guard CGPDFArrayGetDictionary(annotations, index, &entry), let entry else { continue }
+                    if contains(entry, ["AF", "FS"]) { throw ReadError.active(.scriptsOrFiles) }
+                    var subtype: UnsafePointer<CChar>?
+                    if CGPDFDictionaryGetName(entry, "Subtype", &subtype), let subtype,
+                       String(validatingUTF8: subtype) == "Widget" { throw ReadError.active(.forms) }
+                }
+            }
+        }
+        if needsCopy {
+            return try PDFStaticCopy.render(pdf, catalog: root, task: task)
         }
         guard let result = PDFDocument(data: data) else { throw ReadError.unsupported }
         if result.isLocked { throw ReadError.locked }

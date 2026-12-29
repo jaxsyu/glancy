@@ -26,7 +26,7 @@ with locked() as tests, tempfile.TemporaryDirectory(prefix="history-", dir=tests
         "-whole-module-optimization", "-module-cache-path", ".build/modules",
         "-I", ".build/release", "-I", ".build/swift-cmark/src/include",
         "-L", ".build/release", "-lReader", sources / "L10n.swift",
-        sources / "PDFReader.swift", sources / "PDFHighlights.swift",
+        sources / "PDFReader.swift", sources / "PDFStaticCopy.swift", sources / "PDFHighlights.swift",
         *sorted(sources.glob("ReadingHistory*.swift")), *sorted((root / "Tests/HistoryChecks").glob("*.swift")),
     ]
 

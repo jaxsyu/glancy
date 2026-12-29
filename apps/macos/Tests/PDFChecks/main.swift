@@ -1,9 +1,12 @@
 import PDFKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-for name in ["highlight", "highlight-action", "highlight-additional", "form", "action"] {
+let blocked = ["form-unsafe", "form-hidden", "form-missing", "form-appearance", "form-narrow", "form-xfa",
+               "form-orphan", "form-wrong-page", "attachment", "action-wrong", "action-remote",
+               "action-unsafe", "action-chain", "action-page", "action-extra", "action-files", "action-script"]
+for name in ["highlight", "highlight-action", "highlight-additional", "form", "form-other", "action", "action-fit", "action-goto"] + blocked {
     let data = try Data(contentsOf: root.appendingPathComponent(name + ".pdf"))
-    let protected = name == "form" || name == "action"
+    let protected = blocked.contains(name)
     do {
         let document = try PassivePDF.open(data)
         precondition(!protected)
@@ -17,6 +20,27 @@ for name in ["highlight", "highlight-action", "highlight-additional", "form", "a
         } else {
             precondition(page.annotations.isEmpty, "Retained action-bearing annotation")
         }
+        if name.hasPrefix("form") || name.hasPrefix("action") {
+            precondition(document.allowsCopying && document.pageCount == 1)
+            guard let catalog = document.documentRef?.catalog else { fatalError("Missing catalog") }
+            for key in ["AcroForm", "OpenAction", "AA", "JavaScript", "EmbeddedFiles"] {
+                precondition(!CGPDFDictionaryGetObject(catalog, key, nil))
+            }
+            if name.hasPrefix("form") {
+                let expected = name == "form" ? "6400" : "Value 951"
+                let rect = CGRect(x: 60, y: 490, width: 200, height: 30)
+                guard let hit = page.selection(for: rect) else { fatalError("Missing field") }
+                precondition(hit.string == expected && rect.contains(hit.bounds(for: page)))
+                precondition(document.findString(expected).count == 1)
+                print(name, "readable field", expected, hit.bounds(for: page))
+            }
+            let cancelled = Operation()
+            cancelled.cancel()
+            do { _ = try PassivePDF.open(data, task: cancelled); fatalError("cancel ignored") }
+            catch is CancellationError {}
+        }
+        let after = try Data(contentsOf: root.appendingPathComponent(name + ".pdf"))
+        precondition(data == after)
         print(name, "retained highlights", page.annotations.count)
     } catch ReadError.active {
         precondition(protected)

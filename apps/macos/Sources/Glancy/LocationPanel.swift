@@ -66,9 +66,9 @@ final class LocationPanel: ReaderPanel {
             content.addSubview(text)
         }
         copyButton.isBordered = false
-        copyButton.font = .systemFont(ofSize: 12, weight: .medium)
-        copyButton.contentTintColor = .linkColor
-        copyButton.imagePosition = .imageLeading
+        copyButton.title = ""
+        copyButton.contentTintColor = .secondaryLabelColor
+        copyButton.imagePosition = .imageOnly
         copyButton.target = self
         copyButton.action = #selector(copy(_:))
         content.addSubview(copyButton)
@@ -92,11 +92,17 @@ final class LocationPanel: ReaderPanel {
         url.deletingLastPathComponent().path
     }
 
+    private func showCopySymbol(_ symbol: String, label: String) {
+        copyButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+        copyButton.toolTip = label
+        copyButton.setAccessibilityLabel(label)
+    }
+
     private func resetCopy() {
         feedback?.cancel()
         feedback = nil
-        copyButton.title = L10n.text("location.copyPath")
-        copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        showCopySymbol("doc.on.doc", label: L10n.text("location.copyPath"))
     }
 
     // The text views handle their own selections. When a button has focus,
@@ -111,8 +117,8 @@ final class LocationPanel: ReaderPanel {
         board.clearContents()
         let ok = board.setString(path, forType: .string)
         feedback?.cancel()
-        copyButton.title = ok ? L10n.text("common.copied") : L10n.text("common.copyFailed")
-        copyButton.image = NSImage(systemSymbolName: ok ? "checkmark" : "exclamationmark", accessibilityDescription: nil)
+        showCopySymbol(ok ? "checkmark" : "exclamationmark.triangle",
+                       label: ok ? L10n.text("common.copied") : L10n.text("common.copyFailed"))
         let reset = DispatchWorkItem { [weak self] in self?.resetCopy() }
         feedback = reset
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
@@ -148,11 +154,19 @@ final class LocationPanel: ReaderPanel {
                 icon.frame = NSRect(x: 14, y: y + 1, width: 18, height: 18)
                 return text.frame.maxY
             }
-            let next = place(name, icon: documentIcon, y: 13, width: w - 86) + 10
+            let next = place(name, icon: documentIcon, y: 13, width: w - 110) + 10
             let bottom = place(folder, icon: folderIcon, y: next, width: w - 54)
             closeButton.frame = NSRect(x: w - 37, y: 12, width: 23, height: 23)
-            copyButton.frame = NSRect(x: w - 146, y: bottom + 7, width: 134, height: 26)
-            content.frame.size = NSSize(width: w, height: copyButton.frame.maxY + 9)
+            // Keep the icon next to the final line, including wrapped filenames.
+            var end = NSPoint(x: name.frame.maxX, y: name.frame.midY)
+            if let layout = name.layoutManager, layout.numberOfGlyphs > 0 {
+                let line = layout.lineFragmentUsedRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
+                end.x = name.frame.minX + name.textContainerOrigin.x + line.maxX
+                end.y = name.frame.minY + name.textContainerOrigin.y + line.midY
+            }
+            copyButton.frame = NSRect(x: min(ceil(end.x) + 1, closeButton.frame.minX - 27),
+                                      y: (end.y - 11.5).rounded(), width: 23, height: 23)
+            content.frame.size = NSSize(width: w, height: bottom + 12)
             content.scroll(.zero)
         }
         let anchor = bar.filename.isHidden ? bar.more : bar.filename

@@ -1337,7 +1337,10 @@ final class Probe {
                 }
                 result["volume"] = LocationPanel.directory(URL(fileURLWithPath: "/Volumes/测试 #1/书 库/方案.md", isDirectory: false)) == "/Volumes/测试 #1/书 库"
                 result["path"] = panel.folder.toolTip == r.url.path && panel.name.toolTip == r.url.path
-                result["copyTitle"] = panel.copyButton.title
+                result["copyTitle"] = panel.copyButton.accessibilityLabel()
+                result["iconOnly"] = panel.copyButton.title.isEmpty && panel.copyButton.image != nil
+                    && panel.copyButton.imagePosition == .imageOnly
+                    && panel.copyButton.toolTip == panel.copyButton.accessibilityLabel()
                 result["copyFocused"] = r.window?.firstResponder === panel.copyButton
                 result["fullCopy"] = pasteboard.string(forType: .string)?.utf8.elementsEqual(r.url.path.utf8) == true
                     && pasteboard.types?.contains(.fileURL) == false
@@ -1350,9 +1353,17 @@ final class Probe {
                 result["fits"] = root.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
                     && panel.frame.maxY == r.bar.frame.minY + 4 && panel.name.frame.maxY < panel.folder.frame.minY
                     && panel.name.frame.maxX < panel.closeButton.frame.minX
-                    && panel.folder.frame.maxY < panel.copyButton.frame.minY
-                    && panel.copyButton.frame.width >= panel.copyButton.intrinsicContentSize.width
+                    && panel.copyButton.frame.maxY < panel.folder.frame.minY
+                    && panel.copyButton.frame.maxX < panel.closeButton.frame.minX
+                    && panel.copyButton.frame.width >= 22 && panel.copyButton.frame.height >= 22
                     && panel.copyButton.superview?.bounds.contains(panel.copyButton.frame) == true
+                if let layout = panel.name.layoutManager, layout.numberOfGlyphs > 0 {
+                    let line = layout.lineFragmentUsedRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
+                    let origin = panel.name.textContainerOrigin
+                    let gap = panel.copyButton.frame.minX - (panel.name.frame.minX + origin.x + line.maxX)
+                    let dy = panel.copyButton.frame.midY - (panel.name.frame.minY + origin.y + line.midY)
+                    result["adjacent"] = (0...4).contains(gap) && abs(dy) <= 1
+                }
                 if let text = r.window?.firstResponder as? NSTextView, text === panel.name || text === panel.folder {
                     pasteboard.clearContents()
                     result["selected"] = text.selectedRange().length

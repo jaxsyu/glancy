@@ -72,7 +72,7 @@ def exercise(d):
     value = panel("toggle")
     d.check("Two rows under filename", value["open"] and value["name"] == plan and value["directory"]
             and value["root"] and value["volume"] and value["path"] and value["tooltip"] and value["expanded"] and value["fits"]
-            and value["absolute"] and value["copyTitle"] == "复制完整路径"
+            and value["absolute"] and value["copyTitle"] == "复制完整路径" and value["iconOnly"] and value["adjacent"]
             and value["width"] == 320 and not d.state(name)["sheet"], panel=value)
     shot("location-light")
     send("theme", "深色")
@@ -84,7 +84,7 @@ def exercise(d):
     d.check("Space closes path with keyboard focus", not panel()["open"] and send("keyboard")["focus"] == name)
     key("return")
     key("c")
-    d.check("Copy absolute file path from panel", panel()["fullCopy"] and panel()["copyTitle"] == "已复制")
+    d.check("Copy absolute file path from panel", panel()["fullCopy"] and panel()["copyTitle"] == "已复制" and panel()["iconOnly"])
     key("tab")
     d.check("Select and copy name", panel().get("copied"), panel=panel())
     key("tab")
@@ -162,7 +162,7 @@ def exercise(d):
     time.sleep(.2)
     value = panel("toggle")
     d.check("Long name, symbols and folders", value["fits"] and value["name"] == name and value["path"]
-            and value["directory"] and value["absolute"] and min(value["rows"]) > 30, panel=value)
+            and value["directory"] and value["absolute"] and value["adjacent"] and min(value["rows"]) > 30, panel=value)
     shot("location-long")
     d.check("Long path with literal #, spaces and %", panel("copy")["fullCopy"])
     send("size", "360x320")

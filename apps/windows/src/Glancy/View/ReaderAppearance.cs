@@ -6,36 +6,40 @@ using Microsoft.Win32;
 
 namespace Glancy.View;
 
-internal enum AppearanceChoice { System, Light, Dark }
+internal enum AppearanceChoice { System, Light, Warm, Dark }
 
-// One session palette. Windows keeps ownership of the caption, buttons and hit tests.
+// One palette for every reading surface, including embedded documents and menus.
 internal sealed class ReaderAppearance
 {
-    private readonly Window _window;
+    private readonly Application _app;
     private readonly ResourceDictionary _resources;
     private ResourceDictionary _palette;
-    private HwndSource? _source;
-    private bool _dark, _contrast, _queued;
+    private bool _dark, _warm, _contrast, _queued;
 
-    public ReaderAppearance(Window window)
+    public ReaderAppearance(Application app)
     {
-        _window = window;
-        _resources = Application.Current.Resources;
+        _app = app;
+        _resources = app.Resources;
         _contrast = SystemParameters.HighContrast;
         _dark = !_contrast && SystemDark();
         _palette = Palette(_dark, _contrast);
         _resources.MergedDictionaries.Add(_palette);
+    }
+
+    public void Watch(Window window)
+    {
+        HwndSource? source = null;
         window.SourceInitialized += (_, _) =>
         {
-            _source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
-            _source?.AddHook(OnMessage);
-            TintCaption();
+            source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
+            source?.AddHook(OnMessage);
+            TintCaption(window);
         };
         window.Closed += (_, _) =>
         {
-            if (_source is { IsDisposed: false })
-                _source.RemoveHook(OnMessage);
-            _source = null;
+            if (source is { IsDisposed: false })
+                source.RemoveHook(OnMessage);
+            source = null;
         };
     }
 
@@ -67,11 +71,10 @@ internal sealed class ReaderAppearance
         if ((message is 0x15 or 0x1A or 0x031A) && !_queued)
         {
             _queued = true;
-            _window.Dispatcher.BeginInvoke(() =>
+            _app.Dispatcher.BeginInvoke(() =>
             {
                 _queued = false;
-                if (_source != null)
-                    Refresh();
+                Refresh();
             });
         }
         return IntPtr.Zero;
@@ -82,35 +85,38 @@ internal sealed class ReaderAppearance
         var contrast = SystemParameters.HighContrast;
         var dark = !contrast && (Choice == AppearanceChoice.Dark ||
             (Choice == AppearanceChoice.System && SystemDark()));
-        if (!contrast && !_contrast && dark == _dark)
+        var warm = !contrast && Choice == AppearanceChoice.Warm;
+        if (!contrast && !_contrast && dark == _dark && warm == _warm)
             return;
 
         var captionChanged = _dark != dark;
         _dark = dark;
         _contrast = contrast;
-        var next = Palette(dark, contrast);
+        _warm = warm;
+        var next = Palette(dark, contrast, warm);
         _resources.MergedDictionaries[_resources.MergedDictionaries.IndexOf(_palette)] = next;
         _palette = next;
         if (captionChanged)
-            TintCaption();
+            foreach (Window window in _app.Windows)
+                TintCaption(window);
     }
 
-    private void TintCaption()
+    private void TintCaption(Window window)
     {
-        if (_source == null)
+        if (PresentationSource.FromVisual(window) is not HwndSource source)
             return;
         // DWMWA_USE_IMMERSIVE_DARK_MODE. Older systems can decline the hint.
         var dark = _dark ? 1 : 0;
-        _ = DwmSetWindowAttribute(_source.Handle, 20, ref dark, sizeof(int));
+        _ = DwmSetWindowAttribute(source.Handle, 20, ref dark, sizeof(int));
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    internal static ResourceDictionary Palette(bool dark, bool highContrast)
+    internal static ResourceDictionary Palette(bool dark, bool highContrast, bool warm = false)
     {
-        Brush Tone(int light, int night, Brush system) =>
-            highContrast ? system : ReadingTheme.Solid(dark ? night : light);
+        Brush Tone(int light, int night, int cream, Brush system) =>
+            highContrast ? system : ReadingTheme.Solid(dark ? night : warm ? cream : light);
 
         var paper = SystemColors.WindowBrush;
         var ink = SystemColors.WindowTextBrush;
@@ -118,23 +124,29 @@ internal sealed class ReaderAppearance
         var selected = SystemColors.HighlightTextBrush;
         var resources = new ResourceDictionary
         {
-            ["PaperBrush"] = Tone(0xFFFFFF, 0x202123, paper),
-            ["BarBrush"] = Tone(0xF3F6FA, 0x272A30, paper),
-            ["MutedBrush"] = Tone(0x5E626B, 0xB5BAC5, ink),
-            ["PanelBrush"] = Tone(0xFBFCFE, 0x303237, paper),
+            ["PaperBrush"] = Tone(0xFFFFFF, 0x202225, 0xFCF7EC, paper),
+            ["InkBrush"] = Tone(0x20232A, 0xECEEF0, 0x392F26, ink),
+            ["MutedBrush"] = Tone(0x626771, 0xAFB5BE, 0x756856, ink),
+            ["PanelBrush"] = Tone(0xFBFCFD, 0x2A2D31, 0xFFFAF1, paper),
+            ["AsideBrush"] = Tone(0xF4F6F9, 0x292C30, 0xF4EDDF, paper),
+            ["TileBrush"] = Tone(0xFFFFFF, 0x393C41, 0xFFFCF5, paper),
+            ["ScrollBrush"] = Tone(0x919BA5, 0x969DA6, 0xA89D88, ink),
+            ["SelectedBrush"] = Tone(0xDFEDFA, 0x344961, 0xF2E5CF, highlight),
+            ["FoundBrush"] = Tone(0xFFE998, 0x65532B, 0xFFE998, highlight),
+            ["PickBrush"] = Tone(0xFFC452, 0xFFC66D, 0xFFC452, highlight),
             ["ControlEdgeBrush"] = highContrast ? ink : Brushes.Transparent,
-            ["HoverBrush"] = Tone(0xE8ECF1, 0x36393F, highlight),
-            ["PressBrush"] = Tone(0xDFE4EB, 0x44474C, highlight),
-            ["HoverTextBrush"] = Tone(0x151619, 0xF7F8FA, selected),
-            ["AccentBrush"] = Tone(0x005FB8, 0x7BC1FF, highlight),
-            ["AccentHoverBrush"] = Tone(0x006BCB, 0x94CDFF, highlight),
-            ["AccentDownBrush"] = Tone(0x004F9A, 0x66ABE9, highlight),
-            ["AccentTextBrush"] = Tone(0xFFFFFF, 0x202123, selected),
-            ["FocusBrush"] = Tone(0x005FB8, 0x7BC1FF, ink),
-            ["FeedbackFillBrush"] = Tone(0xFFF8EA, 0x423622, paper),
-            ["FeedbackInkBrush"] = Tone(0x824900, 0xFFE1AD, ink),
+            ["HoverBrush"] = Tone(0xF3F5F7, 0x303338, 0xF4EEE1, highlight),
+            ["PressBrush"] = Tone(0xE9ECF1, 0x393C42, 0xEFE5D6, highlight),
+            ["HoverTextBrush"] = Tone(0x181B21, 0xF5F5F6, 0x31291F, selected),
+            ["AccentBrush"] = Tone(0x1165B1, 0x86C5FF, 0x965522, highlight),
+            ["AccentHoverBrush"] = Tone(0x1B71BC, 0x94CDFF, 0xA05F2C, highlight),
+            ["AccentDownBrush"] = Tone(0x105699, 0x66ABE9, 0x85441A, highlight),
+            ["AccentTextBrush"] = Tone(0xFFFFFF, 0x202225, 0xFFFFFF, selected),
+            ["FocusBrush"] = Tone(0x1165B1, 0x86C5FF, 0x965522, ink),
+            ["FeedbackFillBrush"] = Tone(0xFFF8EA, 0x423622, 0xF7ECD8, paper),
+            ["FeedbackInkBrush"] = Tone(0x824900, 0xFFE1AD, 0x754219, ink),
         };
-        ReadingTheme.AddInks(resources, dark, highContrast);
+        ReadingTheme.AddInks(resources, dark, highContrast, warm);
         return resources;
     }
 }

@@ -25,8 +25,8 @@
 
         <!-- The OS owns the non-client area. Only document actions live here. -->
         <Border x:Name="DocumentBar" Visibility="Collapsed" Height="48" Padding="13,0,11,0"
-                Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource RuleBrush}"
-                BorderThickness="0,0,0,1">
+                Background="{DynamicResource PaperBrush}" BorderBrush="{DynamicResource RuleBrush}"
+                BorderThickness="0">
             <Grid x:Name="BarContent" SizeChanged="OnBarSizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -95,8 +95,10 @@
             <TextBlock x:Name="LoadingLabel" Visibility="Collapsed" Text="正在打开…"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        FontSize="14" Foreground="{DynamicResource MutedBrush}"/>
-            <Grid x:Name="ReaderHost" SizeChanged="OnReaderHostSizeChanged">
+            <Grid x:Name="ReaderHost" PreviewMouseWheel="OnUserScrollInput" SizeChanged="OnReaderHostSizeChanged">
                 <FlowDocumentScrollViewer x:Name="ReaderView"
+                                          IsInactiveSelectionHighlightEnabled="True"
+                                          SelectionBrush="{DynamicResource AccentBrush}" SelectionOpacity=".34"
                                           Visibility="Collapsed"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Stretch"
@@ -109,7 +111,6 @@
                                           Foreground="{DynamicResource BodyBrush}"
                                           AutomationProperties.Name="Markdown 正文"
                                           Padding="0"
-                                          PreviewMouseWheel="OnUserScrollInput"
                                           PreviewMouseDown="OnUserPointerInput"
                                           PreviewKeyDown="OnUserKeyInput"/>
             </Grid>

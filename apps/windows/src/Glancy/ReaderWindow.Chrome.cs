@@ -137,6 +137,7 @@ public partial class ReaderWindow
         }
         Add("跟随系统", AppearanceChoice.System);
         Add("浅色", AppearanceChoice.Light);
+        Add("暖白", AppearanceChoice.Warm);
         Add("深色", AppearanceChoice.Dark);
     }
 

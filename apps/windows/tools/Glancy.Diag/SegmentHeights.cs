@@ -26,11 +26,11 @@ internal sealed class SegmentHeights
             return block.Kind switch
             {
                 ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html
-                    => new Metrics(0, lines, 23.93, 44),
-                ReadingBlockKind.Table => new Metrics(0, lines, 23.25, 35),
+                    => new Metrics(0, lines, 24.53, 42),
+                ReadingBlockKind.Table => new Metrics(0, lines, 23.94, 34),
                 ReadingBlockKind.Heading => new Metrics(em * 23, lines, 31, 28),
                 ReadingBlockKind.Image => new Metrics(0, 1, 120, 16),
-                _ => new Metrics(em * 17, lines, 28.9, 13.6),
+                _ => new Metrics(em * 17, lines, 30.43, 14.11),
             };
         }
     }
@@ -51,7 +51,7 @@ internal sealed class SegmentHeights
         while (_leaves < _metrics.Length)
             _leaves *= 2;
         _sums = new double[2 * _leaves];
-        SetWidth(750);
+        SetWidth(704);
     }
 
     public int MeasuredCount { get; private set; }

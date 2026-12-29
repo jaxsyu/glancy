@@ -36,6 +36,7 @@ public sealed class SegmentTests
     public void EstimatesNeverRelocateAFrozenDragAndMeasurementsExpireOnReflow()
     {
         var heights = Heights(500);
+        heights.SetWidth(750);
         var top = heights.Top(250);
         Assert.True(heights.Measure(1, heights.Height(1) + 88.125));
         Assert.Equal(top + 88.125, heights.Top(250), 6);

@@ -40,21 +40,14 @@ public partial class ReaderWindow
         {
             Orientation = Orientation.Vertical,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Width = SystemParameters.VerticalScrollBarWidth,
+            Style = (Style)FindResource("ReadingBar"),
+            Margin = new Thickness(0, 2, 1, 3),
             Visibility = Visibility.Collapsed,
             Focusable = false,
             SmallChange = ReadingTheme.BodyLineHeight,
         };
-        ReaderView.Margin = new Thickness(0, 0, bar.Width, 0);
         ReaderHost.Children.Add(bar);
         bar.PreviewMouseDown += (_, _) => UserIntervened();
-        bar.PreviewMouseWheel += (_, e) =>
-        {
-            UserIntervened();
-            if (Viewport() is { } v)
-                v.MoveTo(v.Offset - e.Delta / 120.0 * bar.SmallChange * 3);
-            e.Handled = true;
-        };
         bar.Scroll += GlobalScroll;
         bar.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
         {

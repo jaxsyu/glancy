@@ -19,6 +19,59 @@ internal sealed class BoundReadingView
     public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
     public bool DeferredFit { get; private set; }
+    internal ReadingType Type { get; private set; } = ReadingType.Default;
+    internal double AvailableWidth { get; private set; } = double.PositiveInfinity;
+
+    public void ApplyType(ReadingDocument model, ReadingType type, double width)
+    {
+        var textChanged = Type with { Width = type.Width } != type;
+        var headingChanged = ReadingTheme.Top(AvailableWidth) != ReadingTheme.Top(width);
+        Type = type;
+        AvailableWidth = width;
+        if (!headingChanged && !textChanged)
+            return;
+
+        if (textChanged)
+        {
+            Document.FontFamily = type.Family;
+            Document.FontSize = type.Size;
+            Document.LineHeight = type.LineHeight;
+        }
+        var sized = 0;
+        for (var index = First; index < Limit; ++index)
+        {
+            var block = model.Blocks[index];
+            if (!textChanged && block.Kind != ReadingBlockKind.Heading &&
+                (index == 0 || model.Blocks[index - 1].Kind != ReadingBlockKind.Heading))
+                continue;
+            var root = RootAt(index);
+            var paragraph = root as Paragraph;
+            if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } })
+                paragraph = viewer.Document?.Blocks.FirstBlock as Paragraph;
+            if (paragraph is null)
+                continue;
+            ReadingDocumentView.Format(paragraph, model, index, type, width);
+            if (root != paragraph)
+            {
+                root.Margin = paragraph.Margin;
+                paragraph.Margin = new Thickness(0);
+            }
+            if (textChanged && ReadingDocumentView.Sized(block))
+            {
+                // The diagnostic window may have prepended blocks out of order.
+                if (sized < 0 || sized >= SizedBlocks.Count || SizedBlocks[sized].Index != index)
+                    sized = SizedBlocks.FindIndex(item => item.Index == index);
+                var required = ReadingDocumentView.RequiredWidth(paragraph, ReadingPlain.BlockText(block));
+                if (sized >= 0)
+                    SizedBlocks[sized++] = (index, paragraph, required);
+                if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer child } })
+                {
+                    child.Width = required;
+                    child.Document.PageWidth = child.Document.ColumnWidth = required;
+                }
+            }
+        }
+    }
 
     // Move only blocks that cross the actual width threshold. Keep the
     // paragraph and its marks, and never detach an active selection.
@@ -110,15 +163,9 @@ internal static class ReadingDocumentView
         IReadOnlyDictionary<string, BitmapSource>? images, int index)
     {
         var block = document.Blocks[index];
-        var element = CreateBlock(block, index, first: index == 0, images);
-        if (index > 0 && block.Kind == ReadingBlockKind.Paragraph
-            && document.Blocks[index - 1].Kind == ReadingBlockKind.Heading)
-        {
-            // The heading already specifies its own trailing space.
-            element.Margin = new Thickness(0);
-        }
-        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
-            or ReadingBlockKind.Html or ReadingBlockKind.Table)
+        var element = CreateBlock(block, index, images);
+        Format(element, document, index, bound.Type, bound.AvailableWidth);
+        if (Sized(block))
         {
             bound.SizedBlocks.Add((index, element, RequiredWidth(element, ReadingPlain.BlockText(block))));
         }
@@ -139,91 +186,125 @@ internal static class ReadingDocumentView
     private static Paragraph CreateBlock(
         ReadingBlock block,
         int index,
-        bool first,
         IReadOnlyDictionary<string, BitmapSource>? images)
     {
         return block.Kind switch
         {
-            ReadingBlockKind.Heading => Heading(block, index, first),
+            ReadingBlockKind.Heading => Heading(block, index),
             ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
-                Code(block, index, first),
-            ReadingBlockKind.Table => Table(block, index, first),
-            ReadingBlockKind.Rule => Rule(index, first),
-            ReadingBlockKind.Quote => Quote(block, index, first),
-            ReadingBlockKind.ListItem => ListItem(block, index, first),
-            ReadingBlockKind.Image => ImageParagraph(block, index, first, images),
-            _ => Body(block, index, first, images),
+                Code(block, index),
+            ReadingBlockKind.Table => Table(block, index),
+            ReadingBlockKind.Rule => Rule(index),
+            ReadingBlockKind.Quote => Quote(block, index, images),
+            ReadingBlockKind.Image => ImageParagraph(block, index, images),
+            _ => Body(block, index, images),
         };
     }
 
-    private static Paragraph Heading(ReadingBlock block, int index, bool first)
+    internal static bool Sized(ReadingBlock block) => block.Kind is ReadingBlockKind.FencedCode
+        or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html or ReadingBlockKind.Table;
+
+    // Collapse adjacent spaces into a single leading margin. It must be the
+    // same when a segment starts halfway through the document.
+    internal static void Format(Paragraph paragraph, ReadingDocument document, int index,
+        ReadingType type, double width)
     {
-        var level = Math.Clamp(block.HeadingLevel, 1, 6);
-        var paragraph = new Paragraph
+        var block = document.Blocks[index];
+        var previous = index == 0 ? null : document.Blocks[index - 1];
+        var em = type.Size;
+        var gap = .83 * em;
+        var indent = 0.0;
+        switch (block.Kind)
         {
-            FontFamily = ReadingTheme.HeadingFont,
-            FontSize = ReadingTheme.HeadingSize(level),
-            FontWeight = level == 1 ? FontWeights.Bold : FontWeights.SemiBold,
-            LineHeight = ReadingTheme.HeadingLineHeight(level),
-            Margin = ReadingTheme.HeadingMargin(level, first),
-            Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
-        };
-        (level >= 6 ? ReadingTheme.Secondary : ReadingTheme.Heading).Apply(paragraph, TextElement.ForegroundProperty);
-        AddInlines(paragraph, block, index, images: null);
+            case ReadingBlockKind.Heading:
+                var level = block.HeadingLevel;
+                var size = type.HeadingSize(level, width);
+                paragraph.FontSize = size;
+                paragraph.LineHeight = size * (level == 1 ? 1.32 : 1.38);
+                gap = size * (level switch { 1 => 1.6, 2 => 1.34, _ => 1.46 });
+                break;
+            case ReadingBlockKind.Quote:
+                paragraph.FontSize = .965 * em;
+                paragraph.LineHeight = 1.72 * paragraph.FontSize;
+                paragraph.Padding = new Thickness(1.06 * paragraph.FontSize - 3, 0, 0, 0);
+                gap = 1.04 * paragraph.FontSize;
+                break;
+            case ReadingBlockKind.ListItem:
+                indent = em * 1.45 * Math.Max(1, block.ListLevel);
+                paragraph.TextIndent = -em * 1.25;
+                if (previous?.Kind == ReadingBlockKind.ListItem)
+                    gap = .26 * em;
+                break;
+            case ReadingBlockKind.Rule:
+                gap = 1.4 * em;
+                break;
+            case ReadingBlockKind.Table:
+            case ReadingBlockKind.FencedCode:
+            case ReadingBlockKind.IndentedCode:
+            case ReadingBlockKind.Html:
+                paragraph.FontSize = .88 * em;
+                paragraph.LineHeight = paragraph.FontSize * (block.Kind == ReadingBlockKind.Table ? 1.6 : 1.64);
+                break;
+        }
+        if (previous is null)
+            gap = 0;
+        else if (previous.Kind == ReadingBlockKind.Heading)
+            gap = type.HeadingSize(previous.HeadingLevel, width) * (previous.HeadingLevel == 1 ? .54 : .52);
+        else if (previous.Kind == ReadingBlockKind.Quote)
+            gap = Math.Max(gap, em * .965 * 1.04);
+        else if (previous.Kind == ReadingBlockKind.Rule)
+            gap = Math.Max(gap, em * 1.4);
+        paragraph.Margin = new Thickness(indent, gap, 0, 0);
+        if (block.Inlines.Any(span => span.Style.HasFlag(InlineStyle.Code)))
+            foreach (var run in paragraph.Inlines.OfType<Run>())
+                if (run.ReadLocalValue(TextElement.FontFamilyProperty) == ReadingTheme.MonoFont)
+                    run.FontSize = .88 * em;
+    }
+
+    private static Paragraph Heading(ReadingBlock block, int index)
+    {
+        var paragraph = Body(block, index, null);
+        paragraph.FontWeight = block.HeadingLevel == 1 ? FontWeights.Bold : FontWeight.FromOpenTypeWeight(650);
+        (block.HeadingLevel >= 6 ? ReadingTheme.Secondary : ReadingTheme.Heading)
+            .Apply(paragraph, TextElement.ForegroundProperty);
         return paragraph;
     }
 
-    private static Paragraph Body(ReadingBlock block, int index, bool first, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph Body(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var paragraph = new Paragraph
         {
-            Margin = new Thickness(0, first ? 0 : ReadingTheme.ParagraphSpace, 0, 0),
-            LineHeight = ReadingTheme.BodyLineHeight,
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
         AddInlines(paragraph, block, index, images);
         return paragraph;
     }
 
-    private static Paragraph Quote(ReadingBlock block, int index, bool first)
+    private static Paragraph Quote(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
     {
-        var paragraph = Body(block, index, first, null);
+        var paragraph = Body(block, index, images);
         ReadingTheme.Secondary.Apply(paragraph, TextElement.ForegroundProperty);
         ReadingTheme.QuoteBar.Apply(paragraph, Block.BorderBrushProperty);
         paragraph.BorderThickness = new Thickness(3, 0, 0, 0);
-        paragraph.Padding = new Thickness(16, 0, 0, 0);
-        paragraph.Margin = new Thickness(0, first ? 0 : 18, 0, 18);
         return paragraph;
     }
 
-    private static Paragraph ListItem(ReadingBlock block, int index, bool first)
-    {
-        var indent = 8 + (Math.Max(1, block.ListLevel) * 18);
-        var paragraph = Body(block, index, first, null);
-        paragraph.Margin = new Thickness(indent, first ? 0 : 5, 0, 0);
-        return paragraph;
-    }
-
-    private static Paragraph ImageParagraph(ReadingBlock block, int index, bool first, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph ImageParagraph(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
     {
         var paragraph = new Paragraph
         {
-            Margin = new Thickness(0, first ? 0 : 16, 0, 0),
-            LineHeight = ReadingTheme.BodyLineHeight,
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, true),
         };
         AddInlines(paragraph, block, index, images);
         return paragraph;
     }
 
-    private static Paragraph Code(ReadingBlock block, int index, bool first)
+    private static Paragraph Code(ReadingBlock block, int index)
     {
         var literal = block.Literal ?? string.Empty;
         var paragraph = new Paragraph
         {
             FontFamily = ReadingTheme.MonoFont,
-            FontSize = 14.5,
-            LineHeight = 23.93,
             Padding = new Thickness(16, 12, 20, 16),
             Margin = new Thickness(0),
             TextAlignment = TextAlignment.Left,
@@ -231,6 +312,7 @@ internal static class ReadingDocumentView
         };
 
         ReadingTheme.Soft.Apply(paragraph, TextElement.BackgroundProperty);
+        ReadingTheme.Code.Apply(paragraph, TextElement.ForegroundProperty);
         var offset = 0;
         var lines = literal.Split('\n');
         for (var i = 0; i < lines.Length; i++)
@@ -252,18 +334,15 @@ internal static class ReadingDocumentView
             offset += lines[i].Length;
         }
 
-        paragraph.Margin = new Thickness(0, first ? 0 : 16, 0, 0);
         return paragraph;
     }
 
-    private static Paragraph Table(ReadingBlock block, int index, bool first)
+    private static Paragraph Table(ReadingBlock block, int index)
     {
         var literal = ReadingPlain.BlockText(block);
         var paragraph = new Paragraph
         {
             FontFamily = ReadingTheme.MonoFont,
-            FontSize = 15,
-            LineHeight = 23.25,
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0),
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
@@ -277,11 +356,10 @@ internal static class ReadingDocumentView
                 break;
             ReadingTheme.Soft.Apply(inline, TextElement.BackgroundProperty);
         }
-        paragraph.Margin = new Thickness(0, first ? 0 : 15, 0, 0);
         return paragraph;
     }
 
-    private static double RequiredWidth(Paragraph paragraph, string text)
+    internal static double RequiredWidth(Paragraph paragraph, string text)
     {
         var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(paragraph.FontFamily, paragraph.FontStyle, paragraph.FontWeight, paragraph.FontStretch),
@@ -324,6 +402,7 @@ internal static class ReadingDocumentView
             Background = Brushes.Transparent,
             IsToolBarVisible = false,
             IsSelectionEnabled = true,
+            IsInactiveSelectionHighlightEnabled = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Width = page,
@@ -343,12 +422,11 @@ internal static class ReadingDocumentView
         };
     }
 
-    private static Paragraph Rule(int index, bool first)
+    private static Paragraph Rule(int index)
     {
         var rule = new Paragraph
         {
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Margin = new Thickness(0, first ? 0 : 24, 0, 24),
             Padding = new Thickness(0),
             FontSize = 1,
             LineHeight = 1,
@@ -434,7 +512,7 @@ internal static class ReadingDocumentView
     {
         if (style.HasFlag(InlineStyle.Strong))
         {
-            run.FontWeight = FontWeights.SemiBold;
+            run.FontWeight = FontWeight.FromOpenTypeWeight(650);
             ReadingTheme.Heading.Apply(run, TextElement.ForegroundProperty);
         }
 
@@ -452,8 +530,8 @@ internal static class ReadingDocumentView
         if (style.HasFlag(InlineStyle.Code))
         {
             run.FontFamily = ReadingTheme.MonoFont;
-            run.FontSize = 15.13;
-            ReadingTheme.InlineCode.Apply(run, TextElement.BackgroundProperty);
+            run.FontSize = ReadingTheme.BodyFontSize * .88;
+            ReadingTheme.Soft.Apply(run, TextElement.BackgroundProperty);
         }
     }
 }

@@ -17,9 +17,13 @@ public sealed class ReaderAppearanceTests
         var dark = ReaderAppearance.Palette(true, false);
         var contrast = ReaderAppearance.Palette(true, true);
         Assert.Equal(Colors.White, Assert.IsType<SolidColorBrush>(light["PaperBrush"]).Color);
-        Assert.Equal(Color.FromRgb(0x26, 0x27, 0x2A), Assert.IsType<SolidColorBrush>(light["BodyBrush"]).Color);
-        Assert.Equal(Color.FromRgb(0x20, 0x21, 0x23), Assert.IsType<SolidColorBrush>(dark["PaperBrush"]).Color);
-        Assert.Equal(Color.FromRgb(0xE3, 0xE4, 0xE7), Assert.IsType<SolidColorBrush>(dark["BodyBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x29, 0x2C, 0x32), Assert.IsType<SolidColorBrush>(light["BodyBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x20, 0x22, 0x25), Assert.IsType<SolidColorBrush>(dark["PaperBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0xDE, 0xDF, 0xE2), Assert.IsType<SolidColorBrush>(dark["BodyBrush"]).Color);
+        var warm = ReaderAppearance.Palette(false, false, warm: true);
+        Assert.Equal(Color.FromRgb(0xFC, 0xF7, 0xEC), Assert.IsType<SolidColorBrush>(warm["PaperBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x40, 0x37, 0x2E), Assert.IsType<SolidColorBrush>(warm["BodyBrush"]).Color);
+        Assert.Equal(Color.FromRgb(0x96, 0x55, 0x22), Assert.IsType<SolidColorBrush>(warm["AccentBrush"]).Color);
         Assert.Same(SystemColors.WindowBrush, contrast["PaperBrush"]);
         Assert.Same(SystemColors.WindowTextBrush, contrast["BodyBrush"]);
         Assert.Same(SystemColors.HighlightTextBrush, contrast["HoverTextBrush"]);

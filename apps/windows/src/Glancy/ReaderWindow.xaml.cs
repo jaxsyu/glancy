@@ -27,6 +27,7 @@ public partial class ReaderWindow : Window
     private ReadingDocument? _reading;
     private string? _documentPath;
     private readonly ReadingPosition _position = new();
+    private ReadingType _type = ReadingType.Default;
     private bool _hasDocument;
     private long _captureSequence;
     private RestoreRequest? _pending;
@@ -34,7 +35,8 @@ public partial class ReaderWindow : Window
 
     public ReaderWindow()
     {
-        _appearance = new ReaderAppearance(this);
+        _appearance = ((App)Application.Current).Appearance;
+        _appearance.Watch(this);
         InitializeComponent();
         DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
@@ -331,6 +333,12 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        if (Near(ViewportLayout.CappedReaderWidth(next, _type.Width), _bound.Document.PageWidth))
+        {
+            FitReaderWidth();
+            return;
+        }
+
         // ReaderView still has its old width here. Subsequent resize events
         // reuse the first valid character until the reader takes over.
         if (!_position.FollowEnd && _pending?.Destination != Destination.Start)
@@ -371,17 +379,20 @@ public partial class ReaderWindow : Window
             return false;
         }
 
-        var inset = _documentScroll is { ViewportWidth: > 0 } scroll
-            ? Math.Max(0, ReaderView.ActualWidth - scroll.ViewportWidth) : 0;
-        var width = ReaderView.Width - inset;
-        var changed = ViewportLayout.TryApply(_bound.Document, width);
+        var width = ViewportLayout.CappedReaderWidth(ReaderView.Width, _type.Width);
+        if (_documentScroll is { } viewer &&
+            viewer.Template?.FindName("PART_ScrollContentPresenter", viewer) is ScrollContentPresenter presenter)
+            presenter.MaxWidth = ViewportLayout.CappedReaderWidth(double.PositiveInfinity, _type.Width);
+        if (_reading != null)
+            _bound.ApplyType(_reading, _type, ReaderView.Width);
+        var changed = ViewportLayout.TryApply(_bound.Document, width, _type.Width);
 #if GLANCY_DIAG
         if (changed && Segmented)
         {
             SegmentWidthChanged(_bound.Document.ColumnWidth);
         }
 #endif
-        _bound.FitBlocks(ReadingTheme.ColumnMetrics(width).Column, _selectionOwner);
+        _bound.FitBlocks(_bound.Document.ColumnWidth, _selectionOwner);
         return changed;
     }
 
@@ -393,18 +404,7 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private double ReaderWidth()
-    {
-        var width = ViewportLayout.CappedReaderWidth(ReaderHost.ActualWidth);
-#if GLANCY_DIAG
-        if (_globalBar is { } bar)
-        {
-            bar.Margin = new Thickness(0, 0, (ReaderHost.ActualWidth - width) / 2, 0);
-            width -= bar.Width;
-        }
-#endif
-        return width;
-    }
+    private double ReaderWidth() => ReaderHost.ActualWidth;
 
     private void FitReaderWidth()
     {
@@ -501,10 +501,30 @@ public partial class ReaderWindow : Window
 
     private void OnUserScrollInput(object sender, MouseWheelEventArgs e)
     {
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0 || ViewerAt(e.GetPosition(ReaderView), out _) == ReaderView)
+        if (!_hasDocument || _documentScroll == null || e.Handled || e.Delta == 0)
+            return;
+
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
+            ViewerAt(e.GetPosition(ReaderView), out _) is { Parent: ScrollViewer horizontal } &&
+            horizontal.ScrollableWidth > 0)
         {
-            UserIntervened();
+            horizontal.ScrollToHorizontalOffset(horizontal.HorizontalOffset - e.Delta * .65);
+            e.Handled = true;
+            return;
         }
+        UserIntervened();
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            return;
+
+        // Route once, before an embedded horizontal document can swallow a
+        // vertical wheel. Retain partial deltas from precision touchpads.
+        var lines = SystemParameters.WheelScrollLines;
+        var step = lines < 0 ? _documentScroll.ViewportHeight : lines * _type.LineHeight;
+        if (Viewport() is { } view)
+            view.MoveTo(view.Offset - e.Delta * step / 120);
+        else
+            _documentScroll.ScrollToVerticalOffset(_documentScroll.VerticalOffset - e.Delta * step / 120);
+        e.Handled = true;
     }
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
@@ -580,6 +600,8 @@ public partial class ReaderWindow : Window
         _documentScroll = ReaderView.Template?.FindName("PART_ContentHost", ReaderView) as ScrollViewer;
         if (_documentScroll is not null)
         {
+            _documentScroll.Template = (ControlTemplate)FindResource("ReaderScroller");
+            _documentScroll.ApplyTemplate();
             _documentScroll.ScrollChanged += OnReaderScrollChanged;
         }
     }
@@ -635,6 +657,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
+        DocumentBar.BorderThickness = new Thickness(0, 0, 0, e.VerticalOffset > 0 ? 1 : 0);
         DiagOnScroll(e);
 #if GLANCY_DIAG
         if (Segmented)

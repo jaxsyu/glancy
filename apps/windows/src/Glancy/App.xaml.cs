@@ -1,12 +1,16 @@
 using System.Windows;
 using Glancy.Files;
+using Glancy.View;
 
 namespace Glancy;
 
 public partial class App : Application
 {
+    internal ReaderAppearance Appearance { get; private set; } = null!;
+
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        Appearance = new ReaderAppearance(this);
         var path = StartupDocumentPath(e.Args);
         var window = new ReaderWindow();
         if (path is not null)

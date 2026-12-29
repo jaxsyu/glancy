@@ -2,6 +2,11 @@
 
 W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读打开本地 Markdown。W3.1 起同一 FlowDocument 连续选区，会话按内容版本恢复阅读位置，并挂载文档同目录本地 PNG。
 
+## Windows 开发中 · Unreleased
+
+- Markdown 正文按阅读区宽度居中。默认系统字体 17 DIP、行高 1.79、最大栏宽 704 DIP。浅色、暖白、深色和系统模式同时覆盖正文与主滚动条。两侧留白和横滚块上的普通滚轮都用于上下阅读。
+- Markdown uses a centered column up to 704 DIP wide, 17 DIP system text and 1.79 line spacing. The vertical scrollbar follows the reading theme. Scroll from either margin or over wide blocks without moving the pointer back to the text.
+
 ## 构建
 
 使用 .NET SDK **10.0.405**（或同通道的 10.0.x Windows Desktop x64 SDK）。本目录不要求 Visual Studio。

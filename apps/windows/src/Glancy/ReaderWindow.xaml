@@ -180,7 +180,7 @@
                 BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="450">
             <StackPanel>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                    <Button x:Name="BatchDismiss" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
                             Padding="8,0" Click="DismissBatch" Content="关闭"/>
                     <TextBlock x:Name="BatchLabel" VerticalAlignment="Center" FontWeight="SemiBold"
                                AutomationProperties.LiveSetting="Polite"/>

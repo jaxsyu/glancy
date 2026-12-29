@@ -93,8 +93,8 @@ public partial class ReaderWindow : Window
     internal bool Available => !_hasDocument && _loadingPath == null;
     internal bool Owns(string path) => DocumentPaths.Comparer.Equals(_documentPath, path) ||
         DocumentPaths.Comparer.Equals(_loadingPath, path);
-    internal string? OpenFailure => !_hasDocument && _retryPath != null ?
-        $"{MarkdownPath.DisplayName(_retryPath)}　{IssueText.Text}" : null;
+    internal OpenProblem? OpenFailure => !_hasDocument && _retryPath != null ?
+        new(MarkdownPath.DisplayName(_retryPath), _loadIssue) : null;
 
     internal Task OpenFromPath(string path)
     {
@@ -108,16 +108,20 @@ public partial class ReaderWindow : Window
         AutomationProperties.SetName(this, Title);
     }
 
-    internal void ReportFailures(IReadOnlyList<string> failures, int count)
+    internal void ReportFailures(IReadOnlyList<OpenProblem> failures, int count)
     {
-        BatchDetails.Text = string.Join("\n", failures);
-        BatchLabel.Text = $"{count} 份文件未能打开";
+        _failures = failures;
+        _failureCount = count;
+        BatchDetails.Text = string.Join("\n", failures.Select(f => f.Display(Ui.English)));
+        BatchLabel.Text = Ui.T($"{count} 份文件未能打开", count == 1 ? "1 file did not open" : $"{count} files did not open");
         BatchBar.Visibility = Visibility.Visible;
     }
 
     private void DismissBatch(object sender, RoutedEventArgs e)
     {
         BatchBar.Visibility = Visibility.Collapsed;
+        _failures = [];
+        _failureCount = 0;
         BatchDetails.Text = "";
     }
 
@@ -126,10 +130,10 @@ public partial class ReaderWindow : Window
         var relocate = e.Parameter is "relocate" && _hasDocument;
         var dialog = new OpenFileDialog
         {
-            Filter = "Markdown (*.md;*.markdown)|*.md;*.markdown|所有文件 (*.*)|*.*",
+            Filter = "Markdown (*.md;*.markdown)|*.md;*.markdown|" + Ui.T("所有文件", "All files") + " (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = !relocate,
-            Title = relocate ? "重新定位文档" : "打开文件",
+            Title = relocate ? Ui.T("重新定位文档", "Locate document") : Ui.T("打开文件", "Open file"),
             AddToRecent = false,
         };
         if (dialog.ShowDialog(this) == true && Alive)
@@ -1144,7 +1148,8 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        FeedbackText.Text = message;
+        _feedback = message;
+        FeedbackText.Text = InterfaceText.Message(message, Ui.English);
         FeedbackBar.Visibility = Visibility.Visible;
         if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
         {

@@ -255,9 +255,9 @@ public partial class ReaderWindow
             PlacementTarget = ReaderView, Placement = PlacementMode.MousePoint,
             Style = (Style)FindResource("Flyout"),
         };
-        menu.Items.Add(new MenuItem { Header = "复制", InputGestureText = "Ctrl+C",
+        menu.Items.Add(new MenuItem { Header = Ui.T("复制", "Copy"), InputGestureText = "Ctrl+C",
             Command = ApplicationCommands.Copy, CommandTarget = this });
-        var all = new MenuItem { Header = "全选", InputGestureText = "Ctrl+A" };
+        var all = new MenuItem { Header = Ui.T("全选", "Select all"), InputGestureText = "Ctrl+A" };
         all.Click += (_, _) => SelectWhole();
         menu.Items.Add(all);
         menu.IsOpen = true;

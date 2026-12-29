@@ -19,6 +19,7 @@ public partial class ReaderWindow
 
     internal void ApplyOptions(Options options, bool resetZoom)
     {
+        LanguageChanged();
         if (resetZoom)
             _textZoom = 100;
         var type = new ReadingType(options.Face, options.Size * _textZoom / 100.0, options.Spacing, options.Width);
@@ -66,7 +67,7 @@ public partial class ReaderWindow
     {
         _textZoom = Math.Clamp(zoom, 65, 200);
         ApplyOptions(Host.Settings, false);
-        ShowFeedback($"字号 {_type.Size:0.#}　{_textZoom}%");
+        ShowFeedback(Ui.T($"字号 {_type.Size:0.#}　{_textZoom}%", $"Size {_type.Size:0.#} · {_textZoom}%"));
     }
 
     private void ZoomWheel(int delta)

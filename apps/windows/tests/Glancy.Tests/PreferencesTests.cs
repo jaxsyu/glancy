@@ -10,6 +10,24 @@ namespace Glancy.Tests;
 public class PreferencesTests
 {
     [Theory]
+    [InlineData("zh-CN", false)]
+    [InlineData("zh-SG", false)]
+    [InlineData("zh-Hans-CN", false)]
+    [InlineData("zh-Hant", true)]
+    [InlineData("zh-TW", true)]
+    [InlineData("de-DE", true)]
+    [InlineData("", true)]
+    public void SystemLanguageAndExplicitOverridesKeepUserNames(string culture, bool english)
+    {
+        Assert.Equal(english, InterfaceText.English(LanguageChoice.System, culture));
+        Assert.False(InterfaceText.English(LanguageChoice.Chinese, culture));
+        Assert.True(InterfaceText.English(LanguageChoice.English, culture));
+        var problem = new OpenProblem("不支持此格式.txt", "不支持此格式");
+        Assert.Equal("不支持此格式.txt　Unsupported format", problem.Display(true));
+        Assert.Equal("不支持此格式.txt　不支持此格式", problem.Display(false));
+    }
+
+    [Theory]
     [InlineData("１２", 12)]
     [InlineData(" ３2 ", 32)]
     [InlineData("17", 17)]

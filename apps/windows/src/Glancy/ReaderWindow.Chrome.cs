@@ -39,7 +39,7 @@ public partial class ReaderWindow
             UpdateFrameInsets();
             var restored = WindowState == WindowState.Maximized;
             MaxIcon.Symbol = restored ? "restore" : "max";
-            MaxButton.ToolTip = restored ? "向下还原" : "最大化";
+            MaxButton.ToolTip = restored ? Ui.T("向下还原", "Restore") : Ui.T("最大化", "Maximize");
             AutomationProperties.SetName(MaxButton, (string)MaxButton.ToolTip);
         };
         SizeChanged += (_, _) => UpdateFrameInsets();
@@ -204,7 +204,7 @@ public partial class ReaderWindow
         LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
         _fileName = name;
         AutomationProperties.SetName(this, name + " — Glancy");
-        AutomationProperties.SetName(FileButton, name + "，查看文件路径");
+        DescribePath();
         FileButton.ToolTip = new TextBlock { Text = name, MaxWidth = 480, TextWrapping = TextWrapping.Wrap };
         FitHeader();
     }

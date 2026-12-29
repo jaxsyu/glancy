@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 首次启动跟随系统语言，简体中文以外默认使用英语。切换语言会即时更新窗口、状态、错误和无障碍名称，保留文档原文及阅读现场。
+- The interface follows the system on first launch, using English when Simplified Chinese is unavailable. Language changes update windows, status messages, errors and accessible names while retaining document text and position.
+
 - 新增独立设置窗和通用、阅读、隐私、关于四页。可按住查看正在阅读的文档，清理本机记录或在写入失败后重试。关于页提供离线许可、真实版本及由用户确认的更新页面入口。
 - A single Settings window includes General, Reading, Privacy and About. Hold to preview the current document, manage local records and retry failed writes. About includes offline licenses, build information and a confirmation before opening the releases page.
 

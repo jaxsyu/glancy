@@ -54,8 +54,12 @@ public partial class App : Application
         if (status != DeliveryStatus.Listening)
         {
             if (status == DeliveryStatus.Busy)
-                MessageBox.Show("无法将文档交给已运行的 Glancy。请稍后重试。", "Glancy",
+            {
+                Ui.Language(new Preferences().Current.Language);
+                MessageBox.Show(Ui.T("无法将文档交给已运行的 Glancy。请稍后重试。",
+                    "Could not deliver the documents to Glancy. Try again shortly."), "Glancy",
                     MessageBoxButton.OK, MessageBoxImage.Information);
+            }
             Shutdown(status == DeliveryStatus.Delivered ? 0 : 1);
             return;
         }
@@ -150,9 +154,9 @@ public partial class App : Application
         }
 
         var pending = new List<(ReaderWindow Window, Task Open, int Version)>();
-        var failed = new List<string>();
+        var failed = new List<OpenProblem>();
         if (rejected != 0)
-            failed.Add($"{rejected} 份文件没有可用的本地绝对路径。");
+            failed.Add(new("", "", rejected));
         ReaderWindow? last = null;
         foreach (var path in paths)
         {
@@ -169,7 +173,7 @@ public partial class App : Application
             }
             if (paths.Length + rejected > 1 && StartupDocumentPath([path]) == null)
             {
-                failed.Add($"{MarkdownPath.DisplayName(path)}　不支持此格式");
+                failed.Add(new(MarkdownPath.DisplayName(path), "不支持此格式"));
                 continue;
             }
             reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
@@ -193,7 +197,7 @@ public partial class App : Application
         _ = Recents.Record(generation, state => state.Opened(path, order));
 
     private async Task ReportBatch(List<(ReaderWindow Window, Task Open, int Version)> pending,
-        List<string> failed, ReaderWindow? empty, int rejected)
+        List<OpenProblem> failed, ReaderWindow? empty, int rejected)
     {
         await Task.WhenAll(pending.Select(item => item.Open));
         if (Dispatcher.HasShutdownStarted)

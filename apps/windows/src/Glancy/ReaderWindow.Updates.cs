@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Glancy.Files;
+using Glancy.View;
 using Glancy.Reading;
 
 namespace Glancy;
@@ -38,10 +39,10 @@ public partial class ReaderWindow
             _openingTimer.Stop();
             if (_loadingPath == null)
                 return;
-            AlertLabel.Text = _hasDocument ? "正在更新…" : "正在打开…";
             AlertToggle.IsEnabled = false;
             AlertDetails.Visibility = Visibility.Collapsed;
             CancelLoad.Visibility = UpdateBar.Visibility = Visibility.Visible;
+            UpdateIssueLabels();
         };
         Activated += (_, _) => _ = RecheckOnActivation();
         Closed += (_, _) =>
@@ -151,12 +152,12 @@ public partial class ReaderWindow
     private void ShowLoadIssue(string path, string message, bool empty)
     {
         _retryPath = path;
-        AlertLabel.Text = _hasDocument ? "旧版" : "未能打开";
+        _loadIssue = message;
         AlertToggle.IsEnabled = true;
         CancelLoad.Visibility = Visibility.Collapsed;
         EmptyAction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        ReopenButton.Content = _hasDocument ? "重新定位…" : "另选文件…";
-        FeedbackText.Text = IssueText.Text = message;
+        UpdateIssueLabels();
+        FeedbackText.Text = IssueText.Text;
         HideFeedback();
         AlertDetails.Visibility = UpdateBar.Visibility = Visibility.Visible;
     }

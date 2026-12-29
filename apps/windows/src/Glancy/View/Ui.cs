@@ -13,12 +13,7 @@ internal static class Ui
 
     internal static void Language(LanguageChoice language)
     {
-        var culture = CultureInfo.CurrentUICulture;
-        English = language == LanguageChoice.English || language == LanguageChoice.System &&
-            !culture.Name.Equals("zh", StringComparison.OrdinalIgnoreCase) &&
-            !culture.Name.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase) &&
-            !culture.Name.StartsWith("zh-CN", StringComparison.OrdinalIgnoreCase) &&
-            !culture.Name.StartsWith("zh-SG", StringComparison.OrdinalIgnoreCase);
+        English = InterfaceText.English(language, CultureInfo.CurrentUICulture.Name);
     }
 
     internal static string T(string chinese, string english) => English ? english : chinese;

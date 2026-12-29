@@ -199,6 +199,7 @@ public partial class ReaderWindow : Window
     {
         var samePath = string.Equals(_documentPath, path, StringComparison.OrdinalIgnoreCase);
         var previous = samePath ? _reading : null;
+        ReadingRevision? changes = null;
         var generation = Host.Positions.Generation;
         var intent = _position.UserSequence;
         (ReadingAnchor? Anchor, bool Approximate) saved = default;
@@ -217,6 +218,8 @@ public partial class ReaderWindow : Window
                 {
                     var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null);
                     var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
+                    changes = !unchanged && previous != null
+                        ? new ReadingRevision(previous, load.Document!.Document, token) : null;
                     var batch = unchanged ? null : LocalImageLoader.Load(load.Document!, token);
 #if GLANCY_DIAG
                     if (segmented && !unchanged && load.Document != null)
@@ -285,7 +288,7 @@ public partial class ReaderWindow : Window
             saved = default;
         if (!samePath)
             CommitPosition();
-        Present(result.Document, images, saved.Anchor
+        var recovery = Present(result.Document, images, saved.Anchor, changes
 #if GLANCY_DIAG
             , heights
 #endif
@@ -293,7 +296,11 @@ public partial class ReaderWindow : Window
         StartMonitoring(path, result.Document.Revision);
         if (!samePath)
             RegisterShown(path);
-        if (saved.Approximate)
+        if (recovery == Recovery.Section)
+            ShowFeedback("原段落已变更，已回到原章节。", "The passage changed. Returned to its section.");
+        else if (recovery == Recovery.Nearby)
+            ShowFeedback("已恢复到接近上次阅读的位置。", "Returned near your previous reading position.");
+        else if (saved.Approximate)
             ShowFeedback("已回到上次阅读位置附近。");
         else if (!string.IsNullOrEmpty(result.Feedback))
         {
@@ -305,7 +312,8 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images, ReadingAnchor? saved
+    private Recovery Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images, ReadingAnchor? saved,
+        ReadingRevision? changes
 #if GLANCY_DIAG
         , SegmentHeights? heights
 #endif
@@ -322,8 +330,19 @@ public partial class ReaderWindow : Window
 #endif
             ReadingDocumentView.Create(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
+        var progress = samePath ? ReadingFraction() : 0;
+        var selected = changes?.Manual(SelectionRange());
+        var offsets = WideOffsets(changes);
+        var recovery = Recovery.Exact;
         DiagBeforeLayout();
         var restore = _position.Commit(samePath, live, _pending) ?? saved;
+        if (changes != null && !_position.FollowEnd)
+        {
+            var mapped = changes.Restore(restore, _position.Version, progress);
+            restore = mapped.Anchor;
+            if (mapped.Approximate)
+                recovery = restore?.Kind == ReadingBlockKind.Heading ? Recovery.Section : Recovery.Nearby;
+        }
         LocationMatch? match = null;
         StopRestore();
         _captureTimer.Stop();
@@ -363,6 +382,9 @@ public partial class ReaderWindow : Window
             CloseFind(reset: true);
         else if (Finding)
             FindText(previousModel);
+        if (selected.HasValue)
+            SetJoined(selected.Value);
+        RestoreOffsets(offsets);
 
         if (!keepFocus && IsActive)
             ReaderView.Focus();
@@ -380,6 +402,7 @@ public partial class ReaderWindow : Window
         {
             RestoreCharacter(restore, match, historyGeneration);
         }
+        return recovery;
     }
 
     partial void DiagOnOpen(string source);
@@ -893,7 +916,8 @@ public partial class ReaderWindow : Window
     private ReadingViewport? Viewport() => ReadingViewport.Ready(ReaderView, _documentScroll);
 
     private ReadingAnchor? CaptureVisible() =>
-        _bound is null || _reading is null ? null : Viewport()?.Capture(_bound, _reading, _position.Version);
+        _bound == null || _reading == null || Viewport() is not { } view ? null :
+            FindAnchor(view) ?? view.Capture(_bound, _reading, _position.Version);
 
     private void RequestCapture()
     {

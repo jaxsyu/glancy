@@ -55,6 +55,8 @@ public class ReadingRevisionTests
         var next = MarkdownReader.Parse(table.Replace("24", "1024"));
         var map = new ReadingRevision(old, next);
         Assert.Equal("断开桌面电源", map.Selection(hit)!.Value.Text(next));
+        Assert.Null(map.Manual(hit));
+        Assert.Equal(hit, new ReadingRevision(old, old).Manual(hit));
         var anchor = LocationMatcher.Capture(old, 1, 1, hit.Start.Offset, 120, 43);
         var result = map.Restore(anchor, 2, .9);
         Assert.False(result.Approximate);

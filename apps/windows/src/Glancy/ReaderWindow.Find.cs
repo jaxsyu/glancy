@@ -18,6 +18,7 @@ public partial class ReaderWindow
     private bool _composing;
     private bool _settingQuery;
     private bool _followingHit;
+    private long _findMovement;
     private RestoreRequest? _findPlacement;
     private (ReadingDocument Model, ReadingRange Hit)? _originalHit;
     private bool Finding => Finder.Visibility == Visibility.Visible;
@@ -213,6 +214,7 @@ public partial class ReaderWindow
 
     private void StopFollowingHit()
     {
+        _findMovement++;
         _followingHit = false;
         if (_findPlacement != null && _pending == _findPlacement)
             StopRestore();
@@ -235,6 +237,7 @@ public partial class ReaderWindow
         _originalHit = restore;
         _followingHit = follow;
         var sequence = _position.UserSequence;
+        var movement = _findMovement;
         var job = _findJob = new CancellationTokenSource();
         var token = job.Token;
         UpdateFindStatus();
@@ -258,7 +261,7 @@ public partial class ReaderWindow
             _marks.Current = index;
             _marks.InvalidateVisual();
             UpdateFindStatus();
-            if (previous == null && sequence == _position.UserSequence)
+            if (previous == null && sequence == _position.UserSequence && movement == _findMovement)
                 RevealHit();
             else if (_followingHit && index >= 0)
                 QueueFindReveal();

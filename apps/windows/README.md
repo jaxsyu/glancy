@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 外部保存后优先回到原字和未变的表格单元格。未改内容保留选区和横移位置，原段找不到时回到原章节或相近进度并提示。
+- After a save, return to the same character or unchanged table cell. Preserve selections and horizontal offsets on unchanged content. If the passage disappears, show a brief notice and return to its section or nearby progress.
+
 - Ctrl+F 可用短选文查找全文，F3 或 Enter 前往下一处，配合 Shift 返回上一处。保留原文大小写，当前命中可复制。保存后只保留能确认的当前项，宽表自动揭示命中列。
 - Use Ctrl+F to search the entire document with a short selection. F3 or Enter advances, Shift reverses. Copy a match in its original case. Saves retain only recognizable matches. Wide tables reveal the matching column.
 

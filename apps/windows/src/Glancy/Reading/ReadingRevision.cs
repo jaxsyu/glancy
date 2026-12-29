@@ -113,6 +113,16 @@ internal sealed class ReadingRevision
         return mapped;
     }
 
+    // Explicit selections have a stricter boundary than a single reading
+    // point. A changed table retains only the reading line and find hit.
+    internal ReadingRange? Manual(ReadingRange? selected)
+    {
+        if (selected is { Start.Block: var index } && (uint)index < (uint)_old.Length &&
+            _old[index].Kind == ReadingBlockKind.Table && ExactBlock(index) < 0)
+            return null;
+        return Selection(selected);
+    }
+
     internal ReadingRange? Selection(ReadingRange? selected)
     {
         if (selected is not { IsEmpty: false } range || range.Start.Block < 0 || range.End.Block >= _old.Length)

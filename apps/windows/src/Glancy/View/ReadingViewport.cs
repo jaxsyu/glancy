@@ -141,9 +141,13 @@ internal sealed class ReadingViewport
             {
                 var point = _viewport.TranslatePoint(new Point(x, y), _reader);
                 if (_reader.InputHitTest(point) is not Run { Tag: ReadingMark mark } run
-                    || !bound.Contains(mark.BlockIndex)
-                    || run.Parent != bound.RootAt(mark.BlockIndex)
-                    || !FindOnLine(run, mark, x, y, out var offset, out var rect))
+                    || !bound.Contains(mark.BlockIndex))
+                    continue;
+                var root = bound.RootAt(mark.BlockIndex);
+                var inner = (root as BlockUIContainer)?.Child is ScrollViewer { Content: FlowDocumentScrollViewer local }
+                    ? local : null;
+                if (run.Parent != (inner?.Document?.Blocks.FirstBlock ?? root) ||
+                    !FindOnLine(run, mark, x, y, inner, out var offset, out var rect))
                 {
                     continue;
                 }
@@ -153,7 +157,7 @@ internal sealed class ReadingViewport
                 {
                     continue;
                 }
-                var line = LineSpacing(pointer);
+                var line = LineSpacing(pointer, inner);
                 var hit = LocationMatcher.Capture(document, version, mark.BlockIndex, mark.Offset + offset, rect.Y, line);
                 if (!SameCharacter(pointer, hit))
                 {
@@ -170,7 +174,8 @@ internal sealed class ReadingViewport
         return other;
     }
 
-    private bool FindOnLine(Run run, ReadingMark mark, double x, double y, out int offset, out Rect rect)
+    private bool FindOnLine(Run run, ReadingMark mark, double x, double y, FlowDocumentScrollViewer? owner,
+        out int offset, out Rect rect)
     {
         offset = -1;
         rect = Rect.Empty;
@@ -190,7 +195,7 @@ internal sealed class ReadingViewport
             {
                 pointer = pointer.GetInsertionPosition(LogicalDirection.Backward);
             }
-            if (pointer.Parent != run || !TryRect(pointer, out var here))
+            if (pointer.Parent != run || !TryRect(pointer, out var here, owner: owner))
             {
                 return false;
             }
@@ -217,16 +222,16 @@ internal sealed class ReadingViewport
         return offset >= 0;
     }
 
-    private double LineSpacing(TextPointer pointer)
+    private double LineSpacing(TextPointer pointer, FlowDocumentScrollViewer? owner)
     {
         var line = pointer.GetLineStartPosition(0);
-        if (line is not null && TryRect(line, out var current))
+        if (line is not null && TryRect(line, out var current, owner: owner))
         {
             foreach (var step in new[] { 1, -1 })
             {
                 var adjacent = pointer.GetLineStartPosition(step, out var moved);
                 if (moved == step && adjacent is not null && adjacent.Paragraph == pointer.Paragraph
-                    && TryRect(adjacent, out var next) && Math.Abs(next.Y - current.Y) > 1)
+                    && TryRect(adjacent, out var next, owner: owner) && Math.Abs(next.Y - current.Y) > 1)
                 {
                     return Math.Abs(next.Y - current.Y);
                 }

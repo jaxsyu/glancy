@@ -1,0 +1,68 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Threading;
+using Glancy.Reading;
+using Glancy.View;
+
+namespace Glancy;
+
+public partial class ReaderWindow
+{
+    private enum Recovery { Exact, Section, Nearby }
+
+    private double ReadingFraction()
+    {
+#if GLANCY_DIAG
+        if (Segmented && _globalBar is { Maximum: > 0 } bar)
+            return bar.Value / bar.Maximum;
+#endif
+        return Viewport() is { Maximum: > 0 } view ? view.Offset / view.Maximum : 0;
+    }
+
+    private ReadingAnchor? FindAnchor(ReadingViewport view)
+    {
+        if (!_followingHit || CurrentHit is not { Start: var at } || _reading == null ||
+            _bound == null || !_bound.Contains(at.Block) ||
+            !TextMarks.TrySurface(_bound.RootAt(at.Block), ReaderView, out var text, out var owner, out _) ||
+            SelectionCopy.PointerAt(text, at.Offset) is not { } target || !target.HasValidLayout ||
+            !view.TryRect(target, out var rect, owner: owner == ReaderView ? null : owner) ||
+            !view.Visible(rect))
+            return null;
+        return LocationMatcher.Capture(_reading, _position.Version, at.Block, at.Offset, rect.Y, _type.LineHeight);
+    }
+
+    private List<(int Index, double Left)>? WideOffsets(ReadingRevision? changes)
+    {
+        if (changes == null || _bound == null)
+            return null;
+        List<(int, double)>? offsets = null;
+        foreach (var (index, _, _) in _bound.SizedBlocks)
+        {
+            if (_bound.RootAt(index) is BlockUIContainer { Child: ScrollViewer { HorizontalOffset: > 0 } host } &&
+                changes.ExactBlock(index) is var target && target >= 0)
+                (offsets ??= []).Add((target, host.HorizontalOffset));
+        }
+        return offsets;
+    }
+
+    private void RestoreOffsets(List<(int Index, double Left)>? offsets)
+    {
+        if (offsets == null)
+            return;
+        var version = _position.Version;
+        var movement = _findMovement;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!Alive || _bound == null || _position.Version != version || _findMovement != movement)
+                return;
+            foreach (var (index, left) in offsets)
+            {
+                if (_bound.Contains(index) && _bound.RootAt(index) is BlockUIContainer { Child: ScrollViewer host } &&
+                    ClientOf(host) is { } view && host.IsArrangeValid && view.ExtentWidth > view.ViewportWidth)
+                    view.SetHorizontalOffset(Math.Min(left, view.ExtentWidth - view.ViewportWidth));
+            }
+            QueueFindReveal();
+        }, DispatcherPriority.Loaded);
+    }
+}

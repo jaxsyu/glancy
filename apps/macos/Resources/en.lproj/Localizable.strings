@@ -136,11 +136,13 @@
 "link.noBrowser" = "Default browser not found";
 "link.noDestination" = "This bookmark has no destination in the document.";
 "link.noHeading" = "Linked heading not found";
+"link.noApplication" = "No available app could open this attachment.";
+"link.reveal" = "Show in Finder";
 "link.offline" = "This file hasn’t been downloaded to this Mac.";
 "link.openPage" = "Open Page";
 "link.unreadable" = "Glancy can’t read the linked file on this Mac.";
 "link.unsafe" = "This link must point to a regular file in a safe location on this Mac.";
-"link.unsupportedFile" = "Glancy only follows file links to Markdown and PDF documents.";
+"link.unsupportedFile" = "Glancy can open Markdown, PDF and recognized local attachments.";
 
 "locate.action" = "Locate…";
 "locate.confirm" = "Locate";

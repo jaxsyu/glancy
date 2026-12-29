@@ -75,6 +75,7 @@ final class Probe {
     weak var pointerWindow: NSWindow?
     var pointer: NSPoint?
     var linkSelection: URL?
+    var noAttachmentHandler = false
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
     // Only the window-size group opts into writes. Other drags must not seed later cases.
@@ -1105,6 +1106,8 @@ final class Probe {
                 if sheet === app.rejectedWindow { sheet.close() }
                 else { window.endSheet(sheet, returnCode: args[0] == "confirm" ? .alertSecondButtonReturn : .cancel) }
             }
+        case "attachmentHandler":
+            noAttachmentHandler = arg == "none"
         case "linkSelection":
             guard ["拒绝.md", "方案.md", ""].contains(arg) else { break }
             linkSelection = arg.isEmpty ? nil : sampleHome.appendingPathComponent(arg)

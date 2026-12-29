@@ -90,6 +90,7 @@ final class ReaderSession {
     private(set) var displayedStamp: FileMonitor.Stamp?
     private var fromLink: Bool
     private var linkTask: BlockOperation?
+    private(set) var linkGeneration = 0
     private(set) var markdown: MarkdownReader?
     private(set) var pdf: PDFReader?
     private(set) var revision = 0
@@ -464,36 +465,50 @@ final class ReaderSession {
     }
 
     func cancelLink() {
+        linkGeneration += 1
         linkTask?.cancel()
         linkTask = nil
     }
 
+    enum LinkTarget {
+        case document(URL)
+        case attachment(LocalAttachment)
+    }
+
     func resolveLink(_ relative: String, open: [URL: FileMonitor.Stamp], selected: URL?,
-                     completion: @escaping (Result<URL, Error>) -> Void) {
+                     completion: @escaping (Result<LinkTarget, Error>) -> Void) {
         guard !closed else { return }
         let task = BlockOperation()
         linkTask = task
         task.addExecutionBlock { [weak self, weak task, url, revision] in
             guard let task else { return }
-            let result = Result { () throws -> URL in
-                let path = try DocumentDirectory(url).resolveDocument(relative)
+            let result = Result { () throws -> LinkTarget in
+                let directory = DocumentDirectory(url)
+                let path = try directory.resolveDocument(relative)
                 let target = URL(fileURLWithPath: path, isDirectory: false)
-                guard target.isSupportedDocument else { throw ImageFailure.unsupported }
+                let internalLink = URL.supportsDocumentExtension((relative as NSString).pathExtension)
+                guard target.isSupportedDocument == internalLink else { throw ImageFailure.unsupported }
                 if let selected {
                     guard selected.isFileURL, selected.standardizedFileURL.path == target.standardizedFileURL.path,
                           try FileMonitor.Stamp(at: selected, noFollow: true) == FileMonitor.Stamp(at: target, noFollow: true)
                     else { throw ImageFailure.mismatch }
+                }
+                if !internalLink {
+                    let item = try LocalAttachment(target)
+                    guard !task.isCancelled, try directory.resolveDocument(relative) == path, item.isCurrent
+                    else { throw ImageFailure.unsafe }
+                    return .attachment(item)
                 }
                 // Only compare the clicked path with already displayed versions.
                 // No file access for unrelated windows or unactivated links.
                 let key = target.readerKey
                 if let stamp = try? FileMonitor.Stamp(at: target, noFollow: true),
                    let existing = open.first(where: { $0.value == stamp && $0.key.path.caseInsensitiveCompare(key.path) == .orderedSame }) {
-                    return existing.key == key ? target : existing.key
+                    return .document(existing.key == key ? target : existing.key)
                 }
                 let (_, handle) = try DocumentDirectory.openFile(path)
                 try handle.close()
-                return target
+                return .document(target)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.linkTask === task else { return }

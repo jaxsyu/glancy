@@ -34,6 +34,7 @@ import statistics
 import subprocess
 import time
 import unicodedata
+from urllib.parse import unquote, urlparse
 
 from bench import ROOT, Driver, MD, PDF, HOT, fingerprint, info, now, workspace
 from history import history, history_startup, rows
@@ -1345,6 +1346,69 @@ def links(d):
     copied = d.send("copy", md, "查看报告")["copy"]
     d.check("copy labels without destinations", copied == "查看报告 查看说明", copied=copied)
     d.check("close source", d.send("close", md)["detached"])
+    attachment_links(d)
+
+
+def attachment_links(d):
+    # This test runs with the same nonempty Markdown preference as the previous
+    # handoff. Even the real project link is exercised on isolated copies.
+    source = "CHANGELOG.md"
+    for name in (source, "LICENSE"):
+        shutil.copyfile(ROOT.parents[1] / name, d.data / name)
+    d.launch(source, foreground=True)
+    count = d.state(source)["handoffs"]
+    preferred = d.send("handoff", source, "state")["preferred"]
+
+    def follow(label, target):
+        nonlocal count
+        before = d.state(source)
+        recent = d.send("recent", source)
+        assert d.send("link", source, label)["activated"]
+        count += 1
+        after = d.state(source, lambda s: s["handoffs"] == count or s["sheet"])
+        path = Path(unquote(urlparse(after["handedTarget"]).path))
+        d.check("attachment " + label, after["handoffs"] == count and not after["sheet"]
+                and path.resolve() == (d.data / target).resolve()
+                and all(before[k] == after[k] for k in ("window", "windows", "fraction", "version"))
+                and d.send("recent", source)["names"] == recent["names"]
+                and d.send("handoff", source, "state")["preferred"] == preferred)
+
+    follow("MIT License", "LICENSE")
+    d.send("close", source)
+    source = "附件.md"
+    (d.data / "中文 笔记.txt").write_text("你好，Glancy")
+    shutil.copyfile(d.data / "sample.png", d.data / "照片 示例.png")
+    (d.data / "任务.command").write_text("plain text")
+    (d.data / "危险").write_text("#!/bin/sh")
+    (d.data / "伪装.png").write_text("text")
+    (d.data / "执行.txt").write_text("ordinary text")
+    (d.data / "执行.txt").chmod(0o700)
+    (d.data / "跳转.txt").symlink_to("../outside.md")
+    (d.data / source).write_text("""# 本地资料
+
+<a href="中文%20笔记.txt">行内附件</a>
+
+| 预览 |
+| --- |
+| [表格图片](照片%20示例.png) |
+
+[命令文件](任务.command) [危险脚本](危险) [图片伪装](伪装.png)
+[执行权限](执行.txt) [越界附件](跳转.txt) [无关联](中文%20笔记.txt)
+
+""" + section("正文"))
+    d.launch(source, foreground=True)
+    follow("行内附件", "中文 笔记.txt")
+    follow("表格图片", "照片 示例.png")
+    for label in ("命令文件", "危险脚本", "图片伪装", "执行权限", "越界附件", "无关联"):
+        if label == "无关联":
+            d.send("attachmentHandler", source, "none")
+        assert d.send("link", source, label)["activated"]
+        state = d.state(source, lambda s: s["sheet"])
+        assert state["sheet"], label
+        message = " ".join(d.send("dismiss", source)["labels"])
+        d.check("no dispatch " + label, state["handoffs"] == count and state["windows"] == 1
+                and ("在访达中显示" if label == "无关联" else "仅支持") in message, message=message)
+    d.send("close", source)
 
 
 def navigation(d):

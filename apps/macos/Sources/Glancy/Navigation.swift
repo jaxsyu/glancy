@@ -52,7 +52,8 @@ extension ReaderWindow {
         case .heading(let heading):
             navigateToHeading(heading)
         case .document(let relative, let heading):
-            guard URL.supportsDocumentExtension((relative as NSString).pathExtension) else {
+            let suffix = (relative as NSString).pathExtension
+            guard URL.supportsDocumentExtension(suffix) || (heading == nil && LocalAttachment.supports(suffix)) else {
                 showMessage(L10n.text("link.unsupportedFile"))
                 return
             }
@@ -70,7 +71,9 @@ extension ReaderWindow {
         session.resolveLink(path, open: open, selected: selected) { [weak self] result in
             guard let self, let opener = self.opener, let window = self.window, window.attachedSheet == nil else { return }
             switch result {
-            case .success(let target):
+            case .success(.attachment(let item)):
+                self.openAttachment(item)
+            case .success(.document(let target)):
                 opener.openDocuments([target], fromLink: true, heading: heading,
                                      recordRecent: generation != nil && generation == opener.recent.currentGeneration)
             case .failure(ImageFailure.missing):
@@ -82,9 +85,11 @@ extension ReaderWindow {
                 alert.informativeText = prompt
                 alert.addButton(withTitle: L10n.text("common.cancel"))
                 alert.addButton(withTitle: L10n.text("link.choose"))
+                let request = self.session.linkGeneration
                 alert.beginSheetModal(for: window) { [weak self, revision = self.session.revision] response in
                     guard response == .alertSecondButtonReturn, let self, self.opener != nil,
-                          self.session.revision == revision, let window = self.window else { return }
+                          self.session.revision == revision, self.session.linkGeneration == request,
+                          let window = self.window else { return }
                     #if GLANCY_BENCH
                     if let probe = Probe.shared {
                         if let selected = probe.linkSelection {
@@ -95,10 +100,13 @@ extension ReaderWindow {
                     #endif
                     let panel = NSOpenPanel()
                     panel.message = prompt
-                    panel.allowedContentTypes = ["md", "markdown", "pdf"].compactMap { UTType(filenameExtension: $0) }
+                    if URL.supportsDocumentExtension((path as NSString).pathExtension) {
+                        panel.allowedContentTypes = ["md", "markdown", "pdf"].compactMap { UTType(filenameExtension: $0) }
+                    }
                     panel.resolvesAliases = false
                     panel.beginSheetModal(for: window) { [weak self] choice in
-                        guard choice == .OK, let file = panel.url, let self, self.session.revision == revision else { return }
+                        guard choice == .OK, let file = panel.url, let self, self.session.revision == revision,
+                              self.session.linkGeneration == request else { return }
                         self.openLinkedDocument(path, heading: heading, generation: generation, selected: file)
                     }
                 }
@@ -113,6 +121,36 @@ extension ReaderWindow {
             case .failure:
                 self.showMessage(L10n.text("link.unreadable"))
             }
+        }
+    }
+
+    private func openAttachment(_ item: LocalAttachment) {
+        guard item.isCurrent else { showMessage(L10n.text("link.unsafe")); return }
+        #if GLANCY_BENCH
+        if Probe.shared?.noAttachmentHandler == true { offerReveal(item); return }
+        #endif
+        guard let app = item.application else { offerReveal(item); return }
+        let request = session.linkGeneration
+        handoff(item.url, to: app.url) { [weak self, revision = session.revision] success in
+            guard !success, let self, self.opener != nil, self.session.revision == revision,
+                  self.session.linkGeneration == request, item.isCurrent else { return }
+            self.offerReveal(item)
+        }
+    }
+
+    private func offerReveal(_ item: LocalAttachment) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        let request = session.linkGeneration
+        alert.messageText = L10n.text("link.noApplication")
+        alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("link.reveal"))
+        alert.beginSheetModal(for: window) { [weak self, revision = session.revision] response in
+            guard response == .alertSecondButtonReturn, let self, self.opener != nil,
+                  self.session.revision == revision, self.session.linkGeneration == request, item.isCurrent else { return }
+            #if !GLANCY_BENCH
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            #endif
         }
     }
 
@@ -249,17 +287,12 @@ extension ReaderWindow {
     }
 
     private func handoff(_ target: URL, to application: URL, completion: @escaping (Bool) -> Void) {
-        guard ExternalApplication(application) != nil else { completion(false); return }
+        guard let recipient = ExternalApplication(application) else { completion(false); return }
         #if GLANCY_BENCH
         guard let probe = Probe.shared else { completion(false); return }
         probe.simulateHandoff(target, original: url, completion: completion)
         #else
-        let options = NSWorkspace.OpenConfiguration()
-        options.allowsRunningApplicationSubstitution = false
-        if target.isFileURL { options.addsToRecentItems = false }
-        NSWorkspace.shared.open([target], withApplicationAt: application, configuration: options) { app, error in
-            DispatchQueue.main.async { completion(error == nil && app != nil) }
-        }
+        recipient.open(target, completion: completion)
         #endif
     }
 }
@@ -287,6 +320,15 @@ enum WebLink {
             guard response == .alertSecondButtonReturn else { return }
             // Resolve the default browser independently of the universal link's host.
             open(NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https:")!))
+        }
+    }
+}
+
+extension AppDelegate {
+    func setExternalApplication(_ id: String?, pdf: Bool) {
+        ReadingPreferences.setExternalID(id, pdf: pdf)
+        for reader in readers.values where (reader.pdf != nil) == pdf {
+            reader.refreshExternalButton()
         }
     }
 }

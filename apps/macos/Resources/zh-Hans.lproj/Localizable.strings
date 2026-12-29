@@ -136,11 +136,13 @@
 "link.noBrowser" = "未找到默认浏览器";
 "link.noDestination" = "此书签没有可用的文档内目标";
 "link.noHeading" = "未找到链接指向的标题";
+"link.noApplication" = "没有可打开此附件的可用应用";
+"link.reveal" = "在访达中显示";
 "link.offline" = "文件未下载到本机";
 "link.openPage" = "打开网页";
 "link.unreadable" = "无法读取链接指向的本地文件";
 "link.unsafe" = "仅支持安全的本地普通文件";
-"link.unsupportedFile" = "仅支持链接到 Markdown 和 PDF 文档";
+"link.unsupportedFile" = "仅支持 Markdown、PDF 和可安全识别的本地附件";
 
 "locate.action" = "重新定位…";
 "locate.confirm" = "重新定位";

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 // Keep only the bundle identifier in preferences. Resolve the installed copy for each file.
 struct ExternalApplication {
@@ -32,13 +33,33 @@ struct ExternalApplication {
         var seen = Set<String>()
         return urls.compactMap(Self.init).filter { seen.insert($0.id.lowercased()).inserted }
     }
-}
 
-extension AppDelegate {
-    func setExternalApplication(_ id: String?, pdf: Bool) {
-        ReadingPreferences.setExternalID(id, pdf: pdf)
-        for reader in readers.values where (reader.pdf != nil) == pdf {
-            reader.refreshExternalButton()
+    static func forAttachment(_ url: URL, plainText: Bool) -> Self? {
+        let workspace = NSWorkspace.shared
+        func reader(_ app: URL?) -> Self? {
+            guard let app, let choice = Self(app),
+                  !["com.apple.terminal", "com.apple.scripteditor2", "com.apple.automator",
+                    "com.apple.installer", "com.apple.finder", "com.apple.shortcuts"].contains(choice.id.lowercased())
+            else { return nil }
+            return choice
+        }
+        if let preferred = reader(workspace.urlForApplication(toOpen: url)),
+           !plainText || workspace.urlsForApplications(toOpen: UTType.plainText).contains(preferred.url) {
+            return preferred
+        }
+        guard plainText else { return nil }
+        return reader(workspace.urlForApplication(toOpen: UTType.plainText))
+            ?? reader(workspace.urlForApplication(withBundleIdentifier: "com.apple.TextEdit"))
+    }
+
+    #if !GLANCY_BENCH
+    func open(_ target: URL, completion: @escaping (Bool) -> Void) {
+        let options = NSWorkspace.OpenConfiguration()
+        options.allowsRunningApplicationSubstitution = false
+        if target.isFileURL { options.addsToRecentItems = false }
+        NSWorkspace.shared.open([target], withApplicationAt: url, configuration: options) { app, error in
+            DispatchQueue.main.async { completion(error == nil && app?.bundleIdentifier == id) }
         }
     }
+    #endif
 }

@@ -1,6 +1,12 @@
 import PDFKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+// The original functional fixture is a blank page. Validate it here because
+// the desktop ready probe deliberately requires visible document text.
+let blank = try PassivePDF.open(Data(contentsOf: root.appendingPathComponent("action-empty.pdf")))
+precondition(blank.pageCount == 1 && blank.page(at: 0)?.annotations.isEmpty == true)
+precondition(!CGPDFDictionaryGetObject(blank.documentRef!.catalog!, "OpenAction", nil))
+print("blank initial page verified")
 let blocked = ["form-unsafe", "form-hidden", "form-missing", "form-appearance", "form-narrow", "form-xfa",
                "form-orphan", "form-wrong-page", "attachment", "action-wrong", "action-remote",
                "action-unsafe", "action-chain", "action-page", "action-extra", "action-files", "action-script"]

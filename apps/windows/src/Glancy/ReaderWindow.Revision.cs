@@ -58,9 +58,43 @@ public partial class ReaderWindow
                 return;
             foreach (var (index, left) in offsets)
             {
-                if (_bound.Contains(index) && _bound.RootAt(index) is BlockUIContainer { Child: ScrollViewer host } &&
-                    ClientOf(host) is { } view && host.IsArrangeValid && view.ExtentWidth > view.ViewportWidth)
-                    view.SetHorizontalOffset(Math.Min(left, view.ExtentWidth - view.ViewportWidth));
+                if (!_bound.Contains(index) || _bound.RootAt(index) is not BlockUIContainer { Child: ScrollViewer host })
+                    continue;
+                if (!Place())
+                {
+                    host.SizeChanged += Arranged;
+                    host.ScrollChanged += Measured;
+                    host.Unloaded += Removed;
+                }
+
+                bool Place()
+                {
+                    if (!Alive || _position.Version != version || _findMovement != movement ||
+                        _bound == null || !_bound.Contains(index) ||
+                        _bound.RootAt(index) is not BlockUIContainer parent || parent.Child != host)
+                        return true;
+                    if (ClientOf(host) is not { } view || !host.IsArrangeValid || view.ViewportWidth < 1)
+                        return false;
+                    if (view.ExtentWidth > view.ViewportWidth)
+                        view.SetHorizontalOffset(Math.Min(left, view.ExtentWidth - view.ViewportWidth));
+                    return true;
+                }
+                void Retry()
+                {
+                    if (!Place())
+                        return;
+                    Detach();
+                    QueueFindReveal();
+                }
+                void Arranged(object sender, SizeChangedEventArgs e) => Retry();
+                void Measured(object sender, ScrollChangedEventArgs e) => Retry();
+                void Removed(object sender, RoutedEventArgs e) => Detach();
+                void Detach()
+                {
+                    host.SizeChanged -= Arranged;
+                    host.ScrollChanged -= Measured;
+                    host.Unloaded -= Removed;
+                }
             }
             QueueFindReveal();
         }, DispatcherPriority.Loaded);

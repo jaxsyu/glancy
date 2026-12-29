@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 给段落新增标题后，唯一可确认的命中会保留。较晚排版的宽表也会在尺寸就绪时恢复原有横移位置。
+- A unique match can survive a new heading. Wide tables that finish layout later can restore their horizontal position when ready.
+
 - 删除整个章节后，避免把它的选区或横移位置误套到其他章节的同文段落或表格。
 - Deleting a section no longer transfers its selection or horizontal position to identical content in another section.
 

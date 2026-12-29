@@ -139,7 +139,7 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
         var path = HeadingPath(old, at.Block);
         var scan = new SectionScan(model);
         int best = -1;
-        (bool Equal, bool Path, int Neighbors) rank = default;
+        (bool Equal, bool Path, int Neighbors) rank = (false, false, -1);
         for (int k = 0; k < _groups.Count; k++)
         {
             token.ThrowIfCancellationRequested();

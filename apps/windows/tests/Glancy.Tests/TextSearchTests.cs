@@ -103,6 +103,8 @@ public sealed class TextSearchTests
         const string value = "0123456789012XYZabcdefghijkl mn";
         var old = MarkdownReader.Parse(value);
         var point = TextSearch.Find(old, "xyz")[0];
+        var newSection = MarkdownReader.Parse("# H\n\n" + value + "!");
+        Assert.Equal(0, TextSearch.Find(newSection, "xyz").Restore(old, point, newSection));
         var next = MarkdownReader.Parse("长期 " + value);
         Assert.Equal(0, TextSearch.Find(next, "xyz").Restore(old, point, next));
         var duplicate = MarkdownReader.Parse(value + " " + value);

@@ -11,8 +11,23 @@ internal static class ShellThread
     internal static async Task<T> Run<T>(Func<T> action, CancellationToken token)
     {
         await Gate.WaitAsync(token).ConfigureAwait(false);
+        var operation = Execute(action, token);
+        try { return await operation.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Detach the UI even if an extension is still inside COM.
+            _ = operation.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private static async Task<T> Execute<T>(Func<T> action, CancellationToken token)
+    {
         try
         {
+            token.ThrowIfCancellationRequested();
             var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
             var worker = new Thread(() =>
             {

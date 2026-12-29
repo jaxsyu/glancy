@@ -79,7 +79,8 @@ internal static class ReadingPlain
             return block.Literal ?? string.Empty;
         }
 
-        return string.Concat(block.Inlines.Select(span => span.Text));
+        return block.Inlines.Count == 1 ? block.Inlines[0].Text :
+            string.Concat(block.Inlines.Select(span => span.Text));
     }
 
     public static string Slice(ReadingDocument document, int startBlock, int startOffset, int endBlock, int endOffset)

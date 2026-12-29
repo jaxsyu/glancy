@@ -1,0 +1,80 @@
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class ReadingRevisionTests
+{
+    private const string Message = "序言\n\n## 上篇\n\n这里有重复段落\n\n## 下篇\n\n这里有重复段落\n\n当晚的人数和在座率已经填入登记表。值班人检查完毕。\n\n结尾";
+
+    [Fact]
+    public void MovingParagraphsRetainExactPositionAndMultiBlockSelections()
+    {
+        var old = MarkdownReader.Parse(Message);
+        var update = MarkdownReader.Parse("## 新增\n\n前文\n\n" + Message);
+        var map = new ReadingRevision(old, update);
+        var original = LocationMatcher.Capture(old, 7, 4, 3, 115.5, 30.43);
+        var (hit, approximate) = map.Restore(original, 8, .7);
+        Assert.NotNull(hit);
+        Assert.False(approximate);
+        Assert.Equal((6, 3, 8, 115.5), (hit.BlockIndex, hit.CharOffset, hit.ContentVersion, hit.ViewportY));
+        var range = new ReadingRange(new(5, 8), new(4, 0));
+        var kept = map.Selection(range);
+        Assert.NotNull(kept);
+        Assert.Equal(range.Text(old), kept.Value.Text(update));
+        var replaced = MarkdownReader.Parse(Message.Replace("当晚的人数", "其他内容"));
+        Assert.Null(new ReadingRevision(old, replaced).Selection(new ReadingRange(new(4, 1), new(6, 2))));
+    }
+
+    [Fact]
+    public void EditedParagraphPrefersUniqueTextThenSameParagraphThenSection()
+    {
+        var model = MarkdownReader.Parse(Message);
+        var anchor = LocationMatcher.Capture(model, 1, 5, 15, 110, 30.43);
+        var prefixed = MarkdownReader.Parse(Message.Replace("当晚", "增补：当晚"));
+        var (exact, shifted) = new ReadingRevision(model, prefixed).Restore(anchor, 2, .6);
+        Assert.False(shifted);
+        Assert.Equal((5, 18, 110d), (exact!.BlockIndex, exact.CharOffset, exact.ViewportY));
+        var shorter = MarkdownReader.Parse(Message.Replace(anchor.BlockText, "又一行👋"));
+        var (hit, approximate) = new ReadingRevision(model, shorter).Restore(anchor, 2, .6);
+        Assert.True(approximate);
+        Assert.Equal(5, hit!.BlockIndex);
+        Assert.False(char.IsLowSurrogate(hit.BlockText[hit.CharOffset]));
+        var removed = MarkdownReader.Parse(Message.Replace(anchor.BlockText, ""));
+        var fallback = new ReadingRevision(model, removed).Restore(anchor, 2, .6);
+        Assert.True(fallback.Approximate);
+        Assert.Equal("下篇", fallback.Anchor!.BlockText);
+    }
+
+    [Fact]
+    public void TableKeepsUnchangedCellAndSelectionWhenAdjacentNumberGrows()
+    {
+        const string table = "# 北窗\n\n| 日期 | 数值 | 检查 |\n|---|---|---|\n| 今天 | 24 | 断开桌面电源 |";
+        var old = MarkdownReader.Parse(table);
+        var hit = TextSearch.Find(old, "断开桌面电源")[0];
+        var next = MarkdownReader.Parse(table.Replace("24", "1024"));
+        var map = new ReadingRevision(old, next);
+        Assert.Equal("断开桌面电源", map.Selection(hit)!.Value.Text(next));
+        var anchor = LocationMatcher.Capture(old, 1, 1, hit.Start.Offset, 120, 43);
+        var result = map.Restore(anchor, 2, .9);
+        Assert.False(result.Approximate);
+        Assert.Equal(anchor.CharOffset + 2, result.Anchor!.CharOffset);
+        Assert.Equal(1, map.WideBlock(1));
+        Assert.Null(map.Selection(TextSearch.Find(old, "24")[0]));
+    }
+
+    [Fact]
+    public void RemovedSectionFallsBackByProgressAndCannotCopyUnrelatedText()
+    {
+        var old = MarkdownReader.Parse(Message);
+        var next = MarkdownReader.Parse("新开头\n\n甲\n\n乙\n\n丙\n\n尾声");
+        var map = new ReadingRevision(old, next);
+        var anchor = LocationMatcher.Capture(old, 1, 5, 9, 160, 30);
+        var result = map.Restore(anchor, 2, .75);
+        Assert.True(result.Approximate);
+        Assert.Equal(3, result.Anchor!.BlockIndex);
+        Assert.Null(map.Selection(ReadingRange.Entire(old)));
+        Assert.Null(new ReadingRevision(old, MarkdownReader.Parse("")).Restore(anchor, 2, .8).Anchor);
+        Assert.Throws<OperationCanceledException>(() => new ReadingRevision(old, next, new(true)));
+    }
+}

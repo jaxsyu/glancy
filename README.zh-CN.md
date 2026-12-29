@@ -453,7 +453,7 @@ D11.3、D11.4 的[普通版实机验收](docs/design/05-acceptance.md)由 Yu 完
 [GitHub Actions](.github/workflows/ci.yml) 在面向 main 的 PR 自动触发或手动运行时，在 macOS 15 Apple Silicon 上执行构建和测试。同一 PR 的新提交会取消旧运行。汇总检查 **Glancy CI** 在 Ubuntu 上读取 macOS 任务结果，仅当该任务成功时通过。
 
 - 从仓库根目录运行 `/usr/bin/python3 -B .github/check_repo.py` 检查关键文件、Markdown 行内链接的本地路径与标题锚点、Shell 和 Python 语法。所有运行还执行上面的 `test_outputs.py`。
-- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文干净构建普通 Release、执行 Checks、隔离阅读记录检查和 PDF 保护检查、增量构建 GlancyBench，再检查静态库、包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
+- 仅改根目录或 docs 下 Markdown 的 PR 跳过编译。其他运行按上文干净构建普通 Release、执行 Checks、隔离阅读位置与最近文档检查、离线 Markdown 预览与 PDF 保护检查、增量构建 GlancyBench，再检查静态库、包资源、本地签名和探针隔离。无需生成桌面样本或访问系统钥匙串。
 - 仅缓存构建脚本固定版本的依赖源码，不上传应用或采样数据。窗口交互与性能验收在本地单独进行。Codex 原生审查独立于 CI，遵循[审查规则](AGENTS.md#code-review-rules)。
 
 ## 结果与清理

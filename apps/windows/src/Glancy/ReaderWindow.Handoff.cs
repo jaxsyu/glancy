@@ -17,7 +17,7 @@ public partial class App
 
     internal void ForgetIcon(bool pdf, string id)
     {
-        if (PreferredApp(pdf)?.Id == id && _preferred.Remove(pdf))
+        if (StringComparer.OrdinalIgnoreCase.Equals(PreferredApp(pdf)?.Id, id) && _preferred.Remove(pdf))
             ApplicationIconsChanged?.Invoke();
     }
 

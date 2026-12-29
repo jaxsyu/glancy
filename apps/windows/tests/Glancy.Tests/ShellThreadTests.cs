@@ -11,10 +11,12 @@ public class ShellThreadTests
         using var release = new ManualResetEventSlim();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var timeout = TimeSpan.FromSeconds(8);
+        var exited = 0;
         var first = ShellThread.Run<bool>(() =>
         {
             started.TrySetResult();
-            release.Wait(TimeSpan.FromSeconds(24));
+            try { release.Wait(TimeSpan.FromSeconds(24)); }
+            finally { Volatile.Write(ref exited, 1); }
             throw new InvalidOperationException("Late failure");
         }, cancellation.Token);
         Task<ApartmentState> second;
@@ -23,7 +25,11 @@ public class ShellThreadTests
             await started.Task.WaitAsync(timeout);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(timeout));
-            second = ShellThread.Run(() => Thread.CurrentThread.GetApartmentState(), CancellationToken.None);
+            second = ShellThread.Run(() =>
+            {
+                Assert.Equal(1, Volatile.Read(ref exited));
+                return Thread.CurrentThread.GetApartmentState();
+            }, CancellationToken.None);
             Assert.False(second.IsCompleted);
         }
         finally { release.Set(); }

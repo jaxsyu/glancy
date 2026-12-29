@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 查找图片替代文字会定位到图片本身。文首命中若被浮层挡住，查找栏会移到下方。
+- Finding alternate text brings the image into view. Find moves to the bottom when it would cover a match at the start of the document.
+
 - 查找高亮按可见行绘制。手选部分优先显示选区，同时保留当前命中的下划线。
 - Find highlights follow visible lines. A manual selection takes precedence while the current match keeps its underline.
 

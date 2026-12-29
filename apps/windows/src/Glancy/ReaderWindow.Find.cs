@@ -212,6 +212,7 @@ public partial class ReaderWindow
         StopFollowingHit();
         _marks.Current = -1;
         _marks.Matches = [];
+        DockFinder(false);
         _marks.InvalidateVisual();
     }
 
@@ -319,22 +320,44 @@ public partial class ReaderWindow
         }, DispatcherPriority.Loaded);
     }
 
+    private void DockFinder(bool below)
+    {
+        Finder.VerticalAlignment = below ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        Finder.Margin = new Thickness(10, below ? 0 : _focusMode ? 8 : 53 - DocumentBar.Height, 14, below ? 10 : 0);
+    }
+
     private void RevealColumn(ReadingRange hit)
     {
         if (_bound == null || !TextMarks.TrySurface(_bound.RootAt(hit.Start.Block), ReaderView,
-            out var paragraph, out _, out var host) || host == null || ClientOf(host) is not { } client ||
-            client.ViewportWidth < 1 || !host.IsArrangeValid || client.ExtentWidth <= client.ViewportWidth)
+            out var paragraph, out var owner, out var host))
             return;
-
-        var a = SelectionCopy.PointerAt(paragraph, hit.Start.Offset);
-        var b = SelectionHit.Boundary(paragraph, hit.End.Offset, true);
-        if (a == null || !a.HasValidLayout || !b.HasValidLayout)
+        Rect left;
+        double end;
+        if (InlineMap.Of(paragraph).At(hit.Start.Offset) is InlineUIContainer { Child: FrameworkElement image })
+        {
+            if (!image.IsArrangeValid || !image.IsVisible || !owner.IsAncestorOf(image))
+                return;
+            left = new Rect(image.TranslatePoint(default, owner), image.RenderSize);
+            end = left.Right;
+        }
+        else
+        {
+            var a = SelectionCopy.PointerAt(paragraph, hit.Start.Offset);
+            var b = SelectionHit.Boundary(paragraph, hit.End.Offset, true);
+            if (a == null || !a.HasValidLayout || !b.HasValidLayout)
+                return;
+            left = a.GetCharacterRect(LogicalDirection.Forward);
+            var right = b.GetCharacterRect(LogicalDirection.Backward);
+            if (left.IsEmpty || right.IsEmpty)
+                return;
+            end = right.Top > left.Bottom - .5 ? left.Right : right.Right;
+        }
+        var position = owner.TranslatePoint(left.Location, Surface);
+        DockFinder(position.Y >= -1 && position.Y < 52 && (host != null ||
+            position.X + Math.Abs(end - left.X) > Surface.ActualWidth - Finder.ActualWidth - 18));
+        if (host == null || ClientOf(host) is not { } client || client.ViewportWidth < 1 ||
+            !host.IsArrangeValid || client.ExtentWidth <= client.ViewportWidth)
             return;
-        var left = a.GetCharacterRect(LogicalDirection.Forward);
-        var right = b.GetCharacterRect(LogicalDirection.Backward);
-        if (left.IsEmpty || right.IsEmpty)
-            return;
-        var end = right.Top > left.Bottom - .5 ? left.Right : right.Right;
         var start = Math.Min(left.X, end);
         var width = Math.Abs(end - left.X);
         if (start < client.HorizontalOffset + 13 || start + width > client.HorizontalOffset + client.ViewportWidth - 13)

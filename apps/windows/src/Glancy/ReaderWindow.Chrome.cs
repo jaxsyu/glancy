@@ -258,9 +258,9 @@ public partial class ReaderWindow
     {
         var width = BarContent.ActualWidth > 0 ? BarContent.ActualWidth : Width;
         var layout = TitleLayout.For(width, pdf: false, empty: !_hasDocument);
-        Finder.Margin = new Thickness(10, _focusMode ? 8 : 53 - layout.Height, 14, 0);
         Finder.MaxWidth = Math.Max(0, width - 24);
         DocumentBar.Height = layout.Height;
+        DockFinder(Finder.VerticalAlignment == VerticalAlignment.Bottom);
         _frame.CaptionHeight = _focusMode ? 0 :
             layout.Height + Client.Margin.Top - _frame.ResizeBorderThickness.Top;
         static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

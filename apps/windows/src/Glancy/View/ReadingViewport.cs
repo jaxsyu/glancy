@@ -108,6 +108,19 @@ internal sealed class ReadingViewport
         return true;
     }
 
+    public bool TryAttachment(FrameworkElement element, out Rect rect)
+    {
+        rect = Rect.Empty;
+        if (!element.IsArrangeValid || !element.IsVisible || !_viewport.IsAncestorOf(element) ||
+            element.ActualHeight <= 0 || element.ActualWidth <= 0)
+            return false;
+        var origin = element.TranslatePoint(default, _viewport);
+        if (!double.IsFinite(origin.X) || !double.IsFinite(origin.Y))
+            return false;
+        rect = new Rect(origin, element.RenderSize);
+        return true;
+    }
+
     public bool Visible(Rect rect) =>
         rect.Left >= 0 && rect.Left < Width && rect.Top >= 0 && rect.Bottom <= Height;
 

@@ -1133,23 +1133,36 @@ public partial class ReaderWindow : Window
             root = local;
             owner = inner;
         }
-        var target = SelectionCopy.PointerAt(root, anchor.CharOffset);
-        if (target is null || !ReadingViewport.SameCharacter(target, anchor))
+        Rect rect;
+        if (root is Paragraph p && InlineMap.Of(p).At(anchor.CharOffset)
+            is InlineUIContainer { Child: FrameworkElement item, Tag: ReadingMark { IsImage: true } mark }
+            && mark.BlockIndex == anchor.BlockIndex)
         {
-            FinishRestore("no-character");
-            return;
+            // An attachment occupies one layout box regardless of the
+            // number of characters in its accessible alternate text.
+            if (!viewport.TryAttachment(item, out rect))
+                return;
         }
-        var formatted = target.HasValidLayout;
-        DiagOnTarget(formatted);
-        if (!formatted)
+        else
         {
-            DiagOnRestore("unlaid-character", anchor);
-            return; // Background formatting has not reached this paragraph.
-        }
-        if (!viewport.TryRect(target, out var rect, owner: owner))
-        {
-            FinishRestore("invalid-rect");
-            return;
+            var target = SelectionCopy.PointerAt(root, anchor.CharOffset);
+            if (target is null || !ReadingViewport.SameCharacter(target, anchor))
+            {
+                FinishRestore("no-character");
+                return;
+            }
+            var formatted = target.HasValidLayout;
+            DiagOnTarget(formatted);
+            if (!formatted)
+            {
+                DiagOnRestore("unlaid-character", anchor);
+                return; // Background formatting has not reached this paragraph.
+            }
+            if (!viewport.TryRect(target, out rect, owner: owner))
+            {
+                FinishRestore("invalid-rect");
+                return;
+            }
         }
 
         var delta = rect.Top - anchor.ViewportY;

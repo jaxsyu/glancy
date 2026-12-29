@@ -11,6 +11,7 @@ public partial class ReaderWindow
     private bool? _english;
     private string _loadIssue = "";
     private string _feedback = "";
+    private string? _englishFeedback;
     private IReadOnlyList<OpenProblem> _failures = [];
     private int _failureCount;
 
@@ -50,9 +51,12 @@ public partial class ReaderWindow
         if (_failureCount > 0)
             ReportFailures(_failures, _failureCount);
         if (FeedbackBar.Visibility == Visibility.Visible)
-            FeedbackText.Text = InterfaceText.Message(_feedback, English);
+            UpdateFeedbackLanguage();
         FitHeader();
     }
+
+    private void UpdateFeedbackLanguage() =>
+        FeedbackText.Text = English && _englishFeedback != null ? _englishFeedback : InterfaceText.Message(_feedback, English);
 
     private void DescribePath() => AutomationProperties.SetName(FileButton,
         _fileName + T("，查看文件路径", ", show file location"));

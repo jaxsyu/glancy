@@ -235,7 +235,7 @@ public partial class ReaderWindow
                 glyph.Symbol = "copy";
                 if (!Ui.Copy(copy))
                 {
-                    ShowFeedback(T("复制失败，请重试。", "Could not copy. Try again."));
+                    ShowFeedback("复制失败，请重试。", "Could not copy. Try again.");
                     return;
                 }
                 glyph.Symbol = "check";
@@ -314,7 +314,7 @@ public partial class ReaderWindow
             if (Alive && FlyScroll.Content == panel)
                 ShowOpenMenu(trigger, refresh: true);
             else if (Alive && recents.Fault != DataFault.None)
-                ShowFeedback(T("最近文档未能更新，请在设置中重试。", "Recent files did not update. Retry in Settings."));
+                ShowFeedback("最近文档未能更新，请在设置中重试。", "Recent files did not update. Retry in Settings.");
         }
     }
 

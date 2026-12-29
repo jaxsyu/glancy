@@ -67,7 +67,7 @@ public partial class ReaderWindow
     {
         _textZoom = Math.Clamp(zoom, 65, 200);
         ApplyOptions(Host.Settings, false);
-        ShowFeedback(Ui.T($"字号 {_type.Size:0.#}　{_textZoom}%", $"Size {_type.Size:0.#} · {_textZoom}%"));
+        ShowFeedback($"字号 {_type.Size:0.#}　{_textZoom}%", $"Size {_type.Size:0.#} · {_textZoom}%");
     }
 
     private void ZoomWheel(int delta)

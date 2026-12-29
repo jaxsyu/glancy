@@ -1140,7 +1140,7 @@ public partial class ReaderWindow : Window
 
     private static bool Near(double a, double b) => Math.Abs(a - b) < 0.5;
 
-    private void ShowFeedback(string message)
+    private void ShowFeedback(string message, string? english = null)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
@@ -1149,7 +1149,8 @@ public partial class ReaderWindow : Window
         }
 
         _feedback = message;
-        FeedbackText.Text = InterfaceText.Message(message, Ui.English);
+        _englishFeedback = english;
+        UpdateFeedbackLanguage();
         FeedbackBar.Visibility = Visibility.Visible;
         if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
         {

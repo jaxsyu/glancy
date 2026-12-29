@@ -10,6 +10,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 - A narrow column keeps the heading scale of the reading area. List continuations align with their text and tasks use a single read-only checkbox.
 - 空窗和任务栏使用红山茶。文档窗口将文件名、常用操作与系统按钮合为一行，缩窄后保留 Aa。按 F11 专注阅读，Esc 退出，Ctrl+W 关闭。支持单文件拖入，连续小幅滚动和横滚块的水平滚轮。
 - A red camellia marks the launcher and taskbar. The caption keeps reading controls on one line, including Aa in narrow windows. Press F11 to focus, Esc to return and Ctrl+W to close. Drop one document to open it. Precision wheel movements accumulate and horizontal wheels scroll wide blocks.
+- 空窗打开文档时，阅读窗会留在当前显示器的可用区域。滚动条与窗口缩放边缘分开。
+- Opening a document from the launcher keeps the reader within the current display’s work area. The scrollbar clears the resize border.
 
 原生窗口仍在开发。目录、查找、外部打开和设置图标暂不可用。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
 

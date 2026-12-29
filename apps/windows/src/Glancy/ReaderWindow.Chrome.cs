@@ -39,11 +39,13 @@ public partial class ReaderWindow
         };
         StateChanged += (_, _) =>
         {
+            UpdateFrameInsets();
             var restored = WindowState == WindowState.Maximized;
             MaxIcon.Symbol = restored ? "restore" : "max";
             MaxButton.ToolTip = restored ? "向下还原" : "最大化";
             AutomationProperties.SetName(MaxButton, (string)MaxButton.ToolTip);
         };
+        SizeChanged += (_, _) => UpdateFrameInsets();
         PreviewKeyDown += ShellKey;
         PreviewMouseMove += (_, e) =>
         {
@@ -52,6 +54,14 @@ public partial class ReaderWindow
         };
         GearButton.IsEnabled = OutlineButton.IsEnabled = FindButton.IsEnabled = false;
         ExternalButton.IsEnabled = ChooseAppButton.IsEnabled = false;
+        FitHeader();
+    }
+
+    private void UpdateFrameInsets()
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        _frame.ResizeBorderThickness = new Thickness(maximized ? 0 : 5);
+        Client.Margin = maximized ? WindowPlacement.ClippedEdges(this) : default;
         FitHeader();
     }
 
@@ -94,7 +104,7 @@ public partial class ReaderWindow
         _focusMode = !_focusMode;
         DocumentBar.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         ExitFocus.Visibility = Visibility.Collapsed;
-        _frame.CaptionHeight = _focusMode ? 0 : DocumentBar.Height - 5;
+        FitHeader();
         ReaderView.Focus();
     }
 
@@ -132,8 +142,16 @@ public partial class ReaderWindow
     {
         if (OpenSurface.Visibility == Visibility.Visible && WindowState == WindowState.Normal)
         {
-            Width = Math.Min(920, SystemParameters.WorkArea.Width);
-            Height = Math.Min(710, SystemParameters.WorkArea.Height);
+            var area = WindowPlacement.WorkArea(this);
+            var original = IsVisible ? new Rect(Left, Top, ActualWidth, ActualHeight) : area;
+            var bounds = WindowPlacement.Fit(area, original, 920, 710);
+            if (IsVisible)
+            {
+                Left = bounds.Left;
+                Top = bounds.Top;
+            }
+            Width = bounds.Width;
+            Height = bounds.Height;
         }
         OpenSurface.Visibility = Visibility.Collapsed;
         LoadingLabel.Visibility = Visibility.Visible;
@@ -157,7 +175,8 @@ public partial class ReaderWindow
         var width = BarContent.ActualWidth > 0 ? BarContent.ActualWidth : Width;
         var layout = TitleLayout.For(width, pdf: false, empty: !_hasDocument);
         DocumentBar.Height = layout.Height;
-        _frame.CaptionHeight = _focusMode ? 0 : layout.Height - 5;
+        _frame.CaptionHeight = _focusMode ? 0 :
+            layout.Height + Client.Margin.Top - _frame.ResizeBorderThickness.Top;
         static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
         BrandTitle.Visibility = GearButton.Visibility = Show(!_hasDocument);
         LeadingTools.Visibility = Tools.Visibility = Show(_hasDocument);

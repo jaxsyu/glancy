@@ -41,7 +41,7 @@ public partial class ReaderWindow
             Orientation = Orientation.Vertical,
             HorizontalAlignment = HorizontalAlignment.Right,
             Style = (Style)FindResource("ReadingBar"),
-            Margin = new Thickness(0, 2, 1, 3),
+            Margin = new Thickness(0, 2, 5, 5),
             Visibility = Visibility.Collapsed,
             Focusable = false,
             SmallChange = ReadingTheme.BodyLineHeight,

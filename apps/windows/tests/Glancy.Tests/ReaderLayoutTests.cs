@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Documents;
 using Glancy.Reading;
 using Glancy.View;
@@ -7,6 +8,15 @@ namespace Glancy.Tests;
 
 public class ReaderLayoutTests
 {
+    [Fact]
+    public void OpeningFromTheLauncherStaysOnItsDisplay()
+    {
+        Assert.Equal(new Rect(180, 0, 920, 680), WindowPlacement.Fit(
+            new Rect(0, 0, 1280, 680), new Rect(385, 156, 510, 368), 920, 710));
+        Assert.Equal(new Rect(-920, 58, 920, 710), WindowPlacement.Fit(
+            new Rect(-1280, 28, 1280, 740), new Rect(-510, 400, 510, 368), 920, 710));
+    }
+
     [Fact]
     public void EveryWindowSymbolHasValidNativeGeometry() => StaTest.RunSta(() =>
     {

@@ -530,8 +530,10 @@ public partial class ReaderWindow : Window
 
     private bool ScrollAcross(Point point, double delta)
     {
-        if (ViewerAt(point, out _) is not { Parent: ScrollViewer host }
-            || ClientOf(host) is not { } client || client.ExtentWidth <= client.ViewportWidth)
+        var viewer = ViewerAt(point, out var bar);
+        var host = bar is { Orientation: Orientation.Horizontal, TemplatedParent: ScrollViewer trackOwner }
+            ? trackOwner : viewer.Parent as ScrollViewer;
+        if (host == null || ClientOf(host) is not { } client || client.ExtentWidth <= client.ViewportWidth)
             return false;
         client.SetHorizontalOffset(_horizontal.Next(client, client is UIElement { IsArrangeValid: true },
             client.HorizontalOffset, client.ExtentWidth - client.ViewportWidth, delta * .65));

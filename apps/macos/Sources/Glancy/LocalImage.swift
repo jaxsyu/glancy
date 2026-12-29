@@ -36,8 +36,8 @@ enum ImageFailure: Error {
         }
     }
 
-    static var accessError: Self {
-        switch errno {
+    static func accessError(_ code: Int32 = errno) -> Self {
+        switch code {
         case ENOENT, ENOTDIR: return .missing
         case EACCES, EPERM: return .unauthorized
         case ELOOP: return .loop
@@ -170,26 +170,10 @@ enum ImageDecoder {
 /// user-written document path may request a parent outside the document tree.
 struct DocumentDirectory {
     static func openFile(_ path: String, validate: (stat) throws -> Void = { _ in }) throws -> (stat, FileHandle) {
-        var before = stat()
-        guard fstatat(AT_FDCWD, path, &before, AT_SYMLINK_NOFOLLOW_ANY) == 0 else {
-            throw ImageFailure.accessError
-        }
-        guard before.st_mode & S_IFMT == S_IFREG else { throw ImageFailure.unsafe }
-        guard before.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
-        try validate(before)
-        let fd = open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw ImageFailure.accessError }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var info = stat()
-        var volume = statfs()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_dev == before.st_dev, info.st_ino == before.st_ino,
-              fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) == UInt32(MNT_LOCAL) else {
-            throw ImageFailure.unsafe
-        }
-        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
-        try validate(info)
-        return (info, handle)
+        do { return try LocalFile.readOnly(path, validate: validate) }
+        catch LocalFile.Failure.access(let code) { throw ImageFailure.accessError(code) }
+        catch LocalFile.Failure.unsafe { throw ImageFailure.unsafe }
+        catch LocalFile.Failure.offline { throw ImageFailure.offline }
     }
 
     private let root: String
@@ -259,7 +243,7 @@ struct DocumentDirectory {
                     guard !pending.contains("..") else { throw ImageFailure.unauthorized }
                     return ([path] + pending.reversed()).joined(separator: "/")
                 }
-                throw ImageFailure.accessError
+                throw ImageFailure.accessError()
             }
             if info.st_mode & S_IFMT == S_IFLNK {
                 links += 1
@@ -283,7 +267,7 @@ struct DocumentDirectory {
                 pending.append(contentsOf: reversedComponents(target))
             } else {
                 var volume = statfs()
-                guard statfs(path, &volume) == 0 else { throw ImageFailure.accessError }
+                guard statfs(path, &volume) == 0 else { throw ImageFailure.accessError() }
                 guard volume.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) == UInt32(MNT_LOCAL) else { throw ImageFailure.unsafe }
                 guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw ImageFailure.offline }
                 guard pending.isEmpty || info.st_mode & S_IFMT == S_IFDIR else { throw ImageFailure.missing }

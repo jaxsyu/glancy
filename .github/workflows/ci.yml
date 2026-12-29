@@ -75,6 +75,10 @@ jobs:
         if: steps.scope.outputs.docs != 'true'
         run: /usr/bin/python3 -B Scripts/check_recent.py
 
+      - name: Check offline Markdown Quick Look rendering
+        if: steps.scope.outputs.docs != 'true'
+        run: /usr/bin/python3 -B Scripts/check_preview.py
+
       - name: Run PDF protection checks
         if: steps.scope.outputs.docs != 'true'
         run: /usr/bin/python3 -B Scripts/check_pdf.py

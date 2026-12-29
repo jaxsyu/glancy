@@ -12,23 +12,9 @@ struct MarkdownStyle {
         return min(CGFloat(settings.width), max(0, available - 2 * margin))
     }
 
-    static func rgb(_ value: Int) -> NSColor {
-        NSColor(srgbRed: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
-                blue: CGFloat(value & 255) / 255, alpha: 1)
-    }
-
-    static let paper = NSColor(name: nil) { appearance in
-        rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0x202123 : 0xFFFFFF)
-    }
-    static let ink = NSColor(name: nil) { appearance in
-        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
-                                           .accessibilityHighContrastDarkAqua]) ?? .aqua {
-        case .accessibilityHighContrastAqua: return rgb(0x101114)
-        case .accessibilityHighContrastDarkAqua: return rgb(0xF8F8FA)
-        case .darkAqua: return rgb(0xE3E4E7)
-        default: return rgb(0x26272A)
-        }
-    }
+    static let rgb = MarkdownBase.rgb
+    static let paper = MarkdownBase.paper
+    static let ink = MarkdownBase.ink
 
     // Let Core Text shape mixed runs without inserting spaces or splitting UTF-16 ranges.
     let settings: ReadingPreferences.Layout
@@ -327,9 +313,7 @@ struct MarkdownStyle {
         }
     }
 
-    private static let levels: [(scale: CGFloat, before: CGFloat, after: CGFloat)] = [
-        (30, 0, 14), (24, 32, 11), (20, 24, 8), (18, 22, 7), (17, 20, 6), (16, 18, 5)
-    ]
+    private static let levels = MarkdownBase.levels
 
     // Charge the whole shared margin to the preceding paragraph, including attachments.
     private func spacing(_ current: Block, _ next: Block) -> CGFloat {
@@ -398,33 +382,7 @@ struct MarkdownStyle {
     }
 
     private func attributes(for kind: Block.Kind, gap: CGFloat, rule: Bool = false) -> Attributes {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .left
-        style.paragraphSpacing = gap
-        if rule {
-            style.maximumLineHeight = 1
-            return [.font: NSFont.systemFont(ofSize: 1), .foregroundColor: NSColor.clear, .paragraphStyle: style]
-        }
-        var font = bodyFont
-        var color = Self.ink
-        switch kind {
-        case .paragraph:
-            style.minimumLineHeight = settings.lineHeight
-        case let .heading(level):
-            let size = settings.bodySize * Self.levels[level - 1].scale / 17
-            font = .systemFont(ofSize: size, weight: level == 1 ? .bold : .semibold)
-            style.minimumLineHeight = size * (level == 1 ? 1.28 : 1.38)
-            color = level == 6 ? Self.secondary : Self.heading
-        case .quote:
-            style.minimumLineHeight = settings.lineHeight
-            style.firstLineHeadIndent = 19
-            style.headIndent = 19
-            color = Self.secondary
-        case .table, .code: font = .systemFont(ofSize: 1)
-        }
-        var attrs: Attributes = [.font: font, .foregroundColor: color, .paragraphStyle: style]
-        if kind == .heading(1) { attrs[.kern] = -0.015 * font.pointSize }
-        return attrs
+        MarkdownBase.attributes(for: kind, bodyFont: bodyFont, lineHeight: settings.lineHeight, gap: gap, rule: rule)
     }
 
     private func format(_ item: Block.ListMarker, in line: NSMutableAttributedString, range: NSRange) {

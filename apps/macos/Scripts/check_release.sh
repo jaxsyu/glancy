@@ -25,11 +25,19 @@ actual=$(ar -t "$records/libReader.a" | sed '/^__\.SYMDEF/d' | LC_ALL=C sort)
 
 for bundle in "$products"/Glancy{,Bench}.app; do
     record=$records/$(basename "$bundle" .app).build-info
-    (cd "$bundle/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) |
-        cmp -s - <(tail -n 4 "$record") || fail "executable hashes differ from $record"
+    binaries=(MacOS/Glancy Helpers/GlancyDiagram Helpers/GlancyMath Helpers/GlancySyntax)
+    if [[ $bundle == "$app" ]]; then
+        binaries+=(PlugIns/GlancyPreview.appex/Contents/MacOS/GlancyPreview)
+    fi
+    (cd "$bundle/Contents" && shasum -a 256 "${binaries[@]}") |
+        cmp -s - <(tail -n "${#binaries[@]}" "$record") || fail "executable hashes differ from $record"
 done
 
 cmp Info.plist "$app/Contents/Info.plist"
+for language in en zh-Hans; do
+    cmp "Preview/$language.lproj/Localizable.strings" \
+        "$app/Contents/PlugIns/GlancyPreview.appex/Contents/Resources/$language.lproj/Localizable.strings"
+done
 for file in Resources/Glancy.icns Resources/{en,zh-Hans}.lproj/Localizable.strings; do
     cmp "$file" "$app/Contents/$file"
 done

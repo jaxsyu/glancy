@@ -49,12 +49,21 @@ class BundleTests(unittest.TestCase):
             root = app / "Contents"
             binaries = [root / "MacOS/Glancy"] + [root / "Helpers" / h for h in check_bundle.HELPERS]
             resources = [root / "Resources" / f for f in check_bundle.RESOURCES]
+            binaries.append(root / check_bundle.PREVIEW / "MacOS/GlancyPreview")
+            resources.extend(root / check_bundle.PREVIEW / f for f in check_bundle.PREVIEW_FILES if not f.startswith("MacOS/"))
             for file in binaries + resources + [root / "Info.plist", root / "_CodeSignature/CodeResources"]:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(b"fixture")
             for path in binaries:
                 path.chmod(0o755)
             check_bundle.layout(app)
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                check_bundle.layout(app, bench=True)
+            held = (root / "PlugIns").rename(Path(folder) / "plugins")
+            check_bundle.layout(app, bench=True)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                check_bundle.layout(app)
+            held.rename(root / "PlugIns")
             for path in binaries:
                 path.chmod(0o644)
                 with self.assertRaisesRegex(ValueError, "not executable"):
@@ -77,6 +86,27 @@ class BundleTests(unittest.TestCase):
             (root / "Resources/.hidden").mkdir()
             with self.assertRaisesRegex(ValueError, "unexpected"):
                 check_bundle.layout(app)
+
+    def test_markdown_preview_registration(self):
+        root = Path(__file__).resolve().parents[2]
+        host = check_bundle.identity(root / "Info.plist", False)
+        template = plistlib.loads((root / "Preview/Info.plist").read_bytes())
+        for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+            self.assertNotIn(key, template)
+            template[key] = host[key]
+        with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
+            plist = Path(folder) / "Info.plist"
+            plist.write_bytes(plistlib.dumps(template))
+            check_bundle.preview_identity(plist, host)
+            for key, value in (("CFBundleVersion", "999999"), ("CFBundleIdentifier", "org.glancy.reader.bench"),
+                               ("NSExtension", {}), ("LSEnvironment", {})):
+                plist.write_bytes(plistlib.dumps(dict(template, **{key: value})))
+                with self.assertRaisesRegex(ValueError, "Quick Look"):
+                    check_bundle.preview_identity(plist, host)
+            template["NSExtension"]["NSExtensionAttributes"]["QLSupportedContentTypes"].append("com.adobe.pdf")
+            plist.write_bytes(plistlib.dumps(template))
+            with self.assertRaisesRegex(ValueError, "Quick Look"):
+                check_bundle.preview_identity(plist, host)
 
     def test_macos_deployment_and_runtime_paths(self):
         commands = """Load command 0

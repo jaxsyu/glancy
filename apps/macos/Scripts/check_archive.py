@@ -6,7 +6,7 @@ import re
 import sys
 
 from build_version import check_record, read_info
-from check_bundle import HELPERS, check, tool
+from check_bundle import EXECUTABLES, check, tool
 
 
 def uuid(path):
@@ -26,6 +26,8 @@ def symbolicate(binary, dwarf):
         "Sources/Markdown/": "_$s8Markdown",
         "swift-cmark/": "_cmark_",
     } if binary.name == "Glancy" else {f"Sources/{binary.name.removeprefix('Glancy')}/": "_main"}
+    if binary.name == "GlancyPreview":
+        targets = {"Sources/Preview/": "_$s13GlancyPreview", "Sources/ReaderCore/": "_$s10ReaderCore"}
     symbols = re.findall(r"^([0-9a-fA-F]+) [tT] (\S+)", tool("nm", "-n", binary), re.M)
     for label, prefix in targets.items():
         starts = [int(addr, 16) for addr, name in symbols if name.startswith(prefix)]
@@ -48,7 +50,7 @@ def verify(folder):
     contents = app / "Contents"
     if folder.is_symlink():
         raise ValueError(f"unexpected archive symlink: {folder}")
-    expected = {"Glancy.app", "Glancy.build-info", "Glancy.dSYM", *(h + ".dSYM" for h in HELPERS)}
+    expected = {"Glancy.app", "Glancy.build-info", *(Path(p).name + ".dSYM" for p in EXECUTABLES)}
     for entry in folder.iterdir():
         if entry.name not in expected:
             raise ValueError(f"unexpected archive entry: {entry}")
@@ -67,7 +69,7 @@ def verify(folder):
                                        b"/Applications/Xcode", b"/private/tmp/")):
                 raise ValueError(f"{file}: unexpected development path")
     identifiers, hashes = [], []
-    for path in ["MacOS/Glancy"] + [f"Helpers/{h}" for h in sorted(HELPERS)]:
+    for path in EXECUTABLES:
         binary = contents / path
         dsym = folder / (binary.name + ".dSYM")
         dwarf = dsym / "Contents/Resources/DWARF" / binary.name
@@ -83,7 +85,7 @@ def verify(folder):
         hashes.append(f"{hashlib.sha256(binary.read_bytes()).hexdigest()}  {path}")
         print(identifiers[-1])
         symbolicate(binary, dwarf)
-    if [line for line in lines if line.startswith("UUID:")] != identifiers or lines[-4:] != hashes:
+    if [line for line in lines if line.startswith("UUID:")] != identifiers or lines[-len(EXECUTABLES):] != hashes:
         raise ValueError("Glancy.build-info: UUID or signed executable SHA-256 mismatch")
     return info
 

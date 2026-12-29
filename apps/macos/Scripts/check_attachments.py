@@ -12,6 +12,6 @@ with locked() as tests, tempfile.TemporaryDirectory(prefix="attachment-", dir=te
     subprocess.run(["swiftc", "-module-cache-path", ".build/modules", "-I", ".build/release",
                     "-I", ".build/swift-cmark/src/include", "-L", ".build/release", "-lReader",
                     *[sources / (name + ".swift") for name in
-                      ("LocalAttachment", "ExternalApplication", "LocalImage", "L10n", "ReadingPreferences")],
+                      ("LocalAttachment", "ExternalApplication", "LocalImage", "LocalFile", "L10n", "ReadingPreferences")],
                     "Tests/AttachmentChecks/main.swift", "-o", binary], check=True, cwd=root)
     subprocess.run([binary, temp, root.parents[1]], check=True)

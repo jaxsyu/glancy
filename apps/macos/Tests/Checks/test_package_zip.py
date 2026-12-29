@@ -84,9 +84,11 @@ class PackageTests(unittest.TestCase):
         contents = self.app / "Contents"
         contents.mkdir()
         receipt = "Git commit: " + "a" * 40 + "\nArchitecture: arm64\n"
-        for n in range(4):
-            (contents / str(n)).write_bytes(self.file.read_bytes())
-            receipt += f"{digest}  {n}\n"
+        for name in package.check_bundle.EXECUTABLES:
+            binary = contents / name
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_bytes(self.file.read_bytes())
+            receipt += f"{digest}  {name}\n"
         (self.root / "Glancy.build-info").write_text(receipt)
         previous = dist / "internal-Glancy-2.3.4-macOS-arm64-build56"
         previous.mkdir(parents=True)

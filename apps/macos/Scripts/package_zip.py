@@ -97,7 +97,8 @@ def package(archive):
         raise FileExistsError(f"distribution already exists: {dest}")
     revision, head = script_revision()
     expected = manifest(app)
-    for row in lines[-4:]:
+    signed = lines[-len(check_bundle.EXECUTABLES):]
+    for row in signed:
         digest, name = row.split("  ", 1)
         if expected[f"Glancy.app/Contents/{name}"][2] != digest:
             raise ValueError(f"signed executable changed: {name}")
@@ -124,7 +125,7 @@ def package(archive):
         receipt = (f"Internal verification only\nSource commit: {source}\nPackaging script commit: {revision}\n"
                    f"Packaging HEAD: {head}\nZIP bytes: {path.stat().st_size}\nSHA-256: {checksum}"
                    f"Verified {len(expected)} entries, file contents, permissions and signatures\n"
-                   + "\n".join(lines[-4:]) + "\n")
+                   + "\n".join(signed) + "\n")
         (stage / "verification.txt").write_text(receipt, encoding="utf-8")
         move(stage, dest, False)  # RENAME_EXCL also protects against a late collision.
     print(receipt, end="")

@@ -24,6 +24,7 @@ Glancy is read-only. When you save changes in another app, Glancy reloads the fi
 
 ## What you can read
 
+- **Quick Look.** Select a local `.md` or `.markdown` file in Finder and press Space for a scrollable offline preview. Images use alternative text. Previewing alone saves no history or position. [Quick Look setup](docs/macos-install.en.md#preview-markdown-in-finder)
 - **Markdown.** Navigate by heading, search across the document, and copy text or tables. Wide tables and long lines of code scroll inside their own blocks.
 - **Code, diagrams and math.** Read syntax-highlighted code, 11 kinds of Mermaid diagrams and common TeX expressions offline. Switch back to the source when you need it.
 - **HTML inside Markdown.** Read supported text, images, tables and expandable sections. Glancy does not run scripts from your documents.
@@ -39,7 +40,7 @@ Glancy uses two independent settings for history.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Record Recent Documents | On | Adds documents to the macOS recent-items list for Glancy. Turning it off stops new entries. You can clear existing entries separately. |
+| Record Recent Documents | On | Keeps up to ten paths in a private local folder across upgrades and registers opened files with macOS. Turning it off stops new entries. Clearing recent documents clears both Glancy lists. |
 | Remember Reading Position | Off | Saves your place locally after you scroll, navigate or turn a page. Reopen the same file at the same path to resume. Turning this off asks for confirmation before deleting any saved positions. |
 
 If Glancy stops restoring your place after an update, leave the setting on and follow the [recovery steps](docs/macos-install.en.md#reading-positions). Avoid clearing your saved positions while troubleshooting.
@@ -56,7 +57,7 @@ cd apps/macos
 .build/release/Checks
 ```
 
-The first build fetches pinned revisions of Swift Markdown, swift-cmark and SwiftMath from GitHub. Subsequent builds can work offline when those sources are cached. The build uses Swift, AppKit, TextKit 2 and PDFKit. The syntax highlighting, diagram and math helpers ship inside the app. No Node.js installation is required.
+The first build fetches pinned revisions of Swift Markdown, swift-cmark and SwiftMath from GitHub. Subsequent builds can work offline when those sources are cached. The build uses Swift, AppKit, TextKit and PDFKit. Only the regular app includes the Markdown Quick Look extension. The syntax highlighting, diagram and math helpers ship inside the app. No Node.js installation is required.
 
 Keep fixtures out of your daily account’s recent documents. Use the isolated Bench driver for samples and a separate test account for regular app, Dock and external handoff tests. To launch the regular app without a document, run `open "$PWD/out/Glancy.app"` from the same directory. To check both the regular and instrumented builds, run these commands in order.
 

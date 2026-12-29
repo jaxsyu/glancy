@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>org.glancy.reader.preview</string>
+  <key>CFBundleExecutable</key><string>GlancyPreview</string>
+  <key>CFBundleName</key><string>Glancy Preview</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>
+    <key>NSExtensionPrincipalClass</key><string>GlancyPreviewController</string>
+    <key>NSExtensionAttributes</key>
+    <dict>
+      <key>QLSupportedContentTypes</key>
+      <array><string>public.markdown</string><string>net.daringfireball.markdown</string></array>
+      <key>QLSupportsSearchableItems</key><false/>
+      <key>QLIsDataBasedPreview</key><false/>
+    </dict>
+  </dict>
+</dict>
+</plist>

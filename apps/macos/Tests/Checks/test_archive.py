@@ -12,6 +12,18 @@ import check_archive
 
 class ArchiveTests(unittest.TestCase):
     @patch("check_archive.tool")
+    def test_extension_samples_both_preview_and_reader(self, tool):
+        nm = ("0000000100001234 t _$s13GlancyPreview08MarkdownB0O\n"
+              "0000000100004321 T _$s10ReaderCore15ReadingDocumentV\n")
+        preview = "read (in GlancyPreview) (Sources/Preview/MarkdownPreview.swift:8)"
+        reader = "init (in GlancyPreview) (Sources/ReaderCore/Document.swift:12)"
+        tool.side_effect = [nm, preview, reader]
+        with redirect_stdout(StringIO()) as output:
+            check_archive.symbolicate(Path("GlancyPreview"), Path("DWARF/GlancyPreview"))
+        self.assertIn("Sources/Preview/MarkdownPreview.swift:8", output.getvalue())
+        self.assertIn("Sources/ReaderCore/Document.swift:12", output.getvalue())
+
+    @patch("check_archive.tool")
     def test_exactly_one_arm64_uuid(self, tool):
         identifier = "12345678-1234-1234-1234-123456789ABC"
         path = Path("中文 路径/Glancy")

@@ -25,6 +25,12 @@ If you already have Glancy, start with [Update or reinstall](#update-or-reinstal
 
 Press **⌘O** or drop a Markdown or PDF file into the window. Earlier test builds could reopen local samples offline after an online first launch. A first launch without a connection remains unverified.
 
+## Preview Markdown in Finder
+
+Starting with build 5, the regular app includes a Quick Look extension. Open Glancy once from Applications, then quit. Select a downloaded `.md` or `.markdown` file in Finder and press Space. Press Space again to close the preview. Previewing alone opens no reading window, loads no images and saves no recent documents or reading positions. PDFs keep their system preview.
+
+If you see raw source or a different preview, search System Settings for Quick Look and check whether Glancy is enabled. If multiple Markdown extensions compete, choose which one to keep enabled. Finder handles double-clicking and previewing separately. This locally signed extension has yet to be verified on other Macs. Keep macOS security protections in place.
+
 ## If macOS blocks Glancy
 
 **Stop if macOS reports damage, malware, possible harm to your computer or a device policy restriction.** Stop if the warning is unclear. Contact the maintainer or your device administrator. Keep system protections enabled. Do not approve individual components inside Glancy separately.

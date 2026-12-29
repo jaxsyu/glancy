@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import sys
@@ -9,6 +10,10 @@ import sys
 from build_version import read_info
 
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
+PREVIEW = "PlugIns/GlancyPreview.appex/Contents"
+PREVIEW_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreview",
+                 "Resources/en.lproj/Localizable.strings", "Resources/zh-Hans.lproj/Localizable.strings")
+EXECUTABLES = ("MacOS/Glancy", *(f"Helpers/{name}" for name in sorted(HELPERS)), f"{PREVIEW}/MacOS/GlancyPreview")
 RESOURCES = (
     "Glancy.icns",
     "en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings",
@@ -25,12 +30,14 @@ def tool(*args):
     return result.stderr if args[0] == "codesign" else result.stdout
 
 
-def layout(app):
+def layout(app, bench=False):
     if app.suffix != ".app":
         raise ValueError(f"expected an .app directory: {app}")
     files = {"Info.plist", "_CodeSignature/CodeResources", "MacOS/Glancy"}
     files.update("Helpers/" + name for name in HELPERS)
     files.update("Resources/" + name for name in RESOURCES)
+    if not bench:
+        files.update(PREVIEW + "/" + name for name in PREVIEW_FILES)
     expected = {app / "Contents" / name for name in files}
     directories = {parent for f in expected for parent in f.parents if parent.is_relative_to(app)}
     allowed = expected | directories
@@ -164,9 +171,51 @@ def isolation(executable, bench):
                 raise ValueError(f"{executable}: unexpected {token}")
 
 
+def preview_identity(plist, host):
+    info = read_info(plist)
+    expected = dict(CFBundleIdentifier="org.glancy.reader.preview", CFBundleExecutable="GlancyPreview",
+                    CFBundleName="Glancy Preview", CFBundlePackageType="XPC!", CFBundleDevelopmentRegion="en",
+                    NSExtension=dict(NSExtensionPointIdentifier="com.apple.quicklook.preview",
+                                     NSExtensionPrincipalClass="GlancyPreviewController",
+                                     NSExtensionAttributes=dict(
+                                         QLSupportedContentTypes=["public.markdown", "net.daringfireball.markdown"],
+                                         QLSupportsSearchableItems=False, QLIsDataBasedPreview=False)))
+    for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+        expected[key] = host[key]
+    if info != expected:
+        raise ValueError(f"{plist}: unexpected Quick Look identity, version or registration")
+    return info
+
+
+def check_preview(contents, host):
+    root = contents / PREVIEW
+    info = preview_identity(root / "Info.plist", host)
+    plugin = root.parent
+    tool("codesign", "--verify", "--strict", plugin)
+    signature = tool("codesign", "-dv", plugin).splitlines()
+    if "Signature=adhoc" not in signature or "Identifier=" + info["CFBundleIdentifier"] not in signature:
+        raise ValueError(f"{plugin}: invalid preview signature")
+    raw = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", plugin],
+                                  stderr=subprocess.DEVNULL)
+    if plistlib.loads(raw) != {"com.apple.security.app-sandbox": True}:
+        raise ValueError(f"{plugin}: unexpected preview permissions")
+    for language in ("en", "zh-Hans"):
+        tool("plutil", "-lint", root / "Resources" / (language + ".lproj") / "Localizable.strings")
+    executable = root / "MacOS/GlancyPreview"
+    binary(executable, host["LSMinimumSystemVersion"])
+    symbols = tool("nm", executable)
+    markers = tool("strings", executable)
+    if "_NSExtensionMain" not in symbols or "GlancyPreviewController" not in markers:
+        raise ValueError(f"{plugin}: missing preview entry point")
+    for token in ("GLANCY_BENCH", "Glancy5Probe", "org.glancy.reader.recents", "noteNewRecentDocumentURL:",
+                  "SecItemCopyMatching", "NSURLSession", "NSWorkspace", "WKWebView", "CGEventCreateMouseEvent"):
+        if token in symbols or token in markers:
+            raise ValueError(f"{plugin}: unexpected {token}")
+
+
 def check(app, bench=False):
     app = app.absolute()
-    layout(app)
+    layout(app, bench)
     contents = app / "Contents"
     plist = contents / "Info.plist"
     tool("plutil", "-lint", plist)
@@ -189,6 +238,8 @@ def check(app, bench=False):
             raise ValueError(f"{target}: helper signing identifier mismatch")
         binary(host if target == app else target, info["LSMinimumSystemVersion"])
     isolation(host, bench)
+    if not bench:
+        check_preview(contents, info)
     print(f"{app}: {info['CFBundleName']} {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}) OK")
 
 

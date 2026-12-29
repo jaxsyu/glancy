@@ -831,6 +831,9 @@ Bench 临时文件与已验签的应用副本移至系统用户私有临时目�
 
 下次候选安装时核对实际运行路径与应用本体、升级前后的最近列表和文件关联。更改客机明确指定的默认应用须另经 Yu 同意。原钥访问及授权连续性见 [HIST-01](#hist-01--重建后阅读位置可能触发钥匙串授权)。
 
+- **本机升级与预览。** 候选 C 更换至构建 4 后，系统未向新构建提供原来可见的最近文档，首次迁入无法恢复该项。构建 4 起应用菜单独立持久化。Dock 由 macOS 维护，无法安全单项清除或与访达区分投递来源。不要整表清除、重建或编辑系统数据库。
+- **快速查看的外部可用性待验。** 本机 ad hoc 扩展在访达实际加载前，已有的 Markdown 预览器持续获选。修改打开方式不能保证切换预览器。产品不自动调整扩展或系统关联。干净账户、其他系统版本及带下载隔离属性的分发包均需按[安装说明](macos-install.md#在访达快速查看-markdown)复核。
+
 ## DIST-02 · 发布前复核字体分发与高亮组件维护
 
 - **Latin Modern Math 1.959。** [GUST 原版](https://www.gust.org.pl/projects/e-foundry/lm-math/download)与 [CTAN 发行包](https://ctan.org/tex-archive/fonts/lm-math)的 OTF 和 2006 年 GUST 文本均与 [SwiftMath 固定输入](../apps/macos/ThirdParty/SwiftMath/README.md)逐字节一致。两包的作品清单均列出未见的 `doc/presentation-lmodern_math.pdf`，Word 样例的清单名为 `test-word-tg_latinmodern_math`，实际为 `test-word-latinmodern_math`。发布前向上游核实完整原作的获取方式及清单差异，按 [LPPL 1.3c 第 2、3、6 条](https://www.latex-project.org/lppl/lppl-1-3c/)复核仅随附字体与转换后排版数据的条件，必要时补充来源说明。

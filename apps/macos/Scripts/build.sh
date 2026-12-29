@@ -195,11 +195,33 @@ build_app() (
     cp "$name" "$app/Contents/MacOS/Glancy"
     if [[ $archive == 1 ]]; then xcrun strip -S "$app/Contents/MacOS/Glancy"; fi
     cp "$root/Info.plist" "$app/Contents/"
+    binaries=(MacOS/Glancy Helpers/GlancyDiagram Helpers/GlancyMath Helpers/GlancySyntax)
     if [[ $name == GlancyBench ]]; then
         # Keep the instrumented app out of Finder's document handler list.
         /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.glancy.reader.bench' \
             -c 'Set :CFBundleName GlancyBench' -c 'Delete :CFBundleDocumentTypes' \
             -c 'Delete :UTImportedTypeDeclarations' "$app/Contents/Info.plist"
+    else
+        plugin=PlugIns/GlancyPreview.appex
+        preview=$app/Contents/$plugin
+        "$swiftc" "${flags[@]}" -module-name GlancyPreview -parse-as-library -application-extension \
+            -Xlinker -e -Xlinker _NSExtensionMain "$root"/Sources/Preview/*.swift \
+            "$root"/Sources/Glancy/{MarkdownBase,LocalFile}.swift -L . -lReader -o GlancyPreview
+        mkdir -p "$preview/Contents/"{MacOS,Resources}
+        cp GlancyPreview "$preview/Contents/MacOS/"
+        if [[ $archive == 1 ]]; then xcrun strip -S "$preview/Contents/MacOS/GlancyPreview"; fi
+        cp "$root"/Preview/Info.plist "$preview/Contents/"
+        for field in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do
+            value=$(plutil -extract "$field" raw "$app/Contents/Info.plist")
+            plutil -insert "$field" -string "$value" "$preview/Contents/Info.plist"
+        done
+        for language in en zh-Hans; do
+            mkdir "$preview/Contents/Resources/$language.lproj"
+            cp "$root/Preview/$language.lproj/Localizable.strings" "$preview/Contents/Resources/$language.lproj/"
+        done
+        codesign --force --sign - --entitlements "$root/Preview/Preview.entitlements" "$preview"
+        codesign --verify --strict "$preview"
+        binaries+=("$plugin/Contents/MacOS/GlancyPreview")
     fi
     cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
     codesign --force --sign - "$app"
@@ -213,9 +235,9 @@ build_app() (
     printf 'Product: %s\n%s\nGit commit: %s\n' "$name" "$packaged" "$revision" >> "$name.build-info"
     if [[ $archive == 1 ]]; then
         printf 'Architecture: %s\nDeployment target: %s\n' "$(uname -m)" "$MACOSX_DEPLOYMENT_TARGET" >> "$name.build-info"
-        (cd "$app/Contents" && xcrun dwarfdump --uuid MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+        (cd "$app/Contents" && xcrun dwarfdump --uuid "${binaries[@]}") >> "$name.build-info"
     fi
-    (cd "$app/Contents" && shasum -a 256 MacOS/Glancy Helpers/Glancy*) >> "$name.build-info"
+    (cd "$app/Contents" && shasum -a 256 "${binaries[@]}") >> "$name.build-info"
 )
 build_app "$name"
 if [[ $archive == 1 ]]; then
@@ -224,7 +246,7 @@ if [[ $archive == 1 ]]; then
     ./Checks
     "$root/Scripts/check_release.sh" --staged "$work"
     mkdir -m 700 archive
-    mv Glancy.app Glancy.build-info Glancy.dSYM "${helpers[@]/%/.dSYM}" archive/
+    mv Glancy.app Glancy.build-info Glancy.dSYM GlancyPreview.dSYM "${helpers[@]/%/.dSYM}" archive/
     /usr/bin/python3 -B "$root/Scripts/check_archive.py" archive --publish "$root/out/archives"
     exit 0
 fi

@@ -46,6 +46,7 @@ public partial class ReaderWindow
     private ReadingAnchor? _diagTarget;
     private double _observedY = double.NaN;
     private string _lastMatch = string.Empty;
+    private static int _nextDiagnosticWindow;
     private CancellationTokenSource? _diagCts;
 
     internal void StartDiagnostics(bool segmented)
@@ -70,6 +71,9 @@ public partial class ReaderWindow
         }
         _diagCts = new CancellationTokenSource();
         var name = "glancy-w31-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+        var ordinal = Interlocked.Increment(ref _nextDiagnosticWindow);
+        if (ordinal > 1)
+            name += "-" + ordinal.ToString(CultureInfo.InvariantCulture);
         TitleLabel.ToolTip = name;
         var token = _diagCts.Token;
         _ = Task.Run(() => DiagLoop(name, token));
@@ -237,27 +241,29 @@ public partial class ReaderWindow
 
     private async Task DiagLoop(string name, CancellationToken token)
     {
+        var failures = 0;
         while (!token.IsCancellationRequested)
         {
             try
             {
                 using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token);
+                failures = 0;
                 using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
                 string? line;
                 while ((line = await reader.ReadLineAsync(token)) is not null)
                 {
                     var reply = await Dispatcher.InvokeAsync(() => DiagCommand(line), System.Windows.Threading.DispatcherPriority.Normal, token);
-                    writer.WriteLine(reply);
+                    await writer.WriteLineAsync(reply.AsMemory(), token);
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or
+                InvalidOperationException or UnauthorizedAccessException)
             {
-                if (token.IsCancellationRequested)
-                {
+                if (token.IsCancellationRequested || ++failures >= 4)
                     return;
-                }
+                await Task.Delay(50 * failures);
             }
         }
     }

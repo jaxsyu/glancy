@@ -41,7 +41,7 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
 
-长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，命名管道 `glancy-w31-<pid>`）。该构建复用同一阅读路径，不进入正式发布目录。
+长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，首窗管道 `glancy-w31-<pid>`，后续按创建次序加 `-2`、`-3`，关窗后不复用编号）。该构建复用同一阅读路径，不进入正式发布目录。
 
 ### W3.1 分段阅读（仅 Glancy.Diag）
 

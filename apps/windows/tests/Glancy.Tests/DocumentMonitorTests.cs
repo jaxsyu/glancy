@@ -61,7 +61,10 @@ public class DocumentMonitorTests
         {
             try
             {
-                switch (File.ReadAllText(path))
+                using var input = new FileStream(path, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(input);
+                switch (reader.ReadToEnd())
                 {
                     case "new": replaced.TrySetResult(); break;
                     case "created": recreated.TrySetResult(); break;

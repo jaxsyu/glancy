@@ -334,10 +334,11 @@ public partial class ReaderWindow : Window
         var selected = changes?.Manual(SelectionRange());
         var offsets = WideOffsets(changes);
         var recovery = Recovery.Exact;
-        double? progressTarget = null;
         DiagBeforeLayout();
-        var restore = _position.Commit(samePath, live, _pending) ?? saved;
-        if (changes != null && !_position.FollowEnd)
+        var restore = _position.Commit(samePath, live, _pending, out var progressTarget) ?? saved;
+        if (progressTarget.HasValue)
+            recovery = Recovery.Nearby;
+        else if (changes != null && !_position.FollowEnd)
         {
             var mapped = changes.Restore(restore, _position.Version, progress);
             restore = mapped.Anchor;

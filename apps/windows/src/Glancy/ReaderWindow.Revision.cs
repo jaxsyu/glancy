@@ -30,7 +30,7 @@ public partial class ReaderWindow
 
     private double ReadingFraction()
     {
-        if (_pending is { Destination: Destination.Progress } job)
+        if (_pending is { Destination: Destination.Progress } job && job.IsCurrent(_position))
             return job.Fraction;
 #if GLANCY_DIAG
         if (Segmented && _globalBar is { Maximum: > 0 } bar)

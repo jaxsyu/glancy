@@ -41,12 +41,17 @@ internal sealed class ReadingPosition
     public ReadingAnchor? BeforeResize(ReadingAnchor? live) =>
         ResizeOrigin ??= Cached ?? Current(live);
 
-    public ReadingAnchor? Commit(bool samePath, ReadingAnchor? live, RestoreRequest? pending = null)
+    public ReadingAnchor? Commit(bool samePath, ReadingAnchor? live, RestoreRequest? pending = null) =>
+        Commit(samePath, live, pending, out _);
+
+    public ReadingAnchor? Commit(bool samePath, ReadingAnchor? live, RestoreRequest? pending, out double? progress)
     {
+        progress = samePath && pending is { Destination: Destination.Progress } && pending.IsCurrent(this)
+            ? pending.Fraction : null;
         // Until the reader intervenes, a temporary clamped view during reflow
         // must not replace the still-pending character on a second reload.
         var active = pending is { Anchor: { } anchor } && pending.IsCurrent(this) ? anchor : null;
-        var target = samePath ? Current(active ?? live) : null;
+        var target = samePath && progress == null ? Current(active ?? live) : null;
         Version++;
         Cached = ResizeOrigin = null;
         _dragging = _requestedEnd = false;

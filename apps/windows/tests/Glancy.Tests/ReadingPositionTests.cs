@@ -5,6 +5,28 @@ namespace Glancy.Tests;
 
 public sealed class ReadingPositionTests
 {
+    [Fact]
+    public void RepeatedSaveKeepsUnplacedProgressUntilUserTakesOverOrFileChanges()
+    {
+        var position = new ReadingPosition();
+        RestoreRequest Pending() => new(position, Destination.Progress) { Fraction = .75 };
+        var pending = Pending();
+        var top = At(position.Version, 0);
+        position.Store(top, position.UserSequence);
+        Assert.Null(position.Commit(true, top, pending, out var fraction));
+        Assert.Equal(.75, fraction);
+        var moved = At(position.Version, 1);
+        Assert.Equal(moved, position.Commit(true, moved, pending, out fraction));
+        Assert.Null(fraction);
+        pending = Pending();
+        position.Intervene();
+        moved = At(position.Version, 1);
+        Assert.Equal(moved, position.Commit(true, moved, pending, out fraction));
+        Assert.Null(fraction);
+        Assert.Null(position.Commit(false, null, Pending(), out fraction));
+        Assert.Null(fraction);
+    }
+
     private static ReadingAnchor At(int version, int index) =>
         LocationMatcher.Capture(MarkdownReader.Parse("甲段中间\n\n乙段中间"), version, index, 2, 79, 28.9);
 

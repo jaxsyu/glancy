@@ -45,6 +45,7 @@ public partial class ReaderWindow : Window
         ApplyOptions(Host.Settings, false);
         HookSelection();
         HookUpdates();
+        HookHistory();
         DpiChanged += (_, _) => FitHeader();
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _feedbackTimer.Tick += (_, _) => HideFeedback();
@@ -192,6 +193,9 @@ public partial class ReaderWindow : Window
     {
         var samePath = string.Equals(_documentPath, path, StringComparison.OrdinalIgnoreCase);
         var previous = samePath ? _reading : null;
+        var generation = Host.Positions.Generation;
+        var intent = _position.UserSequence;
+        (ReadingAnchor? Anchor, bool Approximate) saved = default;
         var protectEmpty = !acceptEmpty && previous?.SourceText.Length > 0;
         LoadResult result;
         IReadOnlyDictionary<string, BitmapSource>? images;
@@ -222,6 +226,8 @@ public partial class ReaderWindow : Window
 
                 if (result.Document is { } candidate)
                 {
+                    if (!samePath)
+                        saved = await SavedLocation(path, candidate.Document, _position.Version + 1, token);
                     // Let pending input and its arrange pass reach the old document.
                     if (_hasDocument)
                         await Dispatcher.Yield(DispatcherPriority.Background);
@@ -264,17 +270,26 @@ public partial class ReaderWindow : Window
                 ShowOpenSurface();
             }
 
+            _registration = null;
             ShowLoadIssue(path, result.Feedback, false);
             return;
         }
 
-        Present(result.Document, images
+        if (generation != Host.Positions.Generation || intent != _position.UserSequence)
+            saved = default;
+        if (!samePath)
+            CommitPosition();
+        Present(result.Document, images, saved.Anchor
 #if GLANCY_DIAG
             , heights
 #endif
         );
         StartMonitoring(path, result.Document.Revision);
-        if (!string.IsNullOrEmpty(result.Feedback))
+        if (!samePath)
+            RegisterShown(path);
+        if (saved.Approximate)
+            ShowFeedback("已回到上次阅读位置附近。");
+        else if (!string.IsNullOrEmpty(result.Feedback))
         {
             ShowFeedback(result.Feedback);
         }
@@ -284,7 +299,7 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images
+    private void Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images, ReadingAnchor? saved
 #if GLANCY_DIAG
         , SegmentHeights? heights
 #endif
@@ -299,7 +314,7 @@ public partial class ReaderWindow : Window
             ReadingDocumentView.Create(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
         DiagBeforeLayout();
-        var restore = _position.Commit(samePath, live, _pending);
+        var restore = _position.Commit(samePath, live, _pending) ?? saved;
         LocationMatch? match = null;
         StopRestore();
         _captureTimer.Stop();
@@ -335,7 +350,7 @@ public partial class ReaderWindow : Window
             ReaderView.Focus();
 
         DiagOnPresented(live, restore);
-        if (!samePath)
+        if (!samePath && saved == null)
         {
             Schedule(new RestoreRequest(_position, Destination.Start));
         }
@@ -622,6 +637,7 @@ public partial class ReaderWindow : Window
             return;
         }
         UserIntervened();
+        ReadingAction();
 
         // Route once, before an embedded horizontal document can swallow a
         // vertical wheel. Retain partial deltas from precision touchpads.
@@ -653,6 +669,8 @@ public partial class ReaderWindow : Window
 
         if (bar == null)
             SetSelectionOwner(clicked);
+        else
+            ReadingAction();
         UserIntervened();
     }
 
@@ -677,6 +695,7 @@ public partial class ReaderWindow : Window
             || (e.Key is Key.Left or Key.Right && _selectionOwner == ReaderView))
         {
             UserIntervened();
+            ReadingAction();
 #if GLANCY_DIAG
             if (Segmented && (e.Key is Key.Home or Key.End) && _selectionOwner == ReaderView)
             {
@@ -751,6 +770,7 @@ public partial class ReaderWindow : Window
         if (MainThumb(e.OriginalSource))
         {
             StopRestore();
+            ReadingAction();
             _position.BeginVerticalDrag();
             DiagOnRestore("thumb-down", null);
         }
@@ -764,6 +784,11 @@ public partial class ReaderWindow : Window
         }
 
         _position.EndVerticalDrag(e.Canceled);
+        if (!e.Canceled)
+        {
+            ReadingAction();
+            PositionMoved();
+        }
         DiagBeforeLayout();
         DiagOnRestore("thumb-up", null);
         if (_position.EndTarget is { } end)
@@ -793,6 +818,7 @@ public partial class ReaderWindow : Window
 #endif
         if (e.VerticalChange != 0)
         {
+            PositionMoved();
             // Accessibility scroll providers can bypass input previews.
             var stableRange = e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0
                 && e.ViewportWidthChange == 0;

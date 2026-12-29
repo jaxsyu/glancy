@@ -22,6 +22,9 @@ internal sealed class PersonalState<T> where T : class
     private volatile DataFault _fault;
     private long _generation;
     private T? _retry;
+#if !GLANCY_DIAG
+    private byte[]? _snapshot;
+#endif
     private readonly string? _folder;
 
     internal PersonalState(string file, T initial, Func<T, bool> valid, Func<T, bool>? inactive = null,
@@ -74,6 +77,8 @@ internal sealed class PersonalState<T> where T : class
     {
 #if !GLANCY_DIAG
         var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024);
+        if (_retry != null && !IsCurrent(bytes))
+            throw new InvalidDataException();
         if (bytes == null || _inactive != null && bytes.AsSpan().SequenceEqual("Glancy:off:1"u8))
         {
             _value = _initial;
@@ -90,6 +95,7 @@ internal sealed class PersonalState<T> where T : class
             }
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
+        _snapshot = bytes == null ? null : SHA256.HashData(bytes);
 #endif
         _fault = DataFault.None;
     }
@@ -116,6 +122,11 @@ internal sealed class PersonalState<T> where T : class
             Write(change);
     });
 
+#if !GLANCY_DIAG
+    private bool IsCurrent(byte[]? bytes) => bytes == null ? _snapshot == null :
+        _snapshot != null && SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot);
+#endif
+
     private void Write(Func<T, T> change)
     {
         var next = change(_value);
@@ -135,7 +146,14 @@ internal sealed class PersonalState<T> where T : class
             try { bytes = ProtectedData.Protect(plain, _purpose, DataProtectionScope.CurrentUser); }
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
-        UserFile.Replace(StorePath, bytes);
+        var path = StorePath;
+        if (!IsCurrent(UserFile.Read(path, 4 * 1024 * 1024)))
+        {
+            _retry = null;
+            throw new InvalidDataException();
+        }
+        UserFile.Replace(path, bytes);
+        _snapshot = SHA256.HashData(bytes);
 #endif
         _value = next;
         _retry = null;

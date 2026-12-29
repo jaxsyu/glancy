@@ -50,6 +50,9 @@ public class PersonalStateTests
             await recent.Record(epoch, list => list.Opened(path, 8));
             Assert.Empty(recent.Value.Items);
             File.WriteAllBytes(recentPath, [1, 2, 3, 4]);
+            await recent.Record(recent.Generation, list => list.Opened(path, 9));
+            Assert.Equal(DataFault.Damaged, recent.Fault);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(recentPath));
             var damaged = Recents();
             await damaged.Load();
             Assert.NotEqual(DataFault.None, damaged.Fault);

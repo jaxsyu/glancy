@@ -1,11 +1,17 @@
 using System.Windows;
 using Glancy.Files;
+using Glancy.Reading;
 using Glancy.View;
 
 namespace Glancy;
 
 public partial class App : Application
 {
+    internal PersonalState<RecentList> Recents { get; } = new("recent.bin", RecentList.Default, v => v.Valid());
+    internal PersonalState<PositionList> Positions { get; } =
+        new("positions.bin", PositionList.Default, v => v.Valid(), v => !v.Enabled);
+    private long _requestOrder;
+    internal event Action? PrivacyChanged;
     internal Preferences Preferences { get; private set; } = null!;
     internal Options Settings => Preferences.Current;
     internal event Action? SettingsChanged;
@@ -21,6 +27,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Preferences?.Flush();
+        Task.WaitAll(Recents.Pending, Positions.Pending);
         _delivery?.Dispose();
         base.OnExit(e);
     }
@@ -61,6 +68,10 @@ public partial class App : Application
         Preferences.Failed += NotifyPreferenceFailure;
         Appearance = new ReaderAppearance(this);
         Appearance.Choose(Settings.Theme);
+        Recents.Changed += OnPrivateDataChanged;
+        Positions.Changed += OnPrivateDataChanged;
+        _ = Recents.Load();
+        _ = Positions.Load();
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
@@ -68,6 +79,12 @@ public partial class App : Application
         OpenDocuments(batch.Paths, rejected: batch.Rejected);
         if (Preferences.Unavailable)
             NotifyPreferenceFailure();
+    }
+
+    private void OnPrivateDataChanged()
+    {
+        if (!Dispatcher.HasShutdownStarted)
+            Dispatcher.InvokeAsync(() => PrivacyChanged?.Invoke());
     }
 
     private void NotifyPreferenceFailure() =>
@@ -140,6 +157,10 @@ public partial class App : Application
             var reader = Readers.FirstOrDefault(w => w.Owns(path));
             if (reader != null)
             {
+                if (DocumentPaths.Comparer.Equals(reader.PathInView, path))
+                    KeepRecent(path, ++_requestOrder, Recents.Generation);
+                else
+                    reader.RequestRecent(path, ++_requestOrder, Recents.Generation);
                 pending.Add((reader, reader.Opening, reader.OpenVersion));
                 last = reader;
                 continue;
@@ -151,6 +172,7 @@ public partial class App : Application
             }
             reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
                 ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(true);
+            reader.RequestRecent(path, ++_requestOrder, Recents.Generation);
             var task = reader.OpenFromPath(path);
             pending.Add((reader, task, reader.OpenVersion));
             last = reader;
@@ -161,6 +183,9 @@ public partial class App : Application
             _ = ReportBatch(pending, failed, pending.Count == 0 ? last : null, rejected);
         return last;
     }
+
+    internal void KeepRecent(string path, long order, long generation) =>
+        _ = Recents.Record(generation, state => state.Opened(path, order));
 
     private async Task ReportBatch(List<(ReaderWindow Window, Task Open, int Version)> pending,
         List<string> failed, ReaderWindow? empty, int rejected)

@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 最近文档按主动打开顺序保留最多十项，重新读取不改变顺序。阅读位置默认关闭，开启后只在主动阅读时记录，重开会按原字和邻文恢复。两类数据分别使用 Windows 当前账户保护，无法读取旧记录时暂停写入。
+- Up to ten recent documents follow the order of explicit open requests, unaffected by refresh. Optional reading positions follow active navigation and restore the original text using its context. Each list uses separate Windows current-user protection and suspends writes if its previous data is unreadable.
+
 - 表格按实际文字分配列宽，保留列对齐、表头底色、行间分隔和独立横滚。复制仍以制表符分列，显式换行保留在单元格内。
 - Tables size their columns from measured text and retain alignment, shaded headers, row separators and local scrolling. Copies keep tabs between cells and explicit line breaks within them.
 

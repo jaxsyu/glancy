@@ -169,6 +169,7 @@ public partial class ReaderWindow
                 if (_loadingPath == null)
                     return;
                 _session.BeginLoad();
+                _registration = null;
                 FinishOpening();
                 if (!_hasDocument)
                     ShowOpenSurface();

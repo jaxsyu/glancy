@@ -139,6 +139,8 @@
 "link.failed" = "The default app couldn’t open this attachment.";
 "link.revealOnly" = "For safety, review this attachment in Finder.";
 "link.reveal" = "Show in Finder";
+"link.invalidPage" = "Invalid page number in PDF link.";
+"link.pageRange" = "PDF page out of range (1–%ld).";
 "link.offline" = "This file hasn’t been downloaded to this Mac.";
 "link.openPage" = "Open Page";
 "link.unreadable" = "Glancy can’t read the linked file on this Mac.";

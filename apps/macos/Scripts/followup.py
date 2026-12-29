@@ -1175,7 +1175,7 @@ def links(d):
 [查看报告](./资料/报告.pdf) [查看说明](资料/说明%20(一).MaRkDown#参考-章节)
 
 [好像是本地文件]({website}) [长地址]({long_url}) [标题缺失](#missing) [文件缺失](没有.md)
-[无权限](拒绝.md) [越界](外部.md) [脚本](javascript:run) [程序](tool.app) [页码](报告.pdf#page=42)
+[无权限](拒绝.md) [越界](外部.md) [脚本](javascript:run) [程序](tool.app) [无效片段](报告.pdf#part=3)
 [循环](循环.md) [换层](原地/../outside.md) [目录跳出](跨界/咖啡%20Café%20100%25.md)
 [管道](队列.md) [伪装目录](特殊.md) [绝对](/tmp/拒绝.md) [文件网址](file:///tmp/拒绝.md)
 [内部别名](内部.md) [上级](../同级/outside.md) [缺失上级](../不存在.md)
@@ -1276,7 +1276,7 @@ def links(d):
     for label, expected in [("标题缺失", "标题"), ("文件缺失", "找不到"), ("无权限", "权限"),
                             ("越界", "符号链接"), ("换层", "符号链接"), ("目录跳出", "符号链接"),
                             ("循环", "符号链接"), ("管道", "普通文件"), ("伪装目录", "普通文件"),
-                            ("缺失上级", "找不到"), ("绝对", "不受支持"), ("文件网址", "不受支持"), ("脚本", "不受支持"), ("程序", "仅支持"), ("页码", "不受支持")]:
+                            ("缺失上级", "找不到"), ("绝对", "不受支持"), ("文件网址", "不受支持"), ("脚本", "不受支持"), ("程序", "仅支持"), ("无效片段", "不受支持")]:
         activate(label)
         message = dismiss()
         state = d.state(md, lambda s: not s["sheet"])
@@ -1348,6 +1348,86 @@ def links(d):
     d.check("copy labels without destinations", copied == "查看报告 查看说明", copied=copied)
     d.check("close source", d.send("close", md)["detached"])
     attachment_links(d)
+    d.stop()
+    pdf_pages(d)
+
+
+def pdf_pages(d):
+    named = "报告 #一.PdF"
+    shutil.copyfile(d.data / PDF, d.data / named)
+    (d.data / MD).write_text("""# 本地报告
+
+[查看报告](./报告%20%23一.PdF#page=42) [第一页](./报告%20%23一.PdF#page=1)
+[默认](sample.pdf) [页码](sample.pdf#page=42) [第三页](sample.pdf#page=3)
+[越界](sample.pdf#page=999) [零页](sample.pdf#page=0) [溢出](sample.pdf#page=9223372036854775808)
+
+""" + section("原文现场"))
+    d.launch(MD, True)
+
+    def activate(label, event=None):
+        assert d.send("link", MD, label)["activated"]
+        if event:
+            return d.wait(event)
+
+    d.send("find", MD, "原文现场 body 12")
+    source = d.state(MD, lambda s: s["hits"] == 1)
+    (d.tmp / "target").write_text(f"{named}|42")
+    first = activate("查看报告", "ready")
+    (d.tmp / "target").unlink()
+    d.check("encoded PDF page on first display", first["file"] == named and first["page"] == 42
+            and first["windows"] == 2 and d.state(named)["controls"]["input"] == "42")
+    d.send("zoom", named)
+    original = d.state(named)
+    activate("第一页", "focused")
+    other = d.state(named)
+    d.check("reuse page and keep manual zoom", other["page"] == 1 and other["window"] == original["window"]
+            and original["zoomMode"] == other["zoomMode"] == "manual" and abs(original["zoom"] - other["zoom"]) < .0001)
+    d.send("close", named)
+    for label in ("零页", "溢出"):
+        activate(label)
+        state = d.state(MD)
+        d.check("invalid PDF " + label, "页码无效" in state["hint"] and state["windows"] == 1 and not state["sheet"])
+    d.enable_history()
+    activate("默认", "ready")
+    d.send("enterPage", PDF, 18)
+    d.send("zoom", PDF)
+    saved = d.state(PDF)
+    d.send("close", PDF)
+    (d.tmp / "target").write_text(f"{PDF}|42")
+    first = activate("页码", "ready")
+    (d.tmp / "target").unlink()
+    page = d.state(PDF)
+    d.check("explicit page overrides history, retains zoom", saved["page"] == 18 and first["page"] == page["page"] == 42
+            and page["zoomMode"] == "manual" and abs(page["zoom"] - saved["zoom"]) < .0001, state=page)
+    activate("越界", "focused")
+    state = d.state(PDF)
+    d.check("out of range keeps page", state["page"] == 42 and "超出范围" in state["controls"]["hint"])
+    activate("默认", "focused")
+    d.check("no fragment keeps reused PDF", d.state(PDF)["page"] == 42)
+    d.send("close", PDF)
+    d.send("holdRestore", MD, PDF)
+    assert d.wait("ready")["page"] == 1 and d.state(PDF, lambda s: s["held"])["held"]
+    activate("第三页", "focused")
+    d.send("release", PDF)
+    d.check("late history cannot override link", d.state(PDF)["page"] == 3)
+    d.send("close", PDF)
+    d.send("holdOpen", MD, PDF)
+    assert d.state(MD, lambda s: s["held"])["held"]
+    activate("第三页", "focused")
+    activate("页码", "focused")
+    d.send("release", MD)
+    d.check("last link wins while loading", d.wait("ready")["page"] == 42)
+    d.send("close", PDF)
+    state = d.state(MD)
+    d.check("links preserve source and search", not state["handoffs"] and all(state[k] == source[k] for k in
+            ("window", "hits", "index", "topBlock", "fraction", "bodySelection")))
+    d.send("holdOpen", MD, PDF)
+    assert d.state(MD, lambda s: s["held"])["held"]
+    activate("第三页", "focused")
+    d.send("close", MD)
+    d.send("release", PDF)
+    d.check("source close revokes pending page", d.wait("ready")["page"] == 42)
+    d.stop()
 
 
 def attachment_links(d):

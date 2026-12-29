@@ -448,9 +448,18 @@ func checkLinks() {
           "decode links once after splitting fragments")
     check(MarkdownLink("%2E%2E/资料/Cafe%CC%81%20%25.md#标题") == .document("../资料/Café %.md", heading: "标题"),
           "explicit relative parent with composed filename and literal percent")
+    check(MarkdownLink("doc.pdf#page=3") == .pdf("doc.pdf", page: 3) &&
+          MarkdownLink("./报告%20%231.PdF#page=42") == .pdf("./报告 #1.PdF", page: 42) &&
+          MarkdownLink("../资料/报告.pdf#page=1") == .pdf("../资料/报告.pdf", page: 1) &&
+          MarkdownLink("报告.pdf") == .document("报告.pdf", heading: nil) &&
+          MarkdownLink("note.md#page=3") == .document("note.md", heading: "page=3"), "local PDF pages only")
+    for bad in ["", "0", "-1", "+3", "%203", "3.5", "1&zoom=100", "３", "1x", "9223372036854775808"] {
+        check(MarkdownLink("doc.pdf#page=" + bad) == .invalidPage, "reject invalid PDF page " + bad)
+    }
     for bad in ["%2F%2Fremote/doc.pdf", "..%2F%5Cfile.md", "%66ile%3A///x.md", "../a%0Ab.md",
                 "", "#", "//host/a.md", "https://user@evil.invalid", "file:///tmp/a.md",
-                "javascript:run()", "mailto:a@b", "a%00.md", "doc.pdf#page=3", "a%GG.md",
+                "javascript:run()", "mailto:a@b", "a%00.md", "doc.pdf#section=3", "a%GG.md",
+                "/tmp/doc.pdf#page=3", "file:///doc.pdf#page=3", "doc.pdf#page=3#x", "doc.pdf?x#page=3",
                 "a.md?op=1", "%2Ftmp/a.md", "smb://host/a.md", "https:///missing"] {
         check(MarkdownLink(bad) == .unsupported, "reject invalid or unsafe link " + bad)
     }

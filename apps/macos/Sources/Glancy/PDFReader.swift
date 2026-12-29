@@ -168,7 +168,7 @@ final class PDFReader {
         let manualScale: CGFloat?
     }
 
-    enum Restoration { case exact, lastPage, approximate }
+    enum Restoration { case exact, lastPage, approximate, invalidPage }
 
     enum TextLayer {
         case available, empty, failed
@@ -320,7 +320,7 @@ final class PDFReader {
         restoration = restoreAnchor(anchor)
     }
 
-    func display(_ pdf: PDFDocument, initial: Anchor? = nil) {
+    func display(_ pdf: PDFDocument, initial: Anchor? = nil, linkedPage: Int? = nil) {
         let anchor = captureAnchor()
         cancelSearch()
         // PDFView can retain a user selection from the previous document,
@@ -329,6 +329,13 @@ final class PDFReader {
         textLayer = nil
         adjusting = true
         view.document = pdf
+        // Do not first scroll to a remembered page. Its zoom still applies.
+        if let linkedPage, linkedPage > 0, linkedPage <= pdf.pageCount {
+            if let initial { restoreZoom(initial) }
+            adjusting = false
+            restoration = jump(linkedPage) ? .exact : .invalidPage
+            return
+        }
         adjusting = false
         if let initial {
             resume(initial)
@@ -338,6 +345,7 @@ final class PDFReader {
             jump(1)
             restoration = .exact
         }
+        if linkedPage != nil { restoration = .invalidPage }
     }
 
     var viewport: NSRect {
@@ -364,6 +372,12 @@ final class PDFReader {
         return Anchor(page: number, point: point, viewportOffset: offset, zoomMode: zoomMode, manualScale: scale)
     }
 
+    private func restoreZoom(_ anchor: Anchor) {
+        zoomMode = anchor.zoomMode
+        if zoomMode == .manual, let scale = anchor.manualScale, scale.isFinite, scale > 0,
+           view.scaleFactor != scale { view.scaleFactor = scale }
+    }
+
     func restoreAnchor(_ anchor: Anchor) -> Restoration {
         guard let doc = view.document, doc.pageCount > 0 else { return .approximate }
         let number = min(max(1, anchor.page), doc.pageCount)
@@ -371,9 +385,7 @@ final class PDFReader {
         search?.navigateToFirst = false
         adjusting = true
         defer { adjusting = false }
-        zoomMode = anchor.zoomMode
-        if zoomMode == .manual, let scale = anchor.manualScale, scale.isFinite, scale > 0,
-           view.scaleFactor != scale { view.scaleFactor = scale }
+        restoreZoom(anchor)
         fit(page)
         if number == anchor.page, place(anchor, on: page), view.currentPage === page { return .exact }
         if view.currentPage !== page || number != anchor.page || anchor.point == nil {

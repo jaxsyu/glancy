@@ -92,6 +92,7 @@ final class ReaderSession {
     private var fromLink: Bool
     private var linkTask: BlockOperation?
     private(set) var linkGeneration = 0
+    var linkedPage: (() -> Int?)?
     private(set) var markdown: MarkdownReader?
     private(set) var pdf: PDFReader?
     private(set) var revision = 0
@@ -213,6 +214,7 @@ final class ReaderSession {
     }
 
     private func finish(_ result: State) {
+        linkedPage = nil
         progress?.cancel()
         progress = nil
         progressVisible = false
@@ -420,8 +422,10 @@ final class ReaderSession {
         case let .pdf(document):
             guard let pdf else { throw ReadError.invalid }
             let query = pdf.query
-            if case .pdf(let anchor) = position { pdf.display(document, initial: anchor) }
-            else { pdf.display(document) }
+            let page = linkedPage?()
+            if case .pdf(let anchor) = position { pdf.display(document, initial: anchor, linkedPage: page) }
+            else { pdf.display(document, linkedPage: page) }
+            if page != nil, pdf.restoration == .exact { history.userAction() }
             if !query.isEmpty { pdf.find(query, navigateToFirst: false) }
         }
     }

@@ -575,6 +575,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
             outlineButton.isEnabled = pdf.hasBookmarks
             outlineButton.toolTip = outlineButton.isEnabled ? L10n.text("sidebar.bookmarkList") : L10n.text("sidebar.noBookmarks")
             switch pdf.restoration {
+            case .invalidPage: showPageHint(L10n.format("link.pageRange", pdf.pageCount))
             case .lastPage: showPageHint(L10n.text("restore.lastPage"))
             case .approximate: showPageHint(L10n.text("restore.approximate"))
             case .exact: showPageHint("")

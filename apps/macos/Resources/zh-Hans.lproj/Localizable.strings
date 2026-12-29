@@ -139,6 +139,8 @@
 "link.failed" = "默认应用未能打开此附件";
 "link.revealOnly" = "为安全起见，请在访达中检查此附件";
 "link.reveal" = "在访达中显示";
+"link.invalidPage" = "PDF 链接的页码无效";
+"link.pageRange" = "PDF 页码超出范围（1–%ld）";
 "link.offline" = "文件未下载到本机";
 "link.openPage" = "打开网页";
 "link.unreadable" = "无法读取链接指向的本地文件";

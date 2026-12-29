@@ -45,6 +45,25 @@ extension ReaderWindow {
         markdown?.navigate(to: entry)
     }
 
+    func navigateToPDFPage(_ destination: (() -> Int?)?) {
+        guard let pdf else { return }
+        session.linkedPage = nil
+        guard let destination else { return }
+        if session.revision == 0, session.state == .loading {
+            session.linkedPage = destination
+            return
+        }
+        guard session.revision > 0, let number = destination() else { return }
+        guard pdf.jump(number) else {
+            showPageHint(L10n.format("link.pageRange", pdf.pageCount))
+            return
+        }
+        session.history.userAction()
+        showPageHint("")
+        window?.makeFirstResponder(pdf.view)
+        pageChanged()
+    }
+
     func follow(_ link: MarkdownLink) {
         guard opener != nil, window?.attachedSheet == nil else { return }
         session.cancelLink()
@@ -58,6 +77,10 @@ extension ReaderWindow {
                 return
             }
             openLinkedDocument(relative, heading: heading, generation: opener?.recent.currentGeneration)
+        case .pdf(let relative, let page):
+            openLinkedDocument(relative, heading: nil, page: page, generation: opener?.recent.currentGeneration)
+        case .invalidPage:
+            showPageHint(L10n.text("link.invalidPage"))
         case .web(let url):
             confirmWebsite(url)
         case .unsupported:
@@ -65,7 +88,7 @@ extension ReaderWindow {
         }
     }
 
-    private func openLinkedDocument(_ path: String, heading: String?, generation: Int?, selected: URL? = nil) {
+    private func openLinkedDocument(_ path: String, heading: String?, page: Int? = nil, generation: Int?, selected: URL? = nil) {
         guard let opener else { return }
         let open = opener.readers.compactMapValues { $0.session.displayedStamp }
         session.resolveLink(path, open: open, selected: selected) { [weak self] result in
@@ -74,7 +97,18 @@ extension ReaderWindow {
             case .success(.attachment(let item)):
                 self.openAttachment(item)
             case .success(.document(let target)):
-                opener.openDocuments([target], fromLink: true, heading: heading,
+                guard page == nil || target.pathExtension.lowercased() == "pdf" else {
+                    self.showPageHint(L10n.text("link.invalidPage"))
+                    return
+                }
+                // Resolving a path and preparing the PDF are independent waits.
+                // A newer click, source refresh or close revokes both.
+                let destination: (() -> Int?)? = page.map { number in
+                    { [weak session = self.session, request = self.session.linkGeneration] in
+                        session?.linkGeneration == request ? number : nil
+                    }
+                }
+                opener.openDocuments([target], fromLink: true, heading: heading, pdfPage: destination,
                                      recordRecent: generation != nil && generation == opener.recent.currentGeneration)
             case .failure(ImageFailure.missing):
                 self.showMessage(L10n.text("link.missing"))
@@ -93,7 +127,7 @@ extension ReaderWindow {
                     #if GLANCY_BENCH
                     if let probe = Probe.shared {
                         if let selected = probe.linkSelection {
-                            self.openLinkedDocument(path, heading: heading, generation: generation, selected: selected)
+                            self.openLinkedDocument(path, heading: heading, page: page, generation: generation, selected: selected)
                         }
                         return
                     }
@@ -107,7 +141,7 @@ extension ReaderWindow {
                     panel.beginSheetModal(for: window) { [weak self] choice in
                         guard choice == .OK, let file = panel.url, let self, self.session.revision == revision,
                               self.session.linkGeneration == request else { return }
-                        self.openLinkedDocument(path, heading: heading, generation: generation, selected: file)
+                        self.openLinkedDocument(path, heading: heading, page: page, generation: generation, selected: file)
                     }
                 }
             case .failure(ImageFailure.mismatch):

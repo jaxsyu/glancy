@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @discardableResult
     func openDocuments(_ urls: [URL], fromLink: Bool = false, heading: String? = nil,
-                       recordRecent: Bool = true, reserved: ReaderSession.OpenCompletion? = nil) -> Bool {
+                       pdfPage: (() -> Int?)? = nil, recordRecent: Bool = true, reserved: ReaderSession.OpenCompletion? = nil) -> Bool {
         #if GLANCY_BENCH
         let received = DispatchTime.now().uptimeNanoseconds
         #else
@@ -122,7 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             target = openDocument(url, fromLink: fromLink, received: received)
             if recordRecent { target?.session.requestedOpen(reserved: reserved) }
-            target?.navigateToHeading(heading)
+            if target?.pdf != nil { target?.navigateToPDFPage(pdfPage) }
+            else { target?.navigateToHeading(heading) }
         }
         if target != nil { emptyWindow?.close() }
         if !rejected.isEmpty { showRejected(rejected) }

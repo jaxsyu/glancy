@@ -4,6 +4,8 @@ import Foundation
 public enum MarkdownLink: Equatable {
     case heading(String)
     case document(String, heading: String?)
+    case pdf(String, page: Int)
+    case invalidPage
     case web(URL)
     case unsupported
 
@@ -29,12 +31,19 @@ public enum MarkdownLink: Equatable {
         if parts.count == 2 {
             guard let value = parts[1].removingPercentEncoding, !value.isEmpty,
                   value.rangeOfCharacter(from: .controlCharacters) == nil else { return }
+            if (path as NSString).pathExtension.lowercased() == "pdf" {
+                guard value.hasPrefix("page=") else { return }
+                let digits = value.dropFirst(5)
+                guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }),
+                      let page = Int(digits), page > 0 else { self = .invalidPage; return }
+                self = .pdf(path, page: page)
+                return
+            }
             heading = value
         }
         if path.isEmpty, let heading {
             self = .heading(heading)
         } else if !path.isEmpty {
-            guard heading == nil || (path as NSString).pathExtension.lowercased() != "pdf" else { return }
             self = .document(path, heading: heading)
         }
     }

@@ -1,4 +1,4 @@
-"""Exercise the Release recent-file format with a disposable directory and no AppKit."""
+"""Exercise the Release recent-file format and migration with an isolated, in-memory registry."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +8,12 @@ from clean import locked
 root = Path(__file__).resolve().parents[1]
 with locked() as tests, tempfile.TemporaryDirectory(prefix="recent-", dir=tests) as tmp:
     binary = Path(tmp) / "RecentChecks"
+    # Same-file extension for the private restore lifecycle. Keep the production
+    # source verbatim and leave all stand-ins out of both application targets.
+    controller = Path(tmp) / "RecentDocuments.swift"
+    controller.write_bytes((root / "Sources/Glancy/RecentDocuments.swift").read_bytes() + b"\n" +
+                           (root / "Tests/RecentChecks/Migration.swift").read_bytes())
     subprocess.run(["swiftc", "-O", "-module-cache-path", ".build/modules",
-                    "Sources/Glancy/RecentFile.swift", "Tests/RecentChecks/main.swift",
+                    "Sources/Glancy/RecentFile.swift", controller, "Tests/RecentChecks/main.swift",
                     "-o", binary], cwd=root, check=True)
-    subprocess.run([binary, tmp], check=True)
+    subprocess.run([binary, tmp], check=True, timeout=30)

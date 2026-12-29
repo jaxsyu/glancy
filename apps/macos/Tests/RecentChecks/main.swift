@@ -58,3 +58,5 @@ DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(45)) { try! D
 check(!RecentList.confirmedMissing(doc), "save gap kept")
 check(!RecentList.confirmedMissing(URL(fileURLWithPath: "/Volumes/unmounted/report.pdf", isDirectory: false)),
       "offline volume kept")
+
+try RecentDocuments.checkMigration(in: folder)

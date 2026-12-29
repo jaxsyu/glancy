@@ -1,0 +1,143 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Glancy.Files;
+
+namespace Glancy;
+
+internal enum DataFault { None, Access, Key, Damaged, Unavailable }
+
+internal sealed class PersonalState<T> where T : class
+{
+    private sealed record Envelope(int Version, T Value);
+    private readonly string _file;
+    private readonly T _initial;
+    private readonly Func<T, bool> _valid;
+    private readonly Func<T, bool>? _inactive;
+    private readonly byte[] _purpose;
+    private readonly object _gate = new();
+    private Task _queue = Task.CompletedTask;
+    private volatile T _value;
+    private volatile DataFault _fault;
+    private long _generation;
+    private T? _retry;
+    private readonly string? _folder;
+
+    internal PersonalState(string file, T initial, Func<T, bool> valid, Func<T, bool>? inactive = null,
+        string? folder = null)
+    {
+        _file = file;
+        _initial = _value = initial;
+        _valid = valid;
+        _inactive = inactive;
+        _folder = folder;
+        _purpose = Encoding.UTF8.GetBytes("Glancy/1/" + file);
+    }
+
+    internal T Value => _value;
+    internal DataFault Fault => _fault;
+    internal long Generation => Interlocked.Read(ref _generation);
+    internal event Action? Changed;
+    internal Task Pending { get { lock (_gate) return _queue; } }
+
+    private string StorePath => _folder == null ? UserFile.PathFor(_file) : Path.Combine(_folder, _file);
+
+    // One queue per privacy control. Completion never depends on the UI
+    // thread, so immediate process exit can flush the last accepted update.
+    private Task Enqueue(Action operation)
+    {
+        lock (_gate)
+        {
+            return _queue = _queue.ContinueWith(_ =>
+            {
+                try { operation(); }
+                catch (Exception e) when (UserFile.Expected(e) || e is CryptographicException)
+                {
+                    _fault = e switch
+                    {
+                        UnauthorizedAccessException or System.Security.SecurityException => DataFault.Access,
+                        CryptographicException crypto when (uint)crypto.HResult is
+                            0x8009000B or 0x8009000D or 0x80090016 => DataFault.Key,
+                        CryptographicException or InvalidDataException or JsonException => DataFault.Damaged,
+                        _ => DataFault.Unavailable,
+                    };
+                }
+                Changed?.Invoke();
+            }, default, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
+    }
+
+    internal Task Load() => Enqueue(Read);
+
+    private void Read()
+    {
+#if !GLANCY_DIAG
+        var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024);
+        if (bytes == null || _inactive != null && bytes.AsSpan().SequenceEqual("Glancy:off:1"u8))
+        {
+            _value = _initial;
+        }
+        else
+        {
+            var plain = ProtectedData.Unprotect(bytes, _purpose, DataProtectionScope.CurrentUser);
+            try
+            {
+                var data = JsonSerializer.Deserialize<Envelope>(plain);
+                if (data is not { Version: 1, Value: not null } || !_valid(data.Value))
+                    throw new InvalidDataException();
+                _value = data.Value;
+            }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+#endif
+        _fault = DataFault.None;
+    }
+
+    internal Task Retry() => Enqueue(() =>
+    {
+        var previous = _retry;
+        Read();
+        if (previous != null)
+            Write(_ => previous);
+    });
+
+    // An explicit removal, clear or switch invalidates older registrations
+    // and stale document callbacks, including work that has not yet queued.
+    internal Task Edit(Func<T, T> change)
+    {
+        Interlocked.Increment(ref _generation);
+        return Enqueue(() => { if (_fault == DataFault.None) Write(change); });
+    }
+
+    internal Task Record(long generation, Func<T, T> change) => Enqueue(() =>
+    {
+        if (_fault == DataFault.None && generation == Generation)
+            Write(change);
+    });
+
+    private void Write(Func<T, T> change)
+    {
+        var next = change(_value);
+        if (!_valid(next))
+            throw new InvalidDataException();
+        _retry = null;
+        if (next == _value)
+            return;
+        _retry = next;
+#if !GLANCY_DIAG
+        byte[] bytes;
+        if (_inactive?.Invoke(next) == true)
+            bytes = "Glancy:off:1"u8.ToArray();
+        else
+        {
+            var plain = JsonSerializer.SerializeToUtf8Bytes(new Envelope(1, next));
+            try { bytes = ProtectedData.Protect(plain, _purpose, DataProtectionScope.CurrentUser); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+        UserFile.Replace(StorePath, bytes);
+#endif
+        _value = next;
+        _retry = null;
+    }
+}

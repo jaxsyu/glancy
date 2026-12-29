@@ -1,0 +1,57 @@
+using System.Text.Json;
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class PrivateRecordTests
+{
+    [Fact]
+    public void RequestOrderWinsOverCompletionAndRemovedEntriesStayOut()
+    {
+        var list = RecentList.Default.Opened(@"C:\B.md", 3).Opened(@"C:\A.md", 2).Opened(@"C:\b.MD", 1);
+        Assert.Equal([@"C:\B.md", @"C:\A.md"], list.Items.Select(item => item.Path));
+        Assert.True(list.Valid());
+        list = list.Remove(@"c:\b.md");
+        Assert.Single(list.Items);
+        var disabled = list with { Enabled = false };
+        Assert.Same(disabled, disabled.Opened(@"C:\new.md", 4));
+        for (var i = 10; i < 22; ++i)
+            list = list.Opened($@"C:\{i}.md", i);
+        Assert.Equal(10, list.Items.Length);
+        Assert.Equal(@"C:\21.md", list.Items[0].Path);
+        Assert.Equal(@"C:\12.md", list.Items[^1].Path);
+        Assert.False((list with { Items = [new(@"\\host\member.md")] }).Valid());
+        var roundTrip = JsonSerializer.Deserialize<RecentList>(JsonSerializer.Serialize(list));
+        Assert.All(roundTrip!.Items, entry => Assert.Equal(0, entry.Rank));
+    }
+
+    [Fact]
+    public void SavedPositionHasNoContentAndSurvivesInsertionBeforeRepeatedPassage()
+    {
+        const string path = @"C:\unique-passage.md";
+        const string source = "# chapter-one\n\nsame text\n\nsouthern neighbour\n\n# chapter-two\n\nsame text\n\nnorthern neighbour";
+        var old = MarkdownReader.Parse(source);
+        var mark = LocationMatcher.Capture(old, 3, 4, 2, 102, 30);
+        var saved = SavedPlace.Capture(path, mark, .75);
+        Assert.True(saved.Valid());
+        var payload = JsonSerializer.Serialize(saved);
+        foreach (var word in new[] { "unique-passage", "same text", "chapter-two", "neighbour" })
+            Assert.DoesNotContain(word, payload);
+        var reopened = MarkdownReader.Parse("new beginning\n\n" + source);
+        var recovered = saved.Resolve(reopened, 6, default);
+        Assert.False(recovered.Approximate);
+        Assert.Equal(5, recovered.Anchor!.BlockIndex);
+        Assert.Equal(102, recovered.Anchor.ViewportY);
+        Assert.Equal(2, recovered.Anchor.CharOffset);
+        Assert.False((saved with { Y = double.NaN }).Valid());
+        Assert.False((saved with { Text = "not-a-digest" }).Valid());
+        Assert.Same(PositionList.Default, PositionList.Default.Remember(saved));
+        var enabled = new PositionList(true, []).Remember(saved);
+        Assert.Equal(saved, enabled.Find(path.ToUpperInvariant()));
+        Assert.Null(enabled.Find(@"C:\other.md"));
+        Assert.False((enabled with { Enabled = false }).Valid());
+        Assert.True(saved.Resolve(MarkdownReader.Parse("replacement"), 7, default).Approximate);
+        Assert.Null(saved.Resolve(MarkdownReader.Parse(""), 7, default).Anchor);
+    }
+}

@@ -1,0 +1,101 @@
+using System.IO;
+using System.Text;
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public class PersonalStateTests
+{
+    [Fact]
+    public async Task ProtectedListsAreIndependentAndRejectStaleWorkAndDamagedData()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-private-");
+        var recentPath = Path.Combine(directory.FullName, "recent.bin");
+        var positionPath = Path.Combine(directory.FullName, "place.bin");
+        const string path = @"C:\secret-project\plan.md";
+        PersonalState<RecentList> Recents() =>
+            new("recent.bin", RecentList.Default, v => v.Valid(), folder: directory.FullName);
+        PersonalState<PositionList> Places() =>
+            new("place.bin", PositionList.Default, v => v.Valid(), v => !v.Enabled, directory.FullName);
+        try
+        {
+            var recent = Recents();
+            var places = Places();
+            await Task.WhenAll(recent.Load(), places.Load());
+            Assert.False(places.Value.Enabled);
+            Assert.False(File.Exists(positionPath));
+            await recent.Record(recent.Generation, list => list.Opened(path, 7));
+            Assert.Equal(DataFault.None, recent.Fault);
+            var bytes = File.ReadAllBytes(recentPath);
+            Assert.Equal(-1, bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes("secret-project")));
+            Assert.Equal(-1, bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes("secret-project")));
+            var restarted = Recents();
+            await restarted.Load();
+            Assert.Equal(path, Assert.Single(restarted.Value.Items).Path);
+            await places.Edit(_ => new PositionList(true, []));
+            var place = new SavedPlace(SavedPlace.Key(path), 41, 0, 39.5, .8, Mode: PageMode.Page);
+            await places.Record(places.Generation, list => list.Remember(place));
+            var again = Places();
+            await again.Load();
+            Assert.Equal(place, again.Value.Find(path));
+            var old = places.Generation;
+            await places.Edit(_ => PositionList.Default);
+            await places.Record(old, list => list.Remember(place));
+            Assert.False(places.Value.Enabled);
+            Assert.Empty(places.Value.Items);
+            Assert.Equal(bytes, File.ReadAllBytes(recentPath));
+            var epoch = recent.Generation;
+            await recent.Edit(_ => RecentList.Default);
+            await recent.Record(epoch, list => list.Opened(path, 8));
+            Assert.Empty(recent.Value.Items);
+            File.WriteAllBytes(recentPath, [1, 2, 3, 4]);
+            var damaged = Recents();
+            await damaged.Load();
+            Assert.NotEqual(DataFault.None, damaged.Fault);
+            await damaged.Record(damaged.Generation, list => list.Opened(path, 9));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(recentPath));
+            File.WriteAllBytes(recentPath, bytes);
+            await damaged.Retry();
+            Assert.Equal(DataFault.None, damaged.Fault);
+            Assert.Equal(path, Assert.Single(damaged.Value.Items).Path);
+        }
+        finally
+        {
+            File.Delete(positionPath);
+            File.Delete(recentPath);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task DeniedReplacementRetainsTheLastDurableStateUntilRetry()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-denied-");
+        var file = Path.Combine(directory.FullName, "list.bin");
+        try
+        {
+            var state = new PersonalState<RecentList>("list.bin", RecentList.Default,
+                v => v.Valid(), folder: directory.FullName);
+            await state.Load();
+            await state.Record(state.Generation, list => list.Opened(@"C:\one.md", 1));
+            var saved = File.ReadAllBytes(file);
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await state.Edit(_ => RecentList.Default);
+                Assert.NotEqual(DataFault.None, state.Fault);
+                Assert.Single(state.Value.Items);
+                Assert.Equal(saved, File.ReadAllBytes(file));
+                Assert.Single(directory.GetFiles());
+            }
+            await state.Retry();
+            Assert.Equal(DataFault.None, state.Fault);
+            Assert.Empty(state.Value.Items);
+        }
+        finally
+        {
+            File.Delete(file);
+            directory.Delete();
+        }
+    }
+}

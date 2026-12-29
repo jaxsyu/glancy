@@ -14,11 +14,46 @@ internal static class DocumentPaths
         if (path.Length == 0 || MarkdownPath.IsNetworkSharePath(path) ||
             path.StartsWith(@"\\", StringComparison.Ordinal))
             return path;
+        if (OperatingSystem.IsWindows())
+            return ResolveWindows(path, Environment.CurrentDirectory);
         try { return Path.GetFullPath(path); }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException)
         {
             return path;
         }
+    }
+
+    // Path.GetFullPath may expand 8.3 names through Win32. Resolve dot
+    // components lexically before the local-volume and handle checks.
+    internal static string ResolveWindows(string value, string directory)
+    {
+        var path = value.Replace('/', '\\');
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            return path;
+        if (path.Length < 2 || path[1] != ':')
+        {
+            if (!LocalFile.ValidPath(directory, directory: true))
+                return path;
+            path = path.StartsWith('\\') ? directory[..2] + path : directory.TrimEnd('\\') + "\\" + path;
+        }
+        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[2] != '\\' || path.EndsWith('\\'))
+            return path;
+        var parts = new List<string>();
+        foreach (var component in path[3..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (component == ".")
+                continue;
+            if (component == "..")
+            {
+                if (parts.Count > 0)
+                    parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            if (!LocalFile.ValidComponent(component))
+                return path;
+            parts.Add(component);
+        }
+        return path[..3] + string.Join('\\', parts);
     }
 
     internal static string[] Arguments(IEnumerable<string> args) =>

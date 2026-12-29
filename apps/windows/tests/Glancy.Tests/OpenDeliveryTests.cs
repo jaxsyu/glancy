@@ -6,11 +6,31 @@ namespace Glancy.Tests;
 public class OpenDeliveryTests
 {
     [Fact]
+    public async Task AStalledHandoffExpiresBeforeTheSenderReportsFailure()
+    {
+        using var owner = new OpenDelivery();
+        var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Receive(string[] paths, CancellationToken token)
+        {
+            if (paths.Length == 0)
+                return;
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { expired.SetResult(); }
+        }
+        Assert.Equal(DeliveryStatus.Listening, await owner.Start([], Receive));
+        using var sender = new OpenDelivery();
+        Assert.Equal(DeliveryStatus.Busy, await sender.Start([Path.GetFullPath("稿.md")], Receive));
+        Assert.True(expired.Task.IsCompletedSuccessfully);
+        using var next = new OpenDelivery();
+        Assert.Equal(DeliveryStatus.Delivered, await next.Start([], Receive));
+    }
+
+    [Fact]
     public async Task DeliveriesAreAcknowledgedByTheOwnerAndDoNotOutliveIt()
     {
         var path = Path.GetFullPath("北岸 (1).MD");
         var calls = new List<string[]>();
-        Task Receive(string[] paths)
+        Task Receive(string[] paths, CancellationToken token)
         {
             lock (calls) calls.Add(paths);
             return Task.CompletedTask;

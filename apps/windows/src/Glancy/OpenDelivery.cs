@@ -30,7 +30,7 @@ internal sealed class OpenDelivery : IDisposable
         _name = $"Glancy.Open.1.{self.SessionId}.{user.User?.Value}.{admin}.{install}";
     }
 
-    internal async Task<DeliveryStatus> Start(string[] paths, Func<string[], Task> deliver)
+    internal async Task<DeliveryStatus> Start(string[] paths, Func<string[], CancellationToken, Task> deliver)
     {
         // Creating the first pipe is the election. A closing owner may
         // disappear before Connect, so retry the election after a broken pipe.
@@ -45,6 +45,7 @@ internal sealed class OpenDelivery : IDisposable
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
 
+            var sent = false;
             try
             {
                 using var client = new NamedPipeClientStream(".", _name, PipeDirection.InOut, Options,
@@ -56,13 +57,18 @@ internal sealed class OpenDelivery : IDisposable
                 if (id != Environment.ProcessId)
                     AllowSetForegroundWindow(id);
                 await client.WriteAsync(OpenPacket.Encode(paths), timeout.Token);
+                sent = true;
                 var ack = new byte[1];
                 await client.ReadExactlyAsync(ack, timeout.Token);
                 if (ack[0] != 1)
                     return DeliveryStatus.Busy;
                 return DeliveryStatus.Delivered;
             }
-            catch (Exception e) when (e is IOException or TimeoutException) { }
+            catch (Exception e) when (e is IOException or TimeoutException)
+            {
+                if (sent)
+                    return DeliveryStatus.Busy;
+            }
             catch (Exception e) when (e is UnauthorizedAccessException or OperationCanceledException
                 or InvalidDataException or ArgumentException)
             {
@@ -85,7 +91,7 @@ internal sealed class OpenDelivery : IDisposable
             or NotSupportedException) { return false; }
     }
 
-    private static async Task Listen(NamedPipeServerStream pipe, Func<string[], Task> deliver, CancellationToken stop)
+    private static async Task Listen(NamedPipeServerStream pipe, Func<string[], CancellationToken, Task> deliver, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -93,12 +99,12 @@ internal sealed class OpenDelivery : IDisposable
             {
                 await pipe.WaitForConnectionAsync(stop).ConfigureAwait(false);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                timeout.CancelAfter(TimeSpan.FromSeconds(4));
+                timeout.CancelAfter(TimeSpan.FromSeconds(2));
                 if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var id) || !SameProgram(id))
                     continue;
                 var paths = await OpenPacket.Read(pipe, timeout.Token).ConfigureAwait(false);
                 stop.ThrowIfCancellationRequested();
-                await deliver(paths).ConfigureAwait(false);
+                await deliver(paths, timeout.Token).ConfigureAwait(false);
                 await pipe.WriteAsync(new byte[] { 1 }, timeout.Token).ConfigureAwait(false);
                 // Disconnect discards unread bytes. Wait for the sender to
                 // consume the acknowledgement and close its half first.

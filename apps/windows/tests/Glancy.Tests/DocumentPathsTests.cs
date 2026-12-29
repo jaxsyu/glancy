@@ -24,6 +24,19 @@ public class DocumentPathsTests
             DocumentPaths.Ordered(["plan.md", "e\u0301.md", "é.md", "PLAN.md"]));
     }
 
+    [Theory]
+    [InlineData(@"Z:\FOO~1\北窗.md", @"Z:\FOO~1\北窗.md")]
+    [InlineData(@"Z:\甲\..\FOO~1\.\北窗.md", @"Z:\FOO~1\北窗.md")]
+    [InlineData(@"..\甲/北窗.md", @"C:\甲\北窗.md")]
+    [InlineData(@"\甲\北窗.md", @"C:\甲\北窗.md")]
+    [InlineData(@"\\host\FOO~1\北窗.md", @"\\host\FOO~1\北窗.md")]
+    [InlineData(@"C:relative.md", @"C:relative.md")]
+    [InlineData(@"Z:\con\..\文档.md", @"Z:\con\..\文档.md")]
+    public void WindowsResolutionIsLexicalAndPreservesShortNames(string path, string expected)
+    {
+        Assert.Equal(expected, DocumentPaths.ResolveWindows(path, @"C:\起点"));
+    }
+
     [Fact]
     public void DuplicateNamesUseASufficientParentSuffix()
     {

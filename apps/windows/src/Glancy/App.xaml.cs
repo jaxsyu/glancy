@@ -21,12 +21,25 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private Task AcceptDelivery(string[] paths, CancellationToken token)
+    {
+        // Acknowledge acceptance on the UI thread, before creating any
+        // windows. Unstarted deliveries time out without reaching OpenDocuments.
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = Dispatcher.InvokeAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            accepted.SetResult();
+            OpenDocuments(paths);
+        }, System.Windows.Threading.DispatcherPriority.Normal, token);
+        return Task.WhenAny(accepted.Task, operation.Task).Unwrap();
+    }
+
     private async void OnStartup(object sender, StartupEventArgs e)
     {
         var paths = DocumentPaths.Arguments(e.Args);
         _delivery = new OpenDelivery();
-        var status = await _delivery.Start(paths, batch =>
-            Dispatcher.InvokeAsync(() => OpenDocuments(batch)).Task);
+        var status = await _delivery.Start(paths, AcceptDelivery);
         if (status != DeliveryStatus.Listening)
         {
             if (status == DeliveryStatus.Busy)
@@ -101,6 +114,7 @@ public partial class App : Application
             var reader = Readers.FirstOrDefault(w => w.Owns(path));
             if (reader != null)
             {
+                pending.Add((reader, Task.CompletedTask, reader.OpenVersion));
                 last = reader;
                 continue;
             }
@@ -115,32 +129,35 @@ public partial class App : Application
             pending.Add((reader, task, reader.OpenVersion));
             last = reader;
         }
-        last ??= source ?? Readers.FirstOrDefault() ?? CreateReader(false);
+        last ??= source ?? Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
         BringForward(last);
         if (paths.Length > 1)
-            _ = ReportBatch(pending, failed, last);
+            _ = ReportBatch(pending, failed, pending.Count == 0 ? last : null);
         return last;
     }
 
     private async Task ReportBatch(List<(ReaderWindow Window, Task Open, int Version)> pending,
-        List<string> failed, ReaderWindow last)
+        List<string> failed, ReaderWindow? empty)
     {
         await Task.WhenAll(pending.Select(item => item.Open));
         if (Dispatcher.HasShutdownStarted)
             return;
         var failedWindows = new List<ReaderWindow>();
+        ReaderWindow? destination = empty;
         foreach (var (window, _, version) in pending)
         {
-            if (!window.Alive || window.OpenVersion != version || window.OpenFailure is not { } reason)
+            if (!window.Alive || window.OpenVersion != version)
+                continue;
+            if (window.PathInView != null)
+                destination = window;
+            if (window.OpenFailure is not { } reason)
                 continue;
             failed.Add(reason);
             failedWindows.Add(window);
         }
         if (failed.Count == 0)
             return;
-        var destination = last.Alive && last.PathInView != null ? last :
-            Readers.FirstOrDefault(w => w.PathInView != null) ?? failedWindows.FirstOrDefault() ??
-            Readers.FirstOrDefault();
+        destination ??= failedWindows.FirstOrDefault();
         foreach (var window in failedWindows)
             if (window != destination && window.Available)
                 window.Close();

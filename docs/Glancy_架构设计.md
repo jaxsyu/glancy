@@ -105,6 +105,8 @@ flowchart TD
 
 `RecentDocuments` 在主线程按请求顺序暂存待完成项，不持有窗口。下一轮主队列依次将已完成的成功项交给 [NSDocumentController.shared](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/shared) 的 `noteNewRecentDocumentURL(_:)`。较早的慢请求会延后后续登记，不阻塞各窗显示。退出前只提交已展示项。普通版从私有快照恢复。只有尚无快照、允许登记时，才从 `recentDocumentURLs` 迁入系统仍提供的项目。空列表与尚未迁入分开处理。菜单只读内存，不预检路径。取 [maximumRecentDocumentCount](https://developer.apple.com/documentation/appkit/nsdocumentcontroller/maximumrecentdocumentcount) 与 10 的较小值作为菜单上限，上限为零时停止登记。该值未必直接对应系统偏好，不能由它推断 Dock 条数。
 
+**本地签名换版。** 本机 ad hoc 包的[指定要求](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)取决于代码签名指纹。首次成功展示并允许登记后，在最近文档串行队列读取运行程序的 `kSecCodeInfoUnique`。若指纹变化或旧版未保存指纹，只检查快照中本机文件的元数据，跳过网络挂载、外接卷路径、云存储、符号链接及不可用项，不打开旧文档。主线程按当时的列表和上限扣除本批成功项，先按从旧到新顺序通过 AppKit 补登记，再正常登记本批。空启动不触发，关闭或清空取消待处理批次。系统决定最终显示。整个过程不更改签名要求，不清空或直接读写系统数据库。
+
 **首次读取与刷新分开。** 首次失败时显示具体原因和重试入口。刷新中或刷新失败时，旧内容仍可阅读。把已有内容与加载状态分开表示，避免一个加载标志清空整个阅读区。
 
 ```mermaid
@@ -354,7 +356,7 @@ PDF 换版前，阅读器取当前页可见部分的中心，通过 PDFKit 转�
 | --- | --- |
 | 正文、PDF、图片、搜索词、选区 | 当前会话内存。关闭时取消未完成任务并释放引用，应用不持久化这些内容 |
 | 主题、Markdown 字体、字号、行距和正文宽度、PDF 默认缩放、远程图片开关、目录记忆及两种外部应用标识 | 应用级本地偏好。初始跟随系统，切换主题不反转 PDF 和图片 |
-| macOS 最近文档 | AppKit 供 Dock 使用。普通版在应用支持目录 `org.glancy.reader.recents`（0700）异步读写最多十条路径（0600），同目录原子替换，退出排空写入。偏好只含开关和清空失败时的防回导标志。独立于位置库和钥匙串。GlancyBench 编译时排除磁盘与系统列表，只用内存 |
+| macOS 最近文档 | AppKit 供 Dock 使用。普通版在应用支持目录 `org.glancy.reader.recents`（0700）异步读写最多十条路径（0600），同目录原子替换，退出排空写入。偏好保存开关、清空失败时的防回导标志和上次登记的本地签名指纹，不含文件路径。独立于位置库和钥匙串。GlancyBench 编译时排除磁盘与系统列表，只用内存 |
 | 阅读位置 | 在应用私有目录保存带版本的记录。使用本机密钥计算路径、标题和段落的带密钥摘要，密钥保存在系统安全存储。保留定位必需的数值和摘要，不保存原文 |
 | 测试数据 | 仅用自制或可再分发样本。探针、截图、测试命令及试验开关只进入 GlancyBench，测试与普通应用分开存储 |
 

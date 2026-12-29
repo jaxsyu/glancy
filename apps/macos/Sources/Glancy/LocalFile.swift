@@ -1,5 +1,30 @@
 import Foundation
 
+/// Check the cached mount table before a lookup can activate a network mount.
+struct LocalMounts {
+    private let excluded: [String]
+
+    init?() {
+        var list: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
+        guard count > 0, let list else { return nil }
+        defer { free(list) }
+        var paths = ["/net", "/Network/Servers"]
+        for var mount in UnsafeBufferPointer(start: list, count: Int(count))
+            where mount.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) != UInt32(MNT_LOCAL) {
+            paths.append(withUnsafeBytes(of: &mount.f_mntonname) {
+                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+            })
+        }
+        excluded = paths.map { $0.lowercased() }
+    }
+
+    func allows(_ path: String) -> Bool {
+        let lowered = path.lowercased()
+        return !excluded.contains { lowered == $0 || lowered.utf8.starts(with: ($0 + "/").utf8) }
+    }
+}
+
 /// Validate the same local, downloaded regular file before and after opening.
 /// Never follow a symlink, including in a parent component.
 enum LocalFile {

@@ -40,7 +40,7 @@ Glancy uses two independent settings for history.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Record Recent Documents | On | Keeps up to ten paths in a private local folder across upgrades and registers opened files with macOS. Turning it off stops new entries. Clearing recent documents clears both Glancy lists. |
+| Record Recent Documents | On | Keeps up to ten paths in a private local folder across upgrades and registers opened files with macOS. After an ad hoc signature change, the first successful open also restores available local entries to the system list. Turning it off stops new entries. Clearing recent documents clears both Glancy lists. |
 | Remember Reading Position | Off | Saves your place locally after you scroll, navigate or turn a page. Reopen the same file at the same path to resume. Turning this off asks for confirmation before deleting any saved positions. |
 
 If Glancy stops restoring your place after an update, leave the setting on and follow the [recovery steps](docs/macos-install.en.md#reading-positions). Avoid clearing your saved positions while troubleshooting.

@@ -14,6 +14,49 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
     private var files: [URL] = []
     private var canWrite = true
     private static let clearedKey = "reading.recentCleared"
+    private static let ownerKey = "reading.recentOwner"
+    private var checkedOwner = false
+    private var dockCheck: DockCheck?
+
+    private final class DockCheck {
+        let ready = DispatchGroup()
+        var owner: Data?
+        var eligible = Set<URL>()
+    }
+
+    // On the first write after an ad hoc upgrade, macOS can discard the
+    // previous owner's entire list. Submit eligible older entries first so
+    // the actual opens still land at the top, once each in request order.
+    private func prepareDock(for opened: [URL], terminating: Bool) -> Bool {
+        if checkedOwner { return true }
+        if dockCheck == nil {
+            let check = DockCheck()
+            dockCheck = check
+            io.async(group: check.ready) { [files] in
+                guard let owner = RecentList.adHocOwner,
+                      UserDefaults.standard.data(forKey: Self.ownerKey) != owner else { return }
+                check.owner = owner
+                check.eligible = RecentList.dockCandidates(files)
+            }
+            check.ready.notify(queue: .main) { [weak self] in
+                guard let self, self.dockCheck === check else { return }
+                self.flush()
+            }
+        }
+        // Leave the whole batch pending until the metadata check completes.
+        // Only quit can wait here, when the main-queue callback may never run.
+        guard let check = dockCheck,
+              check.ready.wait(timeout: terminating ? .distantFuture : .now()) == .success else { return false }
+        dockCheck = nil
+        checkedOwner = true
+        guard let owner = check.owner else { return true }
+        let kept = RecentList.entries(opened.reversed() + files, maximum: store.maximumRecentDocumentCount)
+        for url in kept.reversed() where check.eligible.contains(url) && !opened.contains(url) {
+            store.noteNewRecentDocumentURL(url)
+        }
+        UserDefaults.standard.set(owner, forKey: Self.ownerKey)
+        return true
+    }
 
     private func restore() {
         io.async { [weak self, file] in
@@ -114,22 +157,30 @@ final class RecentDocuments: NSObject, NSMenuDelegate {
         #endif
         let count = terminating ? pending.count : pending.prefix { $0.displayed != nil }.count
         guard count > 0 else { return }
-        let finished = pending.prefix(count)
+        let opened = pending.prefix(count).compactMap { $0.displayed == true ? $0.url : nil }
+        guard !opened.isEmpty else { pending.removeFirst(count); return }
+        guard enabled, store.maximumRecentDocumentCount > 0 else { invalidate(); return }
+        #if !GLANCY_BENCH
+        guard prepareDock(for: opened, terminating: terminating) else { return }
+        #endif
         pending.removeFirst(count)
-        for request in finished where request.displayed == true {
+        for url in opened {
             guard enabled, store.maximumRecentDocumentCount > 0 else { return }
-            store.noteNewRecentDocumentURL(request.url)
+            store.noteNewRecentDocumentURL(url)
             #if !GLANCY_BENCH
-            files = RecentList.entries([request.url] + files, maximum: store.maximumRecentDocumentCount)
+            files = RecentList.entries([url] + files, maximum: store.maximumRecentDocumentCount)
             #endif
         }
         #if !GLANCY_BENCH
-        if finished.contains(where: { $0.displayed == true }) { save() }
+        save()
         #endif
     }
 
     private func invalidate() {
         generation += 1
+        #if !GLANCY_BENCH
+        dockCheck = nil
+        #endif
         selections.removeAll()
         pending.removeAll()
     }

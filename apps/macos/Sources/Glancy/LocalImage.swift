@@ -206,7 +206,7 @@ struct DocumentDirectory {
         func reversedComponents(_ path: String) -> [String] {
             path.unicodeScalars.split(separator: "/").reversed().map(String.init)
         }
-        let excluded = try Self.excludedMounts()
+        guard let mounts = LocalMounts() else { throw ImageFailure.unsafe }
         // A directory symlink to "." must not turn "sub/../" into an
         // additional parent step. Compute the outermost *explicit* parent.
         var limit = root
@@ -236,7 +236,7 @@ struct DocumentDirectory {
             }
             let path = (directory == "/" ? "/" : directory + "/") + part
             guard path.utf8.count < PATH_MAX else { throw ImageFailure.invalid }
-            try Self.checkMount(path, excluding: excluded)
+            guard mounts.allows(path) else { throw ImageFailure.unsafe }
             var info = stat()
             guard lstat(path, &info) == 0 else {
                 if image && (errno == EACCES || errno == EPERM) {
@@ -277,27 +277,7 @@ struct DocumentDirectory {
         return directory
     }
 
-    // Consult the cached mount table before touching a mount point. Recheck
-    // each resolved component and the actual descriptor after opening.
-    static func checkMount(_ path: String, excluding: [String]? = nil) throws {
-        let lowered = path.lowercased()
-        if try (excluding ?? excludedMounts()).contains(where: { lowered == $0 || lowered.utf8.starts(with: ($0 + "/").utf8) }) {
-            throw ImageFailure.unsafe
-        }
-    }
-
-    private static func excludedMounts() throws -> [String] {
-        var list: UnsafeMutablePointer<statfs>?
-        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
-        guard count > 0, let list else { throw ImageFailure.unsafe }
-        defer { free(list) }
-        var paths = ["/net", "/Network/Servers"]
-        for var mount in UnsafeBufferPointer(start: list, count: Int(count))
-            where mount.f_flags & UInt32(MNT_LOCAL | MNT_AUTOMOUNTED) != UInt32(MNT_LOCAL) {
-            paths.append(withUnsafeBytes(of: &mount.f_mntonname) {
-                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
-            })
-        }
-        return paths.map { $0.lowercased() }
+    static func checkMount(_ path: String) throws {
+        guard LocalMounts()?.allows(path) == true else { throw ImageFailure.unsafe }
     }
 }

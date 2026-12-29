@@ -49,6 +49,8 @@ If you see two icons with the same name, select each in Finder and choose **Get 
 
 Starting with build 4, File → Open Recent keeps its list across upgrades in the same Mac account. The first upgrade can import only entries macOS still provides. Press **⌘O** to reopen a missing entry. Selecting a confirmed missing local file silently removes that entry from the app menu. macOS manages the Dock separately.
 
+Starting with build 7, if the ad hoc signature changes and recording is on, the first successful open also registers available local files from Open Recent with macOS. You don't need to reopen them individually. Network, cloud and temporarily unavailable entries stay in the app menu. To clear both lists, choose File → Open Recent → Clear Menu in Glancy.
+
 ### Reading positions
 
 Check that the file path is unchanged. In Settings → Privacy (隐私), Remember Reading Position (记住阅读位置) is **off by default**. Once enabled, it starts recording the next time you scroll, turn a page or navigate. If Glancy cannot restore your place, you can keep reading. **Do not turn off Remember Reading Position or clear saved positions to troubleshoot.**

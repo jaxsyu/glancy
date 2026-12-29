@@ -1,6 +1,12 @@
 import Foundation
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let ownerFile = folder.appendingPathComponent("previous-owner", isDirectory: false)
+if CommandLine.arguments.last == "--save-owner" {
+    guard let owner = RecentList.adHocOwner else { fatalError("Missing earlier ad hoc signature") }
+    try owner.write(to: ownerFile, options: .withoutOverwriting)
+    exit(0)
+}
 let store = RecentFile(directory: folder.appendingPathComponent("store", isDirectory: true))
 let file = store.directory.appendingPathComponent("recent-v1.plist", isDirectory: false)
 let first = folder.appendingPathComponent("one/同 名.md", isDirectory: false)

@@ -78,6 +78,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Fixed
 
+- Fixed an issue where opening the first document after an ad hoc update could remove older entries from the Dock. With recent document recording on, Glancy registers available local documents from Open Recent again after the first successful open.
+
 - When you narrow a Markdown window with a search result in view, Glancy keeps the original reading line in place on release and keeps the match visible.
 
 - When a missing file reappears, opening it again brings its existing window to the front and keeps your place. If you closed that window, Glancy opens a new one with the current contents or a Retry button if it can’t read the file.

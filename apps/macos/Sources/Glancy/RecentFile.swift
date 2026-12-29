@@ -1,4 +1,7 @@
 import Foundation
+#if !GLANCY_BENCH
+import Security
+#endif
 
 extension URL {
     static func supportsDocumentExtension(_ value: String) -> Bool {
@@ -24,12 +27,49 @@ enum RecentList {
         return items
     }
 
+    private static func isLocalPath(_ url: URL) -> Bool {
+        let path = url.path.lowercased()
+        return !["/volumes/", "/net/", "/network/"].contains(where: path.hasPrefix)
+            && !path.contains("/library/cloudstorage/") && !path.contains("/library/mobile documents/")
+    }
+
+    #if !GLANCY_BENCH
+    // An ad hoc build's designated requirement is tied to the signed code,
+    // even if its marketing version and build number stayed the same.
+    static let adHocOwner: Data? = {
+        var process: SecCode?
+        var code: SecStaticCode?
+        var result: CFDictionary?
+        let flags = SecCSFlags()
+        guard SecCodeCopySelf(flags, &process) == errSecSuccess, let process,
+              SecCodeCopyStaticCode(process, flags, &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, flags, &result) == errSecSuccess,
+              let signature = result as? [String: Any],
+              let bits = signature[kSecCodeInfoFlags as String] as? UInt32,
+              bits & SecCodeSignatureFlags.adhoc.rawValue != 0 else { return nil }
+        return signature[kSecCodeInfoUnique as String] as? Data
+    }()
+
+    // Only after display, off the main thread. Inspect metadata without
+    // opening old files, following links or removing unavailable menu items.
+    static func dockCandidates(_ files: [URL]) -> Set<URL> {
+        guard !files.isEmpty, let mounts = LocalMounts() else { return [] }
+        return Set(files.filter { url in
+            let path = url.path
+            var info = stat()
+            return isLocalPath(url) && !path.contains("/../") && !path.contains("/./")
+                && !path.contains("//") && mounts.allows(path)
+                && fstatat(AT_FDCWD, path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0
+                && info.st_mode & S_IFMT == S_IFREG && info.st_mode & 0o444 != 0
+                && info.st_flags & UInt32(SF_DATALESS) == 0
+        })
+    }
+    #endif
+
     // Called off the main thread only after a menu selection. A temporarily
     // missing mount or a cloud placeholder is not evidence of deletion.
     static func confirmedMissing(_ url: URL) -> Bool {
-        let path = url.path.lowercased()
-        guard !["/volumes/", "/net/", "/network/"].contains(where: path.hasPrefix),
-              !path.contains("/library/cloudstorage/"), !path.contains("/library/mobile documents/") else { return false }
+        guard isLocalPath(url) else { return false }
         let parent = url.deletingLastPathComponent().path
         var info = stat(), volume = statfs()
         guard lstat(url.path, &info) != 0, errno == ENOENT,

@@ -8,18 +8,30 @@ private final class Registry {
     var maximumRecentDocumentCount = 2
     var items: [URL] = []
     var imports = 0
+    var ownerChanged = false
+    var notes: [URL] = []
+    var clears = 0
     var recentDocumentURLs: [URL] { imports += 1; return items }
     func noteNewRecentDocumentURL(_ url: URL) {
+        precondition(Thread.isMainThread)
+        // sharedfilelistd may still show the old owner's list right up to the
+        // first write by a differently signed replacement.
+        if ownerChanged { items.removeAll(); ownerChanged = false }
+        notes.append(url)
         items.removeAll { $0 == url }
         items.insert(url, at: 0)
     }
-    func clearRecentDocuments(_ sender: Any?) { items.removeAll() }
+    func clearRecentDocuments(_ sender: Any?) { clears += 1; items.removeAll() }
 }
 
 private final class Preferences {
     static let standard = Preferences()
     private let lock = NSLock()
     private var flags = Set<String>()
+    private var data = [String: Data]()
+    func data(forKey key: String) -> Data? { lock.withLock { data[key] } }
+    func set(_ value: Data, forKey key: String) { lock.withLock { data[key] = value } }
+    func resetOwner() { lock.withLock { data.removeAll() } }
     func bool(forKey key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -150,5 +162,134 @@ extension RecentDocuments {
         check(try disk.read() == [a, b] && system.items == [a], "immediate quit commits only displayed documents")
         check(start().files == [a, b] && system.imports == 1, "late restore cannot undo a fast quit")
         check([a, b, c, d].allSatisfy { !fm.fileExists(atPath: $0.path) }, "no originals created")
+
+        // A build from before owner tracking saved only the path snapshot.
+        Preferences.standard.resetOwner()
+        for file in [a, b, c, d] { try Data().write(to: file, options: .withoutOverwriting) }
+        try disk.write([a, b, c])
+        system.maximumRecentDocumentCount = 4
+        system.items = [a, b, c]
+        system.ownerChanged = true
+        system.notes = []
+        let clears = system.clears
+        let upgraded = start()
+        check(system.notes.isEmpty && system.items == [a, b, c], "empty launch does not touch Dock records")
+        upgraded.begin(d)!(false)
+        upgraded.settle()
+        check(system.notes.isEmpty && system.ownerChanged, "failed open cannot consume upgrade")
+        upgraded.begin(d)!(true)
+        let limit = Date().addingTimeInterval(3)
+        while system.notes.isEmpty && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check(!system.notes.isEmpty, "upgrade registers while running without waiting for quit")
+        upgraded.settle()
+        check(try disk.read() == [d, a, b, c], "menu survives first successful open")
+        check(system.items == [d, a, b, c], "first registration after owner change retains all four")
+        check(system.clears == clears && system.notes == [c, b, a, d], "restore oldest first without a clear")
+        check(RecentList.adHocOwner != nil && UserDefaults.standard.data(forKey: ownerKey) == RecentList.adHocOwner,
+              "record the registering signature")
+
+        system.items = []
+        system.notes = []
+        let unchanged = start()
+        unchanged.begin(c)!(true)
+        unchanged.settle()
+        check(system.notes == [c] && system.items == [c], "same build respects a system-side clear")
+
+        let previousOwner = try Data(contentsOf: ownerFile)
+        check(!previousOwner.isEmpty && previousOwner != RecentList.adHocOwner,
+              "two ad hoc executables with the same identifier have distinct owners")
+        func replaceBuild(with files: [URL], maximum: Int = 4) throws -> RecentDocuments {
+            try disk.write(files)
+            UserDefaults.standard.set(previousOwner, forKey: ownerKey)
+            system.maximumRecentDocumentCount = maximum
+            system.items = files
+            system.ownerChanged = true
+            system.notes = []
+            return start()
+        }
+        let next = try replaceBuild(with: [a, b, c], maximum: 3)
+        let early = next.begin(b)!, late = next.begin(d)!
+        late(true)
+        next.flush()
+        check(system.notes.isEmpty, "a later success cannot start a partial upgrade")
+        early(true)
+        next.settle()
+        check(system.notes == [a, b, d] && system.items == [d, b, a],
+              "changed signature applies lower limit and excludes newly opened URLs")
+
+        let concurrent = try replaceBuild(with: [a, b, c])
+        let hold = DispatchSemaphore(value: 0)
+        concurrent.io.async { _ = hold.wait(timeout: .now() + 3) }
+        concurrent.begin(a)!(true)
+        concurrent.flush()
+        concurrent.begin(d)!(true)
+        concurrent.flush()
+        check(system.notes.isEmpty, "new opens wait behind the same owner check")
+        hold.signal()
+        concurrent.settle()
+        check(system.notes == [c, b, a, d], "repeated first URL and concurrent new open each register once")
+
+        let twin = url("other/old-a.md")
+        try fm.createDirectory(at: twin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: twin)
+        let missing = url("missing.md"), link = url("link.pdf"), directory = url("directory.md")
+        try fm.createSymbolicLink(at: link, withDestinationURL: b)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+        let mixed = try replaceBuild(with: [twin, missing, link, directory, a], maximum: 10)
+        mixed.begin(c)!(true)
+        mixed.settle()
+        check(system.items == [c, twin, a], "keep namesakes and skip missing, symlink and directory")
+        check(try disk.read() == [c, twin, missing, link, directory, a], "skipped paths remain in local snapshot")
+        let cloud = url("Library/CloudStorage/Example/note.md"), unreadable = url("blocked.pdf")
+        try fm.createDirectory(at: cloud.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: cloud)
+        try Data().write(to: unreadable)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+        check(RecentList.dockCandidates([a, cloud, unreadable]) == [a],
+              "cloud storage and unreadable files are not resubmitted")
+
+        let limited = try replaceBuild(with: [b, a])
+        let pause = DispatchSemaphore(value: 0)
+        limited.io.async { _ = pause.wait(timeout: .now() + 3) }
+        limited.begin(d)!(true)
+        limited.flush()
+        system.maximumRecentDocumentCount = 0
+        pause.signal()
+        limited.settle()
+        check(try disk.read() == [b, a] && system.notes.isEmpty && limited.dockCheck == nil,
+              "a zero limit during validation discards the pending upgrade")
+
+        // Hold the metadata check until the user has stopped or cleared recording.
+        for clear in [false, true] {
+            let changing = try replaceBuild(with: [b, a])
+            let gate = DispatchSemaphore(value: 0)
+            changing.io.async { _ = gate.wait(timeout: .now() + 3) }
+            changing.begin(d)!(true)
+            changing.flush()
+            check(changing.dockCheck != nil && system.notes.isEmpty, "registration waits off the main thread")
+            if clear { changing.clear() }
+            else { changing.enabled = false; changing.enabled = true }
+            gate.signal()
+            changing.settle()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+            let expected = clear ? [] : [b, a]
+            check(try disk.read() == expected && system.items == expected && system.notes.isEmpty,
+                  clear ? "clear cancels upgrade" : "off-on cancels upgrade")
+        }
+        let cleared = start()
+        cleared.begin(c)!(true)
+        cleared.settle()
+        check(system.notes == [c] && system.items == [c], "upgrade cannot resurrect a cleared snapshot")
+
+        let disabled = try replaceBuild(with: [b, a], maximum: 0)
+        check(disabled.begin(c) == nil && system.notes.isEmpty, "no upgrade writes at zero system limit")
+        system.maximumRecentDocumentCount = 3
+        let quickQuit = start(wait: false)
+        _ = quickQuit.begin(c)
+        quickQuit.begin(b)!(true)
+        quickQuit.flush(terminating: true)
+        check(system.notes == [a, b] && system.items == [b, a], "quit preserves history and skips unfinished opens")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        check(system.notes == [a, b] && system.imports == 1, "no duplicate registration or new system import")
     }
 }

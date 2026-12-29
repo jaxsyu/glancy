@@ -196,8 +196,9 @@ public partial class ReaderWindow
     private void OnFilesDropped(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files &&
-            (e.AllowedEffects & DragDropEffects.Copy) != 0)
+        e.Effects = DragDropEffects.None;
+        if ((e.AllowedEffects & DragDropEffects.Copy) != 0 &&
+            e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files)
         {
             e.Effects = DragDropEffects.Copy;
             HideFly();

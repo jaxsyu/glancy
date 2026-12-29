@@ -4,8 +4,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
-- 正文区域也可直接接收拖入的文件。宽窗工具间距稍作调整。鼠标打开菜单后可按 Tab 或方向键开始键盘浏览。
-- Drop a file directly on the reading surface. Wide windows have more space between tools. Press Tab or an arrow to enter a menu opened with the mouse.
+- 正文区域也可直接接收拖入的文件，拒绝仅允许移动的投递。宽窗工具间距稍作调整。鼠标打开菜单后可按 Tab 或方向键开始键盘浏览。
+- Drop a file directly on the reading surface. Move-only drops are rejected. Wide windows have more space between tools. Press Tab or an arrow to enter a menu opened with the mouse.
 
 - 保存改稿后，键盘浏览继续跟随同一目录项。专注时 Ctrl+B 可直接显示目录。
 - Keep the keyboard browsing position in the outline after a save. Ctrl+B also opens the outline in focus mode.

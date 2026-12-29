@@ -37,78 +37,146 @@ internal sealed class TextMarks : FrameworkElement
         var limit = bound.First + Math.Min(bound.BlockRoots.Count,
             SelectionHit.BlockAt(bound, ActualHeight - origin.Y) + 1);
         var projected = Selection();
-        var selected = projected ?? Manual?.Invoke();
-        var lo = 0;
-        var hi = Matches.Count;
-        while (lo < hi)
-        {
-            var mid = lo + (hi - lo) / 2;
-            if (Matches[mid].End.Block < first.Block)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        for (int i = lo; i < Matches.Count && Matches[i].Start.Block < limit; ++i)
-        {
-            var hit = Matches[i];
-            if (selected is { IsEmpty: false } manual && manual.Start.CompareTo(hit.End) < 0 &&
-                manual.End.CompareTo(hit.Start) > 0)
-                continue;
-            Draw(hit, i == Current ? "PickBrush" : "FoundBrush", i == Current, .53);
-        }
-        if (projected is { IsEmpty: false } joined)
-            Draw(joined, "SelectionBrush", false, .36);
+        var manual = projected ?? Manual?.Invoke();
+        var accent = (Brush)FindResource("AccentBrush");
+        var underline = new Pen(accent, 2);
+        var found = (Brush)FindResource("FoundBrush");
+        var picked = (Brush)FindResource("PickBrush");
+        var selection = (Brush)FindResource("SelectionBrush");
 
-        void Draw(ReadingRange range, string color, bool underline, double opacity)
+        // Walk visible runs, not the Cartesian product of hits and runs.
+        for (int index = first.Block; index < limit; ++index)
         {
-            var brush = (Brush)FindResource(color);
-            var pen = underline || SystemParameters.HighContrast ? new Pen((Brush)FindResource("AccentBrush"), 2) : null;
-            var last = Math.Min(range.End.Block, limit - 1);
-            for (int index = Math.Max(range.Start.Block, first.Block); index <= last; ++index)
+            if (!TrySurface(bound.RootAt(index), Reader, out var paragraph, out var owner, out var scroll))
+                continue;
+            var offset = owner.TranslatePoint(default, this);
+            var clip = scroll == null ? new Rect(origin, Reader.RenderSize) :
+                new Rect(scroll.TranslatePoint(default, this), new Size(scroll.ViewportWidth, scroll.ActualHeight));
+            clip.Intersect(new Rect(RenderSize));
+            if (clip.IsEmpty)
+                continue;
+            var local = clip;
+            local.Offset(-offset.X, -offset.Y);
+            int start = int.MaxValue, end = int.MinValue;
+            if (manual is { IsEmpty: false } range && index >= range.Start.Block && index <= range.End.Block)
             {
-                if (!TrySurface(bound.RootAt(index), Reader, out var paragraph, out var owner, out var scroll))
+                start = index == range.Start.Block ? range.Start.Offset : 0;
+                end = index == range.End.Block ? range.End.Offset : int.MaxValue;
+            }
+            var items = InlineMap.Of(paragraph);
+            for (int i = items.FirstVisible(local.Top); i < items.Count; ++i)
+            {
+                var (inline, mark) = items[i];
+                if (!inline.ContentStart.HasValidLayout)
+                    break;
+                var line = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+                if (line.IsEmpty)
                     continue;
-                var offset = owner.TranslatePoint(default, this);
-                var clip = scroll == null ? new Rect(origin, Reader.RenderSize) :
-                    new Rect(scroll.TranslatePoint(default, this), new Size(scroll.ViewportWidth, scroll.ActualHeight));
-                clip.Intersect(new Rect(RenderSize));
-                if (clip.IsEmpty)
-                    continue;
-                var begin = index == range.Start.Block ? range.Start.Offset : 0;
-                var end = index == range.End.Block ? range.End.Offset : int.MaxValue;
-                foreach (var inline in paragraph.Inlines)
+                if (line.Top > local.Bottom && !mark.IsImage)
+                    break;
+                int a = mark.Offset, b = mark.Offset + mark.Length;
+                if (inline is Run run && mark.Length > 512)
                 {
-                    if (inline.Tag is not ReadingMark mark || mark.Offset + mark.Length <= begin)
-                        continue;
-                    if (mark.Offset >= end)
+                    a += VisibleEdge(run, mark.Length, local, false);
+                    b = Math.Min(b, mark.Offset + VisibleEdge(run, mark.Length, local, true));
+                }
+                if (a >= b)
+                    continue;
+                if (projected.HasValue && start < b && end > a)
+                    Draw(Math.Max(a, start), Math.Min(b, end), selection, .36, false);
+                for (int m = FirstMatch(Matches, new(index, a)); m < Matches.Count; m++)
+                {
+                    var hit = Matches[m];
+                    if (hit.Start.Block != index || hit.Start.Offset >= b)
                         break;
+                    int left = Math.Max(hit.Start.Offset, a);
+                    int right = Math.Min(hit.End.Offset, b);
+                    bool current = m == Current;
+                    var brush = current ? picked : found;
+                    var rule = current || SystemParameters.HighContrast;
+                    if (left >= end || right <= start)
+                        Draw(left, right, brush, .53, rule);
+                    else
+                    {
+                        Draw(left, Math.Min(start, right), brush, .53, rule);
+                        if (rule)
+                            Draw(Math.Max(left, start), Math.Min(end, right), null, 0, true);
+                        Draw(Math.Max(left, end), right, brush, .53, rule);
+                    }
+                }
+
+                void Draw(int from, int to, Brush? brush, double opacity, bool rule)
+                {
+                    if (to <= from)
+                        return;
                     if (inline is InlineUIContainer { Child: FrameworkElement image } && mark.IsImage && image.IsVisible)
                         Fill(new Rect(image.TranslatePoint(default, this), image.RenderSize));
-                    else if (inline is Run run && mark.Length > 0)
+                    else if (inline is Run text)
                     {
-                        var a = Math.Max(0, begin - mark.Offset);
-                        var b = Math.Min(mark.Length, end - mark.Offset);
-                        foreach (var line in LineBoxes(run, a, b, clip.Top - offset.Y, clip.Bottom - offset.Y))
+                        foreach (var part in LineBoxes(text, from - mark.Offset, to - mark.Offset, local.Top, local.Bottom))
                         {
-                            var rect = line;
+                            var rect = part;
                             rect.Offset(offset.X, offset.Y);
                             Fill(rect);
                         }
                     }
-                }
-                void Fill(Rect rect)
-                {
-                    rect.Intersect(clip);
-                    if (rect.IsEmpty || rect.Width < .5 || rect.Height <= 0)
-                        return;
-                    context.PushOpacity(opacity);
-                    context.DrawRectangle(brush, null, rect);
-                    context.Pop();
-                    if (pen != null)
-                        context.DrawLine(pen, rect.BottomLeft, rect.BottomRight);
+                    void Fill(Rect rect)
+                    {
+                        rect.Intersect(clip);
+                        if (rect.IsEmpty || rect.Width < .5 || rect.Height <= 0)
+                            return;
+                        if (brush != null)
+                        {
+                            context.PushOpacity(opacity);
+                            context.DrawRectangle(brush, null, rect);
+                            context.Pop();
+                        }
+                        if (rule)
+                            context.DrawLine(underline, rect.BottomLeft, rect.BottomRight);
+                    }
                 }
             }
         }
+    }
+
+    internal static int FirstMatch(IReadOnlyList<ReadingRange> matches, ReadingPoint edge)
+    {
+        int lo = 0, hi = matches.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (matches[mid].End.CompareTo(edge) <= 0)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+
+    // Do not paint every occurrence on the other hundreds of soft-wrapped
+    // lines of a very long paragraph. Keep adjacent graphemes for clipping.
+    internal static int VisibleEdge(Run run, int length, Rect clip, bool end)
+    {
+        int lo = 0, hi = length;
+        var start = run.ContentStart;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            var at = start.GetPositionAtOffset(mid, LogicalDirection.Forward);
+            if (at == null || !at.HasValidLayout)
+            {
+                hi = mid;
+                continue;
+            }
+            var rect = at.GetCharacterRect(LogicalDirection.Forward);
+            if (rect.IsEmpty)
+                return end ? length : 0;
+            if (end ? rect.Top <= clip.Bottom : rect.Bottom < clip.Top)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return end ? Math.Min(length, lo + 2) : Math.Max(0, lo - 2);
     }
 
     internal static bool TrySurface(Block root, FlowDocumentScrollViewer reader, out Paragraph paragraph,

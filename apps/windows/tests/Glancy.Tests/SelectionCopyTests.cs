@@ -11,6 +11,25 @@ namespace Glancy.Tests;
 public sealed class SelectionCopyTests
 {
     [Fact]
+    public void MarkLookupSkipsThousandsOfUnrelatedLinesAndHits() => StaTest.RunSta(() =>
+    {
+        var source = string.Join("\n", Enumerable.Repeat("find", 10000));
+        var model = MarkdownReader.Parse("~~~\n" + source + "\n~~~");
+        var block = Assert.Single(ReadingDocumentView.Create(model, null).BlockRoots);
+        var paragraph = Assert.IsType<Paragraph>(block);
+        var map = InlineMap.Of(paragraph);
+        Assert.Equal(10000, map.Count);
+        Assert.Same(map[9000].Inline, map.At(45000));
+        Assert.Null(map.At(45004));
+        var matches = Glancy.Reading.TextSearch.Find(model, "find");
+        Assert.Equal(9000, TextMarks.FirstMatch(matches, new(0, 45000)));
+        Assert.Equal(9001, TextMarks.FirstMatch(matches, new(0, 45004)));
+        Assert.Equal(10000, TextMarks.FirstMatch(matches, new(1, 0)));
+        InlineMap.Invalidate(paragraph);
+        Assert.NotSame(map, InlineMap.Of(paragraph));
+    });
+
+    [Fact]
     public void WideBlockRightPaddingExtendsToEndOfTheActualLine() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("前文\n\n```csv\nhead,first\nlong second row,NIGHT-ROW-END\n```");
@@ -102,6 +121,8 @@ public sealed class SelectionCopyTests
         Assert.True(SelectionCopy.TryMap(image.ContentEnd, out var after, isEnd: true));
         Assert.Equal((2, 6), (before.Offset, after.Offset));
         Assert.Null(SelectionCopy.PointerAt(body, 3));
+        Assert.Same(image, InlineMap.Of(body).At(3));
+        Assert.IsType<Run>(InlineMap.Of(body).At(6));
         Assert.Equal("文", SelectionCopy.FromSelection(document, new TextRange(start, image.ElementStart)));
         Assert.Equal("山间小路", SelectionCopy.FromSelection(document, new TextRange(image.ElementStart, image.ElementEnd)));
         Assert.Equal("文山间小路 后", SelectionCopy.FromSelection(document, new TextRange(end, start)));

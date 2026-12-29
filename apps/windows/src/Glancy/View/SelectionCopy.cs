@@ -84,14 +84,7 @@ internal static class SelectionCopy
             return null;
         }
 
-        foreach (var inline in paragraph.Inlines)
-        {
-            if (inline is Run { Tag: ReadingMark mark } run
-                && offset >= mark.Offset && offset < mark.Offset + mark.Length)
-            {
-                return run.ContentStart.GetPositionAtOffset(offset - mark.Offset, LogicalDirection.Forward);
-            }
-        }
-        return null;
+        return InlineMap.Of(paragraph).At(offset) is Run { Tag: ReadingMark mark } run
+            ? run.ContentStart.GetPositionAtOffset(offset - mark.Offset, LogicalDirection.Forward) : null;
     }
 }

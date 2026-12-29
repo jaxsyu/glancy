@@ -23,6 +23,7 @@
     <Compile Include="..\..\src\Glancy\View\ReadingTheme.cs" Link="View\ReadingTheme.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingViewport.cs" Link="View\ReadingViewport.cs" />
     <Compile Include="..\..\src\Glancy\View\SelectionCopy.cs" Link="View\SelectionCopy.cs" />
+    <Compile Include="..\..\src\Glancy\View\InlineMap.cs" Link="View\InlineMap.cs" />
     <Compile Include="..\..\src\Glancy\View\ViewportLayout.cs" Link="View\ViewportLayout.cs" />
   </ItemGroup>
 </Project>

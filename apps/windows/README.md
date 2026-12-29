@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 查找高亮按可见行绘制。手选部分优先显示选区，同时保留当前命中的下划线。
+- Find highlights follow visible lines. A manual selection takes precedence while the current match keeps its underline.
+
 - 原命中消失后，从当前视口继续前后查找。优先保留完整原段，输入法组词时不接管确认和取消键。
 - When a match disappears, continue from the current view. Prefer the intact original passage. Leave Enter and Escape to the input method while composing.
 

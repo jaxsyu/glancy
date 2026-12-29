@@ -55,7 +55,8 @@ public partial class ReaderWindow
             if (_focusMode)
                 ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
         };
-        OutlineButton.IsEnabled = FindButton.IsEnabled = false;
+        HookOutline();
+        FindButton.IsEnabled = false;
         HookHandoff();
         FitHeader();
     }
@@ -112,6 +113,24 @@ public partial class ReaderWindow
             e.Handled = true;
             return;
         }
+        if (_hasDocument && e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            ToggleOutline();
+            return;
+        }
+        if (e.Key == Key.Escape && _overlay && !_focusMode)
+        {
+            e.Handled = true;
+            ToggleOutline();
+            return;
+        }
+        if (e.Key == Key.Escape && Sidebar.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            ReaderView.Focus();
+            return;
+        }
         if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
@@ -138,6 +157,7 @@ public partial class ReaderWindow
     private void ToggleFocus()
     {
         _focusMode = !_focusMode;
+        ArrangeOutline();
         DocumentBar.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         ExitFocus.Visibility = Visibility.Collapsed;
         FitHeader();
@@ -150,6 +170,7 @@ public partial class ReaderWindow
     {
         switch (action)
         {
+            case "outline": ToggleOutline(); break;
             case "external": External(false); break;
             case "choose": External(true); break;
             case "retry-external": External(true, retry: true); break;

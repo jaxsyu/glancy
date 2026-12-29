@@ -66,6 +66,7 @@ public partial class ReaderWindow : Window
             _feedbackTimer.Stop();
             _captureTimer.Stop();
             UnhookDocumentScroll();
+            ClearOutline();
             _session.Dispose();
             DiagOnClosed();
         };
@@ -349,6 +350,7 @@ public partial class ReaderWindow : Window
         }
         ReaderView.Visibility = Visibility.Visible;
         _bound = bound;
+        ResetOutline(samePath);
         SetSelectionOwner(ReaderView);
         ReaderView.Document = _bound.Document;
         HookDocumentScroll();
@@ -398,6 +400,7 @@ public partial class ReaderWindow : Window
         _hasDocument = false;
         _bound = null;
         _reading = null;
+        ResetOutline(false);
         _documentPath = null;
         StopRestore();
         _position.Intervene();
@@ -831,6 +834,7 @@ public partial class ReaderWindow : Window
         }
 
         DocumentBar.BorderThickness = new Thickness(0, 0, 0, e.VerticalOffset > 0 ? 1 : 0);
+        TrackChapter();
         DiagOnScroll(e);
 #if GLANCY_DIAG
         if (Segmented)
@@ -1132,6 +1136,7 @@ public partial class ReaderWindow : Window
 
     private void FinishRestore(string state, double y = double.NaN)
     {
+        TrackChapter();
         DiagOnRestore(state, _pending?.Anchor, y);
         DiagOnFinish();
         StopRestore();

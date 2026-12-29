@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 按 Ctrl+B 浏览文档目录。方向键浏览和折叠章节，回车跳转，定位按钮可找回当前章节。宽窗可拖动调宽，窄窗临时浮层保留原来的展开偏好。
+- Press Ctrl+B to browse headings. Use arrows to explore or fold sections and Enter to jump. Locate returns to the current heading. Drag to resize the outline in wide windows. A narrow window uses a temporary overlay.
+
 - 可在工具栏选择本机应用打开文档。交接前重新核对版本，成功后按格式和选择顺序记住应用，在设置中可更改或清除。不会修改 Windows 默认关联。
 - Choose a local application in the toolbar. Glancy checks the document version before handoff and remembers successful choices in request order for each format. Change or clear them in Settings without modifying Windows defaults.
 

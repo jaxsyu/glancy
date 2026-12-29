@@ -74,6 +74,22 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
         return index < 0 || index >= count - 1 ? 0 : index + 1;
     }
 
+    internal static int FromView(IReadOnlyList<ReadingRange> matches, ReadingPoint top, bool backwards)
+    {
+        if (matches.Count == 0)
+            return -1;
+        int lo = 0, hi = matches.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (matches[mid].Start.CompareTo(top) < 0)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return backwards ? Step(lo, matches.Count, true) : lo == matches.Count ? 0 : lo;
+    }
+
     internal static string? ShortTerm(ReadingDocument model, ReadingRange selection)
     {
         if (selection.IsEmpty || selection.Start.Block < 0 || selection.End.Block >= model.Blocks.Count)
@@ -122,7 +138,8 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
 
         var path = HeadingPath(old, at.Block);
         var scan = new SectionScan(model);
-        int best = -1, rank = 0;
+        int best = -1;
+        (bool Equal, bool Path, int Neighbors) rank = default;
         for (int k = 0; k < _groups.Count; k++)
         {
             token.ThrowIfCancellationRequested();
@@ -134,8 +151,8 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
                 continue;
             var text = ReadingPlain.BlockText(model.Blocks[block]);
             bool equal = text == source;
-            var score = (equal ? 8 : 4) + (samePath ? 3 : 0) + Neighbors(old, at.Block, model, block);
-            if (score < rank)
+            var score = (equal, samePath, Neighbors(old, at.Block, model, block));
+            if (score.CompareTo(rank) < 0)
                 continue;
             var shifted = equal || block != at.Block ? null : TableChange.Remap(old, model, at, _length);
             var end = k + 1 < _groups.Count ? _groups[k + 1].First : Count;

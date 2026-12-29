@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 原命中消失后，从当前视口继续前后查找。优先保留完整原段，输入法组词时不接管确认和取消键。
+- When a match disappears, continue from the current view. Prefer the intact original passage. Leave Enter and Escape to the input method while composing.
+
 - 外部保存后优先回到原字和未变的表格单元格。未改内容保留选区和横移位置，原段找不到时回到原章节或相近进度并提示。
 - After a save, return to the same character or unchanged table cell. Preserve selections and horizontal offsets on unchanged content. If the passage disappears, show a brief notice and return to its section or nearby progress.
 

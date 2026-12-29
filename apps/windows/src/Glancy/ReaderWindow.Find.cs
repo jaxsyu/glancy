@@ -18,6 +18,8 @@ public partial class ReaderWindow
     private bool _composing;
     private bool _settingQuery;
     private bool _followingHit;
+    private bool _waitingFirst;
+    private bool _firstIntent;
     private long _findMovement;
     private RestoreRequest? _findPlacement;
     private (ReadingDocument Model, ReadingRange Hit)? _originalHit;
@@ -206,6 +208,7 @@ public partial class ReaderWindow
         _findJob?.Dispose();
         _findJob = null;
         _originalHit = null;
+        _waitingFirst = false;
         StopFollowingHit();
         _marks.Current = -1;
         _marks.Matches = [];
@@ -215,6 +218,7 @@ public partial class ReaderWindow
     private void StopFollowingHit()
     {
         _findMovement++;
+        _firstIntent = false;
         _followingHit = false;
         if (_findPlacement != null && _pending == _findPlacement)
             StopRestore();
@@ -227,6 +231,8 @@ public partial class ReaderWindow
         if (previous != null && CurrentHit is { } prior)
             restore = (previous, prior);
         var follow = previous != null && _followingHit;
+        var first = previous == null || _waitingFirst;
+        var reveal = previous == null || _firstIntent;
         CancelFind();
         var term = Query.Text.Trim();
         if (!Finding || _composing || _reading is not { } model || term.Length == 0)
@@ -235,6 +241,8 @@ public partial class ReaderWindow
             return;
         }
         _originalHit = restore;
+        _waitingFirst = first;
+        _firstIntent = reveal;
         _followingHit = follow;
         var sequence = _position.UserSequence;
         var movement = _findMovement;
@@ -249,7 +257,7 @@ public partial class ReaderWindow
             {
                 var result = SearchResults.Find(model, term, token);
                 int active = restore is { } old ? result.Restore(old.Model, old.Hit, model, token) :
-                    previous == null && result.Count > 0 ? 0 : -1;
+                    first && result.Count > 0 ? 0 : -1;
                 return (result, active);
             }, token);
             if (token.IsCancellationRequested || _findJob != job || !ReferenceEquals(_reading, model) || !Finding || !Alive)
@@ -257,11 +265,12 @@ public partial class ReaderWindow
             _findJob = null;
             job.Dispose();
             _originalHit = null;
+            _waitingFirst = false;
             _marks.Matches = matches;
             _marks.Current = index;
             _marks.InvalidateVisual();
             UpdateFindStatus();
-            if (previous == null && sequence == _position.UserSequence && movement == _findMovement)
+            if (first && reveal && sequence == _position.UserSequence && movement == _findMovement)
                 RevealHit();
             else if (_followingHit && index >= 0)
                 QueueFindReveal();
@@ -273,7 +282,15 @@ public partial class ReaderWindow
     {
         if (_findJob != null || _marks.Matches.Count == 0)
             return;
-        _marks.Current = SearchResults.Step(_marks.Current, _marks.Matches.Count, backwards);
+        if (_marks.Current < 0 && _bound != null && _bound.BlockRoots.Count > 0)
+        {
+            var point = new Point(_bound.Document.PagePadding.Left + 1, 1);
+            var top = SelectionHit.Nearest(_bound, point) ??
+                new ReadingPoint(_bound.First + SelectionHit.BlockAt(_bound, point.Y), 0);
+            _marks.Current = SearchResults.FromView(_marks.Matches, top, backwards);
+        }
+        else
+            _marks.Current = SearchResults.Step(_marks.Current, _marks.Matches.Count, backwards);
         UpdateFindStatus();
         _marks.InvalidateVisual();
         RevealHit();

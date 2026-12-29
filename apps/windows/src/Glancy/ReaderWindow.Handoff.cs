@@ -137,7 +137,8 @@ public partial class ReaderWindow
             }
             if (applications.Count == 0)
                 panel.Children.Add(MenuAction("restart", T("重试", "Try again"), "", () => External(true, retry)));
-            FocusFirst(panel);
+            if (!FlyShade.IsKeyboardFocused && IsActive)
+                FocusFirst(panel);
         }
         catch (OperationCanceledException) { }
         catch (Exception)

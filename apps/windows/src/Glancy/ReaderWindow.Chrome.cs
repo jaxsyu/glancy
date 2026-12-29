@@ -97,6 +97,8 @@ public partial class ReaderWindow
 
     private void ShellKey(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.ImeProcessed || _composing && Query.IsKeyboardFocused)
+            return;
         if (_fly != Fly.None)
         {
             if (e.Key == Key.Escape)

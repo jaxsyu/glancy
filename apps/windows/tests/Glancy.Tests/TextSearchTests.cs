@@ -41,6 +41,22 @@ public sealed class TextSearchTests
         Assert.Equal(expected, TextSearch.Step(current, count, back));
 
     [Fact]
+    public void WholeOriginalBeatsNeighboringPartialMatchAndCountOnlyStepsFromViewport()
+    {
+        const string target = "012345678901XYZabcdefghijkl";
+        var old = MarkdownReader.Parse("L\n\n" + target + "\n\nR");
+        var current = MarkdownReader.Parse("L\n\n" + target + "!\n\nR\n\n# H\n\n" + target);
+        var matches = TextSearch.Find(current, "xyz");
+        Assert.Equal(1, matches.Restore(old, TextSearch.Find(old, "xyz")[0], current));
+        Assert.Equal(1, TextSearch.FromView(matches, new(2, 0), false));
+        Assert.Equal(0, TextSearch.FromView(matches, new(2, 0), true));
+        Assert.Equal(0, TextSearch.FromView(matches, matches[1].Start, true));
+        Assert.Equal(0, TextSearch.FromView(matches, matches[1].End, false));
+        Assert.Equal(1, TextSearch.FromView(matches, default, true));
+        Assert.Equal(-1, TextSearch.FromView([], default, false));
+    }
+
+    [Fact]
     public void ShortSelectionUsesTrimmedUtf16LimitAndRejectsAcrossParagraphs()
     {
         var model = MarkdownReader.Parse("a " + new string('甲', 49) + "\n\n一段");

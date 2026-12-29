@@ -23,6 +23,11 @@ internal static class SelectionHit
         return run == null ? null : InRun(run, point, false).Point;
     }
 
+    // Use the same local hit rule on mouse-down, move and release. The
+    // initial edge is also needed when a drag starts in trailing padding.
+    internal static ReadingPoint? DragPoint(FlowDocumentScrollViewer viewer, Point point, bool nested) =>
+        At(viewer, point) ?? (nested ? LocalEdge(viewer, point) : null);
+
     // A wide block's host owns its outer box. Its padding still belongs
     // to a line of text, even when WPF cannot hit a Run in the blank area.
     internal static ReadingPoint? LocalEdge(FlowDocumentScrollViewer viewer, Point point)

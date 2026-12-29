@@ -34,7 +34,15 @@ public sealed class SelectionCopyTests
             Assert.Equal(rect.X, box.Right, 1);
             Assert.Empty(TextMarks.LineBoxes(run, 0, mark.Length, 500, 600));
             foreach (var dy in new[] { .20, .44, .62 })
-                Assert.Equal(end, SelectionHit.LocalEdge(local, new(rect.X + 13, rect.Y + dy * rect.Height)));
+            {
+                var padding = new System.Windows.Point(rect.X + 13, rect.Y + dy * rect.Height);
+                Assert.Equal(end, SelectionHit.LocalEdge(local, padding));
+                var start = Assert.IsType<ReadingPoint>(SelectionHit.DragPoint(local, padding, nested: true));
+                Assert.Equal(end, start);
+                var reverse = new ReadingRange(start, new(0, 0));
+                Assert.Equal(new ReadingPoint(0, 0), reverse.Start);
+                Assert.Equal(end, reverse.End);
+            }
         }
     });
 

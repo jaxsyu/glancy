@@ -63,7 +63,7 @@ public partial class ReaderWindow
         ForgetJoined();
         if (e.ClickCount != 1 || Keyboard.Modifiers != ModifierKeys.None)
             return;
-        _dragStart = SelectionHit.At(clicked, e.GetPosition(clicked));
+        _dragStart = DragPoint(clicked, e.GetPosition(ReaderView));
         _dragSource = clicked;
     }
 
@@ -137,10 +137,14 @@ public partial class ReaderWindow
         }
         point.Y = Math.Clamp(point.Y, 1, ReaderView.ActualHeight - 1);
         var viewer = ViewerAt(point, out _);
+        return DragPoint(viewer, point);
+    }
+
+    private ReadingPoint? DragPoint(FlowDocumentScrollViewer viewer, Point point)
+    {
         var local = ReaderView.TranslatePoint(point, viewer);
-        return SelectionHit.At(viewer, local) ??
-            (viewer == ReaderView ? null : SelectionHit.LocalEdge(viewer, local)) ??
-            SelectionHit.Nearest(_bound, point);
+        return SelectionHit.DragPoint(viewer, local, viewer != ReaderView) ??
+            (_bound == null ? null : SelectionHit.Nearest(_bound, point));
     }
 
     private void EndDrag(object sender, MouseButtonEventArgs e)

@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 从横滚代码或表格的行尾留白向前拖选也能跨块连续复制。
+- Dragging backwards from the trailing space of a code or table row now extends the selection across blocks.
+
 - 按 Ctrl+B 浏览文档目录。方向键浏览和折叠章节，回车跳转，定位按钮可找回当前章节。宽窗可拖动调宽，窄窗临时浮层保留原来的展开偏好。
 - Press Ctrl+B to browse headings. Use arrows to explore or fold sections and Enter to jump. Locate returns to the current heading. Drag to resize the outline in wide windows. A narrow window uses a temporary overlay.
 

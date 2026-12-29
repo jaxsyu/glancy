@@ -532,7 +532,7 @@ public partial class ReaderWindow : Window
             _bound.ApplyType(_reading, _type, ReaderView.Width);
         var changed = ViewportLayout.TryApply(_bound.Document, width, _type.Width);
 #if GLANCY_LONG_READING
-        if (changed && Segmented)
+        if (Segmented)
         {
             SegmentWidthChanged(_bound.Document.ColumnWidth);
         }

@@ -104,7 +104,7 @@ public partial class ReaderWindow
         LocationMatch? match, ReadingAnchor? restore)
     {
         EnableSegments();
-        heights.SetWidth(ReadingTheme.ColumnMetrics(ReaderWidth(), _type.Width).Column);
+        heights.SetWidth(ReadingTheme.ColumnMetrics(ReaderWidth(), _type.Width).Column, _type.Size, _type.LineHeight, _type.Face);
         var total = document.Blocks.Count;
         var center = 0;
         if (_position.FollowEnd)
@@ -125,7 +125,9 @@ public partial class ReaderWindow
 
     private void SegmentWidthChanged(double column)
     {
-        _segments.Heights.SetWidth(column);
+        _globalBar!.SmallChange = _type.LineHeight;
+        if (!_segments.Heights.SetWidth(column, _type.Size, _type.LineHeight, _type.Face))
+            return;
         _segments.Measure = true;
         WatchSegmentFrame();
     }
@@ -138,6 +140,7 @@ public partial class ReaderWindow
         {
             state.Tracking = false;
             state.Heights.Thaw();
+            state.Measure = true;
         }
         WatchSegmentFrame();
     }

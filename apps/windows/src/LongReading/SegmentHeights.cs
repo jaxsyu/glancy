@@ -1,13 +1,29 @@
+using Glancy.View;
+
 namespace Glancy.Reading;
 
 // Global distances between block tops, excluding the document's page padding.
 // Only the initial estimates read text. Width changes reuse the compact metrics.
 internal sealed class SegmentHeights
 {
-    private readonly record struct Metrics(double Advance, int Lines, double LineHeight, double Spacing)
+    private readonly record struct Layout(double Width, double Em, double LineHeight, BodyFace Face);
+
+    private readonly record struct Metrics(double Advance, int Lines, ReadingBlockKind Kind)
     {
-        public double Estimate(double width) =>
-            Math.Max(Lines, Math.Ceiling(Advance / width)) * LineHeight + Spacing;
+        public double Estimate(Layout page)
+        {
+            var em = page.Em;
+            var width = page.Width;
+            return Kind switch
+            {
+                ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html
+                    => em * (.88 * 1.64 * Lines + 2.47),
+                ReadingBlockKind.Table => em * (.88 * 2.88 * Lines + .83),
+                ReadingBlockKind.Heading => em * (1.86 * Math.Max(Lines, Math.Ceiling(Advance * em * 1.37 / width)) + 1.67),
+                ReadingBlockKind.Image => 120 + em,
+                _ => Math.Max(Lines, Math.Ceiling(Advance * em / width)) * page.LineHeight + em * .83,
+            };
+        }
 
         public static Metrics Read(ReadingBlock block)
         {
@@ -21,17 +37,7 @@ internal sealed class SegmentHeights
                     em += ch < 128 ? 0.5 : 1;
             }
 
-            // Approximate the current typography without controls. Code and tables
-            // overflow horizontally, so their explicit lines determine the estimate.
-            return block.Kind switch
-            {
-                ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html
-                    => new Metrics(0, lines, 24.53, 42),
-                ReadingBlockKind.Table => new Metrics(0, lines, 23.94, 34),
-                ReadingBlockKind.Heading => new Metrics(em * 23, lines, 31, 28),
-                ReadingBlockKind.Image => new Metrics(0, 1, 120, 16),
-                _ => new Metrics(em * 17, lines, 30.43, 14.11),
-            };
+            return new Metrics(em, lines, block.Kind);
         }
     }
 
@@ -40,8 +46,7 @@ internal sealed class SegmentHeights
     // Complete binary tree. Each internal node sums the heights of its two children.
     private readonly double[] _sums;
     private readonly int _leaves = 1;
-    private double _width;
-    private double _requestedWidth;
+    private Layout _page, _requested;
     private bool _frozen;
 
     public SegmentHeights(ReadingDocument document)
@@ -66,24 +71,30 @@ internal sealed class SegmentHeights
     public void Thaw()
     {
         _frozen = false;
-        SetWidth(_requestedWidth);
+        Apply(_requested);
     }
 
-    public void SetWidth(double column)
+    public bool SetWidth(double column, double em = 17, double lineHeight = 17 * 1.79, BodyFace face = BodyFace.System)
     {
-        if (!double.IsFinite(column) || column <= 0)
-            return;
-        _requestedWidth = Math.Max(1, column);
-        if (_frozen || _requestedWidth == _width)
-            return;
+        if (!double.IsFinite(column) || column <= 0 || !double.IsFinite(em) || em <= 0 ||
+            !double.IsFinite(lineHeight) || lineHeight <= 0)
+            return false;
+        _requested = new Layout(Math.Max(1, column), em, lineHeight, face);
+        return !_frozen && Apply(_requested);
+    }
 
-        _width = _requestedWidth;
+    private bool Apply(Layout layout)
+    {
+        if (layout == _page)
+            return false;
+        _page = layout;
         MeasuredCount = 0;
         Array.Clear(_measured);
         for (var i = 0; i < _metrics.Length; i++)
-            _sums[_leaves + i] = _metrics[i].Estimate(_width);
+            _sums[_leaves + i] = _metrics[i].Estimate(_page);
         for (var node = _leaves - 1; node > 0; node--)
             _sums[node] = _sums[node * 2] + _sums[node * 2 + 1];
+        return true;
     }
 
     public bool Measure(int index, double height)

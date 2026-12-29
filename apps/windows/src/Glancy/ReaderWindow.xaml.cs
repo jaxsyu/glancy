@@ -333,6 +333,8 @@ public partial class ReaderWindow : Window
         StopDrag();
         CancelProjection();
         _joined = null;
+        ReaderView.SelectionOpacity = .36;
+        _marks.InvalidateVisual();
         _hasDocument = true;
         _documentPath = session.Path;
         _reading = session.Document;
@@ -386,6 +388,8 @@ public partial class ReaderWindow : Window
         StopDrag();
         CancelProjection();
         _joined = null;
+        ReaderView.SelectionOpacity = .36;
+        _marks.InvalidateVisual();
         StopMonitoring();
         _hasDocument = false;
         _bound = null;

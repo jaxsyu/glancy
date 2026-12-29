@@ -91,7 +91,7 @@ internal static class SelectionHit
 
     // Dragging in a gutter must still extend the last short line. A binary
     // search by laid-out block tops avoids a full scan on every mouse move.
-    public static ReadingPoint? Nearest(BoundReadingView bound, Point point)
+    internal static int BlockAt(BoundReadingView bound, double y)
     {
         int lo = 0, hi = bound.BlockRoots.Count;
         while (lo < hi)
@@ -99,11 +99,17 @@ internal static class SelectionHit
             int mid = (lo + hi) / 2;
             var start = bound.BlockRoots[mid].ContentStart;
             // During incremental pagination the suffix can still be unlaid.
-            if (start.HasValidLayout && start.GetCharacterRect(LogicalDirection.Forward).Top <= point.Y)
+            if (start.HasValidLayout && start.GetCharacterRect(LogicalDirection.Forward).Top <= y)
                 lo = mid + 1;
             else
                 hi = mid;
         }
+        return Math.Max(0, lo - 1);
+    }
+
+    public static ReadingPoint? Nearest(BoundReadingView bound, Point point)
+    {
+        var lo = BlockAt(bound, point.Y) + 1;
         var best = Insertion.None;
         for (var i = Math.Max(0, lo - 2); i < Math.Min(bound.BlockRoots.Count, lo + 1); ++i)
         {
@@ -160,6 +166,7 @@ internal static class SelectionHit
         if (bound.BlockRoots.Count == 0 || reader.Document != bound.Document)
             return true;
         var ready = reader.Selection != null;
+        reader.SelectionOpacity = range.IsEmpty ? .36 : 0;
         var last = bound.BlockRoots[^1].Tag as ReadingMark;
         var visible = range.Clip(new(bound.First, 0), new(bound.Limit - 1, last?.Length ?? 0));
         if (visible.IsEmpty)
@@ -207,6 +214,7 @@ internal static class SelectionHit
                 || viewer.Document?.Blocks.FirstBlock is not { Tag: ReadingMark mark } text)
                 return;
             var part = range.Clip(new(index, 0), new(index, mark.Length));
+            viewer.SelectionOpacity = part.IsEmpty ? .36 : 0;
             if (part.IsEmpty)
             {
                 Clear(viewer);

@@ -11,6 +11,7 @@ namespace Glancy;
 
 public partial class ReaderWindow
 {
+    private TextMarks _marks = null!;
     private ReadingPoint? _dragStart;
     private FlowDocumentScrollViewer? _dragSource;
     private ReadingRange? _joined;
@@ -21,6 +22,13 @@ public partial class ReaderWindow
 
     private void HookSelection()
     {
+        _marks = new TextMarks { Reader = ReaderView, Content = () => _bound, Selection = () => _joined };
+        ReaderHost.Children.Add(_marks);
+        ReaderHost.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
+        {
+            if (_marks.Needed)
+                _marks.InvalidateVisual();
+        }), true);
         ReaderHost.AddHandler(Mouse.PreviewMouseMoveEvent, new MouseEventHandler(ExtendDrag), true);
         ReaderHost.AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler(EndDrag), true);
         ReaderHost.LostMouseCapture += (_, e) =>
@@ -178,6 +186,7 @@ public partial class ReaderWindow
     {
         if (_bound == null || _joined is not { } range || _projecting)
             return;
+        _marks.InvalidateVisual();
         _projecting = true;
         try
         {

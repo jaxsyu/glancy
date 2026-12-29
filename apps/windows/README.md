@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 跨宽表、代码和正文的选区按实际行高亮，选择与复制共用位置，横向滚动后仍可辨认。
+- Selections across tables, code and paragraphs highlight the same text that is copied, including after horizontal scrolling.
+
 - 跨块拖选到宽代码行末留白时保留这一行，宽块内翻页也会滚动正文。
 - A drag ending in a wide code line’s trailing space keeps that line. Page keys scroll the document even inside a wide block.
 

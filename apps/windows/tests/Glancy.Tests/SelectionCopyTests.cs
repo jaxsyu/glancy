@@ -29,6 +29,10 @@ public sealed class SelectionCopyTests
             Assert.False(rect.IsEmpty);
             var mark = Assert.IsType<ReadingMark>(run.Tag);
             var end = new ReadingPoint(mark.BlockIndex, mark.Offset + mark.Length);
+            var box = Assert.Single(TextMarks.LineBoxes(run, 0, mark.Length, 0, 320));
+            Assert.True(box.Width > 10 && box.Height > 5);
+            Assert.Equal(rect.X, box.Right, 1);
+            Assert.Empty(TextMarks.LineBoxes(run, 0, mark.Length, 500, 600));
             foreach (var dy in new[] { .20, .44, .62 })
                 Assert.Equal(end, SelectionHit.LocalEdge(local, new(rect.X + 13, rect.Y + dy * rect.Height)));
         }

@@ -14,7 +14,7 @@ public partial class ReaderWindow
     private CancellationTokenSource? _monitor;
     private FileRevision? _revision;
     private long _watchEpoch;
-    private string? _watchPath, _loadingPath, _retryPath;
+    private string? _loadingPath, _retryPath;
     private bool _changedWhileLoading;
 
     private void HookUpdates()
@@ -78,11 +78,10 @@ public partial class ReaderWindow
     private void StartMonitoring(string path, FileRevision? revision)
     {
         _revision = revision;
-        if (_watchPath == path && _monitor != null)
-            return;
+        // A same-named parent may have been replaced. Rebind after
+        // presentation. The newly armed watch rechecks the snapshot.
         StopMonitoring();
         var watch = _monitor = new CancellationTokenSource();
-        _watchPath = path;
         _ = MonitorAsync(path, watch, revision);
     }
 
@@ -123,16 +122,17 @@ public partial class ReaderWindow
         _saveTimer.Stop();
         _monitor?.Cancel();
         _monitor = null;
-        _watchPath = null;
         _changedWhileLoading = false;
     }
 
     private void BeginOpening(string path)
     {
+        // Opening a different file may fail or be cancelled. Preserve the
+        // displayed document's pending notification until a new watch takes over.
+        _changedWhileLoading |= _saveTimer.IsEnabled;
         _saveTimer.Stop();
         _openingTimer.Stop();
         _loadingPath = path;
-        _changedWhileLoading = false;
         _retryPath = null;
         UpdateBar.Visibility = Visibility.Collapsed;
         _openingTimer.Start();

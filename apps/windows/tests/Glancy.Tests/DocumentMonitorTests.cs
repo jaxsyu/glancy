@@ -53,24 +53,45 @@ public class DocumentMonitorTests
         var path = Path.Combine(directory.FullName, "方案 (1).md");
         var next = Path.Combine(directory.FullName, "copy.md");
         using var stop = new CancellationTokenSource();
-        using var changed = new SemaphoreSlim(0);
+        var replaced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed()
+        {
+            try
+            {
+                switch (File.ReadAllText(path))
+                {
+                    case "new": replaced.TrySetResult(); break;
+                    case "created": recreated.TrySetResult(); break;
+                    case "saved": saved.TrySetResult(); break;
+                }
+            }
+            catch (FileNotFoundException) { removed.TrySetResult(); }
+            catch (IOException) { /* A writer still owns the file. */ }
+        }
         Task? watch = null;
         try
         {
             File.WriteAllText(path, "old");
             var revision = Utf8DocumentReader.ReadText(path).Revision;
             Assert.NotNull(revision);
-            watch = DocumentMonitor.Run(path, revision, () => changed.Release(), stop.Token);
+            watch = DocumentMonitor.Run(path, revision, Changed, stop.Token);
             Assert.False(watch.IsCompleted);
             File.WriteAllText(next, "new");
             File.SetLastWriteTimeUtc(next, File.GetLastWriteTimeUtc(path));
             File.Move(next, path, true);
-            Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+            await replaced.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(DocumentMonitor.Matches(path, revision));
             File.Delete(path);
+            await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             File.WriteAllText(path, "created");
-            Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+            await recreated.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("created", Utf8DocumentReader.ReadText(path).Text);
+            File.WriteAllText(path, "saved");
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("saved", Utf8DocumentReader.ReadText(path).Text);
         }
         finally
         {

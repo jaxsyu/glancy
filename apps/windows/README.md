@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 删除整个章节后，避免把它的选区或横移位置误套到其他章节的同文段落或表格。
+- Deleting a section no longer transfers its selection or horizontal position to identical content in another section.
+
 - 查找图片替代文字会定位到图片本身。文首命中若被浮层挡住，查找栏会移到下方。
 - Finding alternate text brings the image into view. Find moves to the bottom when it would cover a match at the start of the document.
 

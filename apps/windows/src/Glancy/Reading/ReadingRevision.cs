@@ -11,6 +11,8 @@ internal sealed class ReadingRevision
     private readonly Line[] _next;
     private readonly Dictionary<(ReadingBlockKind, string), int> _starts = [];
     private readonly int[] _more;
+    private readonly Dictionary<(ReadingBlockKind, string), int> _owners = [];
+    private readonly int[] _otherOwners;
     private readonly bool _unchanged;
 
     internal ReadingRevision(ReadingDocument previous, ReadingDocument current, CancellationToken token = default)
@@ -21,6 +23,14 @@ internal sealed class ReadingRevision
         _old = Index(previous);
         _next = Index(current);
         _unchanged = _old.AsSpan().SequenceEqual(_next);
+        _otherOwners = new int[_old.Length];
+        for (int i = _old.Length - 1; i >= 0 && !_unchanged; --i)
+        {
+            token.ThrowIfCancellationRequested();
+            var key = (_old[i].Kind, _old[i].Text);
+            _otherOwners[i] = _owners.GetValueOrDefault(key, -1);
+            _owners[key] = i;
+        }
         _more = new int[_next.Length];
         for (int i = _next.Length - 1; i >= 0 && !_unchanged; --i)
         {
@@ -91,6 +101,13 @@ internal sealed class ReadingRevision
             best = score > rank ? i : -1;
             rank = score;
         }
+        if (best < 0)
+            return -1;
+        // A surviving duplicate can be the best match for a deleted
+        // paragraph while belonging more strongly to its old section.
+        for (var i = _owners[(original.Kind, original.Text)]; i >= 0; i = _otherOwners[i])
+            if (i != index && Score(i, best) >= rank)
+                return -1;
         return best;
     }
 

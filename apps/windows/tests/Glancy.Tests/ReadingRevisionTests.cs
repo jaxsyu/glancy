@@ -66,6 +66,22 @@ public class ReadingRevisionTests
     }
 
     [Fact]
+    public void DeletedSectionCannotClaimARepeatedParagraphOrTableInAnotherSection()
+    {
+        foreach (var body in new[] { "重复", "| A | B |\n|---|---|\n| x | y |" })
+        {
+            var chapter = "\n\nL\n\n" + body + "\n\nR";
+            var old = MarkdownReader.Parse("# A" + chapter + "\n\n# B" + chapter);
+            var next = MarkdownReader.Parse("# B" + chapter);
+            var map = new ReadingRevision(old, next);
+            Assert.Equal(-1, map.ExactBlock(2));
+            Assert.Null(map.Manual(new ReadingRange(new(2, 0), new(2, 1))));
+            Assert.True(map.Restore(LocationMatcher.Capture(old, 1, 2, 1, 100, 30), 2, .1).Approximate);
+            Assert.Equal(2, map.ExactBlock(6));
+        }
+    }
+
+    [Fact]
     public void RemovedSectionFallsBackByProgressAndCannotCopyUnrelatedText()
     {
         var old = MarkdownReader.Parse(Message);

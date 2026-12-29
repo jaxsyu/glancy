@@ -8,6 +8,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Added
 
+- Look for the red camellia to find Glancy in Finder, the Dock and the app switcher. The white camellia appears in the opening window, in Settings → About and on GitHub. Opening a file still takes you straight to the document.
+
 - Resize a Markdown or PDF window once to set the size of new reading windows, even after you quit and reopen Glancy. Existing windows keep their own size. Glancy saves only the width and height. A smaller display temporarily limits the window size without changing your preference.
 
 - Glancy now supports English and Simplified Chinese. To change the interface without changing macOS settings, press **⌘,** and choose **General → Language**. The default is **System Default**. Your choice is saved immediately and takes effect after you quit and reopen Glancy. Your current search, selection and reading position stay in place.

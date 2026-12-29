@@ -76,7 +76,6 @@ extension AppDelegate {
     private func askToClear(_ action: MemoryAction) {
         let off = action == .disable
         let alert = NSAlert()
-        alert.icon = GlancyMark.image()
         alert.messageText = off ? L10n.text("memory.turnOff.question") : L10n.text("memory.clear.question")
         alert.informativeText = off
             ? L10n.text("memory.turnOff.detail")
@@ -128,7 +127,6 @@ extension AppDelegate {
 
     private func showMemoryError(_ action: MemoryAction) {
         let alert = NSAlert()
-        alert.icon = GlancyMark.image()
         switch action {
         case .enable:
             alert.messageText = L10n.text("memory.enable.failed")

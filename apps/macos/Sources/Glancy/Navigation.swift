@@ -267,7 +267,6 @@ extension ReaderWindow {
 enum WebLink {
     static func confirm(_ target: URL, in window: NSWindow, open: @escaping (URL?) -> Void) {
         let alert = NSAlert()
-        if window.windowController is SettingsController { alert.icon = GlancyMark.image() }
         alert.messageText = L10n.text("link.confirm")
         let address = target.absoluteString
         if address.utf8.count <= 240 {

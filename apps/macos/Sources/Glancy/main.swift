@@ -69,7 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.imagePosition = .imageLeading
         button.font = .systemFont(ofSize: 14, weight: .medium)
         button.widthAnchor.constraint(equalToConstant: 136).isActive = true
-        let mark = NSImageView(image: GlancyMark.image())
+        let mark = GlancyMark.view()
+        mark.widthAnchor.constraint(equalToConstant: GlancyMark.size.width).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: GlancyMark.size.height).isActive = true
         mark.setAccessibilityElement(false)
         let hint = NSTextField(labelWithString: L10n.text("open.drop"))
         hint.textColor = .secondaryLabelColor

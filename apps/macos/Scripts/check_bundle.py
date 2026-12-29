@@ -10,6 +10,7 @@ from build_version import read_info
 
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
 RESOURCES = (
+    "Glancy.icns", "Glancy-White.png",
     "en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings",
     "Glancy-LICENSE.txt", "LICENSE.txt", "NOTICE.txt", "COPYING", "SwiftMath-LICENSE.txt",
     "Prism-LICENSE.txt", "Mermaid-LICENSE.txt",
@@ -51,6 +52,7 @@ def identity(plist, bench):
     expected = {
         "CFBundleIdentifier": "org.glancy.reader.bench" if bench else "org.glancy.reader",
         "CFBundleName": "GlancyBench" if bench else "Glancy",
+        "CFBundleIconFile": "Glancy.icns",
         "CFBundleDevelopmentRegion": "en",
         "CFBundleExecutable": "Glancy", "CFBundlePackageType": "APPL",
         "NSPrincipalClass": "NSApplication", "LSMinimumSystemVersion": "13.0",

@@ -481,7 +481,6 @@ extension SettingsController {
         guard showingPrivacy, let window, window.attachedSheet == nil,
               accessButton?.isEnabled == true, HistoryWrites.status?.canRequestAccess == true else { return }
         let alert = NSAlert()
-        alert.icon = GlancyMark.image()
         alert.messageText = L10n.text("privacy.accessTitle")
         alert.informativeText = L10n.text("privacy.accessInfo")
         alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
@@ -574,8 +573,8 @@ extension SettingsController {
 extension SettingsController {
     private func about() {
         form.frame.size.height = 338
-        let mark = NSImageView(frame: NSRect(x: 231, y: 17, width: 98, height: 94))
-        mark.image = GlancyMark.image()
+        let mark = GlancyMark.view()
+        mark.setFrameOrigin(NSPoint(x: 231, y: 17))
         form.addSubview(mark)
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
@@ -637,7 +636,6 @@ extension SettingsController {
     private func browserFailed() {
         guard let window, window.isVisible else { return }
         let alert = NSAlert()
-        alert.icon = GlancyMark.image()
         alert.messageText = L10n.text("error.browser")
         alert.addButton(withTitle: L10n.text("common.done")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window)
@@ -645,7 +643,6 @@ extension SettingsController {
 
     private func showNotices(in window: NSWindow) {
         let alert = NSAlert()
-        alert.icon = GlancyMark.image()
         alert.messageText = L10n.text("about.noticeTitle")
         alert.informativeText = L10n.text("about.noticeInfo")
         let scroll = NSTextView.scrollableTextView()

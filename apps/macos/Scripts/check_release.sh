@@ -30,7 +30,7 @@ for bundle in "$products"/Glancy{,Bench}.app; do
 done
 
 cmp Info.plist "$app/Contents/Info.plist"
-for file in Resources/{en,zh-Hans}.lproj/Localizable.strings; do
+for file in Resources/{Glancy.icns,Glancy-White.png} Resources/{en,zh-Hans}.lproj/Localizable.strings; do
     cmp "$file" "$app/Contents/$file"
 done
 cmp ../../LICENSE "$app/Contents/Resources/Glancy-LICENSE.txt"

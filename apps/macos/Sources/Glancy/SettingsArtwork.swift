@@ -108,50 +108,16 @@ final class AppearanceButton: NSButton {
     }
 }
 
-// The provisional two-page illustration from the frozen About pane.
 enum GlancyMark {
-    static func image() -> NSImage {
-        NSImage(size: NSSize(width: 98, height: 94), flipped: true) { _ in
-            draw()
-            return true
-        }
-    }
+    static let size = NSSize(width: 98, height: 94)
+    private static let image = Bundle.main.url(forResource: "Glancy-White", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
 
-    private static func draw() {
-        for front in [false, true] {
-            NSGraphicsContext.saveGraphicsState()
-            let transform = NSAffineTransform()
-            transform.translateX(by: front ? 56 : 41, yBy: front ? 47.5 : 44.5)
-            transform.rotate(byDegrees: front ? 10 : -15)
-            transform.translateX(by: -30, yBy: -37.5)
-            transform.concat()
-            let page = rounded(NSRect(x: 0, y: 0, width: 60, height: 75), 12)
-            let shadow = NSShadow()
-            shadow.shadowOffset = NSSize(width: 0, height: -3)
-            shadow.shadowBlurRadius = 6
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.24)
-            NSGraphicsContext.saveGraphicsState()
-            shadow.set()
-            NSColor.white.setFill()
-            page.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            let start = front ? 0xFFFFFF : 0x83D6FF
-            let end = front ? 0xDEEDFF : 0x225BBF
-            NSGradient(starting: MarkdownStyle.rgb(start), ending: MarkdownStyle.rgb(end))?.draw(in: page, angle: 60)
-            if front {
-                MarkdownStyle.rgb(0x2770D9).setFill()
-                let ribbon = NSBezierPath()
-                ribbon.move(to: NSPoint(x: 40, y: 0))
-                for point in [NSPoint(x: 51, y: 0), NSPoint(x: 51, y: 23), NSPoint(x: 45.5, y: 17), NSPoint(x: 40, y: 23)] {
-                    ribbon.line(to: point)
-                }
-                ribbon.fill()
-                MarkdownStyle.rgb(0x5791D9).setFill()
-                rounded(NSRect(x: 11, y: 19, width: 19, height: 4), 2).fill()
-                MarkdownStyle.rgb(0xAEC7E6).setFill()
-                for i in 0..<3 { rounded(NSRect(x: 11, y: 33 + 8*i, width: i == 2 ? 26 : 37, height: 3), 1.5).fill() }
-            }
-            NSGraphicsContext.restoreGraphicsState()
-        }
+    static func view() -> NSImageView {
+        let mark = NSImageView(frame: NSRect(origin: .zero, size: size))
+        mark.image = image ?? NSApp.applicationIconImage
+        mark.imageScaling = .scaleProportionallyUpOrDown
+        mark.imageAlignment = .alignCenter
+        return mark
     }
 }

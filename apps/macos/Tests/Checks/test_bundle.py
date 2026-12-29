@@ -11,6 +11,21 @@ import clean
 
 
 class BundleTests(unittest.TestCase):
+    def test_brand_resources_and_app_icon(self):
+        for name in ("Glancy.icns", "Glancy-White.png"):
+            self.assertEqual(check_bundle.RESOURCES.count(name), 1)
+        source = Path(__file__).resolve().parents[2] / "Info.plist"
+        info = dict(check_bundle.identity(source, False))
+        self.assertEqual(info.pop("CFBundleIconFile"), "Glancy.icns")
+        with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
+            plist = Path(folder) / "Info.plist"
+            for icon in (None, "", "Glancy-White.png"):
+                with self.subTest(icon=icon):
+                    invalid = info if icon is None else dict(info, CFBundleIconFile=icon)
+                    plist.write_bytes(plistlib.dumps(invalid))
+                    with self.assertRaisesRegex(ValueError, "CFBundleIconFile"):
+                        check_bundle.identity(plist, False)
+
     def test_localizations_and_development_region(self):
         for language in ("en", "zh-Hans"):
             self.assertIn(language + ".lproj/Localizable.strings", check_bundle.RESOURCES)

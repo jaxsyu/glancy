@@ -1,5 +1,23 @@
 namespace Glancy.Files;
 
+// UI-thread request order. A later failed choice never wins over a
+// successful one, and an explicit clear counts even if already empty.
+internal sealed class HandlerOrder
+{
+    private long _next;
+    private readonly long[] _committed = new long[2];
+    internal long Begin() => ++_next;
+    internal long Current(bool pdf) => _committed[pdf ? 1 : 0];
+
+    internal bool Accept(bool pdf, long order)
+    {
+        if (order <= Current(pdf) || order > _next)
+            return false;
+        _committed[pdf ? 1 : 0] = order;
+        return true;
+    }
+}
+
 internal static class Handoff
 {
     internal static bool Pdf(string path) => path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);

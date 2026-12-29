@@ -13,14 +13,23 @@ public partial class App
     private readonly Dictionary<bool, OpenApplication> _preferred = [];
     private readonly HashSet<bool> _discovering = [];
     internal event Action? ApplicationIconsChanged;
+    internal HandlerOrder HandlerOrder { get; } = new();
+
+    internal void ForgetIcon(bool pdf, string id)
+    {
+        if (PreferredApp(pdf)?.Id == id && _preferred.Remove(pdf))
+            ApplicationIconsChanged?.Invoke();
+    }
 
     internal string? HandlerId(bool pdf) => pdf ? Settings.PdfHandler : Settings.MarkdownHandler;
 
     internal OpenApplication? PreferredApp(bool pdf) => _preferred.TryGetValue(pdf, out var app) &&
         app.Id.Equals(HandlerId(pdf), StringComparison.OrdinalIgnoreCase) ? app : null;
 
-    internal void ChooseHandler(bool pdf, OpenApplication? application)
+    internal void ChooseHandler(bool pdf, OpenApplication? application, long? request = null)
     {
+        if (!HandlerOrder.Accept(pdf, request ?? HandlerOrder.Begin()))
+            return;
         _preferred.Remove(pdf);
         if (application != null)
             _preferred[pdf] = application;
@@ -33,11 +42,12 @@ public partial class App
     {
         if (HandlerId(pdf) is not { } id || PreferredApp(pdf) != null || !_discovering.Add(pdf))
             return;
+        var order = HandlerOrder.Current(pdf);
         try
         {
             var apps = await ShellApplications.Choices(pdf, CancellationToken.None);
             var match = apps.FirstOrDefault(app => app.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-            if (!Dispatcher.HasShutdownStarted && match != null && id == HandlerId(pdf))
+            if (!Dispatcher.HasShutdownStarted && match != null && id == HandlerId(pdf) && HandlerOrder.Current(pdf) == order)
             {
                 _preferred[pdf] = match;
                 ApplicationIconsChanged?.Invoke();
@@ -145,7 +155,7 @@ public partial class ReaderWindow
     private async Task SendToApplication(string path, bool retry, string id, OpenApplication? choice)
     {
         var pdf = Files.Handoff.Pdf(path);
-        var previous = Host.HandlerId(pdf);
+        var order = Host.HandlerOrder.Begin();
         var version = OpenVersion;
         var revision = retry ? null : _revision;
         _externalOperation?.Cancel();
@@ -159,11 +169,13 @@ public partial class ReaderWindow
                 return;
             if (success)
             {
-                if (choice != null && Host.HandlerId(pdf) == previous)
-                    Host.ChooseHandler(pdf, choice);
+                if (choice != null)
+                    Host.ChooseHandler(pdf, choice, order);
             }
             else
             {
+                if (order > Host.HandlerOrder.Current(pdf))
+                    Host.ForgetIcon(pdf, id);
                 ShowFeedback("原应用已不可用，请重新选择。", "This app is unavailable. Choose another app.");
                 if (IsActive)
                     External(true, retry);

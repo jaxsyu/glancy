@@ -4,8 +4,8 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
-- 可在工具栏选择本机应用打开文档。交接成功后按格式记住应用，在设置中可更改或清除。不会修改 Windows 默认关联。
-- Choose a local application in the toolbar. Glancy remembers successful choices by format. Change or clear them in Settings without modifying Windows defaults.
+- 可在工具栏选择本机应用打开文档。交接前重新核对版本，成功后按格式和选择顺序记住应用，在设置中可更改或清除。不会修改 Windows 默认关联。
+- Choose a local application in the toolbar. Glancy checks the document version before handoff and remembers successful choices in request order for each format. Change or clear them in Settings without modifying Windows defaults.
 
 - 首次启动跟随系统语言，简体中文以外默认使用英语。切换语言会即时更新窗口、字号提示、状态、错误和无障碍名称，保留文档原文及阅读现场。
 - The interface follows the system on first launch, using English when Simplified Chinese is unavailable. Language changes update windows, size feedback, status messages, errors and accessible names while retaining document text and position.

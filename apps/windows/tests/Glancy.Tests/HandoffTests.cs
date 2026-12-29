@@ -5,6 +5,25 @@ namespace Glancy.Tests;
 
 public class HandoffTests
 {
+    [Fact]
+    public void SuccessfulLaunchesHonorLaterChoicesClearsAndIndependentFormats()
+    {
+        var order = new HandlerOrder();
+        var first = order.Begin();
+        var second = order.Begin();
+        Assert.True(order.Accept(false, first));
+        Assert.True(order.Accept(false, second));
+        Assert.False(order.Accept(false, first));
+        var pending = order.Begin();
+        var otherFormat = order.Begin();
+        var clear = order.Begin();
+        Assert.True(order.Accept(false, clear));
+        Assert.True(order.Accept(true, otherFormat));
+        Assert.False(order.Accept(false, pending));
+        Assert.Equal(clear, order.Current(false));
+        Assert.Equal(otherFormat, order.Current(true));
+    }
+
     [Theory]
     [InlineData(@"C:\Windows\notepad.exe", "Notepad", true)]
     [InlineData(@"C:\Readers\read.exe", "Glancy", false)]

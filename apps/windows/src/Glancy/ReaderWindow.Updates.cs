@@ -133,12 +133,9 @@ public partial class ReaderWindow
         _changedWhileLoading |= _saveTimer.IsEnabled;
         _saveTimer.Stop();
         _openingTimer.Stop();
-        if (!DocumentPaths.Comparer.Equals(path, _documentPath))
-        {
-            if (_fly == Fly.Applications)
-                HideFly();
-            _externalOperation?.Cancel();
-        }
+        if (_fly == Fly.Applications)
+            HideFly();
+        _externalOperation?.Cancel();
         _loadingPath = path;
         _retryPath = null;
         UpdateBar.Visibility = Visibility.Collapsed;

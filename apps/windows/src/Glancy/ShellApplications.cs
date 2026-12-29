@@ -33,9 +33,12 @@ internal static class ShellApplications
             {
                 if (!StringComparer.OrdinalIgnoreCase.Equals(id, key))
                     return false;
-                using var lease = LocalFile.Open(path, out var status, share: FileShare.ReadWrite);
-                if (lease == null || (displayed.HasValue && LocalFile.Revision(lease) != displayed.Value))
+                using var lease = LocalFile.Open(path, out var status);
+                if (lease == null)
                     throw new IOException($"Document no longer available ({status}).");
+                var initial = LocalFile.Revision(lease);
+                if (displayed.HasValue && displayed.Value != initial)
+                    throw new IOException("The displayed version was replaced.");
                 var itemType = typeof(IShellItem).GUID;
                 Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, 0, in itemType, out var item));
                 try
@@ -46,8 +49,9 @@ internal static class ShellApplications
                     try
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!DocumentMonitor.Matches(path, LocalFile.Revision(lease)))
+                        if (!DocumentMonitor.Matches(path, initial))
                             throw new IOException("Document identity changed.");
+                        token.ThrowIfCancellationRequested();
                         if (handler.Invoke(data) != 0)
                             throw new IOException("The application could not accept this file.");
                         return true;

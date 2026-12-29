@@ -20,6 +20,15 @@ let original = try LocalAttachment(URL(fileURLWithPath: license, isDirectory: fa
 precondition(original.isCurrent && original.url.lastPathComponent == "LICENSE")
 print("PASS actual relative license link and safe plaintext")
 
+for name in [".github/workflows/ci.yml", "apps/macos/Info.plist", "apps/macos/Sources/Glancy/ReaderSession.swift",
+             "docs/design/prototype/Glancy.html"] {
+    let url = repository.appendingPathComponent(name)
+    guard let file = try? LocalAttachment(url) else { print("FAIL project attachment", name); exit(1) }
+    precondition(file.isCurrent && file.revealOnly == name.hasSuffix(".html"))
+    if name.hasSuffix(".html") { precondition(file.application == nil) }
+    print("PASS project attachment", name, file.application?.name ?? "Finder")
+}
+
 func path(_ name: String) -> URL { folder.appendingPathComponent(name, isDirectory: false) }
 func check(_ name: String, _ value: Data, executable: Bool = false) throws {
     let url = path(name)
@@ -27,7 +36,7 @@ func check(_ name: String, _ value: Data, executable: Bool = false) throws {
     if executable { try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path) }
     do { _ = try LocalAttachment(url); fatalError("unsafe: " + name) } catch { print("PASS rejected", name) }
 }
-for name in ["script.sh", "tools.command", "setup.pkg", "image.dmg", "sample.app", "shortcut.webloc",
+for name in ["script.sh", "script.py", "run.js", "task.workflow", "tools.command", "setup.pkg", "image.dmg", "sample.app", "shortcut.webloc",
              "launch.url", "document.alias", "example.scpt", "flow.workflow", "unknown.xyz", "trick.txt.command"] {
     try check(name, Data("plain".utf8))
 }
@@ -38,6 +47,43 @@ try check("binary", Data([0xcf, 0xfa, 0xed, 0xfe, 0]))
 try check("fake.png", Data("ordinary text".utf8))
 try check("bad.txt", Data([97, 0, 98]))
 try check("url", Data("[InternetShortcut]\nURL=https://example.invalid/".utf8))
+try check("fake.swift", Data("#!/usr/bin/swift".utf8))
+try check("unsafe.yaml", Data([0, 97, 10]))
+try check("executable.yml", Data("a: b".utf8), executable: true)
+try check("invalid.plist", Data("not a property list".utf8))
+try check("fake.docx", Data("plain".utf8))
+try check("shebang.html", Data("#!/bin/sh".utf8))
+try check("script.conf", Data("<script>alert(1)</script>".utf8))
+for (content, reveal) in [(#"{\rtf1\ansi\b Hello\b0 \par}"#, false),
+                          (#"{\rtf1\ansi{\field{\fldinst DDE}}}"#, true),
+                          (#"{\rtf1{\object\objemb untrusted}}"#, true),
+                          (#"{\rtf1\ansi unfinished"#, true)] {
+    let target = path("report.rtf")
+    try Data(content.utf8).write(to: target)
+    let file = try LocalAttachment(target)
+    precondition(file.revealOnly == reveal && (!reveal || file.application == nil))
+}
+print("PASS basic RTF with fail-closed rich destinations")
+for (name, bytes) in [
+    ("source.cpp", Data("int main() {}".utf8)), ("server.toml", Data("port = 4000".utf8)),
+    ("config.plist", try PropertyListSerialization.data(fromPropertyList: ["x": 1], format: .binary, options: 0)),
+    ("report.DOCX", Data([80, 75, 3, 4]) + Data(repeating: 0, count: 30)),
+    ("sheet.xlsx", Data([80, 75, 3, 4]) + Data(repeating: 0, count: 30)),
+    ("slides.ppt", Data([208, 207, 17, 224, 161, 177, 26, 225]) + Data(repeating: 0, count: 512)),
+    ("site.html", Data("<html><script>window.close()</script></html>".utf8)),
+    ("picture.svg", Data("<svg onload='alert()'/>".utf8))
+] {
+    let target = path(name)
+    try bytes.write(to: target)
+    let attachment = try LocalAttachment(target)
+    precondition(attachment.isCurrent)
+    if ["docx", "xlsx", "ppt", "html", "svg"].contains(target.pathExtension.lowercased()) {
+        precondition(attachment.application == nil)
+    }
+    try bytes.write(to: target, options: .atomic)
+    precondition(!attachment.isCurrent)
+    print("PASS attachment and replacement", name)
+}
 let note = path("会议 摘要.txt")
 try Data("Hello，世界".utf8).write(to: note)
 let attachment = try LocalAttachment(note)

@@ -39,7 +39,8 @@ struct ExternalApplication {
         func reader(_ app: URL?) -> Self? {
             guard let app, let choice = Self(app),
                   !["com.apple.terminal", "com.apple.scripteditor2", "com.apple.automator",
-                    "com.apple.installer", "com.apple.finder", "com.apple.shortcuts"].contains(choice.id.lowercased())
+                    "com.apple.installer", "com.apple.finder", "com.apple.shortcuts", "com.apple.applescriptutility",
+                    "com.googlecode.iterm2", "com.mitchellh.ghostty", "org.python.pythonlauncher", "com.apple.x11"].contains(choice.id.lowercased())
             else { return nil }
             return choice
         }

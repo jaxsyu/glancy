@@ -134,15 +134,17 @@ extension ReaderWindow {
         handoff(item.url, to: app.url) { [weak self, revision = session.revision] success in
             guard !success, let self, self.opener != nil, self.session.revision == revision,
                   self.session.linkGeneration == request, item.isCurrent else { return }
-            self.offerReveal(item)
+            self.offerReveal(item, failed: true)
         }
     }
 
-    private func offerReveal(_ item: LocalAttachment) {
+    private func offerReveal(_ item: LocalAttachment, failed: Bool = false) {
         guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         let request = session.linkGeneration
-        alert.messageText = L10n.text("link.noApplication")
+        let reason = item.revealOnly ? "link.revealOnly" : "link.noApplication"
+        alert.messageText = L10n.text(failed ? "link.failed" : reason)
+        alert.informativeText = item.url.lastPathComponent
         alert.addButton(withTitle: L10n.text("common.cancel")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: L10n.text("link.reveal"))
         alert.beginSheetModal(for: window) { [weak self, revision = session.revision] response in

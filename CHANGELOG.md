@@ -10,7 +10,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 - Press Space in Finder to preview local Markdown files without launching a reading window. The preview follows the system appearance, supports scrolling and shows image descriptions offline. It keeps files out of Glancy’s reading history. PDFs keep their existing preview.
 
-- Click a relative link to a local text file or image to open it with its default app. Extensionless text files such as the project license work too. Glancy checks the file before handing it off and keeps your reading window and app preferences in place.
+- Click a local link to open text, images, source files such as Swift, configuration files such as YAML and property lists, or simple RTF documents in their default apps. Extensionless text files such as the project license work too. For HTML and Office containers, Glancy offers to show the file in Finder so you can inspect it first. Your reading window and app preferences stay in place.
 
 - Open Recent now keeps up to ten file paths on this Mac across upgrades, even with reading positions off. Selecting a confirmed missing local file removes just that entry without opening an error window. Cloud placeholders stay in the list, including when they appear during the check. Clear Menu and Clear Recent Documents clear both Glancy lists.
 

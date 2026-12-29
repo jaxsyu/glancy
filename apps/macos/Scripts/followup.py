@@ -1385,6 +1385,13 @@ def attachment_links(d):
     (d.data / "执行.txt").write_text("ordinary text")
     (d.data / "执行.txt").chmod(0o700)
     (d.data / "跳转.txt").symlink_to("../outside.md")
+    for path in (ROOT.parents[1] / ".github/workflows/ci.yml", ROOT / "Info.plist",
+                 ROOT / "Sources/Glancy/ReaderSession.swift"):
+        shutil.copyfile(path, d.data / path.name)
+    (d.data / "说明.html").write_text("<html><script>window.close()</script></html>")
+    import zipfile
+    with zipfile.ZipFile(d.data / "文稿.docx", "w") as doc:
+        doc.writestr("word/document.xml", "<document/>")
     (d.data / source).write_text("""# 本地资料
 
 <a href="中文%20笔记.txt">行内附件</a>
@@ -1396,10 +1403,24 @@ def attachment_links(d):
 [命令文件](任务.command) [危险脚本](危险) [图片伪装](伪装.png)
 [执行权限](执行.txt) [越界附件](跳转.txt) [无关联](中文%20笔记.txt)
 
+[工作流](ci.yml) [配置表](Info.plist) [源码](ReaderSession.swift)
+[网页附件](说明.html) [办公附件](文稿.docx)
+
 """ + section("正文"))
     d.launch(source, foreground=True)
     follow("行内附件", "中文 笔记.txt")
     follow("表格图片", "照片 示例.png")
+    for label, name in [("工作流", "ci.yml"), ("配置表", "Info.plist"), ("源码", "ReaderSession.swift")]:
+        follow(label, name)
+    for label, name in [("网页附件", "说明.html"), ("办公附件", "文稿.docx")]:
+        before = d.state(source)
+        assert d.send("link", source, label)["activated"]
+        d.state(source, lambda s: s["sheet"])
+        labels = " ".join(d.send("dismiss", source)["labels"])
+        after = d.state(source, lambda s: not s["sheet"])
+        d.check("Finder only " + label, "在访达中显示" in labels and name in labels
+                and after["handoffs"] == count and all(before[k] == after[k] for k in
+                                                      ("window", "windows", "fraction", "version")), labels=labels)
     for label in ("命令文件", "危险脚本", "图片伪装", "执行权限", "越界附件", "无关联"):
         if label == "无关联":
             d.send("attachmentHandler", source, "none")

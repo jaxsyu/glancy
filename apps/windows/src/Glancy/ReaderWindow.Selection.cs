@@ -24,10 +24,22 @@ public partial class ReaderWindow
     private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
 
+    private WeakReference<ToolTip>? _toolbarHint;
+
     static ReaderWindow()
     {
         // ToolTipOpening is direct, so a handler on the reader would
         // miss both the link Run and an image's retry button.
+        // A tip may already be open when Ctrl+F brings the finder up.
+        // WPF creates the popup for string content, so remember the
+        // actual tip, scoped to this reader, only while it is alive.
+        EventManager.RegisterClassHandler(typeof(ToolTip), System.Windows.Controls.ToolTip.OpenedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is ToolTip { PlacementTarget: Control target } tip &&
+                    Window.GetWindow(target) is ReaderWindow window && window.DocumentBar.IsAncestorOf(target))
+                    window._toolbarHint = new(tip);
+            }));
         var guard = new ToolTipEventHandler(GuardHint);
         EventManager.RegisterClassHandler(typeof(Inline), ToolTipService.ToolTipOpeningEvent, guard);
         EventManager.RegisterClassHandler(typeof(ImageSite), ToolTipService.ToolTipOpeningEvent, guard);

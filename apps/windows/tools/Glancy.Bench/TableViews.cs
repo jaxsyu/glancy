@@ -60,10 +60,18 @@ internal static partial class Program
 
             void InspectDetails(bool quotes)
             {
+                if (quotes) Hover(289);
                 Shot("01-start");
                 Key(Keys.ControlKey, Keys.End);
                 Shot("02-end");
+                if (quotes)
+                {
+                    Hover(671);
+                    Thread.Sleep(440);
+                    Shot("02-hover");
+                }
                 Hit(quotes ? "从出站口往东走" : "Midnight", "03-match");
+                if (quotes) Hover(289);
                 Key(Keys.Escape);
                 Shot("04-dismiss");
                 Key(Keys.ControlKey, Keys.Home);
@@ -176,6 +184,12 @@ internal static partial class Program
                 Desktop.Keys(window, pid, keys);
                 Thread.Sleep(320);
                 Guard();
+            }
+
+            void Hover(int x)
+            {
+                Guard();
+                Desktop.Hover(window, pid, new Size(920, 710), new Point(x, 26));
             }
 
             void Press(int x, int y)

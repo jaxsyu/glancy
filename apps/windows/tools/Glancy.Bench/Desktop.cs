@@ -113,12 +113,12 @@ internal static partial class Desktop
             throw new InvalidOperationException("Check the visible reader and reference layout.");
     }
 
-    private static void Send(nint window, int pid, Input[] inputs, Point? requirePoint = null)
+    private static void Send(nint window, int pid, Input[] inputs, Point? requirePoint = null, nint menu = 0)
     {
         Check(window, pid);
         foreach (var key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 })
             if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Mouse button or modifier held.");
-        if (requirePoint is { } point && (GetAncestor(WindowFromPoint(point), 2) != window ||
+        if (requirePoint is { } point && (GetAncestor(WindowFromPoint(point), 2) != (menu == 0 ? window : menu) ||
             GetForegroundWindow() != window || Cursor.Position != point))
             throw new InvalidOperationException("Target changed before pointer input.");
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
@@ -144,8 +144,7 @@ internal static partial class Desktop
 
     // Logical points are used only at 96 DPI on an isolated desktop.
     // Check the native hit window at the new location before pressing.
-    internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
-        Action? afterTab = null, nint menu = 0)
+    internal static (Rectangle Box, Point Pointer) Hover(nint window, int pid, Size size, Point offset, nint menu = 0)
     {
         Check(window, pid);
         var box = Area(window);
@@ -155,17 +154,27 @@ internal static partial class Desktop
         var point = new Point(box.Left + offset.X, box.Top + offset.Y);
         Cursor.Position = point;
         Thread.Sleep(105);
-        if (menu != 0 && (held != null || afterTab != null || PopupAt(window, pid, offset) != menu))
+        if (menu != 0 && PopupAt(window, pid, offset) != menu)
             throw new InvalidOperationException("The open menu changed.");
         if (Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != (menu == 0 ? window : menu) ||
             Area(window) != box)
             throw new InvalidOperationException("Button is not reachable.");
+        Check(window, pid);
+        return (box, point);
+    }
+
+    internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
+        Action? afterTab = null, nint menu = 0)
+    {
+        if (menu != 0 && (held != null || afterTab != null))
+            throw new InvalidOperationException("Cannot hold a menu entry.");
+        var (box, point) = Hover(window, pid, size, offset, menu);
         if (held == null)
         {
-            Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
+            Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }], point, menu);
             return;
         }
-        Send(window, pid, [new Input { MouseFlags = 2 }]);
+        Send(window, pid, [new Input { MouseFlags = 2 }], point);
         try
         {
             Thread.Sleep(400);

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 在 Aa 或阅读设置中按住预览，再用 Tab 移到其他控件，画面会立即恢复，不必等到松开鼠标。
+- Tabbing away from a preview in Aa or Reading settings now restores the view immediately, even with the mouse button held.
+
 - 确认清除记录或打开链接时，等按钮实际显示后把键盘焦点放到「取消」。切回窗口时仍可用 Tab 选择操作。
 - Confirmation prompts focus Cancel when the buttons appear. Returning to the window keeps the choices reachable with Tab.
 

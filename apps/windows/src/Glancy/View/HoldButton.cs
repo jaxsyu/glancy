@@ -34,12 +34,12 @@ internal sealed class HoldButton : Button
             _window = null;
         };
         LostMouseCapture += (_, _) => { if (_key == Key.None) Cancel(); };
-        LostKeyboardFocus += (_, _) => { if (_key != Key.None) Cancel(); };
+        // Tab can leave a pointer-held preview before the mouse comes up.
+        LostKeyboardFocus += (_, _) => Cancel();
         PreviewMouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
-            Focus();
-            if (!Held && CaptureMouse())
+            if (!Held && Focus() && CaptureMouse())
                 Start(Key.None);
         };
         PreviewMouseLeftButtonUp += (_, e) =>

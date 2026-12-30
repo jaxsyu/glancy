@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 关闭最近文档或清空后立刻打开新稿，也会先核对 Windows 清空旧分类的结果。
+- When hiding recents or opening a new document just after a clear, check that Windows removed the previous category.
+
 - 最近文档同步到 Glancy 任务栏跳转列表，遵守系统隐私。单条移除只影响应用内列表及其自建分类。两处清空还会请求 Windows 清除 Glancy 的最近与常用项。保留固定项、系统全局历史、其他应用和阅读位置。
 - Sync recent documents to Glancy’s Jump List where Windows permits. Removing one affects only Glancy and its custom category. Both Clear actions also clear the app’s automatic destinations, keeping pins, global history, other apps and reading positions.
 

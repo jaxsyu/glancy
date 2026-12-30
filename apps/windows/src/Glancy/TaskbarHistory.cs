@@ -132,13 +132,17 @@ internal sealed class TaskbarHistory
     {
         var result = new Update();
         var tasks = Tasks(list, _image, Ui.T("最近文档", "Recent documents"));
-        if (tasks.Length == 0 && list.Items.Length == 0)
-        {
-            // WPF suppresses CommitList failures for empty lists. A user
-            // clear requires an actual result before acknowledging it.
+        // WPF does not return a failure for an empty CommitList. Always
+        // remove old destinations with a checked HRESULT before repopulating
+        // after a clear, including a clear immediately followed by an open.
+        if (list.ClearTaskbar || list.Items.Length == 0)
             EmptyCategory();
+        if (list.ClearTaskbar)
+        {
+            ClearAutomatic();
+            result.Cleared = true;
         }
-        else
+        if (list.Items.Length > 0)
         {
             var jump = new JumpList(tasks, showFrequent: false, showRecent: false);
             jump.JumpItemsRejected += (_, args) =>
@@ -154,12 +158,10 @@ internal sealed class TaskbarHistory
                         item.Arguments is { Length: > 2 } argument && argument[0] == '"' && argument[^1] == '"')
                         result.Removed.Add(argument[1..^1]);
             };
+            // Let WPF report shell removals even when disabling tracking.
             jump.Apply();
-        }
-        if (list.ClearTaskbar)
-        {
-            ClearAutomatic();
-            result.Cleared = true;
+            if (tasks.Length == 0 && !list.ClearTaskbar)
+                EmptyCategory();
         }
         return result;
     }

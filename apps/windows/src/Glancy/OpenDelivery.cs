@@ -41,6 +41,20 @@ internal sealed class OpenDelivery : IDisposable
         _access = $"D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;{(admin ? "HI" : "ME")})";
     }
 
+    private readonly TaskCompletionSource<Func<LaunchBatch, CancellationToken, Task>> _ready =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal void Ready(Func<LaunchBatch, CancellationToken, Task> accept) => _ready.SetResult(accept);
+
+    // Keep the original deadline even while the first reader is starting.
+    // Re-election after a closing owner follows the same path.
+    internal Task<DeliveryStatus> Start(string[] paths) => Start(paths, async (batch, token) =>
+    {
+        var accept = await _ready.Task.WaitAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        await accept(batch, token).ConfigureAwait(false);
+    });
+
     internal Task<DeliveryStatus> Start(string[] paths, Func<LaunchBatch, CancellationToken, Task> deliver)
     {
         // First launch does not queue or wait for a worker. A secondary

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 向已运行的阅读器再投递文档时，发送进程会先完成交接。只有实际接收窗口的一端加载应用外观和阅读组件。
+- A second launch can hand off documents before starting the WPF application. The process that owns the windows loads the reader and its appearance.
+
 - 长文打开时只排版阅读位置附近的连续内容。查找、目录、滚动条和复制仍覆盖全文，短文保留原来的原生视图。
 - Long Markdown files lay out a continuous range around the reading position. Search, outline, scrollbar and copying still span the complete document. Short files keep their native full view.
 

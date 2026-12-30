@@ -28,6 +28,27 @@ public class OpenDeliveryTests
     }
 
     [Fact]
+    public async Task StartupDoesNotAcknowledgeOrReplayAnExpiredBatch()
+    {
+        using var owner = new OpenDelivery();
+        Assert.Equal(DeliveryStatus.Listening, await owner.Start([]));
+        using var early = new OpenDelivery();
+        Assert.Equal(DeliveryStatus.Busy, await early.Start([Path.GetFullPath("expired.md")]));
+        var received = new List<LaunchBatch>();
+        owner.Ready((batch, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            lock (received) received.Add(batch);
+            return Task.CompletedTask;
+        });
+        using var next = new OpenDelivery();
+        string current = Path.GetFullPath("current.md");
+        Assert.Equal(DeliveryStatus.Delivered, await next.Start([current]));
+        lock (received)
+            Assert.Equal(current, Assert.Single(Assert.Single(received).Paths));
+    }
+
+    [Fact]
     public async Task RelaunchWaitsForTheRetiringOwnerToFlush()
     {
         int deliveries = 0;

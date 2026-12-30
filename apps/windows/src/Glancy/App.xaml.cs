@@ -27,7 +27,6 @@ public partial class App : Application
 
 #if !GLANCY_DIAG
     private OpenDelivery? _delivery;
-    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 #endif
 
     protected override void OnExit(ExitEventArgs e)
@@ -42,7 +41,6 @@ public partial class App : Application
         Preferences?.Flush();
         Task.WaitAll(Recents.Pending, Positions.Pending);
         Taskbar?.Flush();
-        _delivery?.Dispose();
 #endif
         base.OnExit(e);
     }
@@ -50,9 +48,6 @@ public partial class App : Application
 #if !GLANCY_DIAG
     private async Task AcceptDelivery(LaunchBatch batch, CancellationToken token)
     {
-        // Re-election can finish on a worker before the UI continuation
-        // has applied preferences and accepted the owner's own arguments.
-        await _ready.Task.WaitAsync(token).ConfigureAwait(false);
         // Acknowledge acceptance on the UI thread, before creating any
         // windows. Unstarted deliveries time out without reaching OpenDocuments.
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -65,28 +60,26 @@ public partial class App : Application
         await Task.WhenAny(accepted.Task, operation.Task).Unwrap().ConfigureAwait(false);
     }
 
-    private async void OnStartup(object sender, StartupEventArgs e)
+    internal static int RunReader(OpenDelivery delivery, DeliveryStatus status)
     {
-        var paths = DocumentPaths.Arguments(e.Args);
-        _delivery = new OpenDelivery();
-        var status = await _delivery.Start(paths, AcceptDelivery);
         if (status != DeliveryStatus.Listening)
         {
-            if (status == DeliveryStatus.Busy)
-            {
-                Ui.Language(new Preferences().Current.Language);
-                MessageBox.Show(Ui.T("无法将文档交给已运行的 Glancy。请稍后重试。",
-                    "Could not deliver the documents to Glancy. Try again shortly."), "Glancy",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            Shutdown(status == DeliveryStatus.Delivered ? 0 : 1);
-            return;
+            Ui.Language(new Preferences().Current.Language);
+            MessageBox.Show(Ui.T("无法将文档交给已运行的 Glancy。请稍后重试。",
+                "Could not deliver the documents to Glancy. Try again shortly."), "Glancy",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return 1;
         }
-#else
+
+        var app = new App { _delivery = delivery };
+        app.InitializeComponent();
+        return app.Run();
+    }
+#endif
+
     private void OnStartup(object sender, StartupEventArgs e)
     {
         var paths = DocumentPaths.Arguments(e.Args);
-#endif
 #if !GLANCY_DIAG && !GLANCY_ISOLATED
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
@@ -106,7 +99,7 @@ public partial class App : Application
         var batch = LaunchBatch.Create(paths);
         OpenDocuments(batch.Paths, rejected: batch.Rejected);
 #if !GLANCY_DIAG
-        _ready.SetResult();
+        _delivery!.Ready(AcceptDelivery);
 #endif
         if (Preferences.Unavailable)
             NotifyPreferenceFailure();

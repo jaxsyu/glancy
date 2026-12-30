@@ -323,6 +323,10 @@ final class ReaderSurface: FileDropView {
             bar.layoutSubtreeIfNeeded()
             panel.position(in: self, top: top - space - local + 3)
         }
+        if let panel = (window?.windowController as? ReaderWindow)?.morePanel {
+            bar.layoutSubtreeIfNeeded()
+            panel.position(in: self, bar: bar)
+        }
         if let panel = (window?.windowController as? ReaderWindow)?.locationPanel {
             bar.layoutSubtreeIfNeeded()
             panel.position(in: self, bar: bar)

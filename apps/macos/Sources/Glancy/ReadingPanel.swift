@@ -5,6 +5,7 @@ extension ReaderWindow {
     @objc func showPreferences(_ sender: Any?) {
         guard let surface, window != nil, session.revision > 0 else { return }
         if preferencesPanel != nil { dismissPreferences(restore: true); return }
+        dismissMore(restore: true)
         dismissLocation(restore: true)
         surface.dismissOverlay()
         let source = sender as? NSButton ?? ((sender as? NSMenuItem)?.menu?.supermenu == nil ? bar.more : nil)

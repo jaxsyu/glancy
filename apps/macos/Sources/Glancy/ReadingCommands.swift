@@ -80,28 +80,58 @@ extension ReaderWindow {
     }
 
     @objc func showMore() {
+        guard let surface, let window, window.attachedSheet == nil, !bar.more.isHiddenOrHasHiddenAncestor else { return }
+        if morePanel != nil { dismissMore(restore: true); return }
         dismissPanel(restore: true)
-        surface?.dismissOverlay()
-        popUp(moreMenu(), from: bar.more)
+        surface.dismissOverlay()
+        let panel = MorePanel(reader: self)
+        morePanel = panel
+        bar.more.expanded = true
+        surface.addSubview(panel)
+        surface.needsLayout = true
+        surface.layoutSubtreeIfNeeded()
+        panel.focusFirst(keyboard: !handlingMouseDown)
+    }
+
+    func dismissMore(restore: Bool) {
+        guard let panel = morePanel, let window else { return }
+        morePanel = nil
+        bar.more.expanded = false
+        removePanel(panel, from: window, restore: restore)
     }
 
     func moreMenu() -> NSMenu {
         let menu = NSMenu()
-        func add(_ title: String, _ action: Selector, _ key: String = "") {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+        menu.autoenablesItems = false
+        func add(_ title: String, _ icon: String, _ action: Selector, _ key: String = "", app: Bool = false) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            if app { item.target = opener }
+            else { item.target = self }
+            item.isEnabled = app ? opener != nil : validateMenuItem(item)
+            if !icon.isEmpty {
+                item.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+            }
         }
-        if bar.filename.isHidden { add(L10n.text("menu.showPath"), #selector(showPath)) }
+        add(L10n.text("more.open"), "folder", #selector(AppDelegate.choose), "o", app: true)
+        if bar.filename.isHidden { add(L10n.text("menu.showPath"), "doc.text", #selector(showPath)) }
         if bar.external.isHiddenOrHasHiddenAncestor {
-            add(L10n.text("menu.openWith"), #selector(openExternally))
-            add(L10n.text("menu.chooseApp"), #selector(chooseApplication))
+            add(L10n.text("menu.openWith"), "arrow.up.forward.square", #selector(openExternally))
+            add(L10n.text("menu.chooseApp"), "square.stack", #selector(chooseApplication(_:)))
         }
-        if bar.preferences.isHidden { add(L10n.text("menu.readingPreferences"), #selector(showPreferences(_:))) }
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        add(L10n.text("menu.zoomIn"), #selector(enlarge), "+")
-        add(L10n.text("menu.zoomOut"), #selector(shrink), "-")
-        add(pdf == nil ? L10n.text("menu.resetSize") : L10n.text("pdf.fitWidth"), #selector(resetZoom), "0")
         menu.addItem(.separator())
-        add(L10n.text("menu.backToTop"), #selector(backToTop))
+        add(L10n.text("reading.preferences"), "", #selector(showPreferences(_:)))
+        if pdf != nil {
+            add(L10n.text("menu.zoomIn"), "plus.magnifyingglass", #selector(enlarge), "+")
+            add(L10n.text("menu.zoomOut"), "minus.magnifyingglass", #selector(shrink), "-")
+        }
+        add(pdf == nil ? L10n.text("menu.resetSize") : L10n.text("pdf.fitWidth"),
+            pdf == nil ? "arrow.counterclockwise" : "arrow.left.and.right", #selector(resetZoom), "0")
+        add(L10n.text("focus.enter"), "viewfinder", #selector(toggleReadingFocus))
+        add(L10n.text("more.beginning"), "arrow.up.to.line", #selector(backToTop))
+        menu.addItem(.separator())
+        add(L10n.text("menu.settings"), "gearshape", #selector(AppDelegate.showSettings), ",", app: true)
+        add(L10n.text("more.about"), "info.circle", #selector(AppDelegate.showAbout), app: true)
         return menu
     }
 }

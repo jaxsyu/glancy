@@ -19,6 +19,9 @@ private final class DocumentWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.contains(.command) {
+            (windowController as? ReaderWindow)?.dismissMore(restore: true)
+        }
         // Also accept the unshifted key next to minus on US keyboards.
         if event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
            event.charactersIgnoringModifiers == "=", let reader = windowController as? ReaderWindow,
@@ -57,7 +60,8 @@ private final class DocumentWindow: NSWindow {
                         return
                     }
                     let bar = reader.bar
-                    let button = reader.locationPanel == nil ? bar.preferences : bar.filename
+                    let button: NSButton = reader.morePanel != nil ? bar.more :
+                        (reader.locationPanel == nil ? bar.preferences : bar.filename)
                     let onButton = !button.isHiddenOrHasHiddenAncestor && button.bounds.contains(button.convert(point, from: nil))
                     reader.dismissPanel(restore: true)
                     if onButton || !bar.bounds.contains(bar.convert(point, from: nil)) { return }
@@ -160,9 +164,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     var handlingMouseDown = false
     var preferencesPanel: ReadingPanel?
     var locationPanel: LocationPanel?
+    var morePanel: MorePanel?
     weak var applicationMenu: NSMenu?
     var applicationLookup = 0
-    var activePanel: ReaderPanel? { preferencesPanel ?? locationPanel }
+    var activePanel: ReaderPanel? {
+        if let morePanel { return morePanel }
+        return preferencesPanel ?? locationPanel
+    }
     var field: NSTextField { bar.field }
     private var page: NSTextField { bar.page }
     var outlineButton: NSButton { bar.outline }
@@ -308,6 +316,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     }
 
     func dismissPanel(restore: Bool) {
+        dismissMore(restore: restore)
         dismissLocation(restore: restore)
         dismissPreferences(restore: restore)
     }
@@ -387,6 +396,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         if ScrollProbe.active?.live != nil { ScrollProbe.active?.note("resign") }
         #endif
         surface?.visibleSidebar?.clearHover()
+        dismissMore(restore: true)
         dismissLocation(restore: true)
         bar.updateFocus()
         preferencesPanel?.controls.updateFocus()
@@ -518,6 +528,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         preferencesPanel?.refreshLanguage()
         root.focusExit?.refreshLanguage()
         locationPanel?.refreshLanguage()
+        morePanel?.rebuild()
         markdown?.refreshLanguage(images: session.images)
         pageHint?.removeFromSuperview()
         if root.opening != nil || root.banner != nil {
@@ -934,6 +945,7 @@ extension ReaderWindow {
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         if let preferencesPanel { return preferencesPanel.controls.handleKey(event) }
         if let locationPanel { return locationPanel.handleKey(event) }
+        if let morePanel { return morePanel.handleKey(event) }
         let focus = window.firstResponder
         let shift = event.modifierFlags.contains(.shift)
         if let button = focus as? DisclosureButton, [36, 49, 76].contains(event.keyCode) {

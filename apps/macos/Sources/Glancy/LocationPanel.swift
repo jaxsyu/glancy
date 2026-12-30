@@ -4,6 +4,7 @@ extension ReaderWindow {
     @objc func showPath() {
         guard let surface, let window, window.attachedSheet == nil else { return }
         if locationPanel != nil { dismissLocation(restore: true); return }
+        dismissMore(restore: true)
         dismissPreferences(restore: true)
         surface.dismissOverlay()
         let source = bar.filename.isHidden ? bar.more : bar.filename

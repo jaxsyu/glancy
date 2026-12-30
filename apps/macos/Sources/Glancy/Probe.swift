@@ -75,6 +75,7 @@ final class Probe {
     weak var pointerWindow: NSWindow?
     var pointer: NSPoint?
     var linkSelection: URL?
+    weak var documentPicker: NSOpenPanel?
     var noAttachmentHandler = false
     var sampleHome: URL { dir.appendingPathComponent("data", isDirectory: true) }
     var themeKey: String { dir.lastPathComponent + ".theme" }
@@ -910,6 +911,8 @@ final class Probe {
             closedObjects.add(r.bar)
             closedObjects.add(r.preferencesPanel)
             closedObjects.add(r.locationPanel)
+            closedObjects.add(r.morePanel)
+            closedObjects.add(r.surface?.focusExit)
             closedObjects.add(r.surface?.sidebar)
             closedObjects.add(r.surface?.sidebar?.outline)
             closedObjects.add(r.surface?.sidebar?.tree)
@@ -1099,11 +1102,9 @@ final class Probe {
                     if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
                 }
             case "more", "other":
-                let menu = r.moreMenu()
+                r.showMore()
                 let action = words.first == "more" ? #selector(r.openExternally) : #selector(r.chooseApplication(_:))
-                if let item = menu.items.first(where: { $0.action == action }) {
-                    menu.performActionForItem(at: menu.index(of: item))
-                }
+                r.morePanel?.rows.first { $0.item.action == action }?.performClick(nil)
             case "error":
                 r.surface?.opening?.buttons.first { $0.action == #selector(r.chooseApplication) }?.performClick(nil)
             case "release":
@@ -1327,6 +1328,44 @@ final class Probe {
                     save(image, name: "check-\(seq)")
                 }
             } else { result["open"] = false }
+        case "morePanel":
+            if arg == "toggle" { r.bar.more.performClick(nil) }
+            if arg == "cancelPicker" { documentPicker?.cancel(nil) }
+            if arg == "cancel" { result["cancelled"] = r.morePanel?.accessibilityPerformCancel() }
+            if let index = Int(arg), let panel = r.morePanel, panel.rows.indices.contains(index) {
+                panel.rows[index].performClick(nil)
+            }
+            r.surface?.layoutSubtreeIfNeeded()
+            result["picker"] = documentPicker?.isVisible == true
+            result["open"] = r.morePanel != nil
+            result["expanded"] = r.bar.more.isAccessibilityExpanded()
+            if let panel = r.morePanel, let surface = r.surface {
+                closedObjects.add(panel)
+                result["labels"] = panel.rows.map(\.title)
+                result["shortcuts"] = panel.rows.map(\.shortcut)
+                result["selected"] = panel.current?.title ?? ""
+                result["icons"] = panel.rows.allSatisfy {
+                    $0.item.action == #selector(r.showPreferences(_:)) || $0.item.image != nil
+                }
+                result["accessible"] = panel.rows.allSatisfy { $0.accessibilityLabel() == $0.title }
+                result["fits"] = surface.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
+                    && panel.rows.allSatisfy { $0.frame.width >= $0.neededWidth && $0.frame.height >= 35 }
+                result["width"] = panel.frame.width
+                result["height"] = panel.frame.height
+                result["groups"] = panel.rows.indices.filter { index in
+                    index == 0 || panel.rows[index - 1].frame.maxY < panel.rows[index].frame.minY
+                }
+                if let row = panel.current {
+                    // NSButton.visibleRect may include the drawing outset. Check the
+                    // whole hit target against the actual scroll viewport instead.
+                    let clip = panel.scroll.contentView
+                    let rowRect = row.convert(row.bounds, to: clip)
+                    result["rowRect"] = [rowRect.minX, rowRect.minY, rowRect.width, rowRect.height]
+                    result["clip"] = [clip.bounds.minX, clip.bounds.minY, clip.bounds.width, clip.bounds.height]
+                    result["visible"] = row.window === r.window && !row.isHiddenOrHasHiddenAncestor
+                        && clip.bounds.contains(rowRect)
+                }
+            }
         case "mousePanel":
             let target: NSView?
             switch arg {
@@ -1335,7 +1374,10 @@ final class Probe {
             case "name": target = r.bar.filename
             case "more": target = r.bar.more
             case "exit": target = r.surface?.focusExit?.button
-            default: target = r.bar.preferences
+            default:
+                if let index = Int(arg), let panel = r.morePanel, panel.rows.indices.contains(index) {
+                    target = panel.rows[index]
+                } else { target = r.bar.preferences }
             }
             guard let window = r.window, let view = target else { break }
             let rect = view.convert(view.bounds, to: nil)
@@ -1355,10 +1397,8 @@ final class Probe {
             if arg == "toggle" { r.bar.filename.performClick(nil) }
             if arg == "close" { result["cancelled"] = r.locationPanel?.accessibilityPerformCancel() }
             if arg == "more" {
-                let menu = r.moreMenu()
-                if let item = menu.items.first(where: { $0.action == #selector(r.showPath) }) {
-                    menu.performActionForItem(at: menu.index(of: item))
-                }
+                r.showMore()
+                r.morePanel?.rows.first { $0.item.action == #selector(r.showPath) }?.performClick(nil)
             }
             root.layoutSubtreeIfNeeded()
             result["open"] = r.locationPanel != nil

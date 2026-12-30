@@ -188,6 +188,8 @@ UI 按阅读器返回的能力显示操作及不可用原因。目录、查找�
 
 **macOS 阅读窗口（D10.1–D10.2）。** ReaderWindow 保留系统标题栏和窗口按钮，在全尺寸内容区中用 ReaderSurface 一次分配顶部操作区、提示和正文视口。ReaderToolbar 按可用宽度、格式和查找展开状态布置控件。跨断点保留原生字段编辑器，文档状态继续由会话及阅读器提供。工具栏与系统菜单共用命令。
 
+**更多命令。** ReaderWindow 以 NSMenuItem 保留原生命令、目标和快捷键。MorePanel 在 ReaderPanel 内用原生按钮绘制统一行高、图标与快捷键，按文档类型及工具栏可见性组装。键盘、鼠标与辅助功能共用动作路径，派发前先收起。窗口操作显式指向所属 ReaderWindow，打开文件与设置交给 AppDelegate。关于页复用同一 SettingsController。
+
 **专注阅读。** ReaderSurface 按窗口临时收起工具栏与侧栏，不重建文档或写入偏好。保留常驻侧栏意图和宽度，专注中只展开临时目录。ReaderWindow 复用 Markdown 与 PDF 锚点布局。退出入口只跟踪本窗顶部，浮层、页码和查找优先响应 Esc。系统全屏仍交由 AppKit。
 
 **文档位置。** ReaderWindow 按需展示 LocationPanel，与 Aa 共用 ReaderPanel 的材质、滚动容器和焦点恢复。ReaderSurface 按文件名和工具栏下缘定位。窗口先消费浮层外的正文点击。两行保留当前 URL 的 `lastPathComponent` 和父目录的 `path`。TextKit 负责名称中间省略、目录分行和原文选择。两个按钮分别写入名称和含文件名的 `path` 纯文本，反馈互相独立。⌘C 优先写入焦点内选区。重新定位提交时同步替换，切换语言只改提示。不遍历目录、不新增记录。

@@ -78,6 +78,47 @@ def exercise(d):
             count = ring(closed_name, "second-open")
             d.check("Mouse reopen without copy ring", again["open"] and count == 0, pixels=count)
         assert send("mousePanel", command)["body"]
+    opened = send("mousePanel", "more")
+    menu = send("morePanel")
+    d.check("Grouped window commands", opened["open"] and menu["expanded"] and menu["fits"]
+            and menu["accessible"] and menu["icons"] and menu["groups"] == [0, 1, 5]
+            and menu["labels"] == ["打开文件…", "阅读偏好", "还原字号", "专注阅读", "回到开头", "设置…", "关于 Glancy"]
+            and menu["shortcuts"] == ["⌘O", "", "⌘0", "", "", "⌘,", ""])
+    key("up")
+    d.check("Wrap upward", send("morePanel")["selected"] == "关于 Glancy")
+    key("down")
+    key("down")
+    key("return")
+    d.check("More opens preferences", not send("morePanel")["open"] and send("panel")["open"])
+    key("esc")
+    d.check("Return to more", send("keyboard")["focus"] == "更多")
+
+    def choose(label):
+        assert send("mousePanel", "more")["open"]
+        index = send("morePanel")["labels"].index(label)
+        send("mousePanel", index)
+        time.sleep(.2)
+        assert not send("morePanel")["open"]
+
+    choose("打开文件…")
+    until = time.monotonic() + 3
+    while not send("morePanel")["picker"] and time.monotonic() < until:
+        time.sleep(.05)
+    shown = send("morePanel")["picker"]
+    send("morePanel", "cancelPicker")
+    time.sleep(.3)
+    send("activate")
+    d.check("Choose file without changing documents", shown and not send("morePanel")["picker"]
+            and not d.state(name)["handoffs"] and d.state(name)["windows"] == 1)
+    choose("设置…")
+    settings = send("settings")
+    send("activate")
+    choose("关于 Glancy")
+    about = send("settings")
+    d.check("Same settings window, About tab", settings["key"] and about["key"] and about["page"] == "关于"
+            and settings["number"] == about["number"])
+    key("esc")
+    send("activate")
     value = panel("toggle")
     d.check("Two rows under filename", value["open"] and value["name"] == plan and value["directory"]
             and value["root"] and value["volume"] and value["path"] and value["tooltip"] and value["expanded"] and value["fits"]
@@ -237,6 +278,19 @@ def exercise(d):
         closed = send("mousePanel", command)
         d.check("PDF mouse " + command, opened["open"] and not closed["open"] and closed["body"], state=closed)
         shot("pdf-dismiss-" + command)
+    send("size", "360x500")
+    time.sleep(.2)
+    menu = send("morePanel", "toggle")
+    d.check("PDF commands with compact toolbar", menu["fits"] and menu["icons"] and menu["accessible"]
+            and menu["labels"][1:4] == ["显示完整路径", "用其他应用打开…", "另选应用…"]
+            and menu["labels"][5:8] == ["放大", "缩小", "适合宽度"] and "还原字号" not in menu["labels"]
+            and menu["shortcuts"][5:8] == ["⌘+", "⌘−", "⌘0"] and len(set(menu["labels"])) == 12)
+    send("size", "360x320")
+    key("end")
+    time.sleep(.3)
+    end = send("morePanel")
+    d.check("Short menu reaches last row", end["selected"] == "关于 Glancy" and end["visible"] and end["fits"])
+    key("esc")
     send("size", "360x500")
     time.sleep(.2)
     d.check("More reveals hidden PDF name", not send("toolbar")["name"] and panel("more")["name"] == name)

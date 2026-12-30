@@ -2,9 +2,13 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension AppDelegate {
-    @objc func showSettings() {
+    @objc func showSettings() { presentSettings(about: false) }
+    @objc func showAbout() { presentSettings(about: true) }
+
+    private func presentSettings(about: Bool) {
+        (NSApp.keyWindow?.windowController as? ReaderWindow)?.dismissMore(restore: true)
         if settings == nil { settings = SettingsController(app: self) }
-        settings?.present()
+        settings?.present(about: about)
     }
 }
 
@@ -115,8 +119,9 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
 
-    func present() {
+    func present(about: Bool) {
         guard let window else { return }
+        if about, window.attachedSheet == nil { show(.about) }
         if let key = NSApp.keyWindow, key !== window, key.sheetParent == nil { origin = key }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)

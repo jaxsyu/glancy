@@ -113,7 +113,7 @@ final class ReaderToolbar: NSView {
     let preferences: NSButton
     let external: ToolbarButton
     let choose: ToolbarButton
-    let more: NSButton
+    let more: ToolbarButton
     let search: NSButton
     let done: NSButton
     private let clear: NSButton

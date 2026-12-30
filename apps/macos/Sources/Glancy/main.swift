@@ -229,9 +229,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func choose() {
+        (NSApp.keyWindow?.windowController as? ReaderWindow)?.dismissMore(restore: true)
         let panel = NSOpenPanel()
         panel.message = L10n.text("open.prompt")
         panel.allowsMultipleSelection = true
+        #if GLANCY_BENCH
+        if let probe = Probe.shared {
+            panel.directoryURL = probe.sampleHome
+            probe.documentPicker = panel
+        }
+        #endif
         panel.begin { [weak self] response in
             self?.finishChoosing(response == .OK ? panel.urls : [])
         }

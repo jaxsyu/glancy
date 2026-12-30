@@ -155,6 +155,9 @@
 
 "focus.enter" = "Focus Mode";
 "focus.exit" = "Exit Focus Mode";
+"more.about" = "About Glancy";
+"more.beginning" = "Back to Top";
+"more.open" = "Open File…";
 "location.close" = "Close Document Location";
 "location.copyName" = "Copy File Name";
 "location.copyPath" = "Copy Full Path";

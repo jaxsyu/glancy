@@ -6,6 +6,29 @@ namespace Glancy.View;
 
 internal static class WindowPlacement
 {
+    internal static bool InButton(Point at, Size size) =>
+        at.X >= 0 && at.X < size.Width && at.Y >= 0 && at.Y < size.Height;
+
+    // Translate the original non-client press back to this same WPF
+    // window, in physical client pixels. Button still owns capture,
+    // release, cancellation, keyboard activation and the system command.
+    internal static void PressButton(nint hwnd, Point screen)
+    {
+        var point = new Pixel { X = (int)screen.X, Y = (int)screen.Y };
+        if (ScreenToClient(hwnd, ref point) && point.X is >= 0 and <= short.MaxValue &&
+            point.Y is >= 0 and <= short.MaxValue)
+            SendMessageW(hwnd, 0x0201, 1, (point.Y << 16) | point.X); // WM_LBUTTONDOWN, MK_LBUTTON
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Pixel { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(nint hwnd, ref Pixel point);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint SendMessageW(nint hwnd, uint message, nint wParam, nint lParam);
+
     internal static Rect WorkArea(Window window)
     {
         if (PresentationSource.FromVisual(window) is not HwndSource { CompositionTarget: { } target } source)

@@ -87,7 +87,10 @@ public partial class ReaderWindow
         }
         if (message is 0x0231 or 0x0214 or 0x02E0 or 0x0232)
             TrackSizing(hwnd, message);
-        if (message is not (0x84 or 0x020E))
+        // HTMAXBUTTON enables the Windows snap menu. DefWindowProc would
+        // track a different (standard caption) rectangle on mouse down.
+        bool press = wParam == 9 && message is 0xA1 or 0xA3; // WM_NCLBUTTONDOWN / DBLCLK
+        if (!press && message is not (0x84 or 0x020E))
             return 0;
         var screen = new Point((short)(long)lParam, (short)((long)lParam >> 16));
         if (message == 0x020E) // WM_MOUSEHWHEEL is not routed as WPF MouseWheel.
@@ -106,13 +109,17 @@ public partial class ReaderWindow
             }
             return 0;
         }
-        // Keep non-client maximize hit testing for the Windows snap menu.
-        if (!Prompt.Showing && _fly == Fly.None && MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
+        bool hit = !Prompt.Showing && _fly == Fly.None && MaxButton.IsVisible && MaxButton.IsEnabled &&
+            WindowPlacement.InButton(MaxButton.PointFromScreen(screen), MaxButton.RenderSize);
+        if (press)
         {
             handled = true;
-            return 9; // HTMAXBUTTON
+            if (hit) WindowPlacement.PressButton(hwnd, screen);
+            return 0;
         }
-        return 0;
+        if (!hit) return 0;
+        handled = true;
+        return 9; // HTMAXBUTTON
     }
 
     private void ShellKey(object sender, KeyEventArgs e)

@@ -12,8 +12,10 @@ internal static partial class Desktop
     internal static Rectangle Frame(nint window, int pid, string caption, bool maximized)
     {
         Check(window, pid);
-        if (!Titled(window, caption) || GetDpiForWindow(window) != 96 || IsZoomed(window) != maximized)
-            throw new InvalidOperationException("Unexpected frame state.");
+        bool title = Titled(window, caption), zoom = IsZoomed(window);
+        var dpi = GetDpiForWindow(window);
+        if (!title || dpi != 96 || zoom != maximized)
+            throw new InvalidOperationException($"Unexpected frame state. title={title} dpi={dpi} maximized={zoom} expected={maximized}");
         var work = Screen.FromHandle(window).WorkingArea;
         if (!maximized)
         {

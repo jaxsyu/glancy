@@ -42,6 +42,17 @@ public class ReaderLayoutTests
         Assert.False(first.Marked);
     }
 
+    [Theory]
+    [InlineData(46, 0, 0, true)]
+    [InlineData(46, 23, 26, true)]
+    [InlineData(46, 45.9, 51.9, true)]
+    [InlineData(46, 46, 26, false)]
+    [InlineData(38, 38, 24, false)]
+    [InlineData(38, -0.1, 24, false)]
+    [InlineData(46, 23, 52, false)]
+    public void SnapHitNeverIncludesTheAdjacentButton(double width, double x, double y, bool hit) =>
+        Assert.Equal(hit, WindowPlacement.InButton(new Point(x, y), new Size(width, 52)));
+
     [Fact]
     public void OpeningFromTheLauncherStaysOnItsDisplay()
     {

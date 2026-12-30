@@ -18,6 +18,8 @@ internal static partial class Program
                 Thread.Sleep(1100);
                 Desktop.Check(window, pid, caption, new Size(920, 710));
                 var normal = Desktop.Frame(window, pid, caption, false);
+                Desktop.Hover(window, pid, normal.Size, new Point(normal.Width - 69, 26));
+                ReaderPixels.Save(window, pid, Path.Combine(root, "00-maximize-hover.png"));
                 Desktop.CaptionButton(window, pid, caption, normal, false);
                 var work = Desktop.Frame(window, pid, caption, true);
                 log($"maximized={work.Size} dpi=96");

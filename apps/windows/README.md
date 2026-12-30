@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 修复点击最大化可能多出一个系统按钮且窗口没有变化的问题。沿用 Windows 贴靠命中，按下和松开由顶栏同一个按钮处理。
+- Fixed a maximize click that could draw an extra system button without resizing the reader. The title button handles the press and release while preserving the native snap hit target.
+
 - 按 Ctrl+F 或返回查找框时，收起已弹出的顶栏提示，避免盖住输入或计数。
 - Dismiss an existing toolbar hint when the find box appears so it cannot obscure the query or count.
 

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从宽代码复制按钮按 Home / End 可直达长文首尾，保留先前的局部选择。
+- Home and End on the code copy button navigate the full document even after a selection in wide code.
+
 - 普通版多次启动通过当前账号、当前会话的临时共享内存交接本地路径。每批独立确认并限时，关闭后释放，不需要诊断管道或磁盘中转文件。
 - Repeat launches pass local paths in temporary shared memory scoped to this user and session. Each batch expires and has its own acknowledgment. No diagnostic channel or staging file is needed.
 

@@ -39,7 +39,7 @@ internal static partial class Program
                 Shot("00-top");
                 int top = ReaderPixels.ThumbTop(window, pid);
                 if (Math.Abs(top - 54) > 1) throw new InvalidOperationException("Start at the real top.");
-                if (mode == "select-md")
+                if (mode is "select-md" or "trace-md")
                 {
                     var match = SelectAndReadEnd(window, pid, Path.GetFileName(file), pixels, full);
                     if (pinned) log("outline left closed for single-column calibration");

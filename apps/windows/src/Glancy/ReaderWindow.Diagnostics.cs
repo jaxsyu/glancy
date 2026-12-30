@@ -292,6 +292,7 @@ public partial class ReaderWindow
             "hit" => DiagAnchor("live", CaptureVisible()),
             "target" => DiagAnchor("target", _diagTarget),
             "map" => DiagMap(),
+            "selection" => DiagSelection(),
             "feedback" => "ok text=" + Escape(UpdateBar.IsVisible ? IssueText.Text : FeedbackText.Text)
                 + " visible=" + (FeedbackBar.IsVisible || UpdateBar.IsVisible),
             "spot" => parts.Length == 2 ? DiagSpot(parts[1]) : "err",
@@ -387,6 +388,22 @@ public partial class ReaderWindow
             "prefix=" + Escape(a.Prefix),
             "suffix=" + Escape(a.Suffix),
             "heading=" + Escape(a.Heading ?? string.Empty));
+    }
+
+    // Snapshot only. Never change the selection, focus or the viewport.
+    private string DiagSelection()
+    {
+        string owner = _selectionOwner == null ? "none" : _selectionOwner == ReaderView ? "main" : "local";
+        var range = SelectionRange();
+        return string.Join(' ',
+            $"ok t={_diagClock.ElapsedMilliseconds} owner={owner}",
+            $"focus={Keyboard.FocusedElement?.GetType().Name} inReader={ReaderView.IsKeyboardFocusWithin}",
+            $"down={Mouse.LeftButton} capture={Mouse.Captured?.GetType().Name}",
+            $"drag={_dragStart?.Block} joining={_joining} joined={_joined.HasValue}",
+            $"main={ReaderView.Selection is { IsEmpty: false }} local={ActiveSelection() is { IsEmpty: false }}",
+            $"start={range?.Start.Block}:{range?.Start.Offset} end={range?.End.Block}:{range?.End.Offset}",
+            $"user={_position.UserSequence} offset={_documentScroll?.VerticalOffset.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"first={_bound?.First} limit={_bound?.Limit}");
     }
 
     private string DiagMap()

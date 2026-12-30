@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md|select-md|find-md|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md sample.md or find-md/views-md 方案.md]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md|select-md|trace-md|find-md|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md 方案.md]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -37,7 +37,7 @@ internal static partial class Program
             var input = args[1] switch
             {
                 "find-md" or "views-md" => Verified(FixedPath(args[7]), 3158, Plan),
-                "cycle-md" or "deep-md" or "select-md" => ReadLong(FixedPath(args[7]), out trail),
+                "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" => PdfSamples.Journal(50, true),
                 _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
@@ -54,7 +54,7 @@ internal static partial class Program
                     series.Views(args[2] == "full");
                 else if (args[1] == "find-md")
                     series.FindFocus(args[2] == "full");
-                else if (args[1] is "deep-md" or "select-md")
+                else if (args[1] is "deep-md" or "select-md" or "trace-md")
                     series.DeepRead(trail!, args[2] == "full");
                 else if (args[1] is "cycle-md" or "cycle-pdf")
                     series.Cycle(args[2] == "full" ? 20 : 2, trail);
@@ -144,6 +144,11 @@ internal static partial class Program
             if (anchor != null) Desktop.Check(excluded, anchor.Id);
             var info = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { file } };
             start = Stopwatch.GetTimestamp();
+            if (mode == "trace-md")
+            {
+                NoOtherReaders(name: "Glancy.Diag");
+                info.ArgumentList.Add("--segmented");
+            }
             return Process.Start(info) ?? throw new InvalidOperationException("Unable to deliver file.");
         }
 

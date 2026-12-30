@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -14,6 +15,10 @@ internal static partial class Program
         {
             const string mixed = "中文开始 Alpha e\u0301 🌿\nif (ok) {\n\treturn 42;\n}\n" +
                 "项目\t状态\nNB-2049\t已读\n山间小路\nBeta 中文结束";
+            using var trace = mode == "trace-md" ? new NamedPipeClientStream(".", "glancy-w31-" + pid,
+                PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly) : null;
+            trace?.Connect(2500);
+            using var replies = trace == null ? null : new StreamReader(trace, Encoding.UTF8, false, 1024, true);
             var frame = Desktop.Area(window);
             Guard();
             var from = new Point(110, 407);
@@ -27,6 +32,7 @@ internal static partial class Program
             Drag("02-reverse", to, new Point(165, 189), 5, from);
             CheckCopy("reverse", mixed);
             Key(Keys.Escape);
+            Observe("reverse-escape");
             Key(Keys.ControlKey, Keys.Home);
             Thread.Sleep(550);
             Shot("03-reset");
@@ -39,6 +45,7 @@ internal static partial class Program
             Key(Keys.Escape);
             Shot("06-cleared");
             CheckCopy("empty", "");
+            Observe("after-empty");
             Key(Keys.ControlKey, Keys.Home);
             Thread.Sleep(550);
             pixels.PointAtDocument(window, pid);
@@ -134,6 +141,20 @@ internal static partial class Program
             {
                 Guard();
                 ReaderPixels.Save(window, pid, Path.Combine(root, step + ".png"));
+                Observe(step);
+            }
+
+            void Observe(string step)
+            {
+                if (trace == null || replies == null) return;
+                Guard();
+                using var limit = new CancellationTokenSource(1800);
+                trace.WriteAsync("selection\n"u8.ToArray(), limit.Token).GetAwaiter().GetResult();
+                var state = replies.ReadLineAsync(limit.Token).GetAwaiter().GetResult();
+                Guard();
+                if (state == null || !state.StartsWith("ok t=", StringComparison.Ordinal) || state.Length > 480)
+                    throw new InvalidDataException("Invalid selection trace.");
+                log($"diag={step} {state}");
             }
         }
     }

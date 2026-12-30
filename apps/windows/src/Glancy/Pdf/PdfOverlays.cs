@@ -11,6 +11,23 @@ internal sealed record PdfMark(PdfPoint[] Points, PdfInk Color, double Opacity);
 internal sealed class PdfOverlays
 {
     internal Dictionary<int, List<PdfMark>> Marks { get; } = [];
+    internal Dictionary<int, List<PdfField>> Fields { get; } = [];
+
+    internal PdfText WithFields(int index, PdfText content, bool geometry)
+    {
+        if (!Fields.TryGetValue(index, out var fields) || content.Access == TextAccess.Restricted)
+            return content;
+        var text = new System.Text.StringBuilder(content.Value);
+        var glyphs = new List<PdfGlyph>(content.Glyphs);
+        foreach (var field in fields)
+        {
+            if (text.Length > 0) text.Append('\n');
+            if (geometry)
+                foreach (var g in field.Glyphs) glyphs.Add(g with { Start = text.Length + g.Start });
+            text.Append(field.Value);
+        }
+        return new(TextAccess.Available, text.ToString(), glyphs);
+    }
 
     internal IReadOnlyList<PdfMark> DisplayMarks(int index, nint page, PageSize size)
     {
@@ -25,7 +42,18 @@ internal sealed partial class PdfStructure
     private readonly record struct Boxes(object? Media, object? Crop, object? Rotation);
     private readonly PdfOverlays _overlays = new();
 
-    internal PdfOverlays Inspect(PageSize[] sizes, bool copy, bool print, bool form, bool encrypted)
+    internal PdfOverlays Inspect(PageSize[] sizes, bool copy, bool print, bool form, bool encrypted,
+        Func<char, PdfMetric?>? measure)
+    {
+        try { return Validate(sizes, copy, print, form, encrypted, measure); }
+        catch (PdfException ex) when (ex.Issue == PdfIssue.Unsupported && _catalog.ContainsKey("AcroForm"))
+        {
+            throw Forms();
+        }
+    }
+
+    private PdfOverlays Validate(PageSize[] sizes, bool copy, bool print, bool form, bool encrypted,
+        Func<char, PdfMetric?>? measure)
     {
         var catalog = _catalog;
         if (catalog.ContainsKey("AA")) throw new PdfException(PdfIssue.Actions);
@@ -35,11 +63,15 @@ internal sealed partial class PdfStructure
         if (catalog.ContainsKey("JavaScript") || names is PdfMap scripts && scripts.ContainsKey("JavaScript"))
             throw new PdfException(PdfIssue.Actions);
         if (names is not (null or DBNull or PdfMap)) throw Unknown();
-        if (form || catalog.ContainsKey("AcroForm")) throw new PdfException(PdfIssue.Forms);
-        var special = catalog.ContainsKey("OpenAction");
+        bool hasForm = catalog.ContainsKey("AcroForm");
+        if (form && !hasForm || hasForm && measure == null) throw Forms();
+        bool hasAction = catalog.ContainsKey("OpenAction");
+        var special = hasForm || hasAction;
+        var failure = hasForm ? PdfIssue.Forms : PdfIssue.Actions;
         if (special && (_encrypted || encrypted || !copy || !print || sizes.Length > 256 ||
             !catalog.Only("Type", "Pages", "Version", "AcroForm", "OpenAction", "Lang", "Metadata")))
-            throw new PdfException(PdfIssue.Actions);
+            throw new PdfException(failure);
+        if (hasForm) ReadFields(Map(Get(catalog, "AcroForm")));
         int index = 0;
         var seen = new HashSet<PdfMap>();
         void Visit(PdfMap page, Boxes boxes, int depth)
@@ -59,14 +91,14 @@ internal sealed partial class PdfStructure
             if (index >= sizes.Length || !page.Is("Type", "Page")) throw Unknown();
             if (special)
             {
-                if (index == 0 && !Initial(Get(catalog, "OpenAction"), page))
+                if (index == 0 && hasAction && !Initial(Get(catalog, "OpenAction"), page))
                     throw new PdfException(PdfIssue.Actions);
                 var size = sizes[index];
                 double[] expected = [0, 0, size.Width, size.Height];
                 if (page.ContainsKey("UserUnit") || boxes.Rotation is not (null or 0d) ||
                     !Numbers(boxes.Media, 4).SequenceEqual(expected) ||
                     boxes.Crop != null && !Numbers(boxes.Crop, 4).SequenceEqual(expected))
-                    throw new PdfException(PdfIssue.Actions);
+                    throw new PdfException(failure);
             }
             if (Get(page, "Annots") is { } annotations and not DBNull)
             {
@@ -76,8 +108,13 @@ internal sealed partial class PdfStructure
                     var entry = Map(item);
                     if (entry.ContainsKey("FS") || entry.ContainsKey("AF") || entry.Is("Subtype", "FileAttachment"))
                         throw new PdfException(PdfIssue.Attachments);
-                    if (entry.Is("Subtype", "Widget")) throw new PdfException(PdfIssue.Forms);
-                    if (special) throw new PdfException(PdfIssue.Actions);
+                    if (entry.Is("Subtype", "Widget"))
+                    {
+                        if (!hasForm || measure == null) throw Forms();
+                        PlaceField(index, sizes[index], page, entry, measure);
+                        continue;
+                    }
+                    if (special) throw new PdfException(failure);
                     if (entry.Is("Subtype", "Highlight") && Highlight(entry) is { } mark)
                     {
                         if (!_overlays.Marks.TryGetValue(index, out var list))
@@ -90,6 +127,7 @@ internal sealed partial class PdfStructure
         }
         Visit(Map(Get(catalog, "Pages")), default, 0);
         if (index != sizes.Length) throw Unknown();
+        if (_widgets.Count != 0) throw Forms();
         return _overlays;
     }
 

@@ -10,7 +10,8 @@ internal sealed class PdfException(PdfIssue issue) : Exception(issue.ToString())
     internal PdfIssue Issue => issue;
 }
 
-internal sealed record PagePixels(int Width, int Height, byte[] Bgr32, IReadOnlyList<PdfMark> Marks);
+internal sealed record PagePixels(int Width, int Height, byte[] Bgr32, IReadOnlyList<PdfMark> Marks,
+    IReadOnlyList<PdfField> Fields);
 
 // Own the exact immutable snapshot until CloseDocument returns. Page numbers
 // inside the reader are zero-based. Only the UI and external fragments use 1.
@@ -27,7 +28,8 @@ internal sealed partial class PdfBook : IAsyncDisposable
     internal bool CanCopy { get; private set; }
     private PdfBook() { }
 
-    internal static async Task<PdfBook> Open(byte[] bytes, CancellationToken token)
+    internal static async Task<PdfBook> Open(byte[] bytes, CancellationToken token,
+        Func<char, PdfMetric?>? measure = null)
     {
         token.ThrowIfCancellationRequested();
         var book = new PdfBook();
@@ -52,7 +54,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
                 }).ConfigureAwait(false);
             }
             book._overlays = await Task.Run(() => new PdfStructure(bytes, token).Inspect(book._sizes,
-                book.CanCopy, book._canPrint, book._form, book._encrypted), token).ConfigureAwait(false);
+                book.CanCopy, book._canPrint, book._form, book._encrypted, measure), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return book;
         }
@@ -153,7 +155,8 @@ internal sealed partial class PdfBook : IAsyncDisposable
                         throw new PdfException(PdfIssue.Render);
                     // Omit FPDF_ANNOT. Only validated passive overlays may draw.
                     FPDF_RenderPageBitmap(surface, page, 0, 0, width, height, 0, 0);
-                    return new PagePixels(width, height, bytes, _overlays.DisplayMarks(index, page, _sizes[index]));
+                    return new PagePixels(width, height, bytes, _overlays.DisplayMarks(index, page, _sizes[index]),
+                        _overlays.Fields.GetValueOrDefault(index) ?? []);
                 }
                 finally { FPDFBitmap_Destroy(surface); }
             }

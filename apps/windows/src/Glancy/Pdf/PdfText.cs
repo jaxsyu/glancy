@@ -56,7 +56,9 @@ internal sealed partial class PdfBook
     {
         if (!CanCopy)
             return Task.FromResult(PdfText.Restricted);
-        return WithPage(index, priority, token, page =>
+        return WithPage(index, priority, token, page => _overlays.WithFields(index, Extract(page), geometry));
+
+        PdfText Extract(nint page)
         {
             var text = FPDFText_LoadPage(page);
             if (text == 0)
@@ -109,6 +111,6 @@ internal sealed partial class PdfBook
                     : bad ? PdfText.Unreadable : PdfText.Empty;
             }
             finally { FPDFText_ClosePage(text); }
-        });
+        }
     }
 }

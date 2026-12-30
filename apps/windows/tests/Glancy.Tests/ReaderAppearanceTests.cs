@@ -24,6 +24,100 @@ public sealed class ReaderAppearanceTests
         Assert.Equal(AutomationControlType.Group, peer.GetAutomationControlType());
     });
 
+    // Exercise WPF's physical pixel mapping without changing the desktop
+    // settings. This is a component test, not a monitor transition.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1.5, false)]
+    [InlineData(1.5, true)]
+    public void OutlineGlyphKeepsItsInkAndOpticalCenter(double scale, bool contrast) => StaTest.RunSta(() =>
+    {
+        var controls = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/Glancy;component/View/ReadingControls.xaml", UriKind.Relative));
+        var mark = new Glyph("panel", 20);
+        var action = new Button
+        {
+            Content = mark,
+            Width = 34,
+            Style = Assert.IsType<Style>(controls["QuietButton"]),
+            Resources = ReaderAppearance.Palette(false, contrast)
+        };
+        VisualTreeHelper.SetRootDpi(action, new DpiScale(scale, scale));
+        action.Measure(new Size(34, 32));
+        action.Arrange(new Rect(0, 0, 34, 32));
+        action.UpdateLayout();
+        Assert.Equal(scale, VisualTreeHelper.GetDpi(mark).PixelsPerDip);
+        Assert.Same(action.Resources["InkBrush"], action.Foreground);
+        if (contrast)
+        {
+            Assert.Same(SystemColors.WindowTextBrush, action.BorderBrush);
+            Assert.Same(SystemColors.WindowTextBrush, action.Foreground);
+        }
+        var target = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)(34 * scale), (int)(32 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        target.Render(action);
+        var pixels = new int[target.PixelWidth * target.PixelHeight];
+        target.CopyPixels(pixels, target.PixelWidth * 4, 0);
+        // Exclude the system contrast border. Only the icon is opaque here.
+        var ink = new List<Point>();
+        for (int y = 4; y < target.PixelHeight - 4; y++)
+            for (int x = 4; x < target.PixelWidth - 4; x++)
+                if ((pixels[y * target.PixelWidth + x] >>> 24) > 64)
+                    ink.Add(new Point(x, y));
+        Assert.NotEmpty(ink);
+        double left = ink.Min(p => p.X), right = ink.Max(p => p.X) + 1;
+        double top = ink.Min(p => p.Y), bottom = ink.Max(p => p.Y) + 1;
+        Assert.InRange((right - left) / scale, 15, 19);
+        Assert.InRange((bottom - top) / scale, 13, 17);
+        Assert.InRange(Math.Abs(left + right - target.PixelWidth), 0, 2);
+        Assert.InRange(Math.Abs(top + bottom - target.PixelHeight), 0, 2);
+    });
+
+    [Theory]
+    [InlineData(17, 704)]
+    [InlineData(16, 630)]
+    public void ScaledTableKeepsTextInItsCellAcrossSystemContrast(double size, int width) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 席位 | 电源 |\n|---|---|\n| North-12 | 接通 |");
+        var view = ReadingDocumentView.Create(model, null);
+        view.ApplyType(model, ReadingType.Default with { Size = size, Width = width }, width);
+        view.FitBlocks(width, null);
+        var row = Assert.IsType<Paragraph>(view.RootAt(0));
+        var runs = row.Inlines.OfType<Run>().ToArray();
+        var first = Assert.Single(runs, r => r.Text == "North-12");
+        var last = Assert.Single(runs, r => r.Text == "接通");
+        var selection = new TextRange(first.ContentStart, last.ContentEnd);
+        var viewer = new FlowDocumentScrollViewer
+        {
+            Document = view.Document,
+            IsToolBarVisible = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        view.Document.Resources = new ResourceDictionary();
+        foreach (var (scale, system) in new[] { (1d, false), (1.5, true), (1d, false) })
+        {
+            var palette = ReaderAppearance.Palette(false, system);
+            view.Document.Resources.MergedDictionaries.Clear();
+            view.Document.Resources.MergedDictionaries.Add(palette);
+            VisualTreeHelper.SetRootDpi(viewer, new DpiScale(scale, scale));
+            viewer.Measure(new Size(width, 260));
+            viewer.Arrange(new Rect(0, 0, width, 260));
+            viewer.UpdateLayout();
+            var target = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                (int)(width * scale), (int)(260 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            target.Render(viewer);
+            Assert.Equal(scale, VisualTreeHelper.GetDpi(viewer).DpiScaleX);
+            Assert.Same(palette["BodyBrush"], view.Document.Foreground);
+            var origin = first.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            var cell = last.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            var end = last.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+            Assert.False(origin.IsEmpty || cell.IsEmpty || end.IsEmpty);
+            Assert.InRange(Math.Abs(origin.Top - cell.Top), 0, 1.0);
+            Assert.True(origin.Left < cell.Left && cell.Left < end.Right && end.Right <= width);
+            Assert.Equal("North-12\t接通", SelectionCopy.FromSelection(model, selection));
+        }
+    });
+
     [Fact]
     public void SharedReaderControlsLoadWithoutStartingTheApplication() => StaTest.RunSta(() =>
     {

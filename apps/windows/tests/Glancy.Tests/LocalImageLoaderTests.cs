@@ -10,6 +10,34 @@ namespace Glancy.Tests;
 public sealed class LocalImageLoaderTests
 {
     [Fact]
+    public async Task StaticFirstFramesRespectBoundedDecodeAndPhysicalPlacement()
+    {
+        byte[] block = [0x2c, 3, 0, 6, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0];
+        byte[] gif = [.. "GIF89a"u8, 8, 0, 8, 0, 128, 0, 0, 0, 64, 0, 255, 0, 0, .. block, .. block, 0x3b];
+        var frame = await RasterDecoder.Decode(gif, Files.RasterInfo.Read(gif)!, 8, default);
+        Assert.NotNull(frame);
+        Assert.True(frame.IsFrozen);
+        var data = new byte[8 * 8 * 4];
+        frame.CopyPixels(data, 32, 0);
+        Assert.Equal(255, data[(6 * 8 + 3) * 4 + 3]);
+        Assert.Single(data.Where((b, i) => i % 4 == 3 && b != 0));
+        using var stream = new MemoryStream();
+        StaTest.RunSta(() =>
+        {
+            var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder();
+            var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(1200, 800, 96, 96,
+                System.Windows.Media.PixelFormats.Bgr24, null, new byte[1200 * 800 * 3], 1200 * 3);
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            encoder.Save(stream);
+        });
+        var bytes = stream.ToArray();
+        var photo = await RasterDecoder.Decode(bytes, Files.RasterInfo.Read(bytes)!, 300, default);
+        Assert.NotNull(photo);
+        Assert.True(photo.IsFrozen);
+        Assert.Equal((300, 200), (photo.PixelWidth, photo.PixelHeight));
+    }
+
+    [Fact]
     public async Task SharesOneFrozenBitmapAcrossReferencesAndKeepsAltOnFailure()
     {
         var dir = Directory.CreateTempSubdirectory("glancy-png-");

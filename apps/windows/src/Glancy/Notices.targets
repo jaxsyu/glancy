@@ -1,6 +1,7 @@
 <Project>
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\..\..\..\LICENSE" LogicalName="Notices/Glancy (MIT)" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Notices\WebP.txt" LogicalName="Notices/WebP 1.6.0 (BSD-3-Clause), patents and distribution notices" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Notices\Markdig.txt" LogicalName="Notices/Markdig 1.8.0 (BSD-2-Clause)" />
   </ItemGroup>
   <!-- Resolve the exact runtime shipped by this build, including patch updates. -->

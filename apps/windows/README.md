@@ -137,6 +137,10 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。图片暂只读取文档同目录、校验通过的本地 PNG，失败时保留替代文字。
 
+### 图像解码依赖
+
+PNG、JPEG、GIF 走 Windows 图像解码。WebP 使用 [libwebp 1.6.0](https://chromium.googlesource.com/webm/libwebp/+/refs/tags/v1.6.0)，从 [PhotoSauce.NativeCodecs.Libwebp 1.6.0-preview1](https://www.nuget.org/packages/PhotoSauce.NativeCodecs.Libwebp/1.6.0-preview1) 取得 x64 原生 `webp.dll`。不引入托管图像框架或其他架构。包生产提交 `3f419c14390c3c2e7cd29a271450ed1ce2daafac`，NuGet 仓库签名已核对。离线构建可将原包放在 `artifacts/webp/1.6.0-preview1/webp.nupkg`。构建核对包、提取后的 DLL、编译和发布输出，固定摘要见 [Webp.targets](src/Glancy/Webp.targets)。升级时复查上游补丁、许可、接口布局、解码尺寸与首帧。离线声明在关于页的许可列表中。
+
 ### PDFium 依赖
 
 首次构建使用系统 tar 和固定的 [pdfium-binaries chromium/8244](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8244)。离线构建可先把同一原包放在 `apps/windows/artifacts/pdfium/8244/pdfium-win-x64.tgz`。不提交下载物。构建时先核对压缩包再提取，并校验 DLL。应用运行时不下载 PDF 组件。

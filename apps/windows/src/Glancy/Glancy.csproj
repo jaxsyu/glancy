@@ -26,4 +26,5 @@
   </ItemGroup>
   <Import Project="Notices.targets" />
   <Import Project="Pdfium.targets" />
+  <Import Project="Webp.targets" />
 </Project>

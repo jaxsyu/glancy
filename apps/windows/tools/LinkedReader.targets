@@ -18,4 +18,5 @@
   </ItemGroup>
   <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Notices.targets" />
   <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Pdfium.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Webp.targets" />
 </Project>

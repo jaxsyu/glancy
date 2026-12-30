@@ -101,22 +101,10 @@ internal static class LocalImage
 
         Span<byte> header = stackalloc byte[33];
         stream.ReadExactly(header);
-        var width = BinaryPrimitives.ReadInt32BigEndian(header[16..]);
-        var height = BinaryPrimitives.ReadInt32BigEndian(header[20..]);
-        var validDepth = header[25] switch
-        {
-            0 => header[24] is 1 or 2 or 4 or 8 or 16,
-            2 or 4 or 6 => header[24] is 8 or 16,
-            3 => header[24] is 1 or 2 or 4 or 8,
-            _ => false,
-        };
-        if (!validDepth || header[0] != 0x89 || !header[1..16].SequenceEqual("PNG\r\n\x1a\n\0\0\0\rIHDR"u8)
-            || width is < 1 or > MaxEdge || height is < 1 or > MaxEdge
-            || (long)width * height > MaxPixels || header[26] != 0 || header[27] != 0 || header[28] > 1
-            || (budget is not null && !budget.TryReserve((int)length, width * height)))
-        {
+        if (!PngHeader(header, out var width, out var height) ||
+            width is < 1 or > MaxEdge || height is < 1 or > MaxEdge || (long)width * height > MaxPixels ||
+            (budget is not null && !budget.TryReserve((int)length, width * height)))
             return LocalImageStatus.Rejected;
-        }
 
         var bytes = new byte[(int)length];
         header.CopyTo(bytes);
@@ -138,9 +126,24 @@ internal static class LocalImage
         return LocalImageStatus.Ready;
     }
 
+    internal static bool PngHeader(ReadOnlySpan<byte> header, out int width, out int height)
+    {
+        width = BinaryPrimitives.ReadInt32BigEndian(header[16..]);
+        height = BinaryPrimitives.ReadInt32BigEndian(header[20..]);
+        var validDepth = header[25] switch
+        {
+            0 => header[24] is 1 or 2 or 4 or 8 or 16,
+            2 or 4 or 6 => header[24] is 8 or 16,
+            3 => header[24] is 1 or 2 or 4 or 8,
+            _ => false,
+        };
+        return validDepth && header[0] == 0x89 && header[1..16].SequenceEqual("PNG\r\n\x1a\n\0\0\0\rIHDR"u8)
+            && header[26] == 0 && header[27] == 0 && header[28] <= 1;
+    }
+
     // Check the PNG framing and CRCs without expanding any compressed payload.
     // A tolerant codec must not turn a damaged file into an apparent success.
-    private static bool HasCompleteChunks(ReadOnlySpan<byte> bytes, CancellationToken token)
+    internal static bool HasCompleteChunks(ReadOnlySpan<byte> bytes, CancellationToken token)
     {
         var hasData = false;
         var offset = 8;

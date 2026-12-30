@@ -1,0 +1,30 @@
+<Project>
+  <!-- Pin just the native x64 reference codec. No managed photo pipeline,
+       muxer, runtime installs or downloads on first use. -->
+  <PropertyGroup>
+    <_WebpRoot>$(MSBuildThisFileDirectory)..\..\artifacts\webp\1.6.0-preview1</_WebpRoot>
+    <_WebpPackage>$(_WebpRoot)\webp.nupkg</_WebpPackage>
+    <_WebpAsset>runtimes/win-x64/native/webp.dll</_WebpAsset>
+    <_WebpHash>188acff0ce3df371cc665aceb5db12a76ab26c5bad717977a96e38c9bfeac141</_WebpHash>
+  </PropertyGroup>
+  <Target Name="IncludeWebp" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(_WebpRoot)" />
+    <DownloadFile Condition="!Exists('$(_WebpPackage)')"
+                  SourceUrl="https://api.nuget.org/v3-flatcontainer/photosauce.nativecodecs.libwebp/1.6.0-preview1/photosauce.nativecodecs.libwebp.1.6.0-preview1.nupkg"
+                  DestinationFolder="$(_WebpRoot)" DestinationFileName="webp.nupkg" Retries="2" />
+    <VerifyFileHash File="$(_WebpPackage)" Algorithm="SHA256"
+                    Hash="4fb8ff5f5aba32de9d6c72e615e90841d44605c02d63bec36a03810e70c56ac1" />
+    <Unzip SourceFiles="$(_WebpPackage)" DestinationFolder="$(_WebpRoot)" Include="$(_WebpAsset)" />
+    <VerifyFileHash File="$(_WebpRoot)/$(_WebpAsset)" Hash="$(_WebpHash)" Algorithm="SHA256" />
+    <ItemGroup>
+      <Content Include="$(_WebpRoot)/$(_WebpAsset)" Link="webp.dll"
+               CopyToOutputDirectory="IfDifferent" CopyToPublishDirectory="IfDifferent" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckWebpOutput" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(TargetDir)webp.dll" Hash="$(_WebpHash)" Algorithm="SHA256" />
+  </Target>
+  <Target Name="CheckWebpPublish" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(PublishDir)webp.dll" Hash="$(_WebpHash)" Algorithm="SHA256" />
+  </Target>
+</Project>

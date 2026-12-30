@@ -28,6 +28,17 @@ internal static class LocalFile
     internal static SafeFileHandle? Open(string path, out DocumentReadStatus status,
         bool directory = false, FileShare share = FileShare.ReadWrite | FileShare.Delete)
     {
+        return OpenChecked(path, out status, directory, share, false);
+    }
+
+    // Inspect a possible final symbolic link without following it. No file
+    // data access. Only the image resolver may interpret the substitute name.
+    internal static SafeFileHandle? Inspect(string path) =>
+        OpenChecked(path, out _, false, FileShare.ReadWrite | FileShare.Delete, true);
+
+    private static SafeFileHandle? OpenChecked(string path, out DocumentReadStatus status,
+        bool directory, FileShare share, bool inspect)
+    {
         status = DocumentReadStatus.NotLocal;
         if (!OperatingSystem.IsWindows() || !ValidPath(path, directory))
             return null;
@@ -38,7 +49,7 @@ internal static class LocalFile
         if (end <= 0)
             return null;
         var volume = new string(target, 0, end);
-        return IsLocalVolume(volume) ? OpenLocal(volume + path[2..], share, out status, directory) : null;
+        return IsLocalVolume(volume) ? OpenLocal(volume + path[2..], share, out status, directory, inspect) : null;
     }
 
     internal static FileRevision Revision(SafeFileHandle file)
@@ -89,7 +100,7 @@ internal static class LocalFile
     // Resolve the whole path in one kernel open. Do not follow reparse points
     // in any parent or reopen a checked path by name before consuming its bytes.
     private static SafeFileHandle? OpenLocal(string path, FileShare share, out DocumentReadStatus status,
-        bool directory)
+        bool directory, bool inspect)
     {
         status = DocumentReadStatus.NotLocal;
         if (path.Length > 32766)
@@ -120,8 +131,9 @@ internal static class LocalFile
             // FILE_DIRECTORY_FILE only permits a narrow subset of open
             // options. Keep NO_RECALL and OPEN_REPARSE_POINT for watches,
             // then require a real directory on this same asynchronous handle.
-            var options = (directory ? 0u : synchronous | nonDirectory) | openReparsePoint | noRecall;
-            var result = NtOpenFile(out handle, readData | readAttributes | synchronize,
+            var options = (inspect ? synchronous : directory ? 0u : synchronous | nonDirectory) |
+                openReparsePoint | noRecall;
+            var result = NtOpenFile(out handle, (inspect ? 0u : readData) | readAttributes | synchronize,
                 ref attributes, out _, share, options);
             if (result != 0 || handle.IsInvalid)
             {
@@ -136,8 +148,8 @@ internal static class LocalFile
                 return null;
             }
             var flags = File.GetAttributes(handle);
-            if (flags.HasFlag(FileAttributes.Directory) != directory ||
-                !IsRegularFile(flags & ~FileAttributes.Directory))
+            if (inspect ? !IsRegularFile(flags & ~(FileAttributes.Directory | FileAttributes.ReparsePoint)) :
+                flags.HasFlag(FileAttributes.Directory) != directory || !IsRegularFile(flags & ~FileAttributes.Directory))
                 return null;
             status = DocumentReadStatus.Read;
             return handle;

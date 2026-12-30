@@ -11,7 +11,7 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
     private readonly List<int> _offsets = [];
     private readonly int _length;
     public int Count => _offsets.Count;
-    private TextSearch(int length) => _length = length;
+    internal TextSearch(int length) => _length = length;
 
     public ReadingRange this[int index]
     {
@@ -51,18 +51,28 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
         {
             token.ThrowIfCancellationRequested();
             var text = ReadingPlain.BlockText(model.Blocks[block]);
-            int offset = 0;
-            while ((offset = text.IndexOf(term, offset, StringComparison.OrdinalIgnoreCase)) >= 0)
-            {
-                if ((results.Count & 1023) == 0)
-                    token.ThrowIfCancellationRequested();
-                if (results._groups.Count == 0 || results._groups[^1].Block != block)
-                    results._groups.Add((results.Count, block));
-                results._offsets.Add(offset);
-                offset += term.Length;
-            }
+            results.Append(block, text, term, token);
         }
         return results;
+    }
+
+    internal bool Append(int block, string text, string term, CancellationToken token, int limit = int.MaxValue)
+    {
+        if (term.Length == 0 || term.Length != _length)
+            throw new ArgumentException(nameof(term));
+        int offset = 0;
+        while ((offset = text.IndexOf(term, offset, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            if ((Count & 1023) == 0)
+                token.ThrowIfCancellationRequested();
+            if (Count >= limit)
+                return false;
+            if (_groups.Count == 0 || _groups[^1].Block != block)
+                _groups.Add((Count, block));
+            _offsets.Add(offset);
+            offset += term.Length;
+        }
+        return true;
     }
 
     internal static int Step(int index, int count, bool backwards)

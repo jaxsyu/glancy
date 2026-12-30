@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 已有偏好缺少版本、远图开关或存在重复字段时，保留文件并暂停自动加载远程图片，避免意外联网。全新安装的默认选项不变。
+- Glancy keeps incomplete or ambiguous preferences intact and pauses remote images when a stored version or image choice is missing or a setting repeats. New installations keep the usual default.
+
 - 关闭窗口时主动解除正文排版和选择控件的关联，避免少量仍存活的窗口对象继续保留长文与图片。
 - Closing a reader detaches its text layout and selection controls so a lingering window reference does not retain the full document and its pictures.
 

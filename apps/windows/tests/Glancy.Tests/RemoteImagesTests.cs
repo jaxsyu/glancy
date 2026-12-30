@@ -7,7 +7,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using Glancy.Files;
+using Glancy.View;
 using Xunit;
 
 namespace Glancy.Tests;
@@ -62,6 +64,37 @@ public sealed class RemoteImagesTests
         var response = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
         response.Headers.TryAddWithoutValidation("Location", location);
         return response;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoredOptOutSurvivesACleanClientAndSuppressesRouteDiscovery(bool proxy)
+    {
+        int discovery = 0;
+        var wire = new Network
+        {
+            Proxy = proxy ? new Uri("http://proxy.example.org:8080") : null,
+            OnProxy = () => Interlocked.Increment(ref discovery)
+        };
+        var saved = JsonSerializer.SerializeToUtf8Bytes(new Options { RemoteImages = false });
+        var reader = new RemoteImages(wire);
+        reader.Enable(Options.FromStorage(saved).RemoteImages);
+        Assert.Equal(DocumentReadStatus.NotLocal, (await reader.Fetch(First, default)).Status);
+        Assert.Empty(wire.Lookups);
+        Assert.Empty(wire.Attempts);
+        Assert.Equal(0, discovery);
+
+        reader.Enable(true);
+        Assert.Equal(LocalImageTests.Pixel(), (await reader.Fetch(First, default)).Bytes);
+        Assert.Equal(1, discovery);
+        Assert.Single(wire.Attempts);
+        Assert.Equal(proxy ? 2 : 1, wire.Lookups.Count);
+        reader.Enable(false);
+        Assert.Equal(DocumentReadStatus.NotLocal, (await reader.Fetch(First, default)).Status);
+        Assert.Equal(1, discovery);
+        Assert.Single(wire.Attempts);
+        Assert.Equal(proxy ? 2 : 1, wire.Lookups.Count);
     }
 
     [Fact]

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Glancy.View;
 
@@ -8,6 +10,7 @@ internal enum LanguageChoice { System, Chinese, English }
 
 internal sealed record Options
 {
+    [JsonRequired]
     public int Version { get; init; } = 1;
     public AppearanceChoice Theme { get; init; }
     public LanguageChoice Language { get; init; }
@@ -20,9 +23,18 @@ internal sealed record Options
     public bool RememberOutline { get; init; } = true;
     public bool OutlineOpen { get; init; }
     public bool FitPage { get; init; }
+    [JsonRequired]
     public bool RemoteImages { get; init; } = true;
     public string? MarkdownHandler { get; init; }
     public string? PdfHandler { get; init; }
+
+    // The default for first use must not become consent when an existing
+    // preference file is incomplete or contains two conflicting decisions.
+    private static readonly JsonSerializerOptions Storage = new() { AllowDuplicateProperties = false };
+
+    internal static Options FromStorage(ReadOnlySpan<byte> bytes) =>
+        JsonSerializer.Deserialize<Options>(bytes, Storage) is { } value && value.Valid()
+            ? value : throw new JsonException("Invalid preferences.");
 
     internal bool Valid() => Version == 1 && Enum.IsDefined(Theme) && Enum.IsDefined(Language) &&
         Enum.IsDefined(Face) && Size is >= 12 and <= 32 && Spacing is 1.56 or 1.79 or 2.02 &&

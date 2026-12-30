@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using System.Windows.Threading;
 using Glancy.Files;
@@ -24,12 +23,7 @@ internal sealed class Preferences
         {
             var path = UserFile.PathFor("preferences.json");
             if (UserFile.Read(path, 512 * 1024) is { } bytes)
-            {
-                var loaded = JsonSerializer.Deserialize<Options>(bytes);
-                if (loaded == null || !loaded.Valid())
-                    throw new InvalidDataException();
-                Current = loaded;
-            }
+                Current = Options.FromStorage(bytes);
             _path = path;
         }
         catch (Exception e) when (UserFile.Expected(e))

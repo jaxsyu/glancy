@@ -50,6 +50,28 @@ public class PreferencesTests
     public void RequiresADecimalIntegerInRange(string text) =>
         Assert.False(Options.TryNumber(text, 12, 32, out _));
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"Version\":1}")]
+    [InlineData("{\"RemoteImages\":false}")]
+    [InlineData("{\"Version\":1,\"RemoteImages\":false,\"RemoteImages\":true}")]
+    public void APartialOrAmbiguousFileCannotSilentlyEnableRemoteImages(string input)
+    {
+        Assert.Throws<JsonException>(() => Options.FromStorage(Encoding.UTF8.GetBytes(input)));
+    }
+
+    [Fact]
+    public void AnExistingFileKeepsTheDecisionThroughAnUpdate()
+    {
+        Assert.True(new Options().RemoteImages);
+        var prior = Options.FromStorage("{\"Version\":1,\"RemoteImages\":false}"u8);
+        Assert.False(prior.RemoteImages);
+        var changed = prior with { Width = 630, Theme = AppearanceChoice.Warm };
+        Assert.Equal(changed, Options.FromStorage(JsonSerializer.SerializeToUtf8Bytes(changed)));
+        Assert.Throws<JsonException>(() =>
+            Options.FromStorage("{\"Version\":2,\"RemoteImages\":true}"u8));
+    }
+
     [Fact]
     public void OnlyLayoutIsReset()
     {

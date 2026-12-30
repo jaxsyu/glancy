@@ -26,7 +26,9 @@ public sealed class SelectionCopyTests
         viewer.BringIntoView(new Rect(0, 8, 1, 18));
         viewer.SelectionOpacity = .36;
         viewer.BringIntoView(new Rect(0, 8, 1, 18));
-        Assert.Equal(new[] { true, true, true }, handled);
+        var block = viewer.Document.Blocks.FirstBlock!;
+        block.BringIntoView();
+        Assert.Equal(new[] { true, true, true, true }, handled);
     });
 
     [Fact]

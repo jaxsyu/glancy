@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 宽表与代码使用跟随主题的细圆角横滚条，悬停与拖动时增粗。
+- Tables and code use thin, rounded horizontal scrollbars that follow the reader theme and expand on hover or drag.
+
 - 修复连续跨块拖选或打开复制菜单时，宽代码与表格可能意外横滚到起点的问题。
 - Keep wide code and tables at their horizontal position when replacing a cross-block selection or opening its copy menu.
 

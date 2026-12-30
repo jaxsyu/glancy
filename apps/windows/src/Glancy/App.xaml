@@ -325,6 +325,51 @@
         <ControlTemplate x:Key="TrackPage" TargetType="RepeatButton">
             <Border Background="Transparent"/>
         </ControlTemplate>
+        <Style x:Key="WideBar" TargetType="ScrollBar">
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" Orientation="Horizontal">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Template="{StaticResource TrackPage}" Focusable="False"
+                                                  Command="{x:Static ScrollBar.PageLeftCommand}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb x:Name="Slider" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid Background="Transparent">
+                                                    <Border x:Name="Grip" Height="4" CornerRadius="4" Opacity=".55"
+                                                            Background="{DynamicResource ScrollBrush}"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+                                                        <Setter TargetName="Grip" Property="Height" Value="7"/>
+                                                        <Setter TargetName="Grip" Property="Opacity" Value=".88"/>
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Grip" Property="Height" Value="7"/>
+                                                        <Setter TargetName="Grip" Property="Opacity" Value="1"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Template="{StaticResource TrackPage}" Focusable="False"
+                                                  Command="{x:Static ScrollBar.PageRightCommand}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ReadingBar" TargetType="ScrollBar">
             <Setter Property="Width" Value="13"/>
             <Setter Property="Focusable" Value="False"/>

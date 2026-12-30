@@ -438,6 +438,8 @@ internal static class ReadingDocumentView
             Content = viewer,
             Tag = inner.Tag,
         };
+        if (Application.Current?.TryFindResource("WideBar") is Style bar)
+            host.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar;
         return new BlockUIContainer(host)
         {
             Margin = margin,

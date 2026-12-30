@@ -27,6 +27,7 @@ public sealed class BenchTests
     [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
+    [InlineData("explorer-md", false, true)]
     [InlineData("seed-md", false, false)]
     [InlineData("resume-md", false, false)]
     [InlineData("tables-md", false, true)]
@@ -68,6 +69,10 @@ public sealed class BenchTests
         string[] args = ["--isolated-desktop", "handler-md", "pilot", "app", "exe", "dll", "folder", "sample"];
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("handler-md", "Glancy.Startup.exe"));
+        args[1] = "explorer-md";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("explorer-md", "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader("explorer-md", "Glancy.LongRead.exe"));
         args[1] = "relocate-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("relocate-md", "Glancy.Startup.exe"));

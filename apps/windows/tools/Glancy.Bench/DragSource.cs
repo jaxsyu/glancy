@@ -22,7 +22,8 @@ internal static partial class Desktop
         using var source = new SourceWindow
         {
             Text = "Glancy.Bench",
-            TopMost = true, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None,
+            AutoScaleMode = AutoScaleMode.None,
+            ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual, Bounds = bounds
         };
         var data = new DataObject();
@@ -34,8 +35,20 @@ internal static partial class Desktop
         source.Show();
         Application.DoEvents();
         nint handle = source.Handle;
+        // Set the final physical rectangle after creation. A tool window
+        // shown without activation may otherwise still be behind the reader.
+        Check(reader, pid, caption, size);
+        if (!Owned(handle, own) || !Unchanged(reader, box) ||
+            !SetWindowPos(handle, -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x10)) // HWND_TOPMOST, SWP_NOACTIVATE
+            throw new InvalidOperationException("Could not position the test source.");
+        Application.DoEvents();
+        Thread.Sleep(350);
+        Application.DoEvents();
         var start = new Point(bounds.Left + 180, bounds.Top + 160);
-        log($"sourceVisible={Owned(handle, own)} readerForeground={GetForegroundWindow() == reader}");
+        log($"sourceVisible={Owned(handle, own)} readerForeground={GetForegroundWindow() == reader} " +
+            $"sourceBounds={Unchanged(handle, bounds)} readerBounds={Unchanged(reader, box)} " +
+            $"startHit={GetAncestor(WindowFromPoint(start), 2) == handle} " +
+            $"endHit={GetAncestor(WindowFromPoint(end), 2) == reader} sourceDpi={GetDpiForWindow(handle)}");
         Check(reader, pid, caption, size);
         if (Area(handle) != bounds || !SafeTarget(start, handle) || !SafeTarget(end, reader))
             throw new InvalidOperationException("Drop target is not available.");

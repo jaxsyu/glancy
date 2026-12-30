@@ -180,6 +180,8 @@ internal partial class SettingsWindow
         PageBody.Children.Add(bottom);
     }
 
+    private bool? _confirmAgain;
+
     private void PrivacyGroup(bool positions)
     {
         TitleRow(positions ? T("阅读位置", "Reading position") : T("最近文档", "Recent documents"));
@@ -223,6 +225,7 @@ internal partial class SettingsWindow
                 DataFault.Key => T("当前账户密钥不可用，已保留原记录。", "Account key unavailable. Existing data is preserved."),
                 DataFault.Damaged => T("记录损坏或已更改，已暂停读写。", "Data is damaged or changed. Storage paused."),
                 DataFault.Unavailable => T("本地存储不可用，已保留原记录。", "Storage unavailable. Existing data is preserved."),
+                _ when _confirmAgain == positions => T("记录已变化，请重新确认。", "Records changed. Please confirm again."),
                 _ when positions => count == 0 ? T("暂无保存的阅读位置", "No saved positions") :
                     T($"已保存 {count} 份文档的阅读位置", count == 1 ? "1 saved position" : $"{count} saved positions"),
                 _ when _host.Taskbar is { Unavailable: true } =>
@@ -245,39 +248,56 @@ internal partial class SettingsWindow
             }
         }
 
-        async Task<bool> Confirm(bool disable)
+        async void ClearPositions(bool disable)
         {
-            var generation = positions ? places.Generation : recents.Generation;
-            var confirmed = await (positions ? Prompt.ClearPositions(disable) : Prompt.ClearRecent());
-            return confirmed && !_closing && Fault() == DataFault.None &&
-                generation == (positions ? places.Generation : recents.Generation);
+            var shown = places.Value;
+            var generation = places.Generation;
+            Refresh();
+            if (shown.Items.Length > 0 && !await Prompt.ClearPositions(disable)) return;
+            if (!_closing)
+                Submit(places.EditIfCurrent(shown, generation,
+                    list => disable ? PositionList.Default : list with { Items = [] }));
         }
 
-        async void Toggle(bool enabled)
+        void Submit(Task? edit)
         {
-            if (positions && !enabled && places.Value.Items.Length > 0)
+            if (edit != null)
+                Run(edit);
+            else
             {
-                Refresh();
-                if (!await Confirm(disable: true)) return;
+                _confirmAgain = positions;
+                PrivateDataChanged();
             }
-            // Keep pending edits independent of this page and window.
-            Run(positions ? SetPositions(places, enabled) : SetRecent(recents, enabled));
+        }
+
+        void Toggle(bool enabled)
+        {
+            _confirmAgain = null;
+            if (positions && !enabled)
+                ClearPositions(disable: true);
+            else
+                Run(positions ? places.Edit(v => v with { Enabled = true }) : SetRecent(recents, enabled));
         }
 
         async void ClearOrRetry()
         {
+            _confirmAgain = null;
             if (Fault() != DataFault.None)
                 Run(positions ? places.Retry() : recents.Retry());
             else if (!positions && recents.Value.Items.Length == 0 && _host.Taskbar is { Unavailable: true } history)
                 history.Refresh();
-            else if (await Confirm(disable: false))
-                Run(positions ? places.Edit(static v => v with { Items = [] }) :
-                    recents.Edit(static v => v.Clear()));
+            else if (positions)
+                ClearPositions(disable: false);
+            else
+            {
+                var shown = recents.Value;
+                var generation = recents.Generation;
+                Refresh();
+                if (await Prompt.ClearRecent() && !_closing)
+                    Submit(recents.EditIfCurrent(shown, generation, list => list.Clear()));
+            }
         }
     }
-
-    private static Task SetPositions(PersonalState<PositionList> store, bool on) =>
-        store.Edit(v => on ? v with { Enabled = true } : PositionList.Default);
 
     private static Task SetRecent(PersonalState<RecentList> store, bool on) =>
         store.Edit(v => v with { Enabled = on });

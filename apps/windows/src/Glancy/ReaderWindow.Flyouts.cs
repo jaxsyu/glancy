@@ -328,9 +328,16 @@ public partial class ReaderWindow
             panel.Children.Add(Divider());
             var clear = ActionText(T("清空", "Clear"), async () =>
             {
+                var shown = recents.Value;
                 var generation = recents.Generation;
-                if (await Prompt.ClearRecent() && Alive && generation == recents.Generation && recents.Fault == DataFault.None)
-                    await UpdateRecents(recents.Edit(list => list.Clear()));
+                if (!await Prompt.ClearRecent() || !Alive) return;
+                if (recents.EditIfCurrent(shown, generation, list => list.Clear()) is { } edit)
+                    await UpdateRecents(edit);
+                else
+                {
+                    if (FlyScroll.Content == panel) ShowOpenMenu(trigger, refresh: true);
+                    ShowFeedback("记录已变化，请重新确认。", "Records changed. Please confirm again.");
+                }
             });
             var heading = Label(T("最近文档", "Recent files"), 12, "MutedBrush", true);
             heading.Margin = new Thickness(10, 0, 0, 0);

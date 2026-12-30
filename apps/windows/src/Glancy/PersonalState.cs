@@ -118,14 +118,29 @@ internal sealed class PersonalState<T> where T : class
     // and stale document callbacks, including work that has not yet queued.
     internal Task Edit(Func<T, T> change)
     {
-        Interlocked.Increment(ref _generation);
-        return Enqueue(() =>
+        lock (_gate)
         {
-            _retry = null;
-            _pendingEdits.Add(change);
-            if (_fault == DataFault.None)
-                ApplyEdits();
-        });
+            Interlocked.Increment(ref _generation);
+            return Enqueue(() =>
+            {
+                _retry = null;
+                _pendingEdits.Add(change);
+                if (_fault == DataFault.None)
+                    ApplyEdits();
+            });
+        }
+    }
+
+    // A record from another window can replace the visible list without
+    // advancing the generation. Check and reserve the queue in one step.
+    internal Task? EditIfCurrent(T shown, long generation, Func<T, T> change)
+    {
+        lock (_gate)
+        {
+            if (Busy || _fault != DataFault.None || !ReferenceEquals(_value, shown) || generation != Generation)
+                return null;
+            return Edit(change);
+        }
     }
 
     // Replay all user choices on the latest durable snapshot and commit once.

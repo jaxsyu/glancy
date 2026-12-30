@@ -232,6 +232,7 @@ internal partial class SettingsWindow : Window
     private void SelectPage(Section section)
     {
         _licenses = false;
+        _confirmAgain = null;
         _section = section;
         _tabs[(int)section].IsChecked = true;
         Populate();

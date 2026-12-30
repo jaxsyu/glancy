@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 清除确认期间若其他窗口更新了记录，保留新内容并提示重新确认。
+- If another window updates the records during confirmation, Glancy preserves the changes and asks you to confirm again.
+
 - 隐私、链接与附件确认在发起窗口内跟随语言和主题。取消优先获焦，清除位置和关闭记忆分别说明后果，外部目标可选中复制。
 - Privacy, link and attachment prompts follow the window language and appearance. Cancel receives focus first. Clearing and disabling positions have distinct explanations. Destinations are selectable.
 

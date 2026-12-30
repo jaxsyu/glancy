@@ -8,6 +8,56 @@ namespace Glancy.Tests;
 public class PersonalStateTests
 {
     [Fact]
+    public async Task ConfirmedClearCannotEraseAnArrivalFromAnotherWindow()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-confirm-");
+        var state = new PersonalState<RecentList>("recent.bin", RecentList.Default,
+            list => list.Valid(), folder: directory.FullName);
+        try
+        {
+            await state.Load();
+            await state.Record(state.Generation, list => list.Opened(@"C:\one.md", 1));
+            var shown = state.Value;
+            var generation = state.Generation;
+            using var writing = new ManualResetEventSlim();
+            using var resume = new ManualResetEventSlim();
+            var update = state.Record(generation, list =>
+            {
+                writing.Set();
+                if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+                return list.Opened(@"C:\two.md", 2);
+            });
+            try
+            {
+                Assert.True(writing.Wait(TimeSpan.FromSeconds(5)));
+                Assert.Null(state.EditIfCurrent(shown, generation, list => list.Clear()));
+            }
+            finally
+            {
+                resume.Set();
+                await update;
+            }
+            Assert.Equal(generation, state.Generation);
+            Assert.Null(state.EditIfCurrent(shown, generation, list => list.Clear()));
+            Assert.Equal(2, state.Value.Items.Length);
+            var latest = state.Value;
+            await state.Edit(static list => list);
+            Assert.Same(latest, state.Value);
+            Assert.Null(state.EditIfCurrent(latest, generation, list => list.Clear()));
+            var clear = state.EditIfCurrent(latest, state.Generation, list => list.Clear());
+            Assert.NotNull(clear);
+            await clear;
+            Assert.Empty(state.Value.Items);
+            Assert.True(state.Value.Enabled);
+        }
+        finally
+        {
+            File.Delete(Path.Combine(directory.FullName, "recent.bin"));
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task SlowShellRemovalSurvivesADifferentLocalRemovalAndOtherInstallationsCannotRepublish()
     {
         const string a = @"C:\a.md", b = @"C:\b.pdf";

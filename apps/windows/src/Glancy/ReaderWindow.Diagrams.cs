@@ -26,6 +26,7 @@ public partial class ReaderWindow
 
     private void BeginDiagrams(ReadingDocument? next = null, ReadingRevision? revision = null)
     {
+        BeginFormulas(revision);
         _drawing?.Cancel();
         _drawing = null;
         _diagramCache = null;
@@ -64,6 +65,7 @@ public partial class ReaderWindow
 
     private SourcePanel? CreatePanel(ReadingBlock block, int index)
     {
+        if (FormulaMarkup.Source(block) is { } tex) return CreateFormula(block, index, tex);
         if (!DiagramSvg.IsDiagram(block)) return null;
         var panel = new DiagramPanel(block, index, DiagramAt(index))
         {
@@ -141,8 +143,9 @@ public partial class ReaderWindow
         QueueFences();
     }
 
-    private void RevealDiagram(int index)
+    private void RevealSource(int index)
     {
+        RevealFormula(index);
         if (_reading == null) return;
         if (_diagramHit >= 0 && _diagramHit != index)
         {
@@ -173,15 +176,26 @@ public partial class ReaderWindow
     private void PresentDiagram(DiagramPanel panel, DiagramDrawing? drawing, bool keep)
     {
         if (_bound == null || !panel.NeedsDisplay(drawing)) return;
-        var anchor = keep && _pending == null && !_position.FollowEnd &&
-            (_bound.First > 0 || _documentScroll is { VerticalOffset: > .5 }) ? CaptureVisible() : null;
-        // The toolbar itself must stay where the user switched views.
-        if (anchor != null && anchor.BlockIndex >= panel.Index && panel.IsArrangeValid &&
-            ReaderView.IsAncestorOf(panel) && panel.TranslatePoint(default, ReaderView).Y >= 0)
-            anchor = null;
+        var anchor = BeforePanelChange(panel, keep);
         if (panel.Source?.Content is FlowDocumentScrollViewer active && _selectionOwner == active &&
             !panel.State.ShowCode) SetSelectionOwner(ReaderView);
         panel.Present(drawing);
+        AfterPanelChange(anchor);
+    }
+
+    private ReadingAnchor? BeforePanelChange(SourcePanel? panel, bool keep)
+    {
+        var anchor = keep && _pending == null && !_position.FollowEnd &&
+            (_bound is { First: > 0 } || _documentScroll is { VerticalOffset: > .5 }) ? CaptureVisible() : null;
+        // The toolbar itself must stay where the user switched views.
+        if (anchor != null && panel != null && anchor.BlockIndex >= panel.Index && panel.IsArrangeValid &&
+            ReaderView.IsAncestorOf(panel) && panel.TranslatePoint(default, ReaderView).Y >= 0)
+            return null;
+        return anchor;
+    }
+
+    private void AfterPanelChange(ReadingAnchor? anchor)
+    {
         RefreshPanels();
         if (anchor != null) RestoreCharacter(anchor);
         else if (_pending != null || _position.FollowEnd) RestoreAfterResize();

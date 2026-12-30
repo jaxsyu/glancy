@@ -194,7 +194,7 @@ public partial class ReaderWindow
         Finder.Visibility = Visibility.Collapsed;
         _composing = false;
         CancelFind();
-        RevealDiagram(-1);
+        RevealSource(-1);
         EndTemporaryExpansion();
         FindButton.ClearValue(BackgroundProperty);
         if (reset)
@@ -258,7 +258,7 @@ public partial class ReaderWindow
         {
             if (!_composing && term.Length == 0)
             {
-                RevealDiagram(-1);
+                RevealSource(-1);
                 EndTemporaryExpansion();
             }
             UpdateFindStatus();
@@ -292,7 +292,8 @@ public partial class ReaderWindow
             _waitingFirst = false;
             _marks.Matches = matches;
             _marks.Current = index;
-            if (matches.Count == 0 || index < 0) RevealDiagram(-1);
+            if (_math != null) QueueFences();
+            if (matches.Count == 0 || index < 0) RevealSource(-1);
             _marks.InvalidateVisual();
             UpdateFindStatus();
             if (first && reveal && sequence == _position.UserSequence && movement == _findMovement)
@@ -305,7 +306,7 @@ public partial class ReaderWindow
                     RevealHit();
                 else
                 {
-                    RevealDiagram(matches[index].Start.Block);
+                    RevealSource(matches[index].Start.Block);
                     QueueFindReveal();
                 }
             }
@@ -350,7 +351,7 @@ public partial class ReaderWindow
         if (_joined == null && SelectionRange() is { IsEmpty: false } manual)
             SetJoined(manual);
         RevealSummary(hit.Start);
-        RevealDiagram(hit.Start.Block);
+        RevealSource(hit.Start.Block);
         GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);
         _findPlacement = _pending;
         _followingHit = true;

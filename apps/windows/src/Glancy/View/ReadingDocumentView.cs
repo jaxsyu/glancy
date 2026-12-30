@@ -206,7 +206,8 @@ internal sealed class BoundReadingView
 internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>? Prepared,
     Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null,
     HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null,
-    Func<ReadingBlock, int, SourcePanel?>? Panel = null);
+    Func<ReadingBlock, int, SourcePanel?>? Panel = null,
+    Action<Paragraph, Run, string>? Equation = null);
 
 internal static class ReadingDocumentView
 {
@@ -254,7 +255,8 @@ internal static class ReadingDocumentView
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
         if (block.Kind == ReadingBlockKind.FencedCode && !string.IsNullOrEmpty(block.Language)) bound.HasFences = true;
-        if (block.Kind == ReadingBlockKind.FencedCode && images?.Panel?.Invoke(block, index) is { } panel)
+        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.Formula &&
+            images?.Panel?.Invoke(block, index) is { } panel)
         {
             var frame = new BlockUIContainer(panel) { Tag = panel.Tag };
             Format(frame, document, index, bound.Type, bound.AvailableWidth, images.Folds);
@@ -619,7 +621,10 @@ internal static class ReadingDocumentView
         var offset = 0;
         foreach (var span in block.Inlines)
         {
-            paragraph.Inlines.Add(CreateInline(span, index, offset, block.Kind, images));
+            var inline = CreateInline(span, index, offset, block.Kind, images);
+            paragraph.Inlines.Add(inline);
+            if (images?.Equation != null && inline is Run run && FormulaMarkup.Source(span) is { } source)
+                images.Equation(paragraph, run, source);
             offset += span.Text.Length;
         }
     }

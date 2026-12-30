@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 数学公式在视口附近离线排版。支持行内、独立、两类 math 围栏，分数、积分、矩阵、分段和中文混排。查找原文会临时显示源码，手动查看源码的选择随同一公式保留。
+- Nearby equations are typeset offline, including inline and display expressions, math fences, fractions, integrals, matrices, cases and Chinese text. Find reveals the original source temporarily. Manual source choices persist for unchanged equations.
+
 - 识别行内与独立公式并保留原始定界符、换行和缩进，供查找和普通复制使用。价格、代码和链接继续按原文阅读。
 - Inline and display formulas retain their delimiters, line breaks and indentation for search and ordinary copy. Prices, code and links keep their original meaning.
 

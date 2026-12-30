@@ -43,7 +43,7 @@ public partial class ReaderWindow
     private void QueueFences()
     {
         if (_fenceCheck != null || _bound == null ||
-            (!_bound.HasFences && _shownDiagrams == null && _diagramWindows is not { Count: > 0 }) || !Alive) return;
+            (!_bound.HasFences && _math == null && _shownDiagrams == null && _diagramWindows is not { Count: > 0 }) || !Alive) return;
         _fenceCheck = Dispatcher.InvokeAsync(VisitFences, DispatcherPriority.Background);
     }
 
@@ -59,6 +59,7 @@ public partial class ReaderWindow
         int top = view.First + SelectionHit.BlockAt(view, 0);
         int last = view.First + SelectionHit.BlockAt(view, height * 1.65);
         VisitDiagrams(first, top, last);
+        VisitFormulas(first, top, last);
         // Work down from the visible top, then prepare the previous screen.
         // At most one new job per reader, even during a long thumb drag.
         int remaining = 64;

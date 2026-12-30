@@ -84,6 +84,11 @@ def exercise(d):
             and menu["accessible"] and menu["icons"] and menu["groups"] == [0, 1, 5]
             and menu["labels"] == ["打开文件…", "阅读偏好", "还原字号", "专注阅读", "回到开头", "设置…", "关于 Glancy"]
             and menu["shortcuts"] == ["⌘O", "", "⌘0", "", "", "⌘,", ""])
+    d.check("Toolbar material and menu sizing", menu["toolbarFinish"] and menu["width"] == 230
+            and menu["height"] == 261 and menu["rowHeight"] == 33)
+    for mode in ("reduce", "contrast"):
+        d.check("More respects " + mode, send("material", mode)["solid"] and send("morePanel")["toolbarFinish"])
+    send("material", "reset")
     key("home")
     stable = send("morePanel", "stationary")
     d.check("Stationary pointer keeps keyboard choice", stable.get("entered") and stable["selected"] == "打开文件…")

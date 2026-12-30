@@ -107,20 +107,21 @@ final class PanelContent: NSView {
 
 class ReaderPanel: ReaderMaterial {
     private static let paper = MarkdownStyle.color(0xF8F8FA, 0x303135)
-    override var background: NSColor { Self.paper }
+    override var background: NSColor { toolbarFinish ? super.background : Self.paper }
     private(set) weak var source: NSButton?
     let findSelection: NSRange?
     let scroll = NSScrollView()
 
-    init(reader: ReaderWindow, source: NSButton?, title: String, content: NSView) {
+    init(reader: ReaderWindow, source: NSButton?, title: String, content: NSView, toolbarFinish: Bool = false) {
         self.source = source
         findSelection = reader.field.currentEditor()?.selectedRange
         super.init(frame: .zero)
+        self.toolbarFinish = toolbarFinish
         wantsLayer = true
         let shade = NSShadow()
-        shade.shadowColor = NSColor.black.withAlphaComponent(0.22)
-        shade.shadowBlurRadius = 16
-        shade.shadowOffset = NSSize(width: 0, height: -5)
+        shade.shadowColor = NSColor.black.withAlphaComponent(toolbarFinish ? 0.17 : 0.22)
+        shade.shadowBlurRadius = toolbarFinish ? 8 : 16
+        shade.shadowOffset = NSSize(width: 0, height: toolbarFinish ? -3 : -5)
         shadow = shade
         setAccessibilityElement(true)
         setAccessibilityRole(.group)

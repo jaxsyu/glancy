@@ -1358,7 +1358,13 @@ final class Probe {
                 }
                 result["accessible"] = panel.rows.allSatisfy { $0.accessibilityLabel() == $0.title }
                 result["fits"] = surface.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
-                    && panel.rows.allSatisfy { $0.frame.width >= $0.neededWidth && $0.frame.height >= 35 }
+                    && panel.rows.allSatisfy { $0.frame.width >= $0.neededWidth && $0.frame.height == MorePanel.rowHeight }
+                let groups = r.bar.subviews.compactMap { $0 as? ReaderMaterial }
+                result["toolbarFinish"] = panel.toolbarFinish && !groups.isEmpty && groups.allSatisfy {
+                    $0.toolbarFinish && $0.radius == panel.radius && $0.background == panel.background
+                        && $0.solid == panel.solid && $0.contrast == panel.contrast
+                }
+                result["rowHeight"] = MorePanel.rowHeight
                 result["width"] = panel.frame.width
                 result["height"] = panel.frame.height
                 result["groups"] = panel.rows.indices.filter { index in

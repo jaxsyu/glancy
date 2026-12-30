@@ -25,10 +25,14 @@ final class ToolbarButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
     func resetHover() { hovering = false }
 
+    static func highlight(in appearance: NSAppearance, pressed: Bool) -> NSColor {
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return NSColor.labelColor.withAlphaComponent(pressed ? (dark ? 0.14 : 0.10) : (dark ? 0.08 : 0.05))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if isEnabled, expanded || isHighlighted || (hovering && window?.isKeyWindow == true) {
-            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            NSColor.labelColor.withAlphaComponent(isHighlighted ? (dark ? 0.14 : 0.10) : (dark ? 0.08 : 0.05)).setFill()
+            Self.highlight(in: effectiveAppearance, pressed: isHighlighted).setFill()
             drawFocusRingMask()
         }
         super.draw(dirtyRect)
@@ -42,6 +46,11 @@ final class ToolbarButton: NSButton {
 
 class ReaderMaterial: NSView {
     var radius: CGFloat { 17.5 }
+    // Both the grouped controls and their overflow menu use this finish.
+    // Native glass provides its own lighting on systems that support it.
+    var toolbarFinish = false
+    private static let sheen = NSGradient(starting: .white.withAlphaComponent(0.035),
+                                          ending: .black.withAlphaComponent(0.055))
     var background: NSColor { Self.fill }
     private static let fill = MarkdownStyle.color(0xFBFBFC, 0x37383B)
     private static let edge = MarkdownStyle.color(0xDDDFE3, 0x515256)
@@ -88,6 +97,14 @@ class ReaderMaterial: NSView {
         if solid {
             background.setFill()
             shape.fill()
+            if toolbarFinish && !contrast {
+                Self.sheen?.draw(in: shape, angle: -90)
+                let inset = bounds.insetBy(dx: 1, dy: 1)
+                let rim = NSBezierPath(roundedRect: inset, xRadius: radius - 1, yRadius: radius - 1)
+                NSColor.white.withAlphaComponent(0.065).setStroke()
+                rim.lineWidth = 0.5
+                rim.stroke()
+            }
         }
         if focused || solid {
             (focused ? NSColor.keyboardFocusIndicatorColor : (contrast ? .secondaryLabelColor : Self.edge)).setStroke()
@@ -205,6 +222,7 @@ final class ReaderToolbar: NSView {
         nextHit.isEnabled = false
         search.isEnabled = false
         func group(_ group: ReaderMaterial, _ views: [NSView]) {
+            group.toolbarFinish = true
             addSubview(group)
             views.forEach { group.addSubview($0) }
         }

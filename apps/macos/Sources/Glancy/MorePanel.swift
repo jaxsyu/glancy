@@ -58,12 +58,15 @@ final class MorePanel: ReaderPanel {
         }
 
         override func draw(_ dirtyRect: NSRect) {
-            let highlighted = isEnabled && (selected || isHighlighted)
-            if highlighted {
-                NSColor.selectedContentBackgroundColor.setFill()
+            let highlighted = isEnabled && selected && (panel?.fromKeyboard == true || panel?.contrast == true)
+            if isEnabled && (selected || isHighlighted) {
+                let fillColor = highlighted ? NSColor.selectedContentBackgroundColor :
+                    ToolbarButton.highlight(in: effectiveAppearance, pressed: isHighlighted)
+                fillColor.setFill()
                 var fill = bounds
                 if panel?.scrolls == true { fill.size.width -= 7 }
-                NSBezierPath(roundedRect: fill, xRadius: 7, yRadius: 7).fill()
+                let radius = max(0, (panel?.radius ?? 0) - frame.minX)
+                NSBezierPath(roundedRect: fill, xRadius: radius, yRadius: radius).fill()
             }
             let ink: NSColor = !isEnabled ? .disabledControlTextColor : highlighted ? .alternateSelectedControlTextColor : .labelColor
             let secondary: NSColor = !isEnabled ? .disabledControlTextColor : highlighted ? ink : .secondaryLabelColor
@@ -112,11 +115,12 @@ final class MorePanel: ReaderPanel {
     private var hiddenName = false
     private var hiddenExternal = false
     override var acceptsFirstResponder: Bool { true }
-    override var radius: CGFloat { 14 }
+    static let rowHeight: CGFloat = 33
 
     init(reader: ReaderWindow) {
         self.reader = reader
-        super.init(reader: reader, source: reader.bar.more, title: L10n.text("toolbar.more"), content: content)
+        super.init(reader: reader, source: reader.bar.more, title: L10n.text("toolbar.more"), content: content,
+                   toolbarFinish: true)
         setAccessibilityRole(.menu)
     }
 
@@ -137,17 +141,17 @@ final class MorePanel: ReaderPanel {
         var y: CGFloat = 0
         for item in commands.items {
             if item.isSeparatorItem {
-                content.rules.append(y + 5)
-                y += 11
+                content.rules.append(y + 4)
+                y += 9
             } else {
                 let row = Row(item, panel: self)
-                row.frame = NSRect(x: 6, y: y, width: 0, height: 35)
+                row.frame = NSRect(x: 6, y: y, width: 0, height: Self.rowHeight)
                 content.addSubview(row)
                 rows.append(row)
-                y += 35
+                y += Self.rowHeight
             }
         }
-        let width = max(238, (rows.map(\.neededWidth).max() ?? 0) + 12)
+        let width = max(230, (rows.map(\.neededWidth).max() ?? 0) + 12)
         for row in rows { row.frame.size.width = width - 12 }
         content.frame.size = NSSize(width: width, height: y)
         content.needsDisplay = true
@@ -163,7 +167,7 @@ final class MorePanel: ReaderPanel {
         }
         let button = bar.more.convert(bar.more.bounds, to: surface)
         let w = content.frame.width
-        let right = min(surface.bounds.maxX - 12, button.maxX + 3)
+        let right = min(surface.bounds.maxX - 12, button.maxX + 2)
         let top = bar.frame.minY + 4
         // At the top of a short window, stop in the gap between rows.
         let available = max(0, top - 12)

@@ -8,7 +8,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Added
 
-- Open the **…** menu for grouped reading and app controls with icons and keyboard shortcuts. Go straight to Settings or About Glancy from any document. Narrow windows keep file and external app commands within reach. PDF windows include Zoom In, Zoom Out and Fit Width. A stationary pointer keeps the keyboard selection intact.
+- The compact **…** menu shares the toolbar’s rounded finish and groups reading and app controls with icons and keyboard shortcuts. Go straight to Settings or About Glancy from any document. Narrow windows keep file and external app commands within reach. PDF windows include Zoom In, Zoom Out and Fit Width. A stationary pointer keeps the keyboard selection intact.
 
 - Choose View → Focus Mode to hide the toolbar and sidebar in one window. Move the pointer to the top to reveal the exit button, or press Esc. Glancy keeps your selection, reading position and PDF zoom. macOS full screen stays independent.
 

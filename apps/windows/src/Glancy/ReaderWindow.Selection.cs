@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Documents;
 using System.Windows.Threading;
 using Glancy.Reading;
@@ -17,6 +18,8 @@ public partial class ReaderWindow
     private ReadingRange? _joined;
     private bool _projecting;
     private bool _joining;
+    private bool _pinnedDrag;
+    private ImageSite? _pinnedRetry;
     private bool _reverseSelection;
     private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
@@ -25,6 +28,17 @@ public partial class ReaderWindow
     {
         _marks = new TextMarks { Reader = ReaderView, Content = () => _bound, Selection = () => _joined, Manual = SelectionRange };
         ReaderHost.Children.Add(_marks);
+        ReaderHost.AddHandler(Mouse.QueryCursorEvent, new QueryCursorEventHandler((_, e) =>
+        {
+            if (_bound?.HasWideTables != true) return;
+            var point = e.GetPosition(ReaderView);
+            var viewer = ViewerAt(point, out var bar);
+            if (viewer == ReaderView || bar != null) return;
+            var local = ReaderView.TranslatePoint(point, viewer);
+            if (TableLayout.SourcePoint(viewer, local) == local) return;
+            e.Cursor = LinkHit(point)?.Link == null ? Cursors.IBeam : Cursors.Hand;
+            e.Handled = true;
+        }), true);
         ReaderHost.AddHandler(Mouse.MouseMoveEvent, new MouseEventHandler((_, e) =>
         {
             if (e.LeftButton == MouseButtonState.Pressed && _marks.Matches.Count > 0)
@@ -73,6 +87,14 @@ public partial class ReaderWindow
         };
     }
 
+    private ImageSite? RetryAt(object? hit)
+    {
+        for (var visual = hit as Visual; visual != null && visual != ReaderView;
+            visual = VisualTreeHelper.GetParent(visual) as Visual)
+            if (visual is Button { Tag: ImageSite retry }) return retry;
+        return null;
+    }
+
     private void BeginDrag(MouseButtonEventArgs e, FlowDocumentScrollViewer clicked)
     {
         StopDrag();
@@ -82,6 +104,16 @@ public partial class ReaderWindow
         _dragStart = DragPoint(clicked, e.GetPosition(ReaderView));
         _dragSource = clicked;
         var point = e.GetPosition(ReaderView);
+        var local = ReaderView.TranslatePoint(point, clicked);
+        var source = TableLayout.SourcePoint(clicked, local);
+        if (source != local)
+        {
+            e.Handled = true;
+            clicked.Focus();
+            if (clicked.Selection is { IsEmpty: false } previous)
+                previous.Select(previous.Start, previous.Start);
+            _pinnedDrag = Mouse.Capture(ReaderHost);
+        }
         if (LinkHit(point) is { } link && (link.Link != null || SummaryAt(link.BlockIndex) != null))
             _linkPress = (link, point);
     }
@@ -108,7 +140,8 @@ public partial class ReaderWindow
             // WPF normally extends a drag in a table into a rectangle.
             // Use the same linear reading range as keyboard copy and Find.
             if (bar != null) return;
-            if (viewer == _dragSource && !outside && !InGrid(start.Block) &&
+            if (!_pinnedDrag && viewer == _dragSource && !outside && !InGrid(start.Block) &&
+                (!(viewer.Parent is ScrollViewer) || TableLayout.Pinned(viewer) == 0) &&
                 (!_bound.HasFlowCells || DragPoint(viewer, point) is not { } over || !InGrid(over.Block)))
                 return;
 
@@ -172,7 +205,7 @@ public partial class ReaderWindow
 
     private ReadingPoint? DragPoint(FlowDocumentScrollViewer viewer, Point point)
     {
-        var local = ReaderView.TranslatePoint(point, viewer);
+        var local = TableLayout.SourcePoint(viewer, ReaderView.TranslatePoint(point, viewer));
         return SelectionHit.DragPoint(viewer, local, viewer != ReaderView) ??
             (_bound == null ? null : SelectionHit.Nearest(_bound, point));
     }
@@ -182,6 +215,17 @@ public partial class ReaderWindow
         if (e.ChangedButton != MouseButton.Left)
             return;
         var point = e.GetPosition(ReaderView);
+        if (_pinnedRetry is { } retry)
+        {
+            var view = ViewerAt(point, out var bar);
+            var local = ReaderView.TranslatePoint(point, view);
+            var source = TableLayout.SourcePoint(view, local);
+            e.Handled = true;
+            bool same = bar == null && source != local && RetryAt(view.InputHitTest(source)) == retry;
+            StopDrag();
+            if (same) retry.Retry();
+            return;
+        }
         if (!_joining && _linkPress is { } press && StillClick(point) &&
             Keyboard.Modifiers == ModifierKeys.None && ReferenceEquals(LinkHit(point), press.Mark))
         {
@@ -205,6 +249,8 @@ public partial class ReaderWindow
         FlushPictures();
         _linkPress = null;
         _joining = false;
+        _pinnedDrag = false;
+        _pinnedRetry = null;
         if (Mouse.Captured == ReaderHost)
             ReaderHost.ReleaseMouseCapture();
     }

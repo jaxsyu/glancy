@@ -398,6 +398,32 @@ public sealed class SelectionCopyTests
         Assert.Equal("19:30\t1\t北窗\n20:30\t24", SelectionCopy.FromSelection(model, range));
     });
 
+    [Theory]
+    [InlineData(479, false)]
+    [InlineData(580, true)]
+    public void PinnedHitMappingMovesOnlyTheFirstColumn(double width, bool pinned) => StaTest.RunSta(() =>
+    {
+        string Row(string cell) => "| ID | " + string.Join(" | ", Enumerable.Repeat(cell, 14)) + " |";
+        var model = MarkdownReader.Parse(Row("项目") + "\n" + Row("---").Replace("ID", "---") + "\n" + Row("2026-10-08"));
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(width, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(0)).Child);
+        var viewer = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        host.Measure(new(width, 300));
+        host.Arrange(new(0, 0, width, 300));
+        host.UpdateLayout();
+        host.ScrollToHorizontalOffset(275);
+        host.UpdateLayout();
+        Assert.True(host.HorizontalOffset > 200);
+        var first = TableLayout.For(viewer.Document.Blocks.FirstBlock!)!.FirstWidth;
+        Assert.InRange(first, 20, 160);
+        Assert.Equal(pinned ? first : 0, TableLayout.Pinned(viewer));
+        var left = new Point(12 + host.HorizontalOffset, 25);
+        var middle = new Point(first + 22 + host.HorizontalOffset, 25);
+        Assert.Equal(pinned ? new Point(12, 25) : left, TableLayout.SourcePoint(viewer, left));
+        Assert.Equal(middle, TableLayout.SourcePoint(viewer, middle));
+    });
+
     [Fact]
     public void TableAndCodeBecomeSeparateTextContainersOnlyWhenTheyOverflow() => StaTest.RunSta(() =>
     {

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 超宽表可用空间至少 480 DIP、首列不超过三分之一时，横滚保留首列。查找、选区、链接和图片重试按固定后的实际位置响应。
+- Horizontal scrolling keeps the first column visible when at least 480 DIP is available and the column fits in one third of that width. Find, selection, links and image retry use the displayed positions.
+
 - 拖选经过图片时，图片左右分别对应替代文字的开头和结尾，空单元格也有自己的选区边界。
 - Dragging across a picture uses its two sides as the edges of its alternate text. Empty cells retain their own selection boundaries.
 

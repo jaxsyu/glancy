@@ -57,6 +57,23 @@ internal sealed class TableLayout
     private double _natural;
     private double _width;
     private bool _plain;
+    private double _firstWidth;
+    internal double FirstWidth => _cells?.FirstWidth ?? _firstWidth;
+
+    internal static double Pinned(FlowDocumentScrollViewer owner) =>
+        owner.Parent is ScrollViewer scroll && owner.Document?.Blocks.FirstBlock is { } text &&
+        For(text) is { } table && double.IsFinite(owner.Width)
+            ? TableColumns.Pinned(table.FirstWidth, owner.Width, scroll.ViewportWidth) : 0;
+
+    // Incoming points are already local to the scrolled text viewer.
+    // Translate only the pinned strip, never a neighbouring visible column.
+    internal static Point SourcePoint(FlowDocumentScrollViewer owner, Point point)
+    {
+        if (owner.Parent is ScrollViewer { HorizontalOffset: > 0 } host &&
+            point.X >= host.HorizontalOffset && point.X < host.HorizontalOffset + Pinned(owner))
+            point.X -= host.HorizontalOffset;
+        return point;
+    }
 
     internal TableLayout(Paragraph paragraph, ReadingBlock block, int index,
         InlineResources? images)
@@ -139,6 +156,7 @@ internal sealed class TableLayout
         }
         _natural = Math.Ceiling(_columns.Sum() + (1.8 * _columns.Length + .19) * em + 3);
         _width = 0;
+        _firstWidth = 0;
         _plain = !ReadingDocumentView.ValidPage(_natural);
         if (_plain)
         {
@@ -168,6 +186,7 @@ internal sealed class TableLayout
         _width = width;
         var em = paragraph.FontSize;
         var slack = (width - _natural) / _columns.Length;
+        _firstWidth = _columns[0] + slack + 1.99 * em;
         foreach (var row in _rows)
         {
             double pen = 0, x = 1.09 * em;

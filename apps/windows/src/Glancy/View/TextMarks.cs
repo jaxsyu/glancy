@@ -17,10 +17,16 @@ internal sealed class TextMarks : FrameworkElement
     internal Func<ReadingRange?>? Manual { get; init; }
     internal IReadOnlyList<ReadingRange> Matches { get; set; } = [];
     internal int Current { get; set; } = -1;
-    internal bool Needed => Matches.Count > 0 || Selection() is { IsEmpty: false };
+    internal bool Needed => HasMarks || Content()?.HasWideTables == true;
+    private bool HasMarks => Matches.Count > 0 || Selection() is { IsEmpty: false };
+
+    private static readonly DependencyProperty PaperProperty = DependencyProperty.Register(
+        "Paper", typeof(Brush), typeof(TextMarks),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     internal TextMarks()
     {
+        SetResourceReference(PaperProperty, "PaperBrush");
         IsHitTestVisible = false;
         ClipToBounds = true;
         Focusable = false;
@@ -36,6 +42,7 @@ internal sealed class TextMarks : FrameworkElement
         var first = new ReadingPoint(bound.First + Math.Max(0, top - 1), 0);
         var limit = bound.First + Math.Min(bound.BlockRoots.Count,
             SelectionHit.BlockAt(bound, ActualHeight - origin.Y) + 1);
+        var highlight = HasMarks;
         var projected = Selection();
         var manual = projected ?? Manual?.Invoke();
         var accent = (Brush)FindResource("AccentBrush");
@@ -55,8 +62,31 @@ internal sealed class TextMarks : FrameworkElement
             clip.Intersect(new Rect(RenderSize));
             if (clip.IsEmpty)
                 continue;
+            double pin = scroll is { HorizontalOffset: > 0 } ? TableLayout.Pinned(owner) : 0;
+            double edge = pin > 0 ? offset.X + scroll!.HorizontalOffset : 0;
+            if (pin > 0)
+            {
+                // Reuse the live WPF surface at its original scale. No
+                // second document, duplicate images or selection owner.
+                var area = new Rect(edge, offset.Y, pin, owner.ActualHeight);
+                area.Intersect(clip);
+                if (!area.IsEmpty && area.Width > 0 && area.Height > 0)
+                {
+                    var brush = new VisualBrush(owner)
+                    {
+                        AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
+                        Viewbox = new Rect(area.Left - edge, area.Top - offset.Y, area.Width, area.Height)
+                    };
+                    context.DrawRectangle((Brush)GetValue(PaperProperty), null, area);
+                    context.DrawRectangle(brush, null, area);
+                    context.DrawLine(new Pen((Brush)FindResource(ReadingTheme.QuoteBar.Key), 1),
+                        area.TopRight, area.BottomRight);
+                }
+            }
+            if (!highlight) continue;
             var local = clip;
             local.Offset(-offset.X, -offset.Y);
+            if (pin > 0) local.Union(new Rect(0, local.Top, pin, local.Height));
             int start = int.MaxValue, end = int.MinValue;
             if (manual is { IsEmpty: false } range && index >= range.Start.Block && index <= range.End.Block)
             {
@@ -127,6 +157,14 @@ internal sealed class TextMarks : FrameworkElement
                     }
                     void Fill(Rect rect)
                     {
+                        if (pin > 0)
+                        {
+                            bool fixedCell = rect.Left < offset.X + pin;
+                            if (fixedCell) rect.Offset(edge - offset.X, 0);
+                            var strip = fixedCell ? new Rect(edge, clip.Top, pin, clip.Height) :
+                                new Rect(edge + pin, clip.Top, Math.Max(0, clip.Right - edge - pin), clip.Height);
+                            rect.Intersect(strip);
+                        }
                         rect.Intersect(clip);
                         if (rect.IsEmpty || rect.Width < .5 || rect.Height <= 0)
                             return;

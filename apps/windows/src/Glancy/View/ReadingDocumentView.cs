@@ -20,6 +20,7 @@ internal sealed class BoundReadingView
     public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Block Text, double Width)> SizedBlocks { get; } = new();
     internal bool HasFlowCells { get; set; }
+    internal bool HasWideTables { get; private set; }
     internal bool HasPanels { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
@@ -131,12 +132,14 @@ internal sealed class BoundReadingView
         }
 
         DeferredFit = false;
+        HasWideTables = false;
         foreach (var (index, paragraph, width) in SizedBlocks)
         {
             var old = RootAt(index);
             double available = InnerWidth(index, column);
             var overflow = width > available;
             var table = TableLayout.For(paragraph);
+            if (table != null && (overflow || old is BlockUIContainer)) HasWideTables = true;
             if (overflow == (old is BlockUIContainer))
             {
                 if (old is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } }

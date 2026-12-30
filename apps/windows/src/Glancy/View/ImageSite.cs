@@ -65,6 +65,8 @@ internal sealed class ImageSite : Grid
     internal int Needed(RasterInfo source) =>
         PictureSize.Fit(_span, _kind, _column, _em, source).Needed(source, VisualTreeHelper.GetDpi(this).DpiScaleX);
 
+    internal void Retry() => _retry(this);
+
     internal void Show(BitmapSource? bitmap, PictureState status)
     {
         if (State == status && Pixels == bitmap && _english == English) return;
@@ -121,7 +123,7 @@ internal sealed class ImageSite : Grid
             };
             retry.SetResourceReference(StyleProperty, "QuietButton");
             AutomationProperties.SetName(retry, action + " " + label);
-            retry.Click += (_, _) => _retry(this);
+            retry.Click += (_, _) => Retry();
             Children.Add(retry);
             Children.Add(note);
         }

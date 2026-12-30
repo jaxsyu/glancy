@@ -564,6 +564,7 @@ public partial class ReaderWindow : Window
         RefreshPanels();
         FitImages();
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
+        _marks.InvalidateVisual();
         ProjectSelection();
         QueueFindReveal();
         return changed;
@@ -749,11 +750,26 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
-        for (var visual = e.OriginalSource as Visual; visual != null && visual != ReaderView;
-            visual = VisualTreeHelper.GetParent(visual) as Visual)
-            if (visual is Button { Tag: ImageSite } || visual is DisclosureButton && e.ChangedButton == MouseButton.Left)
-                return;
         var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
+        var location = e.GetPosition(clicked);
+        var source = TableLayout.SourcePoint(clicked, location);
+        bool fixedColumn = location != source && bar == null;
+        var hit = fixedColumn ? clicked.InputHitTest(source) : e.OriginalSource;
+        if (RetryAt(hit) is { } retry)
+        {
+            if (fixedColumn && e.ChangedButton == MouseButton.Left)
+            {
+                e.Handled = true;
+                StopDrag();
+                if (Mouse.Capture(ReaderHost)) _pinnedRetry = retry;
+            }
+            return;
+        }
+        if (!fixedColumn && e.ChangedButton == MouseButton.Left)
+            for (var visual = hit as Visual; visual != null && visual != ReaderView;
+                visual = VisualTreeHelper.GetParent(visual) as Visual)
+                if (visual is DisclosureButton) return;
+        if (fixedColumn) e.Handled = true;
         if (bar?.Orientation == Orientation.Horizontal)
         {
             StopFollowingHit();

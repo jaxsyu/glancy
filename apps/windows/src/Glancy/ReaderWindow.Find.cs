@@ -394,9 +394,12 @@ public partial class ReaderWindow
             return;
         var start = Math.Min(left.X, end);
         var width = Math.Abs(end - left.X);
-        if (start < client.HorizontalOffset + 13 || start + width > client.HorizontalOffset + client.ViewportWidth - 13)
+        var pinned = TableLayout.Pinned(owner);
+        if (start < pinned) return;
+        if (start < client.HorizontalOffset + pinned + 13 || start + width > client.HorizontalOffset + client.ViewportWidth - 13)
         {
-            var x = width > client.ViewportWidth - 26 ? start - 13 : start + .5 * (width - client.ViewportWidth);
+            var x = width > client.ViewportWidth - pinned - 26 ? start - pinned - 13 :
+                start + .5 * (width - client.ViewportWidth - pinned);
             client.SetHorizontalOffset(Math.Clamp(x, 0, client.ExtentWidth - client.ViewportWidth));
         }
     }

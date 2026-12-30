@@ -24,6 +24,7 @@ public partial class ReaderWindow
             ReaderHost.Children.Insert(0, _panels);
         }
         _panels?.InvalidateVisual();
+        if (_bound?.HasWideTables == true) _marks.InvalidateVisual();
     }
 
     private Disclosure? SummaryAt(int index) =>

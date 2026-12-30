@@ -201,6 +201,7 @@ public partial class ReaderWindow
         ReaderView.Document = null;
         ReaderView.Visibility = Visibility.Collapsed;
         EndFences();
+        BeginDiagrams();
         _reading = null;
         _bound = null;
         if (!same) CloseFind(true);

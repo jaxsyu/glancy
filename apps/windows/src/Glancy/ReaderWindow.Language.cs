@@ -23,6 +23,7 @@ public partial class ReaderWindow
         OutlineLanguage();
         FindLanguage();
         RefreshSummaryButtons();
+        DiagramLanguage();
         static void Describe(Button button, string name, string? shortcut = null)
         {
             AutomationProperties.SetName(button, name);

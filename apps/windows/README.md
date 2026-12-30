@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 标记为 mermaid 的围栏在靠近视口时离线绘成 WPF 矢量图。可查看源码、复制、独立缩放和平移，或在单独窗口全屏阅读。查找临时显示源码。改稿后只跟随能确认身份的原图。
+- Fences marked mermaid render offline as WPF vectors near the viewport. Switch to source, copy, pan, zoom or open a separate full-screen window. Search reveals source temporarily. Diagram windows follow only unambiguous revisions.
+
 - 连续空首列的长表只检查可见行和邻行，减小横滚后移动鼠标和查找标记的开销。
 - Long tables with blank leading cells restrict pointer checks and highlighting to visible and adjacent rows.
 

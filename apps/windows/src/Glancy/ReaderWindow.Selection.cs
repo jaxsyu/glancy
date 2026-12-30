@@ -263,6 +263,7 @@ public partial class ReaderWindow
     {
         _selectionScroll.Stop();
         _dragSource = null;
+        if (_dragStart != null && _diagrams != null) QueueFences();
         _dragStart = null;
         FlushPictures();
         _linkPress = null;

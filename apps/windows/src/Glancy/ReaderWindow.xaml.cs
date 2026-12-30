@@ -346,6 +346,7 @@ public partial class ReaderWindow : Window
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
         var folds = samePath && _reading != null && _resources?.Folds is { } previous
             ? previous.Next(_reading, session.Document) : new HtmlFolds();
+        BeginDiagrams(session.Document, samePath ? changes : null);
         var images = BeginImages(session, folds);
         var bound =
 #if GLANCY_LONG_READING
@@ -466,6 +467,7 @@ public partial class ReaderWindow : Window
         _hasDocument = false;
         _bound = null;
         EndFences();
+        BeginDiagrams();
         _reading = null;
         ResetOutline(false);
         CloseFind(reset: true);

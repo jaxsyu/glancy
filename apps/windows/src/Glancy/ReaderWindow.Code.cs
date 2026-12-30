@@ -21,8 +21,13 @@ public partial class ReaderWindow
     private void HookFences()
     {
         SetResourceReference(SyntaxPalette, SyntaxPaint.Key);
+        SetResourceReference(ChartPalette, DiagramPalette.Key);
         ReaderView.IsVisibleChanged += (_, _) => { if (ReaderView.IsVisible) QueueFences(); };
-        Closed += (_, _) => EndFences();
+        Closed += (_, _) =>
+        {
+            EndFences();
+            BeginDiagrams();
+        };
     }
 
     private void EndFences()
@@ -37,14 +42,15 @@ public partial class ReaderWindow
 
     private void QueueFences()
     {
-        if (_fenceCheck != null || _bound?.HasFences != true || !Alive) return;
+        if (_fenceCheck != null || _bound == null ||
+            (!_bound.HasFences && _diagramWindows is not { Count: > 0 }) || !Alive) return;
         _fenceCheck = Dispatcher.InvokeAsync(VisitFences, DispatcherPriority.Background);
     }
 
     private void VisitFences()
     {
         _fenceCheck = null;
-        if (!Alive || _bound is not { HasFences: true } view || _reading == null ||
+        if (!Alive || _bound is not { } view || _reading == null ||
             !ReaderView.IsVisible || !ReaderView.IsArrangeValid || ReaderView.ActualHeight <= 0 ||
             view.BlockRoots.Count == 0 || GetValue(SyntaxPalette) is not SyntaxPaint palette) return;
 
@@ -52,6 +58,7 @@ public partial class ReaderWindow
         int first = view.First + SelectionHit.BlockAt(view, -height * .65);
         int top = view.First + SelectionHit.BlockAt(view, 0);
         int last = view.First + SelectionHit.BlockAt(view, height * 1.65);
+        VisitDiagrams(first, top, last);
         // Work down from the visible top, then prepare the previous screen.
         // At most one new job per reader, even during a long thumb drag.
         int remaining = 64;

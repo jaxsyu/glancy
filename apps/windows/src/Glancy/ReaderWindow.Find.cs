@@ -194,6 +194,7 @@ public partial class ReaderWindow
         Finder.Visibility = Visibility.Collapsed;
         _composing = false;
         CancelFind();
+        RevealDiagram(-1);
         EndTemporaryExpansion();
         FindButton.ClearValue(BackgroundProperty);
         if (reset)
@@ -255,7 +256,11 @@ public partial class ReaderWindow
         var term = Query.Text.Trim();
         if (!Finding || _composing || _reading is not { } model || term.Length == 0)
         {
-            if (!_composing && term.Length == 0) EndTemporaryExpansion();
+            if (!_composing && term.Length == 0)
+            {
+                RevealDiagram(-1);
+                EndTemporaryExpansion();
+            }
             UpdateFindStatus();
             return;
         }
@@ -287,6 +292,7 @@ public partial class ReaderWindow
             _waitingFirst = false;
             _marks.Matches = matches;
             _marks.Current = index;
+            if (matches.Count == 0 || index < 0) RevealDiagram(-1);
             _marks.InvalidateVisual();
             UpdateFindStatus();
             if (first && reveal && sequence == _position.UserSequence && movement == _findMovement)
@@ -297,7 +303,11 @@ public partial class ReaderWindow
                 // Only a still-followed, reliably mapped match may reopen it.
                 if (_resources?.Folds?.Hidden(model.Blocks[matches[index].Start.Block].Html?.Owner) == true)
                     RevealHit();
-                else QueueFindReveal();
+                else
+                {
+                    RevealDiagram(matches[index].Start.Block);
+                    QueueFindReveal();
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -335,6 +345,7 @@ public partial class ReaderWindow
             return;
         }
         RevealSummary(hit.Start);
+        RevealDiagram(hit.Start.Block);
         GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);
         _findPlacement = _pending;
         _followingHit = true;

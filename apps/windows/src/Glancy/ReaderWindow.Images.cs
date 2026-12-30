@@ -110,7 +110,7 @@ public partial class ReaderWindow
                 if (edition == _pictureEdition) ToggleSummary(group);
             };
             return button;
-        });
+        }, CreatePanel);
     }
 
     private void EndImages()

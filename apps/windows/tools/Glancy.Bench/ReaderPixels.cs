@@ -71,6 +71,29 @@ internal sealed class ReaderPixels : IDisposable
         full.Save(path, ImageFormat.Png);
     }
 
+    // The same inset covers lines of the reference document or the top
+    // rows of Reading settings, clear of the pointer and focus indicators.
+    internal static string PreviewRows(nint active, nint reader, int pid, string title)
+    {
+        CheckReader();
+        var box = Desktop.Area(reader);
+        using var strip = new Bitmap(456, 114);
+        using (var g = Graphics.FromImage(strip))
+            g.CopyFromScreen(box.Left + 232, box.Top + 175, 0, 0, strip.Size);
+        CheckReader();
+        using var result = new MemoryStream();
+        strip.Save(result, ImageFormat.Bmp);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(result.ToArray()));
+
+        void CheckReader()
+        {
+            Desktop.Check(active, pid);
+            if (!Desktop.Owned(reader, pid) || !Desktop.Titled(reader, title) || Desktop.Area(reader).Size != new Size(920, 710)
+                || Desktop.GetDpiForWindow(reader) != 96 || !Screen.FromHandle(reader).WorkingArea.Contains(Desktop.Area(reader)))
+                throw new InvalidOperationException("Unexpected reader behind settings.");
+        }
+    }
+
     internal static bool Paper(nint window, int pid, int rgb)
     {
         Desktop.Check(window, pid);

@@ -159,9 +159,12 @@ internal static partial class Program
                     log("aaSpaceEsc=True aaEnterRelease=True");
                     if (full)
                     {
-                        // A tab sent with the press moves focus before mouse-up.
-                        // The preview must already be gone while the button is down.
                         main.TabDuringPress(hold, () =>
+                        {
+                            main.RequireFocus("松开看调整");
+                            ExpectPaper(false);
+                            main.Save(root, "04b-mouse");
+                        }, () =>
                         {
                             main.Save(root, "05-mouse-tab");
                             main.RequireFocusElsewhere(hold, "松开看调整");
@@ -172,10 +175,14 @@ internal static partial class Program
                     main.Click("外观 浅色", ControlType.RadioButton);
                     main.Key(Keys.Escape);
                     ExpectPaper(false);
+                    var original = ReaderPixels.PreviewRows(hwnd, hwnd, pid, Path.GetFileName(file));
                     Settings(false);
                     var reading = panel!;
                     reading.Key(Keys.Right);
                     reading.RequireFocus("设置 阅读");
+                    var settings = Rows();
+                    if (settings == original) throw new InvalidDataException("Reading settings did not open.");
+                    log($"documentRows={original} settingsRows={settings}");
                     reading.Click(glimpse);
                     reading.RequireFocus(glimpse);
                     Desktop.HoldKey(reading.Handle, pid, Keys.Enter, () =>
@@ -183,20 +190,20 @@ internal static partial class Program
                         Preview("06-reading");
                         reading.Key(Keys.Escape);
                         reading.RequireFocus(glimpse);
-                        reading.Save(root, "07-escape");
+                        Restored("07-escape");
                     });
                     Desktop.HoldKey(reading.Handle, pid, Keys.Space, () =>
                     {
                         Preview("08-space");
                         reading.Key(Keys.Tab);
                         reading.RequireFocusElsewhere(glimpse);
-                        reading.Save(root, "09-tab");
+                        Restored("09-tab");
                     });
                     if (full)
                     {
-                        reading.TabDuringPress(glimpse, () =>
+                        reading.TabDuringPress(glimpse, () => Preview("09b-mouse"), () =>
                         {
-                            reading.Save(root, "10-mouse-tab");
+                            Restored("10-mouse-tab");
                             reading.RequireFocusElsewhere(glimpse);
                         });
                     }
@@ -205,18 +212,33 @@ internal static partial class Program
                     ExpectPaper(false);
                     main.Save(root, "11-return");
 
-                    void Preview(string name)
+                    string Rows()
                     {
                         reading.Check();
-                        if (!Desktop.Titled(hwnd, Path.GetFileName(file)) || Desktop.Area(hwnd).Size != new Size(920, 710)
-                            || !Screen.FromHandle(hwnd).WorkingArea.Contains(Desktop.Area(hwnd)))
-                            throw new InvalidOperationException("Unexpected reader behind settings.");
+                        var digest = ReaderPixels.PreviewRows(reading.Handle, hwnd, pid, Path.GetFileName(file));
+                        reading.Check();
+                        return digest;
+                    }
+
+                    void Restored(string name)
+                    {
+                        reading.Save(root, name);
+                        if (Rows() != settings) throw new InvalidDataException("Reading settings did not return.");
+                    }
+
+                    void Preview(string name)
+                    {
+                        bool visible = Rows() == original;
                         ReaderPixels.Save(reading.Handle, pid, Path.Combine(root, name + ".png"), hwnd);
+                        if (!visible) throw new InvalidDataException("Preview did not reveal the document.");
                     }
 
                     void ExpectPaper(bool warm)
                     {
-                        if (!ReaderPixels.Paper(hwnd, pid, warm ? 0xFCF7EC : 0xFFFFFF))
+                        main.Check();
+                        bool same = ReaderPixels.Paper(hwnd, pid, warm ? 0xFCF7EC : 0xFFFFFF);
+                        main.Check();
+                        if (!same)
                             throw new InvalidDataException("Expected " + (warm ? "warm" : "light") + " paper.");
                     }
                 }

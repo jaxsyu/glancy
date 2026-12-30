@@ -214,7 +214,9 @@ internal static partial class Program
             bool Paper(int rgb)
             {
                 Guard();
-                return ReaderPixels.Paper(window, pid, rgb);
+                var same = ReaderPixels.Paper(window, pid, rgb);
+                Guard();
+                return same;
             }
 
             void Guard() => Desktop.Check(window, pid, Path.GetFileName(file), size);

@@ -70,9 +70,9 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         Check();
     }
 
-    internal void TabDuringPress(string label, Action held)
+    internal void TabDuringPress(string label, Action held, Action afterTab)
     {
-        Desktop.Press(handle, pid, size, Offset(label, ControlType.Button), held, tabWhileHeld: true);
+        Desktop.Press(handle, pid, size, Offset(label, ControlType.Button), () => { held(); Check(); }, afterTab);
         Thread.Sleep(350);
         Check();
     }

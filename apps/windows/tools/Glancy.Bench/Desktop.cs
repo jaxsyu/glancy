@@ -113,7 +113,7 @@ internal static class Desktop
     // Logical points are used only at 96 DPI on an isolated desktop.
     // Check the native hit window at the new location before pressing.
     internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
-        bool tabWhileHeld = false)
+        Action? afterTab = null)
     {
         Check(window, pid);
         var box = Area(window);
@@ -130,20 +130,37 @@ internal static class Desktop
             Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
             return;
         }
-        Input down = new() { MouseFlags = 2 };
-        const ushort tab = (ushort)System.Windows.Forms.Keys.Tab;
-        Send(window, pid, tabWhileHeld
-            ? [down, new Input { Type = 1, Key = tab }, new Input { Type = 1, Key = tab, KeyFlags = 2 }]
-            : [down]);
+        Send(window, pid, [new Input { MouseFlags = 2 }]);
         try
         {
             Thread.Sleep(400);
-            Check(window, pid);
-            if (Cursor.Position != point || Area(window) != box || GetAsyncKeyState(1) >= 0)
-                throw new InvalidOperationException("Preview interrupted.");
+            CheckPress();
             held();
+            if (afterTab != null)
+            {
+                const ushort tab = (ushort)System.Windows.Forms.Keys.Tab;
+                foreach (int key in new[] { 2, 4, 16, 17, 18, 91, 92, tab })
+                    if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Unexpected input during preview.");
+                CheckPress();
+                if (SendInput(1, [new Input { Type = 1, Key = tab }], Marshal.SizeOf<Input>()) != 1)
+                    throw new Win32Exception();
+                try { Thread.Sleep(25); }
+                finally { ReleaseKey(tab); }
+                Thread.Sleep(400);
+                CheckPress();
+                afterTab();
+                CheckPress();
+            }
         }
         finally { Release(); }
+
+        void CheckPress()
+        {
+            Check(window, pid);
+            if (Cursor.Position != point || Area(window) != box || GetAsyncKeyState(1) >= 0 ||
+                GetDpiForWindow(window) != 96 || !Screen.FromHandle(window).WorkingArea.Contains(box))
+                throw new InvalidOperationException("Preview interrupted.");
+        }
     }
 
     private static void Release()
@@ -278,14 +295,15 @@ internal static class Desktop
                 throw new InvalidOperationException("Preview key released early.");
             held();
         }
-        finally
-        {
-            Input up = new() { Type = 1, Key = (ushort)key, KeyFlags = 2 };
-            if (GetAsyncKeyState((int)key) < 0 && SendInput(1, [up], Marshal.SizeOf<Input>()) != 1)
-                throw new Win32Exception();
-        }
+        finally { ReleaseKey((ushort)key); }
         Thread.Sleep(420);
         Check(window, pid);
+    }
+
+    private static void ReleaseKey(ushort key)
+    {
+        if (SendInput(1, [new Input { Type = 1, Key = key, KeyFlags = 2 }], Marshal.SizeOf<Input>()) != 1)
+            throw new Win32Exception();
     }
 
     internal static void Type(nint window, int pid, string value)

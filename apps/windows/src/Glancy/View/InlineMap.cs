@@ -53,6 +53,10 @@ internal sealed class InlineMap
         return lo < Count && _items[lo].Mark.Offset <= offset ? _items[lo].Inline : null;
     }
 
+    internal static bool StartsRow(Block block, Inline inline) =>
+        block is not Table || inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } cell } p
+            && row.Cells[0] == cell && p.Inlines.FirstInline == inline;
+
     internal int FirstVisible(double top)
     {
         if (_rowStarts is { Count: > 0 } rows)

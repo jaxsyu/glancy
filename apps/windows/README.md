@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 横滚宽表时，固定首列保留原始表头和内容。点击链接按固定后的文字区域判断，列内留白不会触发跳转。
+- The pinned column keeps its original header and content while scrolling. Link targets follow the pinned text and exclude cell padding.
+
 - 代码块移出着色缓存或着色失败时恢复当前主题的源码色，防止长文换色后残留旧配色。
 - Code falls back to the current theme when highlighting fails or leaves the cache, so long documents do not retain stale colors.
 

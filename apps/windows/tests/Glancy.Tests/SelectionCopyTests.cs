@@ -404,6 +404,65 @@ public sealed class SelectionCopyTests
         Assert.Equal("19:30\t1\t北窗\n20:30\t24", SelectionCopy.FromSelection(model, range));
     });
 
+    [Fact]
+    public void FixedColumnPaintsTheLeftPixelsOfTheScrolledVisual() => StaTest.RunSta(() =>
+    {
+        var content = new Canvas { Width = 840, Height = 80, Background = Brushes.Red };
+        var green = new Border { Width = 90, Height = 40, Background = Brushes.Lime };
+        Canvas.SetTop(green, 35);
+        content.Children.Add(green);
+        var host = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = content
+        };
+        host.Measure(new(500, 128));
+        host.Arrange(new(0, 0, 500, 128));
+        host.UpdateLayout();
+        host.ScrollToHorizontalOffset(230);
+        host.UpdateLayout();
+        Assert.True(host.HorizontalOffset > 200);
+        var drawing = new DrawingVisual();
+        using (var dc = drawing.RenderOpen())
+            dc.DrawRectangle(TableLayout.FixedSurface(content, new(0, 30, 110, 40)), null, new(0, 0, 110, 40));
+        var image = new RenderTargetBitmap(110, 40, 96, 96, PixelFormats.Pbgra32);
+        image.Render(drawing);
+        var pixels = new uint[110 * 40];
+        image.CopyPixels(pixels, 110 * 4, 0);
+        Assert.Equal(0xFFFF0000u, pixels[110 * 2 + 22]);
+        Assert.Equal(0xFF00FF00u, pixels[110 * 16 + 22]);
+        Assert.Equal(0xFFFF0000u, pixels[110 * 16 + 105]);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FixedColumnLinkIsRestrictedToItsActualText(bool multiline) => StaTest.RunSta(() =>
+    {
+        string Row(string name, string value) => "| " + name + " | " +
+            string.Join(" | ", Enumerable.Repeat(value, 14)) + " |";
+        var model = MarkdownReader.Parse(Row("站点", "项目") + "\n" + Row("---", "---") + "\n" +
+            Row("[西岸联络站](#返程记录)", multiline ? "去程<br>返程" : "2026-10-08"));
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.FitBlocks(580, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(0)).Child);
+        var viewer = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        host.Measure(new(580, 320));
+        host.Arrange(new(0, 0, 580, 320));
+        host.UpdateLayout();
+        host.ScrollToHorizontalOffset(275);
+        host.UpdateLayout();
+        Assert.True(TableLayout.Pinned(viewer) > 0);
+        var block = viewer.Document.Blocks.FirstBlock!;
+        Assert.Equal(multiline, block is Table);
+        var run = Assert.Single(TableLayout.Content(block).OfType<Run>(), r => r.Text == "西岸联络站");
+        var rect = Assert.Single(TextMarks.LineBoxes(run, 0, run.Text.Length, 0, 320));
+        var point = new Point(rect.X + rect.Width / 2 + host.HorizontalOffset, rect.Y + rect.Height / 2);
+        Assert.Same(run.Tag, TableLayout.FixedLink(viewer, TableLayout.SourcePoint(viewer, point)));
+        Assert.Null(TableLayout.FixedLink(viewer, new Point(2, point.Y)));
+    });
+
     [Theory]
     [InlineData(479, false)]
     [InlineData(580, true)]

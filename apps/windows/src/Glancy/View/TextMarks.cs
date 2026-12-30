@@ -72,11 +72,8 @@ internal sealed class TextMarks : FrameworkElement
                 area.Intersect(clip);
                 if (!area.IsEmpty && area.Width > 0 && area.Height > 0)
                 {
-                    var brush = new VisualBrush(owner)
-                    {
-                        AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
-                        Viewbox = new Rect(area.Left - edge, area.Top - offset.Y, area.Width, area.Height)
-                    };
+                    var brush = TableLayout.FixedSurface(owner,
+                        new Rect(area.Left - edge, area.Top - offset.Y, area.Width, area.Height));
                     context.DrawRectangle((Brush)GetValue(PaperProperty), null, area);
                     context.DrawRectangle(brush, null, area);
                     context.DrawLine(new Pen((Brush)FindResource(ReadingTheme.QuoteBar.Key), 1),
@@ -104,9 +101,7 @@ internal sealed class TextMarks : FrameworkElement
                     continue;
                 if (line.Top > local.Bottom && !mark.IsImage)
                 {
-                    if (paragraph is not Table) break;
-                    if (inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } cell } p &&
-                        row.Cells[0] == cell && p.Inlines.FirstInline == inline) break;
+                    if (InlineMap.StartsRow(paragraph, inline)) break;
                     continue;
                 }
                 int a = mark.Offset, b = mark.Offset + mark.Length;

@@ -53,7 +53,10 @@ public partial class ReaderWindow
     {
         var viewer = ViewerAt(point, out var bar);
         if (bar != null || !viewer.IsArrangeValid) return null;
-        return viewer.InputHitTest(TableLayout.SourcePoint(viewer, ReaderView.TranslatePoint(point, viewer))) switch
+        var local = ReaderView.TranslatePoint(point, viewer);
+        var source = TableLayout.SourcePoint(viewer, local);
+        if (source != local) return TableLayout.FixedLink(viewer, source);
+        return viewer.InputHitTest(local) switch
         {
             Inline { Tag: ReadingMark mark } => mark,
             FrameworkElement { Tag: ReadingMark mark } => mark,

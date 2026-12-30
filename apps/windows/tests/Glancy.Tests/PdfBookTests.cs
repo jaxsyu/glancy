@@ -1,0 +1,116 @@
+using System.IO;
+using System.Text;
+using Glancy.Pdf;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class PdfBookTests
+{
+    internal static byte[] Assemble(params string[] objects)
+    {
+        var pdf = new StringBuilder("%PDF-1.4\n");
+        var table = new StringBuilder($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        for (var i = 0; i < objects.Length; i++)
+        {
+            table.Append($"{pdf.Length:D10} 00000 n \n");
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var offset = pdf.Length;
+        pdf.Append(table).Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
+        return Encoding.Latin1.GetBytes(pdf.ToString());
+    }
+
+    internal static byte[] Single(string content, int rotation = 0, string catalog = "",
+        string page = "", params string[] extra) => Assemble([
+        $"<< /Type /Catalog /Pages 2 0 R {catalog} >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        $"<< /Type /Page /MediaBox [0 0 612 792] /Rotate {rotation} /Parent 2 0 R /Contents 4 0 R " +
+            $"/Resources << /Font << /F1 5 0 R >> >> {page} >>",
+        $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", .. extra]);
+
+    [Theory]
+    [InlineData("报告.pdf", 44)]
+    [InlineData("报告-40页.pdf", 40)]
+    public async Task ReportRendersOnlyRequestedPageFromFileSnapshot(string name, int count)
+    {
+        var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name));
+        await using var book = await PdfBook.Open(data, default);
+        Assert.Equal(count, book.Pages.Count);
+        Assert.True(book.CanCopy);
+        var pixels = await book.Render(count - 3, 480, 640, default);
+        Assert.Equal(480 * 640 * 4, pixels.Bgr32.Length);
+        Assert.True(pixels.Bgr32.Count(v => v < 160) > 100);
+    }
+
+    [Theory]
+    [InlineData(0, 612, 792)]
+    [InlineData(90, 792, 612)]
+    [InlineData(180, 612, 792)]
+    [InlineData(270, 792, 612)]
+    public async Task RotationAndPageColorsRemainNative(int rotation, int width, int height)
+    {
+        var data = Single("1 0 0 rg 10 10 592 772 re f", rotation);
+        var book = await PdfBook.Open(data, default);
+        Assert.Equal(new PageSize(width, height), Assert.Single(book.Pages));
+        var pixels = await book.Render(0, width, height, default);
+        var mid = 4 * (height / 2 * width + width / 2);
+        Assert.Equal(0, pixels.Bgr32[mid]);
+        Assert.Equal(0, pixels.Bgr32[mid + 1]);
+        Assert.Equal(255, pixels.Bgr32[mid + 2]);
+        Assert.Equal(255, pixels.Bgr32[0]);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => book.Render(1, 10, 10, default));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => book.Render(0, 10000, 10000, default));
+        await book.DisposeAsync();
+        await book.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => book.Render(0, 100, 100, default));
+    }
+
+    [Fact]
+    public async Task CancellationAndBadInputDoNotPoisonOtherReaders()
+    {
+        await using var survivor = await PdfBook.Open(Single(""), default);
+        var invalid = await Assert.ThrowsAsync<PdfException>(() => PdfBook.Open("abc"u8.ToArray(), default));
+        Assert.Equal(PdfIssue.Invalid, invalid.Issue);
+        var broken = await Assert.ThrowsAsync<PdfException>(() => PdfBook.Open("%PDF-1.4"u8.ToArray(), default));
+        Assert.Equal(PdfIssue.Damaged, broken.Issue);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PdfBook.Open(Single(""), new CancellationToken(true)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            survivor.Render(0, 10, 10, new CancellationToken(true)));
+        Assert.Equal(400, (await survivor.Render(0, 10, 10, default)).Bgr32.Length);
+    }
+
+    [Fact]
+    public async Task NativeWorkDoesNotOverlapAndVisiblePagesPassIndexing()
+    {
+        var order = new List<int>();
+        var active = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim();
+        Task<int> Add(int id, PdfPriority priority) => PdfWorker.Run(priority, default, () =>
+        {
+            Assert.Equal(1, Interlocked.Increment(ref active));
+            try
+            {
+                if (id == 0)
+                {
+                    entered.SetResult();
+                    Assert.True(gate.Wait(TimeSpan.FromSeconds(5)));
+                }
+                order.Add(id);
+                return id;
+            }
+            finally { Interlocked.Decrement(ref active); }
+        });
+        var first = Add(0, PdfPriority.Index);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var index = Add(1, PdfPriority.Index);
+        var visible = Add(2, PdfPriority.Visible);
+        var release = Add(3, PdfPriority.Release);
+        gate.Set();
+        await Task.WhenAll(first, index, visible, release);
+        Assert.Equal(new[] { 0, 3, 2, 1 }, order);
+    }
+}

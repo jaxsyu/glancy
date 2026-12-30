@@ -22,6 +22,7 @@ internal sealed class BoundReadingView
     internal bool HasFlowCells { get; set; }
     internal bool HasWideTables { get; private set; }
     internal bool HasPanels { get; set; }
+    internal bool HasFences { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
     internal double InnerWidth(int index, double column)
@@ -241,6 +242,7 @@ internal static class ReadingDocumentView
                 Tag = group, Margin = new(0), Padding = new(0), LineHeight = 1,
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
+        if (block.Kind == ReadingBlockKind.FencedCode && !string.IsNullOrEmpty(block.Language)) bound.HasFences = true;
         var element = CreateBlock(block, index, images);
         if (element is System.Windows.Documents.Table) bound.HasFlowCells = true;
         Format(element, document, index, bound.Type, bound.AvailableWidth, images?.Folds);

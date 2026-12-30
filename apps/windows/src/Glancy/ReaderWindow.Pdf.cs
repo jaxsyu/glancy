@@ -200,6 +200,7 @@ public partial class ReaderWindow
         _selectionOwner = null;
         ReaderView.Document = null;
         ReaderView.Visibility = Visibility.Collapsed;
+        EndFences();
         _reading = null;
         _bound = null;
         if (!same) CloseFind(true);

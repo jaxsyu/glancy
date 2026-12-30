@@ -45,6 +45,7 @@ public partial class ReaderWindow : Window
         ApplyOptions(Host.Settings, false);
         HookImages();
         HookSelection();
+        HookFences();
         HookFind();
         HookUpdates();
         HookHistory();
@@ -391,6 +392,7 @@ public partial class ReaderWindow : Window
         _documentPath = session.Path;
         var previousModel = _reading;
         _contextPoint = null;
+        EndFences();
         _reading = session.Document;
         if (!samePath)
         {
@@ -463,6 +465,7 @@ public partial class ReaderWindow : Window
         StopMonitoring();
         _hasDocument = false;
         _bound = null;
+        EndFences();
         _reading = null;
         ResetOutline(false);
         CloseFind(reset: true);
@@ -956,6 +959,7 @@ public partial class ReaderWindow : Window
         DocumentBar.BorderThickness = new Thickness(0, 0, 0, e.VerticalOffset > 0 ? 1 : 0);
         TrackChapter();
         QueueImages();
+        QueueFences();
         DiagOnScroll(e);
 #if GLANCY_LONG_READING
         if (Segmented)

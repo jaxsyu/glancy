@@ -53,6 +53,48 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void HighlightFollowsNativeRunsAndSelectionThroughReparenting() => StaTest.RunSta(() =>
+    {
+        const string source = "let a = 42;\n// 读📖";
+        var model = MarkdownReader.Parse("前文\n\n~~~Swift\n" + source + "\n~~~");
+        var view = ReadingDocumentView.Create(model, null);
+        var code = Assert.IsType<Paragraph>(view.RootAt(1));
+        var line = Assert.IsType<Run>(code.Inlines.FirstInline);
+        var comment = Assert.IsType<Run>(code.Inlines.LastInline);
+        var light = new SyntaxPaint(false, false, false);
+        var dark = new SyntaxPaint(true, false, false);
+        SyntaxRun[] tokens = [new(0, 3, SyntaxInk.Keyword), new(8, 2, SyntaxInk.Number),
+            new(12, source.Length - 12, SyntaxInk.Comment)];
+        var range = new TextRange(line.ContentStart, comment.ContentEnd);
+        var before = range.Text;
+        light.Apply(code, tokens);
+        Assert.Equal(2, line.TextEffects.Count);
+        Assert.Equal(line.ContentStart.DocumentStart.GetOffsetToPosition(line.ContentStart) + 8,
+            line.TextEffects[1].PositionStart);
+        var ink = line.TextEffects[0].Foreground;
+        dark.Apply(code, tokens);
+        Assert.NotEqual(((SolidColorBrush)ink).Color, ((SolidColorBrush)line.TextEffects[0].Foreground).Color);
+        Assert.Equal(before, range.Text);
+        Assert.Equal(3, code.Inlines.Count);
+        Assert.True(SelectionCopy.TryMap(line.ContentStart.GetPositionAtOffset(8)!, out var mark));
+        Assert.Equal((1, 8), (mark.BlockIndex, mark.Offset));
+
+        var width = Assert.Single(view.SizedBlocks).Width;
+        var oldPosition = line.TextEffects[0].PositionStart;
+        view.FitBlocks(width - 1, null);
+        Assert.IsType<BlockUIContainer>(view.RootAt(1));
+        dark.Apply(code, tokens);
+        Assert.NotEqual(oldPosition, line.TextEffects[0].PositionStart);
+        Assert.Equal(comment.ContentStart.DocumentStart.GetOffsetToPosition(comment.ContentStart),
+            Assert.Single(comment.TextEffects).PositionStart);
+        view.FitBlocks(width + 1, null);
+        dark.Apply(code, tokens);
+        Assert.Same(code, view.RootAt(1));
+        Assert.Same(line, code.Inlines.FirstInline);
+        Assert.Equal(oldPosition, line.TextEffects[0].PositionStart);
+    });
+
+    [Fact]
     public void ChangingBrushesKeepsTextRangesAndStylesNewBlocks() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("# 标题\n\n甲乙丙丁\n\n```\nlong line\n```\n\n> 引用");

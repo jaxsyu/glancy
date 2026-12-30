@@ -175,6 +175,25 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException($"Expected {label}={enabled}.");
     }
 
+    internal void WaitForQuery(string expected, int milliseconds)
+    {
+        const string name = "在文档中查找";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        RequireFocus(name);
+        var edit = AutomationElement.FocusedElement;
+        if (edit.Current.ProcessId != pid || edit.Current.Name != name || edit.Current.ControlType != ControlType.Edit ||
+            edit.GetCurrentPattern(ValuePattern.Pattern) is not ValuePattern field)
+            throw new InvalidDataException("Expected focused query editor.");
+        while (true)
+        {
+            Check();
+            if (!edit.Current.HasKeyboardFocus) throw new InvalidOperationException("Query lost focus.");
+            if (field.Current.Value == expected) return;
+            if (watch.ElapsedMilliseconds >= milliseconds) throw new TimeoutException("Incomplete query.");
+            Thread.Sleep(30);
+        }
+    }
+
     internal void WaitForText(string label, int milliseconds)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();

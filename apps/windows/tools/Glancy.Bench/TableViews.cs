@@ -209,8 +209,19 @@ internal static partial class Program
                 var main = new WatchedWindow(window, pid, Path.GetFileName(file), new Size(width, 710));
                 main.RequireFocus("在文档中查找");
                 PrepareQueryClipboard(main, pid);
-                Desktop.Type(window, pid, text.ToLowerInvariant());
-                Thread.Sleep(620);
+                var typed = text.ToLowerInvariant();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Desktop.Type(window, pid, typed);
+                if (mode == "architecture-md")
+                {
+                    // Each full query occurs exactly once. A short prefix
+                    // can also match; wait for both facts before capture.
+                    main.WaitForQuery(typed, 6000);
+                    long editor = clock.ElapsedMilliseconds;
+                    main.WaitForText("1 / 1", 6000);
+                    log($"query={label} editorObservedMs={editor} countObservedMs={clock.ElapsedMilliseconds}");
+                }
+                else Thread.Sleep(620);
                 Shot(label);
                 Guard();
                 CopyQueryHit(main, pid, text);

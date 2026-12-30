@@ -344,6 +344,11 @@ public partial class ReaderWindow
             RevealPdfHit(hit);
             return;
         }
+        // WPF can leave the inactive selection adorner at its old screen
+        // coordinates after a programmatic scroll. Keep the original logical
+        // range and paint it through the same viewport overlay as Find.
+        if (_joined == null && SelectionRange() is { IsEmpty: false } manual)
+            SetJoined(manual);
         RevealSummary(hit.Start);
         RevealDiagram(hit.Start.Block);
         GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);

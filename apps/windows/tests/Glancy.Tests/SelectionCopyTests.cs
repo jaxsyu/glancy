@@ -61,6 +61,30 @@ public sealed class SelectionCopyTests
         Assert.Equal("文开始 Alpha\nif (ok) {\n    return 42;\n}\nBeta ", SelectionCopy.FromSelection(model, editor.Selection));
     });
 
+    [Fact]
+    public void ProjectionHidesTheNativeHighlightAndKeepsTheCodeSelection() => StaTest.RunSta(() =>
+    {
+        const string value = " title: string; pages: number";
+        var model = MarkdownReader.Parse("~~~ts\ninterface Book {" + value + " }\n~~~\n\nbookmark");
+        var bound = ReadingDocumentView.Create(model, null);
+        var reader = new FlowDocumentScrollViewer { Document = bound.Document, IsToolBarVisible = false };
+        reader.Measure(new Size(580, 320));
+        reader.Arrange(new Rect(0, 0, 580, 320));
+        reader.UpdateLayout();
+        var code = bound.RootAt(0);
+        int start = "interface Book {".Length;
+        var range = new ReadingRange(new(0, start), new(0, start + value.Length));
+        reader.Selection.Select(SelectionHit.Boundary(code, start, false),
+            SelectionHit.Boundary(code, range.End.Offset, true));
+        Assert.True(SelectionHit.Paint(reader, bound, range));
+        Assert.Equal(0, reader.SelectionOpacity);
+        Assert.Equal(value, SelectionCopy.FromSelection(model, reader.Selection));
+        Assert.Equal(value, range.Text(model));
+        Assert.True(SelectionHit.Paint(reader, bound, default, range));
+        Assert.True(reader.Selection.IsEmpty);
+        Assert.Equal(.36, reader.SelectionOpacity);
+    });
+
     [Theory]
     [InlineData("<table><tr><td>A</td><td>longer column</td></tr></table>")]
     [InlineData("<pre>if (ready) return 42;</pre>")]

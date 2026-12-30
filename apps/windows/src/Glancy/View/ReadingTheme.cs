@@ -91,7 +91,7 @@ internal static class ReadingTheme
         "Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Global User Interface");
     public static readonly FontFamily SongFont = new("SimSun, NSimSun, STSong, Microsoft YaHei, Global Serif");
     public static readonly FontFamily KaiFont = new("KaiTi, STKaiti, SimSun, Microsoft YaHei, Global Serif");
-    public static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei, Global Monospace");
+    public static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei, Segoe UI Emoji, Segoe UI Symbol, Global Monospace");
 
     public static double Top(double width) => width <= 440 ? 21 : width <= 600 ? 26 : TopPadding;
     public static (double Left, double Right, double Column) ColumnMetrics(double viewportWidth,

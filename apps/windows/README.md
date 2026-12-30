@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 查找滚动时将原先的手选范围随正文一起绘制，防止旧选区盖在别处。等宽代码补充系统表情和符号字体。
+- Finding text keeps the manual selection on its original characters as the page scrolls. Monospace code can fall back to system emoji and symbol fonts.
+
 - 标记为 mermaid 的围栏在靠近视口时离线绘成 WPF 矢量图。可查看源码、复制、独立缩放和平移，或在单独窗口全屏阅读。查找临时显示源码。改稿后只跟随能确认身份的原图。
 - Fences marked mermaid render offline as WPF vectors near the viewport. Switch to source, copy, pan, zoom or open a separate full-screen window. Search reveals source temporarily. Diagram windows follow only unambiguous revisions.
 

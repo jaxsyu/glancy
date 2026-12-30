@@ -53,27 +53,35 @@ internal sealed class InlineMap
         return lo < Count && _items[lo].Mark.Offset <= offset ? _items[lo].Inline : null;
     }
 
-    internal static bool StartsRow(Block block, Inline inline) =>
-        block is not Table || inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } cell } p
-            && row.Cells[0] == cell && p.Inlines.FirstInline == inline;
+    // Row starts point at the first *readable* inline, which may be in
+    // a later cell. The first physical cell is not necessarily indexed.
+    private int RowAfter(List<int> rows, double y)
+    {
+        int lo = 0, hi = rows.Count;
+        while (lo < hi)
+        {
+            int middle = (lo + hi) / 2;
+            var edge = _items[rows[middle]].Inline.ContentStart;
+            if (edge.HasValidLayout && edge.GetCharacterRect(LogicalDirection.Forward).Top <= y)
+                lo = middle + 1;
+            else hi = middle;
+        }
+        return lo;
+    }
+
+    // Include the adjacent row on each side. In a tall row the first
+    // indexed baseline may sit below text in another column.
+    internal int VisibleLimit(double bottom)
+    {
+        if (_rowStarts is not { Count: > 0 } rows) return Count;
+        int limit = RowAfter(rows, bottom) + 1;
+        return limit < rows.Count ? rows[limit] : Count;
+    }
 
     internal int FirstVisible(double top)
     {
         if (_rowStarts is { Count: > 0 } rows)
-        {
-            // Entries in a row are in source order, not visual baseline
-            // order. A tall first cell may end below the next cell.
-            int a = 0, b = rows.Count;
-            while (a < b)
-            {
-                int m = a + (b - a) / 2;
-                var edge = _items[rows[m]].Inline.ContentStart;
-                if (edge.HasValidLayout && edge.GetCharacterRect(LogicalDirection.Forward).Top <= top)
-                    a = m + 1;
-                else b = m;
-            }
-            return rows[Math.Max(0, a - 1)];
-        }
+            return rows[Math.Max(0, RowAfter(rows, top) - 1)];
         int lo = 0, hi = Count;
         while (lo < hi)
         {

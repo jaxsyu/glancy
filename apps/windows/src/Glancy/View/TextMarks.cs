@@ -91,7 +91,8 @@ internal sealed class TextMarks : FrameworkElement
                 end = index == range.End.Block ? range.End.Offset : int.MaxValue;
             }
             var items = InlineMap.Of(paragraph);
-            for (int i = items.FirstVisible(local.Top); i < items.Count; ++i)
+            var stop = items.VisibleLimit(local.Bottom);
+            for (int i = items.FirstVisible(local.Top); i < stop; ++i)
             {
                 var (inline, mark) = items[i];
                 if (!inline.ContentStart.HasValidLayout)
@@ -101,7 +102,7 @@ internal sealed class TextMarks : FrameworkElement
                     continue;
                 if (line.Top > local.Bottom && !mark.IsImage)
                 {
-                    if (InlineMap.StartsRow(paragraph, inline)) break;
+                    if (paragraph is not Table) break;
                     continue;
                 }
                 int a = mark.Offset, b = mark.Offset + mark.Length;
@@ -251,14 +252,14 @@ internal sealed class TextMarks : FrameworkElement
     {
         if (owner.Document?.Blocks.FirstBlock is not { } text) return null;
         var items = InlineMap.Of(text);
-        for (int i = items.FirstVisible(source.Y); i < items.Count; i++)
+        var stop = items.VisibleLimit(source.Y);
+        for (int i = items.FirstVisible(source.Y); i < stop; i++)
         {
             var (inline, mark) = items[i];
             if (!inline.ContentStart.HasValidLayout) break;
             var first = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             if (first.IsEmpty) continue;
-            if (first.Top > source.Y && !mark.IsImage &&
-                InlineMap.StartsRow(text, inline)) break;
+            if (text is not Table && first.Top > source.Y && !mark.IsImage) break;
             if (mark.Link == null) continue;
             if (inline is Run run && LineBoxes(run, 0, mark.Length, source.Y, source.Y + 1)
                 .Any(box => box.Contains(source))) return mark;

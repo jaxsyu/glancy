@@ -437,6 +437,27 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void EmptyFirstCellsDoNotExpandPointerWorkToTheEndOfTheTable() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 站 | 记录 |\n| --- | --- |\n" +
+            string.Join("\n", Enumerable.Range(0, 100).Select(i => "| | 去程<br>返程 " + i + " |")));
+        var bound = ReadingDocumentView.Create(model, null);
+        var table = Assert.IsType<Table>(bound.RootAt(0));
+        var viewer = new FlowDocumentScrollViewer { Document = bound.Document, IsToolBarVisible = false };
+        viewer.Measure(new(704, 720));
+        viewer.Arrange(new(0, 0, 704, 720));
+        viewer.UpdateLayout();
+        var items = InlineMap.Of(table);
+        var anchor = items[8].Inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+        Assert.False(anchor.IsEmpty);
+        var top = items.FirstVisible(anchor.Top);
+        var end = items.VisibleLimit(anchor.Bottom);
+        Assert.InRange(8, top, end - 1);
+        Assert.InRange(end - top, 2, 8);
+        Assert.True(items.Count >= 200);
+    });
+
+    [Fact]
     public void FixedColumnPaintsTheLeftPixelsOfTheScrolledVisual() => StaTest.RunSta(() =>
     {
         var content = new Canvas { Width = 840, Height = 80, Background = Brushes.Red };

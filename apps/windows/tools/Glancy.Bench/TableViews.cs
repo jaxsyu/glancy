@@ -67,7 +67,9 @@ internal static partial class Program
                 if (quotes)
                 {
                     Hover(671);
-                    Thread.Sleep(440);
+                    // Include the default tooltip delay before capturing
+                    // its overlap with the soon-to-open find field.
+                    Thread.Sleep(1450);
                     Shot("02-hover");
                 }
                 Hit(quotes ? "从出站口往东走" : "Midnight", "03-match");

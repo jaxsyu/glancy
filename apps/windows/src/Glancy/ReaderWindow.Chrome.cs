@@ -19,7 +19,7 @@ public partial class ReaderWindow
     private WeakReference<IInputElement>? _beforeMenu;
 
     private const string FocusHint = "按 Esc 退出专注阅读";
-    private bool _focusMode;
+    private bool _focusMode, _snapHover, _snapPress;
     private DispatcherTimer? _dimExit;
     private long _dimAt;
     private readonly WindowChrome _frame = new()
@@ -39,8 +39,16 @@ public partial class ReaderWindow
             source.AddHook(WindowMessage);
             Closed += (_, _) => source.RemoveHook(WindowMessage);
         };
+        MaxButton.PreviewGotKeyboardFocus += (_, e) =>
+        {
+            // Native caption clicks leave the current editor or reading
+            // surface focused. Keyboard traversal still reaches the button.
+            if (_snapPress) e.Handled = true;
+        };
+        Deactivated += (_, _) => ClearSnapHover();
         StateChanged += (_, _) =>
         {
+            ClearSnapHover();
             UpdateFrameInsets();
             var restored = WindowState == WindowState.Maximized;
             MaxIcon.Symbol = restored ? "restore" : "max";
@@ -78,8 +86,26 @@ public partial class ReaderWindow
         FitHeader();
     }
 
+    private void ClearSnapHover()
+    {
+        if (!_snapHover) return;
+        _snapHover = false;
+        MaxButton.ClearValue(BackgroundProperty);
+    }
+
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        // HTMAXBUTTON receives non-client motion instead of WPF MouseEnter.
+        if (message == 0xA0 && wParam == 9) // WM_NCMOUSEMOVE
+        {
+            if (!_snapHover && WindowPlacement.TrackCaptionLeave(hwnd))
+            {
+                _snapHover = true;
+                MaxButton.SetResourceReference(BackgroundProperty, "HoverBrush");
+            }
+        }
+        else if (_snapHover && message is 0xA0 or 0x2A2 or 0x200) // other caption, leave, client move
+            ClearSnapHover();
         if (message == 0x0119) // WM_GESTURE
         {
             handled = Pinch(lParam);
@@ -114,7 +140,12 @@ public partial class ReaderWindow
         if (press)
         {
             handled = true;
-            if (hit) WindowPlacement.PressButton(hwnd, screen);
+            if (hit && !_snapPress)
+            {
+                _snapPress = true;
+                try { WindowPlacement.PressButton(hwnd, screen); }
+                finally { _snapPress = false; }
+            }
             return 0;
         }
         if (!hit) return 0;

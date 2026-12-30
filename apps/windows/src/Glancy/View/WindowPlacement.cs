@@ -20,6 +20,27 @@ internal static class WindowPlacement
             SendMessageW(hwnd, 0x0201, 1, (point.Y << 16) | point.X); // WM_LBUTTONDOWN, MK_LBUTTON
     }
 
+    internal static bool TrackCaptionLeave(nint hwnd)
+    {
+        var request = new Tracking
+        {
+            Size = Marshal.SizeOf<Tracking>(), Window = hwnd,
+            Flags = 0x12 // TME_LEAVE | TME_NONCLIENT
+        };
+        return TrackMouseEvent(ref request);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Tracking
+    {
+        public int Size, Flags;
+        public nint Window;
+        public uint HoverTime;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool TrackMouseEvent(ref Tracking request);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Pixel { public int X, Y; }
 

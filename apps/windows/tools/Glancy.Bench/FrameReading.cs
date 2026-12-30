@@ -36,7 +36,15 @@ internal static partial class Program
                 if (Desktop.Frame(window, pid, caption, false) != normal)
                     throw new InvalidDataException("Restore did not return to the normal frame.");
                 ReaderPixels.Save(window, pid, Path.Combine(root, "06-restored.png"));
-                Desktop.Check(window, pid, caption, normal.Size);
+                var restored = new WatchedWindow(window, pid, caption, normal.Size);
+                restored.Key(Keys.ControlKey, Keys.F);
+                restored.RequireFocus("在文档中查找");
+                Desktop.CancelCaption(window, pid, caption, normal);
+                restored.Save(root, "07-cancel");
+                restored.RequireFocus("在文档中查找");
+                log("cancelOnReleaseOutside=True findFocusKept=True");
+                restored.Key(Keys.Escape);
+                restored.Check();
                 Desktop.Close(window, reader);
                 log("bothMargins=True sameDisplacement=True exactReturn=True normalRestored=True exit=0");
 

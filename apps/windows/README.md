@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 保留鼠标移到最大化按钮上的高亮。按下后移出再松开时，查找输入框仍能继续输入。
+- Highlight the maximize button on hover and preserve find focus when a title button press is cancelled by moving away.
+
 ### 阅读与文件
 
 - 从资源管理器、命令行、拖放、最近文档或 Ctrl+O 打开本地文档。批量打开时，有效文档可以继续阅读，失败项单独汇总。再次打开同一路径会回到在读窗口。同名文档会标明区别，点标题可复制文件名或完整路径。工具栏可分别记住 Markdown 和 PDF 的外部应用，Windows 默认关联保持不变。

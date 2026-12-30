@@ -59,6 +59,33 @@ internal static partial class Desktop
             throw new InvalidOperationException($"Expected native non-client hit {hit}.");
     }
 
+    internal static void CancelCaption(nint window, int pid, string title, Rectangle box)
+    {
+        var start = new Point(box.Right - 69, box.Top + 26);
+        var margin = new Point(start.X, box.Top + 365);
+        PointAt(9, start, window, pid, title, box, false);
+        Send(window, pid, [new Input { MouseFlags = 2 }], start);
+        try
+        {
+            Thread.Sleep(130);
+            CheckHold(start);
+            Cursor.Position = margin;
+            Thread.Sleep(160);
+            CheckHold(margin);
+        }
+        finally { Release(); }
+        Thread.Sleep(480);
+        if (Frame(window, pid, title, false) != box)
+            throw new InvalidOperationException("Releasing off the button changed the window.");
+
+        void CheckHold(Point point)
+        {
+            if (Frame(window, pid, title, false) != box || GetAsyncKeyState(1) >= 0 ||
+                Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window)
+                throw new InvalidOperationException("Caption press interrupted.");
+        }
+    }
+
     internal static long DragFrame(nint window, int pid, string title, Rectangle from, Rectangle to)
     {
         if (!Screen.FromHandle(window).WorkingArea.Contains(to))

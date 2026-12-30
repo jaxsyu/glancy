@@ -190,6 +190,9 @@ internal sealed class FlowCells
             }
         }
         _width = 0;
+        // The combined minimum of hundreds of identifiers can exceed
+        // WPF's safe page budget at the largest type size. Let them wrap.
+        _metrics.LimitMinimum(100000 - Insets);
         _minimum = Math.Ceiling(_metrics.Minimum + Insets);
         Arrange(_minimum);
         return _minimum;

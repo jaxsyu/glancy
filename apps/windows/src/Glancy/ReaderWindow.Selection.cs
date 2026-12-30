@@ -96,7 +96,11 @@ public partial class ReaderWindow
         if (_dragStart is not { } start || _reading == null || _bound == null)
             return;
         var point = e.GetPosition(ReaderView);
-        if (_linkPress != null && !StillClick(point)) _linkPress = null;
+        if (_linkPress != null)
+        {
+            if (StillClick(point)) return;
+            _linkPress = null;
+        }
         var viewer = ViewerAt(point, out var bar);
         var outside = point.Y < 0 || point.Y >= ReaderView.ActualHeight;
         if (!_joining)

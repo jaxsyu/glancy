@@ -288,6 +288,25 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void HundredsOfUnbrokenIdentifiersFitThePageBudgetAtMaximumTypeSize() => StaTest.RunSta(() =>
+    {
+        static string Row(string cell) => "| " + string.Join(" | ", Enumerable.Repeat(cell, 256)) + " |";
+        var model = MarkdownReader.Parse(Row("ID") + "\n" + Row("---") + "\n" + Row(new string('W', 96)));
+        var view = ReadingDocumentView.Create(model, null);
+        view.FitBlocks(480, null);
+        foreach (var size in new[] { 32d, 12d, 17d })
+        {
+            view.ApplyType(model, ReadingType.Default with { Size = size }, 480);
+            view.FitBlocks(480, null);
+            var item = Assert.Single(view.SizedBlocks);
+            var table = Assert.IsType<Table>(item.Text);
+            Assert.True(ReadingDocumentView.ValidPage(item.Width));
+            Assert.True(table.Columns.Sum(c => c.Width.Value) <= item.Width);
+            Assert.Equal(256 * 96, TableLayout.Content(table).OfType<Run>().Sum(run => run.Text.Count(c => c == 'W')));
+        }
+    });
+
+    [Fact]
     public void ExtremelyWideDiagonalCellsKeepTheirFullTextOnAValidPage() => StaTest.RunSta(() =>
     {
         string Row(Func<int, string> cell) => "| " + string.Join(" | ", Enumerable.Range(0, 32).Select(cell)) + " |";

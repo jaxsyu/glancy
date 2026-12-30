@@ -40,6 +40,14 @@ internal sealed class TableColumns(int count)
         return digit;
     }
 
+    internal void LimitMinimum(double space)
+    {
+        if (Minimum <= space) return;
+        double ceiling = Math.Floor(space / _columns.Length);
+        foreach (ref var col in _columns.AsSpan())
+            col.Minimum = Math.Min(col.Minimum, ceiling);
+    }
+
     internal double Minimum => _columns.Sum(c => c.Minimum);
 
     internal void Fit(double available, double[] widths)

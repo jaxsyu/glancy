@@ -47,6 +47,20 @@ public class TableColumnsTests
         Assert.Equal(255, columns.Minimum);
     }
 
+    [Fact]
+    public void HugeIdentifierRowsCannotOutgrowThePageBudget()
+    {
+        var columns = new TableColumns(256);
+        for (int i = 0; i < 256; i++) columns.Add(i, 2640, 28.16, new string('W', 96));
+        Assert.True(columns.Minimum > 100000);
+        columns.LimitMinimum(86000);
+        var widths = new double[256];
+        columns.Fit(86000, widths);
+        Assert.Equal(86000, widths.Sum(), 4);
+        Assert.True(columns.Minimum <= 86000);
+        Assert.All(widths, x => Assert.True(x >= 9 * 28.16));
+    }
+
     [Theory]
     [InlineData(160, 482, 480, 160)]
     [InlineData(160.01, 482, 480, 0)]

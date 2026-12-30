@@ -15,11 +15,11 @@ internal enum DeliveryStatus { Listening, Delivered, Busy }
 
 internal sealed class OpenDelivery : IDisposable
 {
-    // The directory contains only two session-local rendezvous identifiers
-    // and a PID. Each secondary launch owns its own short-lived payload.
-    private const int Owner = 0, Signal = 4, Request = 20, DirectorySize = 36;
-    private const int Sender = 0, Result = 4, Expires = 8, Count = 16, Payload = 20;
-    private const int MessageSize = Payload + OpenPacket.Maximum + 8;
+    // Only process IDs and opaque handle numbers go in the named directory.
+    private const int Owner = 0, Listener = 8, Sender = 16, Request = 24, DirectorySize = 32;
+    private Guid _signal;
+    private LaunchSection? _listener;
+    private bool _retiring;
     private static readonly NamedWaitHandleOptions Local = new() { CurrentUserOnly = true, CurrentSessionOnly = true };
     private readonly CancellationTokenSource _stop = new();
     private readonly object _sync = new();
@@ -37,7 +37,7 @@ internal sealed class OpenDelivery : IDisposable
         var image = Environment.ProcessPath?.ToUpperInvariant() ?? "";
         var install = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(image)).AsSpan(0, 16));
         var sid = user.User?.Value ?? throw new InvalidOperationException();
-        _name = $"Glancy.Open.3.{self.SessionId}.{sid}.{admin}.{install}";
+        _name = $"Glancy.Open.4.{self.SessionId}.{sid}.{admin}.{install}";
         _access = $"D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;{(admin ? "HI" : "ME")})";
     }
 
@@ -58,17 +58,24 @@ internal sealed class OpenDelivery : IDisposable
                 catch (AbandonedMutexException) { }
                 try
                 {
-                    MemoryMappedViewAccessor directory;
-                    try { directory = ReadWrite(_name, DirectorySize); }
-                    catch (FileNotFoundException)
+                    for (int attempt = 0; ; attempt++)
                     {
-                        Listen(deliver);
-                        return DeliveryStatus.Listening;
-                    }
-                    using (directory)
-                    {
-                        if (!wait) return null;
-                        return Send(directory, LaunchBatch.Create(paths).Encode());
+                        MemoryMappedViewAccessor directory;
+                        try { directory = ReadWrite(_name, DirectorySize); }
+                        catch (FileNotFoundException)
+                        {
+                            Listen(deliver);
+                            return DeliveryStatus.Listening;
+                        }
+                        using (directory)
+                        {
+                            if (!wait) return null;
+                            if (Send(directory, paths) is { } status) return status;
+                        }
+                        // A retiring listener drains its state before releasing
+                        // the directory. Never replay a published batch.
+                        if (attempt >= 30) return DeliveryStatus.Busy;
+                        Thread.Sleep(50);
                     }
                 }
                 finally { gate.ReleaseMutex(); }
@@ -79,75 +86,86 @@ internal sealed class OpenDelivery : IDisposable
 
     private void Listen(Func<LaunchBatch, CancellationToken, Task> deliver)
     {
-        var signal = Guid.NewGuid();
-        _arrival = new EventWaitHandle(false, EventResetMode.AutoReset, ArrivalName(signal), Local, out bool created);
-        if (!created) throw new IOException();
+        _signal = Guid.NewGuid();
+        _arrival = NewEvent(ArrivalName(_signal));
+        _listener = new LaunchSection(_signal, Guid.Empty);
         _published = Create(_name, DirectorySize);
         _directory = ReadWrite(_name, DirectorySize);
+        _directory.Write(Listener, _listener.Handle);
         _directory.Write(Owner, Environment.ProcessId);
-        _directory.Write(Signal, ref signal);
         _registration = ThreadPool.RegisterWaitForSingleObject(_arrival, (_, _) => Receive(deliver),
             null, Timeout.Infinite, false);
     }
 
-    private DeliveryStatus Send(MemoryMappedViewAccessor directory, byte[] body)
+    private static EventWaitHandle NewEvent(string name, bool set = false)
     {
-        var owner = directory.ReadInt32(Owner);
-        if (!SameProgram(owner)) return DeliveryStatus.Busy;
-        directory.Read(Signal, out Guid signal);
-        using var arrival = EventWaitHandle.OpenExisting(ArrivalName(signal), Local);
-        var id = Guid.NewGuid();
-        using var reply = new EventWaitHandle(false, EventResetMode.AutoReset, ReplyName(id), Local, out bool created);
-        if (!created) return DeliveryStatus.Busy;
-        using var packet = Create(MessageName(id), MessageSize);
-        using var message = ReadWrite(MessageName(id), MessageSize);
-        message.Write(Sender, Environment.ProcessId);
-        message.Write(Count, body.Length);
-        message.WriteArray(Payload, body, 0, body.Length);
-        message.Write(Expires, Environment.TickCount64 + 2000);
-        if (owner != Environment.ProcessId) AllowSetForegroundWindow(owner);
-        directory.Write(Request, ref id);
-        arrival.Set();
-        return reply.WaitOne(4000) && message.ReadInt32(Result) == 1
-            ? DeliveryStatus.Delivered : DeliveryStatus.Busy;
+        var result = new EventWaitHandle(set, EventResetMode.AutoReset, name, Local, out bool created);
+        if (created) return result;
+        result.Dispose();
+        throw new IOException();
+    }
+
+    private DeliveryStatus? Send(MemoryMappedViewAccessor directory, string[] paths)
+    {
+        int owner = directory.ReadInt32(Owner);
+        if (owner == 0) return null;
+        Guid signal = LaunchSection.Signal(owner, directory.ReadInt64(Listener));
+        if (signal == Guid.Empty ||
+            !EventWaitHandle.TryOpenExisting(ArrivalName(signal), Local, out var arrival)) return null;
+        using (arrival)
+        {
+            var id = Guid.NewGuid();
+            using var ticket = NewEvent(TicketName(id), true);
+            using var reply = NewEvent(ReplyName(id));
+            using var refused = NewEvent(RefusedName(id));
+            using var section = new LaunchSection(id, signal, LaunchBatch.Create(paths).Encode());
+            if (directory.ReadInt32(Owner) != owner) return null;
+            if (owner != Environment.ProcessId) AllowSetForegroundWindow(owner);
+            directory.Write(Sender, Environment.ProcessId);
+            directory.Write(Request, section.Handle);
+            arrival.Set();
+            return WaitHandle.WaitAny([reply, refused], 4000) == 0
+                ? DeliveryStatus.Delivered : DeliveryStatus.Busy;
+        }
     }
 
     private async void Receive(Func<LaunchBatch, CancellationToken, Task> deliver)
     {
         try
         {
-            Guid id;
+            int pid;
+            long handle;
             CancellationToken stop;
             lock (_sync)
             {
-                if (_directory == null) return;
-                _directory.Read(Request, out id);
-                if (id == Guid.Empty) return;
-                var empty = Guid.Empty;
-                _directory.Write(Request, ref empty);
+                if (_directory == null || _retiring) return;
+                pid = _directory.ReadInt32(Sender);
+                handle = _directory.ReadInt64(Request);
+                if (handle == 0) return;
+                _directory.Write(Request, 0L);
                 stop = _stop.Token;
             }
-            using var reply = EventWaitHandle.OpenExisting(ReplyName(id), Local);
+            var body = LaunchSection.Packet(pid, handle, _signal, out var id, out long expires);
+            if (body == null) return;
+            using var ticket = EventWaitHandle.OpenExisting(TicketName(id), Local);
+            if (!ticket.WaitOne(0)) return;
+            using var refused = EventWaitHandle.OpenExisting(RefusedName(id), Local);
+            bool accepted = false;
             try
             {
-                using var message = ReadWrite(MessageName(id), MessageSize);
-                int bytes = message.ReadInt32(Count);
-                if (bytes is < 8 or > OpenPacket.Maximum + 8 || Payload + bytes > message.Capacity ||
-                    !SameProgram(message.ReadInt32(Sender))) return;
-                long left = message.ReadInt64(Expires) - Environment.TickCount64;
+                using var reply = EventWaitHandle.OpenExisting(ReplyName(id), Local);
+                long left = expires - Environment.TickCount64;
                 if (left is <= 0 or > 2000) return;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 deadline.CancelAfter((int)left);
-                var body = new byte[bytes];
-                if (message.ReadArray(Payload, body, 0, body.Length) != body.Length) return;
                 using var stream = new MemoryStream(body, writable: false);
                 var batch = await LaunchBatch.Read(stream, deadline.Token).ConfigureAwait(false);
                 if (stream.Position != stream.Length) return;
                 deadline.Token.ThrowIfCancellationRequested();
                 await deliver(batch, deadline.Token).ConfigureAwait(false);
-                message.Write(Result, 1);
+                accepted = reply.Set();
             }
-            finally { reply.Set(); }
+            finally { if (!accepted) refused.Set(); }
         }
         catch (Exception e) when (Unavailable(e)) { }
     }
@@ -156,34 +174,34 @@ internal sealed class OpenDelivery : IDisposable
         or InvalidOperationException or OperationCanceledException or UnauthorizedAccessException or Win32Exception
         or WaitHandleCannotBeOpenedException or NotSupportedException or System.Security.SecurityException;
 
-    private string MessageName(Guid id) => $"{_name}.Data.{id:N}";
+    private string TicketName(Guid id) => $"{_name}.Ticket.{id:N}";
+    private string RefusedName(Guid id) => $"{_name}.Refused.{id:N}";
     private string ArrivalName(Guid id) => $"{_name}.Arrival.{id:N}";
     private string ReplyName(Guid id) => $"{_name}.Reply.{id:N}";
 
-    private static bool SameProgram(int id)
+    internal void Retire()
     {
-        try
+        lock (_sync)
         {
-            using var peer = Process.GetProcessById(id);
-            using var self = Process.GetCurrentProcess();
-            return self.SessionId == peer.SessionId && Environment.ProcessPath is { } path &&
-                DocumentPaths.Comparer.Equals(peer.MainModule?.FileName, path);
+            if (_retiring) return;
+            _retiring = true;
+            _directory?.Write(Owner, 0);
+            _registration?.Unregister(null);
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception
-            or NotSupportedException) { return false; }
+        _stop.Cancel();
     }
 
     public void Dispose()
     {
+        Retire();
         lock (_sync)
         {
-            _registration?.Unregister(null);
             _directory?.Dispose();
             _directory = null;
             _published?.Dispose();
             _arrival?.Dispose();
+            _listener?.Dispose();
         }
-        _stop.Cancel();
         _stop.Dispose();
     }
 

@@ -7,6 +7,51 @@ namespace Glancy.Tests;
 public class OpenDeliveryTests
 {
     [Fact]
+    public void ProcessIdentityAloneCannotSubstituteForEitherEndpoint()
+    {
+        int pid = Environment.ProcessId;
+        Guid signal = Guid.NewGuid(), id = Guid.NewGuid();
+        using var endpoint = new LaunchSection(signal, Guid.Empty);
+        var body = LaunchBatch.Create([Path.GetFullPath("test.md")]).Encode();
+        using var request = new LaunchSection(id, signal, body);
+        using var unrelated = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, 256 * 1024);
+        Assert.Equal(signal, LaunchSection.Signal(pid, endpoint.Handle));
+        Assert.Equal(Guid.Empty, LaunchSection.Signal(pid, request.Handle));
+        Assert.Equal(Guid.Empty, LaunchSection.Signal(pid, unrelated.SafeMemoryMappedFileHandle.DangerousGetHandle()));
+        Assert.Null(LaunchSection.Packet(pid, endpoint.Handle, signal, out _, out _));
+        Assert.Null(LaunchSection.Packet(pid, request.Handle, Guid.NewGuid(), out _, out _));
+        Assert.Null(LaunchSection.Packet(0, request.Handle, signal, out _, out _));
+        Assert.Equal(body, LaunchSection.Packet(pid, request.Handle, signal, out var ticket, out _));
+        Assert.Equal(id, ticket);
+    }
+
+    [Fact]
+    public async Task RelaunchWaitsForTheRetiringOwnerToFlush()
+    {
+        int deliveries = 0;
+        Task Receive(LaunchBatch batch, CancellationToken token)
+        {
+            Interlocked.Increment(ref deliveries);
+            return Task.CompletedTask;
+        }
+        var first = new OpenDelivery();
+        using var next = new OpenDelivery();
+        Task<DeliveryStatus> result;
+        try
+        {
+            Assert.Equal(DeliveryStatus.Listening, await first.Start([], Receive));
+            first.Retire();
+            result = next.Start([Path.GetFullPath("稿.md")], Receive);
+            await Task.Delay(100);
+        }
+        finally { first.Dispose(); }
+        Assert.Equal(DeliveryStatus.Listening, await result);
+        using var last = new OpenDelivery();
+        Assert.Equal(DeliveryStatus.Delivered, await last.Start([], Receive));
+        Assert.Equal(1, deliveries);
+    }
+
+    [Fact]
     public async Task AStalledHandoffExpiresBeforeTheSenderReportsFailure()
     {
         using var owner = new OpenDelivery();

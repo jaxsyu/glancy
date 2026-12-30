@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 交接时核对两端实际持有的匿名内存、账户、会话及安装路径。退出期间等待原进程保存完记录，仅在请求发出前重选。
+- Handoffs validate both private sections, accounts, sessions and installation paths. A relaunch waits for a retiring reader to finish saving and never resends an issued batch.
+
 - 从宽代码复制按钮按 Home / End 可直达长文首尾，保留先前的局部选择。
 - Home and End on the code copy button navigate the full document even after a selection in wide code.
 

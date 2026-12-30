@@ -30,6 +30,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+#if !GLANCY_DIAG
+        _delivery?.Retire();
+#endif
         _renderer?.Dispose();
         Images.Enable(false);
         Pdf.PdfBook.EndSession();

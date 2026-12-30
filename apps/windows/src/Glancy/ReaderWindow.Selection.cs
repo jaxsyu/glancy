@@ -80,7 +80,7 @@ public partial class ReaderWindow
         _dragStart = DragPoint(clicked, e.GetPosition(ReaderView));
         _dragSource = clicked;
         var point = e.GetPosition(ReaderView);
-        if (LinkHit(point) is { Link: not null } link)
+        if (LinkHit(point) is { } link && (link.Link != null || SummaryAt(link.BlockIndex) != null))
             _linkPress = (link, point);
     }
 
@@ -172,7 +172,10 @@ public partial class ReaderWindow
         var point = e.GetPosition(ReaderView);
         if (!_joining && _linkPress is { } press && StillClick(point) &&
             Keyboard.Modifiers == ModifierKeys.None && ReferenceEquals(LinkHit(point), press.Mark))
-            QueueLink(press.Mark.Link!, mouse: true);
+        {
+            if (press.Mark.Link is { } link) QueueLink(link, mouse: true);
+            else if (SummaryAt(press.Mark.BlockIndex) is { } group) ClickSummary(group);
+        }
         if (_joining && _dragStart is { } start)
         {
             e.Handled = true;
@@ -276,9 +279,9 @@ public partial class ReaderWindow
         if (_reading == null)
             return "";
         if (_joined is { } range)
-            return range.Text(_reading);
+            return range.Text(_reading, _resources?.Folds);
         return ActiveSelection() is { IsEmpty: false } selection ?
-            SelectionCopy.FromSelection(_reading, selection) : "";
+            SelectionCopy.FromSelection(_reading, selection, _resources?.Folds) : "";
     }
 
     private void OpenCopyMenu(bool keyboard = false)

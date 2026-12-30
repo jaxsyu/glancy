@@ -1,0 +1,80 @@
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class HtmlFoldTests
+{
+    private const string Details = "<details><summary>outer</summary><p>first</p>" +
+        "<details><summary>inner</summary><p>content</p></details></details>";
+    private const string Text = "# Section\n\n" + Details + "\n\nlast";
+    private static Disclosure Group(ReadingDocument model, int at) => model.Blocks[at].Html!.Summary!;
+
+    [Fact]
+    public void FindAndManualChangesRemainIndependentInEachWindow()
+    {
+        var model = MarkdownReader.Parse(Text);
+        var group = Group(model, 1);
+        var child = Group(model, 3);
+        var folds = new HtmlFolds();
+        string Visible() => ReadingRange.Entire(model).Text(model, folds);
+        Assert.Equal("Section\nouter\nlast", Visible());
+        Assert.True(folds.Reveal(child));
+        Assert.False(folds.Reveal(child));
+        Assert.Equal("Section\nouter\nfirst\ninner\ncontent\nlast", Visible());
+        Assert.True(new HtmlFolds().Hidden(child));
+        folds.Set(group, true);
+        Assert.True(folds.Finish());
+        Assert.False(folds.Hidden(group));
+        Assert.True(folds.Hidden(child));
+        Assert.Equal("Section\nouter\nfirst\ninner\nlast", Visible());
+        Assert.True(folds.Reveal(child));
+        folds.Set(child, false);
+        Assert.False(folds.Finish());
+        Assert.True(folds.Hidden(child));
+    }
+
+    [Fact]
+    public void CopySkipsTheEntireHiddenSuffixWithoutAnExtraLine()
+    {
+        var model = MarkdownReader.Parse(Details);
+        Assert.Equal("outer", ReadingRange.Entire(model).Text(model, new()));
+        Assert.Equal("content", new ReadingRange(new(3, 0), new(3, 7)).Text(model));
+        Assert.Equal("", new ReadingRange(new(3, 0), new(3, 7)).Text(model, new()));
+    }
+
+    [Fact]
+    public void OpenAttributeIsADefaultAndChangesNeverBleedIntoAnotherRevision()
+    {
+        var model = MarkdownReader.Parse(Details.Replace("<details>", "<details open>"));
+        var folds = new HtmlFolds();
+        var group = Group(model, 0);
+        Assert.True(folds.Expanded(group));
+        folds.Set(group, false);
+        Assert.True(folds.Hidden(Group(model, 2)));
+        Assert.True(folds.Reveal(group));
+        Assert.True(folds.Finish());
+        Assert.False(folds.Expanded(group));
+    }
+
+    [Fact]
+    public void OnlyUnambiguousUnchangedGroupsKeepTheirChoicesOnReload()
+    {
+        var model = MarkdownReader.Parse(Text);
+        var folds = new HtmlFolds();
+        folds.Set(Group(model, 1), true);
+        folds.Reveal(Group(model, 3));
+        var moved = MarkdownReader.Parse("Intro\n\n" + Text);
+        var next = folds.Next(model, moved);
+        Assert.False(next.Hidden(Group(moved, 4)));
+        Assert.True(next.Finish());
+        Assert.True(next.Hidden(Group(moved, 4)));
+        Assert.True(next.Expanded(Group(moved, 2)));
+        foreach (var text in new[] { Text + "\n\n" + Details, Text.Replace("Section", "Other"),
+            Text.Replace("content", "changed") })
+        {
+            var revised = MarkdownReader.Parse(text);
+            Assert.False(folds.Next(model, revised).Expanded(Group(revised, 1)));
+        }
+    }
+}

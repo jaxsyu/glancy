@@ -22,8 +22,8 @@ internal readonly record struct ReadingRange
     public static ReadingRange Entire(ReadingDocument model) => model.Blocks.Count == 0 ? default :
         new(default, new ReadingPoint(model.Blocks.Count - 1, ReadingPlain.BlockText(model.Blocks[^1]).Length));
 
-    public string Text(ReadingDocument model) =>
-        ReadingPlain.Slice(model, Start.Block, Start.Offset, End.Block, End.Offset)
+    public string Text(ReadingDocument model, HtmlFolds? folds = null) =>
+        ReadingPlain.Slice(model, Start.Block, Start.Offset, End.Block, End.Offset, folds)
             .Replace("\r\n", "\n").Replace('\r', '\n');
 
     public ReadingRange Clip(ReadingPoint first, ReadingPoint last)

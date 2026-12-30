@@ -5,7 +5,7 @@ namespace Glancy.View;
 
 internal static class SelectionCopy
 {
-    public static string FromSelection(ReadingDocument document, TextRange selection)
+    public static string FromSelection(ReadingDocument document, TextRange selection, HtmlFolds? folds = null)
     {
         // TextRange orders the endpoints even for a reverse drag. They must
         // belong to this one selection, never to two nested document viewers.
@@ -16,7 +16,7 @@ internal static class SelectionCopy
             return string.Empty;
         }
 
-        return ReadingPlain.Slice(document, start.BlockIndex, start.Offset, end.BlockIndex, end.Offset)
+        return ReadingPlain.Slice(document, start.BlockIndex, start.Offset, end.BlockIndex, end.Offset, folds)
             .Replace("\r\n", "\n").Replace('\r', '\n');
     }
 

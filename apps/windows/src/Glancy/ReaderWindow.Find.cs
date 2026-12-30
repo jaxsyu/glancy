@@ -194,6 +194,7 @@ public partial class ReaderWindow
         Finder.Visibility = Visibility.Collapsed;
         _composing = false;
         CancelFind();
+        EndTemporaryExpansion();
         FindButton.ClearValue(BackgroundProperty);
         if (reset)
         {
@@ -254,6 +255,7 @@ public partial class ReaderWindow
         var term = Query.Text.Trim();
         if (!Finding || _composing || _reading is not { } model || term.Length == 0)
         {
+            if (!_composing && term.Length == 0) EndTemporaryExpansion();
             UpdateFindStatus();
             return;
         }
@@ -326,6 +328,7 @@ public partial class ReaderWindow
             RevealPdfHit(hit);
             return;
         }
+        RevealSummary(hit.Start);
         GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);
         _findPlacement = _pending;
         _followingHit = true;

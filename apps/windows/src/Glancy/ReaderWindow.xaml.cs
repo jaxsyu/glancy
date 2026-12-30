@@ -343,7 +343,9 @@ public partial class ReaderWindow : Window
             _pending?.HistoryGeneration;
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
-        var images = BeginImages(session);
+        var folds = samePath && _reading != null && _resources?.Folds is { } previous
+            ? previous.Next(_reading, session.Document) : new HtmlFolds();
+        var images = BeginImages(session, folds);
         var bound =
 #if GLANCY_LONG_READING
             heights != null ? null :
@@ -748,7 +750,8 @@ public partial class ReaderWindow : Window
     {
         for (var visual = e.OriginalSource as Visual; visual != null && visual != ReaderView;
             visual = VisualTreeHelper.GetParent(visual) as Visual)
-            if (visual is Button { Tag: ImageSite }) return;
+            if (visual is Button { Tag: ImageSite } || visual is DisclosureButton && e.ChangedButton == MouseButton.Left)
+                return;
         var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
         if (bar?.Orientation == Orientation.Horizontal)
         {
@@ -774,6 +777,7 @@ public partial class ReaderWindow : Window
 
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
+        if (e.OriginalSource is DisclosureButton && e.Key is Key.Enter or Key.Space) return;
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
             e.OriginalSource is Inline { Tag: ReadingMark { Link: { } link } })
         {

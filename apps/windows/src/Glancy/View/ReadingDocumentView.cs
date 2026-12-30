@@ -23,6 +23,29 @@ internal sealed class BoundReadingView
     internal ReadingType Type { get; private set; } = ReadingType.Default;
     internal double AvailableWidth { get; private set; } = double.PositiveInfinity;
 
+    // Replace only newly visible or hidden bodies. Keep the clicked
+    // summary in its original text container so keyboard focus survives.
+    internal bool UpdateVisibility(ReadingDocument model, InlineResources resources)
+    {
+        HashSet<int>? removed = null;
+        for (int index = First; index < Limit; ++index)
+        {
+            if (model.Blocks[index].Html?.Owner is not { } group) continue;
+            var old = RootAt(index);
+            bool hidden = resources.Folds!.Hidden(group);
+            if (hidden == (old.Tag is Disclosure)) continue;
+            removed ??= [];
+            if (hidden) removed.Add(index);
+            var replacement = ReadingDocumentView.BuildRoot(this, model, resources, index);
+            Document.Blocks.InsertBefore(old, replacement);
+            Document.Blocks.Remove(old);
+            BlockRoots[index - First] = replacement;
+        }
+        if (removed == null) return false;
+        if (removed.Count != 0) SizedBlocks.RemoveAll(item => removed.Contains(item.Index));
+        return true;
+    }
+
     public void ApplyType(ReadingDocument model, ReadingType type, double width)
     {
         var textChanged = Type with { Width = type.Width } != type;
@@ -142,7 +165,8 @@ internal sealed class BoundReadingView
 }
 
 internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>? Prepared,
-    Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null);
+    Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null,
+    HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null);
 
 internal static class ReadingDocumentView
 {
@@ -183,8 +207,11 @@ internal static class ReadingDocumentView
         InlineResources? images, int index)
     {
         var block = document.Blocks[index];
-        if (block.Html?.Owner?.InitiallyHidden == true)
-            return new BlockUIContainer(new Border { Height = 0 }) { Margin = new(0), Padding = new(0) };
+        if (block.Html?.Owner is { } group && (images?.Folds?.Hidden(group) ?? group.InitiallyHidden))
+            return new BlockUIContainer(new Border { Height = 0 })
+            {
+                Tag = group, Margin = new(0), Padding = new(0), LineHeight = 1,
+            };
         var element = CreateBlock(block, index, images);
         Format(element, document, index, bound.Type, bound.AvailableWidth);
         if (Sized(block))
@@ -490,6 +517,15 @@ internal static class ReadingDocumentView
 
     private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, InlineResources? images)
     {
+        if (block.Html?.Summary is { } group && images?.Summary is { } summary)
+        {
+            paragraph.Inlines.Add(new InlineUIContainer(summary(group, ReadingPlain.BlockText(block)))
+            {
+                BaselineAlignment = BaselineAlignment.Center,
+                Tag = new ReadingMark(index, 0, 0, block.Kind, false)
+            });
+            paragraph.FontWeight = FontWeights.SemiBold;
+        }
         var offset = 0;
         foreach (var span in block.Inlines)
         {

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 点 HTML 摘要或用空格、回车展开详情，读屏可获知展开状态。查找时临时显示命中所在的内容，退出查找保留手动选择，普通复制跳过收起部分。
+- Click an HTML summary or use Space or Enter to toggle details. Screen readers can query its state. Search opens hidden matches temporarily, respects manual choices and excludes collapsed text from normal copy.
+
 - 嵌套代码示例与超长标签中的图片和链接保持惰性，即使中间隔有空行。
 - Links and images stay inactive inside nested code examples and oversized tags, including across blank lines.
 

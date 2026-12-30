@@ -96,7 +96,8 @@ internal static class ReadingPlain
             string.Concat(block.Inlines.Select(span => span.Text));
     }
 
-    public static string Slice(ReadingDocument document, int startBlock, int startOffset, int endBlock, int endOffset)
+    public static string Slice(ReadingDocument document, int startBlock, int startOffset, int endBlock, int endOffset,
+        HtmlFolds? folds = null)
     {
         if (document.Blocks.Count == 0)
         {
@@ -111,8 +112,10 @@ internal static class ReadingPlain
         }
 
         var builder = new System.Text.StringBuilder();
+        bool first = true;
         for (var i = startBlock; i <= endBlock; i++)
         {
+            if (folds?.Hidden(document.Blocks[i].Html?.Owner) == true) continue;
             var text = BlockText(document.Blocks[i]);
             var from = i == startBlock ? Math.Clamp(startOffset, 0, text.Length) : 0;
             var to = i == endBlock ? Math.Clamp(endOffset, 0, text.Length) : text.Length;
@@ -121,11 +124,12 @@ internal static class ReadingPlain
                 continue;
             }
 
-            if (i > startBlock)
+            if (!first)
             {
                 builder.Append('\n');
             }
 
+            first = false;
             builder.Append(text, from, to - from);
         }
 

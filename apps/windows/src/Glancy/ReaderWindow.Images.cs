@@ -59,13 +59,13 @@ public partial class ReaderWindow
         ReaderView.IsVisibleChanged += (_, _) => { if (ReaderView.IsVisible) QueueImages(); };
     }
 
-    private InlineResources BeginImages(SessionDocument document)
+    private InlineResources BeginImages(SessionDocument document, HtmlFolds folds)
     {
         EndImages();
         _firstPicture = document.Ahead;
         var edition = _pictureEdition;
         var path = document.Path;
-        return new InlineResources(null, (span, mark) =>
+        return _resources = new InlineResources(null, (span, mark) =>
         {
             var site = new ImageSite(span, mark, path, RetryPicture);
             site.Loaded += (_, _) =>
@@ -84,12 +84,21 @@ public partial class ReaderWindow
                 if (_nearby.Remove(site)) RetireSite(site);
             };
             return site;
+        }, folds, (group, label) =>
+        {
+            var button = new DisclosureButton(group, label, folds.Expanded(group));
+            button.Click += (_, _) =>
+            {
+                if (edition == _pictureEdition) ToggleSummary(group);
+            };
+            return button;
         });
     }
 
     private void EndImages()
     {
         _pictureEdition++;
+        _resources = null;
         _firstPicture = null;
         _aheadStarted = false;
         _visibilityCheck?.Abort();

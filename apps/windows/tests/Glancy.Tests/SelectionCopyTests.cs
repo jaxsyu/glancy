@@ -12,6 +12,39 @@ namespace Glancy.Tests;
 public sealed class SelectionCopyTests
 {
     [Fact]
+    public void CollapsedHtmlHasNoAttachmentsAndExpansionPreservesTheFocusedControl() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("<details><summary>摘要</summary><p><img src='a.png' alt='图'></p>" +
+            "<pre>123</pre></details>\n\n尾部");
+        var folds = new HtmlFolds();
+        int created = 0;
+        var images = new InlineResources(null, (_, _) => { created++; return new Border(); }, folds,
+            (group, text) => new DisclosureButton(group, text, folds.Expanded(group)));
+        var bound = ReadingDocumentView.Build(model, images);
+        var group = model.Blocks[0].Html!.Summary!;
+        var summary = Assert.IsType<Paragraph>(bound.RootAt(0));
+        var slot = Assert.IsType<InlineUIContainer>(summary.Inlines.FirstInline);
+        var button = Assert.IsType<DisclosureButton>(slot.Child);
+        Assert.Equal("摘要", System.Windows.Automation.AutomationProperties.GetName(button));
+        Assert.Equal(0, created);
+        Assert.Empty(bound.SizedBlocks);
+        Assert.Equal("摘要\n尾部", ReadingRange.Entire(model).Text(model, folds));
+        var tail = bound.RootAt(3);
+        foreach (var open in new[] { true, false, true })
+        {
+            folds.Set(group, open);
+            Assert.True(bound.UpdateVisibility(model, images));
+            Assert.False(bound.UpdateVisibility(model, images));
+            Assert.Equal(open ? 1 : 0, bound.SizedBlocks.Count);
+            Assert.Same(summary, bound.RootAt(0));
+            Assert.Same(button, slot.Child);
+            Assert.Same(tail, bound.RootAt(3));
+            Assert.Equal(open ? "摘要\n图\n123\n尾部" : "摘要\n尾部", ReadingRange.Entire(model).Text(model, folds));
+        }
+        Assert.Equal(2, created);
+    });
+
+    [Fact]
     public void WideTextInterceptsFocusAndInactiveCaretRequestsBeforeTheScrollHost() => StaTest.RunSta(() =>
     {
         var root = Assert.IsType<BlockUIContainer>(ReadingDocumentView.Overflow(

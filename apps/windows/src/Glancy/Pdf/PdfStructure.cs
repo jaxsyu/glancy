@@ -180,8 +180,9 @@ internal sealed partial class PdfStructure
         }
         catch (InvalidDataException) { throw Unknown(); }
         var result = output.ToArray();
-        if (!stream.TryGetValue("DecodeParms", out var parms) || parms is DBNull) return result;
+        if (!stream.TryGetValue("DecodeParms", out var parms)) return result;
         if (parms is List<object> { Count: 1 } args) parms = args[0];
+        if (parms is DBNull) return result;
         if (parms is not PdfMap predict) throw Unknown();
         int predictor = predict.Int("Predictor", 1);
         if (predictor == 1) return result;

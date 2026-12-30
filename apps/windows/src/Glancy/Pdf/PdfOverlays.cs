@@ -94,10 +94,10 @@ internal sealed partial class PdfStructure
                 if (index == 0 && hasAction && !Initial(Get(catalog, "OpenAction"), page))
                     throw new PdfException(PdfIssue.Actions);
                 var size = sizes[index];
-                double[] expected = [0, 0, size.Width, size.Height];
+                var media = Numbers(boxes.Media, 4);
                 if (page.ContainsKey("UserUnit") || boxes.Rotation is not (null or 0d) ||
-                    !Numbers(boxes.Media, 4).SequenceEqual(expected) ||
-                    boxes.Crop != null && !Numbers(boxes.Crop, 4).SequenceEqual(expected))
+                    media[0] != 0 || media[1] != 0 || (float)media[2] != size.Width || (float)media[3] != size.Height ||
+                    boxes.Crop != null && !Numbers(boxes.Crop, 4).SequenceEqual(media))
                     throw new PdfException(failure);
             }
             if (Get(page, "Annots") is { } annotations and not DBNull)
@@ -154,7 +154,8 @@ internal sealed partial class PdfStructure
 
     private PdfMark? Highlight(PdfMap mark)
     {
-        if (mark.ContainsKey("A") || mark.ContainsKey("AA") || (mark.Int("F", 0) & 35) != 0 ||
+        if (mark.ContainsKey("A") || mark.ContainsKey("AA") || mark.ContainsKey("OC") ||
+            (mark.Int("F", 0) & 35) != 0 ||
             Get(mark, "QuadPoints") is not List<object> points || points.Count is 0 or > 32768 ||
             points.Count % 8 != 0 || Get(mark, "Rect") is not List<object> { Count: 4 } rect) return null;
         var r = Numbers(rect, 4);

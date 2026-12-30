@@ -10,7 +10,7 @@ public sealed class PdfStructureTests
 {
     // Compressed object 1 (catalog), with the remaining objects outside its
     // object stream. The cross-reference stream itself uses PNG Up + Flate.
-    internal static byte[] Compressed(string additional)
+    internal static byte[] Compressed(string additional, bool explicitNull = false)
     {
         static byte[] Flate(byte[] bytes)
         {
@@ -28,7 +28,8 @@ public sealed class PdfStructureTests
         Put("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\n");
         int container = (int)pdf.Length;
         var body = Flate(Encoding.ASCII.GetBytes("1 0 << /Type /Catalog /Pages 2 0 R " + additional + " >>"));
-        Put($"4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {body.Length} /Filter /FlateDecode >>\nstream\n");
+        string filter = explicitNull ? "/Filter [/FlateDecode] /DecodeParms [null]" : "/Filter /FlateDecode";
+        Put($"4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {body.Length} {filter} >>\nstream\n");
         pdf.Write(body);
         Put("\nendstream\nendobj\n");
         int xref = (int)pdf.Length;
@@ -53,6 +54,26 @@ public sealed class PdfStructureTests
         pdf.Write(table);
         Put($"\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n");
         return pdf.ToArray();
+    }
+
+    [Fact]
+    public async Task SupportsNullEntryInFilterParameterArray()
+    {
+        await using var book = await PdfBook.Open(Compressed("", true), default);
+        Assert.Equal(new PageSize(300, 400), Assert.Single(book.Pages));
+    }
+
+    [Fact]
+    public async Task ComparesFractionalPageDimensionsAtNativePrecisionWithoutIgnoringCrop()
+    {
+        static byte[] A4(string crop) => PdfBookTests.Assemble(
+            "<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /Fit] >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595.28 841.89] >>",
+            $"<< /Type /Page /Parent 2 0 R /CropBox [0 0 {crop}] >>");
+        await using var book = await PdfBook.Open(A4("595.28 841.89"), default);
+        Assert.Equal(new PageSize(595.28f, 841.89f), Assert.Single(book.Pages));
+        var error = await Assert.ThrowsAsync<PdfException>(() => PdfBook.Open(A4("590 800"), default));
+        Assert.Equal(PdfIssue.Actions, error.Issue);
     }
 
     [Fact]
@@ -101,6 +122,7 @@ public sealed class PdfStructureTests
     [InlineData("/A << /S /Named /N /FirstPage >>", 0)]
     [InlineData("/AA << >>", 0)]
     [InlineData("/F 2", 0)]
+    [InlineData("/OC << /Type /OCG /Name (Layer) >>", 0)]
     public async Task OnlyStaticHighlightsSurvive(string attributes, int expected)
     {
         var data = PdfBookTests.Single("", 90, page: "/Annots [6 0 R]", extra: [

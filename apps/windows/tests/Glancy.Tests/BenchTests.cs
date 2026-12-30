@@ -20,6 +20,8 @@ public sealed class BenchTests
     [InlineData("save-md", true, false)]
     [InlineData("boundary-md", true, false)]
     [InlineData("readonly-md", true, false)]
+    [InlineData("matches-md", false, true)]
+    [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("views-md", false, true)]
@@ -46,6 +48,22 @@ public sealed class BenchTests
         var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
         Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
+    }
+
+    [Fact]
+    public void ReplacementAndSectionLossAreDistinguishableInTheLiveFixture()
+    {
+        var versions = Enumerable.Range(1, 5).Select(Timings.Chapters).ToArray();
+        var text = versions.Select(bytes => Encoding.UTF8.GetString(bytes)).ToArray();
+        Assert.EndsWith(text[0].Replace("Revision-1", "Revision-2"), text[1]);
+        Assert.Equal(versions[1].Length, versions[2].Length);
+        Assert.Equal(text[1].Replace("Revision-2", "Revision-3"), text[2]);
+        Assert.Contains("Tide-03-17", text[2]);
+        Assert.DoesNotContain("Tide-03-", text[3]);
+        Assert.Contains("第 3 节", text[3]);
+        Assert.DoesNotContain("第 3 节", text[4]);
+        Assert.Equal(new[] { 210, 280, 280, 280, 245 },
+            text.Select(s => Reading.MarkdownReader.Parse(s).Blocks.Count));
     }
 
     [Fact]

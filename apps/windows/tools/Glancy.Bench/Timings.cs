@@ -12,14 +12,38 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
-            "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" => args.Length == 8,
-            "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" => args.Length == 7,
+            "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" => args.Length == 8,
+            "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" => args.Length == 7,
             _ => false
         });
 
     internal static bool ValidReader(string mode, string name) =>
         mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
+
+    internal static byte[] Chapters(int phase)
+    {
+        if (phase is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(phase));
+        var text = new StringBuilder();
+        for (int section = phase == 1 ? 1 : -1; section <= 6; section++)
+        {
+            if (section == 3 && phase == 5) continue;
+            int id = section <= 0 ? section + 9 : section;
+            text.Append(CultureInfo.InvariantCulture, $"# 海岸记录 · 第 {id} 节\n\n");
+            for (int line = 1; line <= 34; ++line)
+            {
+                if (section == 3 && phase == 4)
+                    text.Append(CultureInfo.InvariantCulture, $"Station-{line:D2} 船只全部归港，更新后的观测计划改在周末执行。\n\n");
+                else
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"Tide-{id:D2}-{line:D2} 沿着北岸的小路穿过灯塔，记录潮水与风向。");
+                    if (section == 3 && line == 18) text.Append(CultureInfo.InvariantCulture, $" Revision-{phase}");
+                    text.Append("\n\n");
+                }
+            }
+        }
+        return Encoding.UTF8.GetBytes(text.ToString());
+    }
 
     internal static byte[] Boundary(int phase)
     {

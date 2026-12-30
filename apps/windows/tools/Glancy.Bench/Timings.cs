@@ -20,7 +20,7 @@ internal static class Timings
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
             "explorer-md" or "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
             "shell-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-upgrade",
-            "positions-md" or "seed-md" or "resume-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
+            "positions-md" or "seed-md" or "seed-pdf" or "resume-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "picker-md" or "keyboard-md" or "keyboard-pdf" or "fresh-md" or "language-md" or "hold-md" or "matches-md" or "tables-md" or "architecture-md" or "quotes-md" or "colors-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" or "arrivals-md" or "panels-md" => args.Length == 7,

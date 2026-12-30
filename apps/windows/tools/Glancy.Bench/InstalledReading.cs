@@ -61,7 +61,7 @@ internal static partial class Program
                 !string.IsNullOrEmpty((string?)link.Arguments))
                 throw new InvalidDataException("Invalid Start menu destination.");
             log("shortcut=verified");
-            Read(plan, input, false);
+            if (mode != "seed-pdf") Read(plan, input, false);
             Read(report, pdf, true);
             Verify(plan, input);
             Verify(report, pdf);
@@ -80,8 +80,12 @@ internal static partial class Program
                     ?? throw new InvalidOperationException("No shortcut owner.");
                 int pid = reader.Id;
                 log($"startMenuPid={pid} sample={name}");
-                if (!SameImage()) throw new InvalidOperationException("Unexpected shortcut process.");
+                // Process.Start can return before the first module is mapped.
+                // Wait by PID only. Verify the image before all input/capture.
                 var window = WaitForWindow(reader, "Glancy", 0, out _);
+                reader.Refresh();
+                if (!SameImage()) throw new InvalidOperationException("Unexpected shortcut process.");
+                log("shortcut=installedImage");
                 var home = new WatchedWindow(window, pid, "Glancy", new(510, 368));
                 var main = new WatchedWindow(window, pid, name, new(920, 710));
                 WatchedWindow? settings = null;
@@ -112,6 +116,11 @@ internal static partial class Program
                     Thread.Sleep(1600);
                     main.Check();
                     main.Save(root, prefix + "03-open");
+                    if (!resume && document)
+                    {
+                        Privacy(1);
+                        Back();
+                    }
                     if (!resume && !document)
                     {
                         Privacy(0);

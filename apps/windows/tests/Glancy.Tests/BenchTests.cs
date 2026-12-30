@@ -30,6 +30,7 @@ public sealed class BenchTests
     [InlineData("shell-md", false, false)]
     [InlineData("explorer-md", false, true)]
     [InlineData("seed-md", false, false)]
+    [InlineData("seed-pdf", false, false)]
     [InlineData("resume-md", false, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("architecture-md", false, true)]
@@ -137,6 +138,7 @@ public sealed class BenchTests
 
     [Theory]
     [InlineData("seed-md")]
+    [InlineData("seed-pdf")]
     [InlineData("resume-md")]
     public void UpgradeRequiresSyntheticProfileAndOrdinaryReader(string mode)
     {

@@ -27,6 +27,47 @@ public class PrivateRecordTests
     }
 
     [Fact]
+    public void TaskbarRemovalSurvivesRestartUntilTheNextExplicitOpen()
+    {
+        const string path = @"C:\测试 目录 (1)\表.md";
+        const string other = @"C:\其他\表.md";
+        var list = RecentList.Default.Opened(path, 1).Opened(other, 2);
+        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { path };
+        var hidden = list.Acknowledge(list, removed, false);
+        Assert.Equal(other, Assert.Single(hidden.Destinations()).Path);
+        Assert.Equal(2, hidden.Items.Length);
+        var restarted = JsonSerializer.Deserialize<RecentList>(JsonSerializer.Serialize(hidden))!;
+        Assert.Equal(other, Assert.Single(restarted.Destinations()).Path);
+        var reopened = restarted.Opened(path, 1);
+        Assert.Equal(path, reopened.Destinations().First().Path);
+        var latest = list.Opened(path, 3);
+        Assert.Same(latest, latest.Acknowledge(list, removed, false));
+        Assert.Empty((latest with { Enabled = false }).Destinations());
+        Assert.Single(latest.Remove(other).Destinations());
+        var cleared = latest.Clear();
+        Assert.Empty(cleared.Destinations());
+        Assert.True(cleared.ClearTaskbar);
+        Assert.True(cleared.Acknowledge(cleared, removed, false).ClearTaskbar);
+        Assert.False(cleared.Opened(path, 4).Acknowledge(cleared, removed, true).ClearTaskbar);
+    }
+
+    [Fact]
+    public void TaskbarArgumentsNeverTruncateOrProbeLongPaths()
+    {
+        static string PathOf(int length)
+        {
+            var folder = @"C:\" + string.Concat(Enumerable.Repeat(new string('x', 200) + "\\", 5));
+            return folder + new string('a', length - folder.Length - 3) + ".md";
+        }
+        var state = RecentList.Default.Opened(PathOf(1021), 1).Opened(PathOf(1022), 2);
+        Assert.True(state.Valid());
+        Assert.Equal(2, state.Items.Length);
+        Assert.Equal(PathOf(1021), Assert.Single(state.Destinations()).Path);
+        var legacy = JsonSerializer.Deserialize<RecentList>("""{"Enabled":true,"Items":[{"Path":"C:\\old.pdf"}]}""");
+        Assert.Equal(@"C:\old.pdf", Assert.Single(legacy!.Destinations()).Path);
+    }
+
+    [Fact]
     public void DeletedParagraphFallsBackToItsChapterInsteadOfANewShortParagraph()
     {
         var old = MarkdownReader.Parse("# 旧章\n\n旧段\n\n# 原章\n\n北窗今夜安静可读");

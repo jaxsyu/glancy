@@ -5,9 +5,9 @@ using Glancy.Files;
 
 namespace Glancy.Reading;
 
-internal sealed record RecentEntry(string Path, [property: JsonIgnore] long Rank = 0);
+internal sealed record RecentEntry(string Path, [property: JsonIgnore] long Rank = 0, bool HiddenOnTaskbar = false);
 
-internal sealed record RecentList(bool Enabled, RecentEntry[] Items)
+internal sealed record RecentList(bool Enabled, RecentEntry[] Items, bool ClearTaskbar = false)
 {
     internal const int Maximum = 10;
     internal static readonly RecentList Default = new(true, []);
@@ -23,6 +23,31 @@ internal sealed record RecentList(bool Enabled, RecentEntry[] Items)
         var items = Items.Where(i => !DocumentPaths.Comparer.Equals(i.Path, path))
             .Append(new(path, rank)).OrderByDescending(i => i.Rank).Take(Maximum).ToArray();
         return Items.SequenceEqual(items) ? this : this with { Items = items };
+    }
+
+    // WPF reads shell link arguments into INFOTIPSIZE (1,024 including
+    // the terminator). Never give it a partial path or an ambiguous prefix.
+    internal IEnumerable<RecentEntry> Destinations() => Enabled
+        ? Items.Where(i => !i.HiddenOnTaskbar && i.Path.Length <= 1021 && LocalFile.ValidPath(i.Path))
+        : [];
+
+    internal RecentList Clear() => this with { Items = [], ClearTaskbar = true };
+
+    // Removing a destination in Windows hides just that destination until
+    // a new explicit open. A delayed acknowledgment cannot hide a later open.
+    internal RecentList Acknowledge(RecentList published, IReadOnlySet<string> removed, bool cleared)
+    {
+        var next = cleared && published.ClearTaskbar ? this with { ClearTaskbar = false } : this;
+        if (removed.Count == 0) return next;
+        RecentEntry[]? updated = null;
+        for (int i = 0; i < Items.Length; ++i)
+        {
+            var entry = Items[i];
+            if (entry.HiddenOnTaskbar || !removed.Contains(entry.Path) || !published.Items.Contains(entry)) continue;
+            updated ??= Items.ToArray();
+            updated[i] = entry with { HiddenOnTaskbar = true };
+        }
+        return updated == null ? next : next with { Items = updated };
     }
 
     internal RecentList Remove(string path) => this with

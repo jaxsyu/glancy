@@ -1,3 +1,5 @@
+using System.Windows.Controls;
+using System.Windows.Documents;
 using Glancy.Reading;
 using Glancy.View;
 using Xunit;
@@ -6,6 +8,40 @@ namespace Glancy.Tests;
 
 public sealed class FormulaDrawingTests
 {
+    [Fact]
+    public void OneInlineObjectCopiesWithDelimitersAndRestoresSearchableSource() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("🙂 质能关系为 $E = mc^2$。");
+        var bound = ReadingDocumentView.Create(model, null);
+        var paragraph = Assert.IsType<Paragraph>(bound.RootAt(0));
+        var run = Assert.Single(paragraph.Inlines.OfType<Run>(), r => r.Text.StartsWith('$'));
+        var equation = new InlineEquation(run, "E = mc^2");
+        int at = equation.Mark.Offset;
+        var drawing = FormulaDrawing.Create(equation.Source, false);
+        Assert.NotNull(drawing);
+        for (int i = 0; i < 2; ++i)
+        {
+            Assert.Same(run, InlineMap.Of(paragraph).At(at + 2));
+            equation.Present(paragraph, drawing, 17);
+            var attachment = Assert.IsType<InlineUIContainer>(InlineMap.Of(paragraph).At(at + 2));
+            var glyph = Assert.IsType<FormulaGlyph>(attachment.Child);
+            Assert.InRange(TextBlock.GetBaselineOffset(glyph), 1, glyph.Height - .01);
+            Assert.Equal("$E = mc^2$", SelectionCopy.FromSelection(model,
+                new TextRange(attachment.ContentStart, attachment.ContentEnd)));
+            Assert.Equal("🙂 质能关系为 $E = mc^2$。", SelectionCopy.FromSelection(model,
+                new TextRange(paragraph.ContentStart, paragraph.ContentEnd)));
+            double width = glyph.Width;
+            equation.Present(paragraph, drawing, 34);
+            Assert.Equal(2 * width, glyph.Width, 5);
+            glyph.Show(null, 0);
+            Assert.Equal(2 * width, glyph.Width, 5);
+            Assert.Null(glyph.Drawing);
+            equation.Present(paragraph, null, 17);
+            Assert.Same(run, InlineMap.Of(paragraph).At(at + 2));
+            Assert.Equal("E = mc^2", equation.Source);
+        }
+    });
+
     [Fact]
     public async Task ProducesFrozenVectorsForInlineAndBlockFormulasOnAWorker()
     {

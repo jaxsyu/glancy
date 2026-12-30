@@ -180,7 +180,7 @@ public partial class ReaderWindow
         Finder.Visibility = Visibility.Visible;
         FindButton.SetResourceReference(BackgroundProperty, "SelectedBrush");
         var term = !useSelection ? null : PdfShown != null ? _pdfView!.ShortSelection :
-            SelectionRange() is { } range ? SearchResults.ShortTerm(_reading!, range) : null;
+            SelectionRange() is { } range ? SearchResults.ShortTerm(_reading!, range, _resources?.Folds) : null;
         if (term != null && Query.Text != term)
             Query.Text = term;
         else if (!wasOpen)
@@ -292,7 +292,13 @@ public partial class ReaderWindow
             if (first && reveal && sequence == _position.UserSequence && movement == _findMovement)
                 RevealHit();
             else if (_followingHit && index >= 0)
-                QueueFindReveal();
+            {
+                // A changed summary prevents inheriting its old open state.
+                // Only a still-followed, reliably mapped match may reopen it.
+                if (_resources?.Folds?.Hidden(model.Blocks[matches[index].Start.Block].Html?.Owner) == true)
+                    RevealHit();
+                else QueueFindReveal();
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }

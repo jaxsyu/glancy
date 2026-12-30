@@ -271,8 +271,8 @@ public partial class ReaderWindow
         return new ReadingRange(new(a.BlockIndex, a.Offset), new(b.BlockIndex, b.Offset));
     }
 
-    private bool HasSelection => _reading != null &&
-        (_joined is { } range ? !range.IsEmpty : ActiveSelection() is { IsEmpty: false });
+    private bool HasSelection => _reading != null && SelectionRange() is { } range &&
+        !range.Visible(_reading, _resources?.Folds).IsEmpty;
 
     private string SelectedText()
     {

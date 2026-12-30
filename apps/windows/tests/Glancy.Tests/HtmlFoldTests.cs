@@ -64,6 +64,42 @@ public sealed class HtmlFoldTests
     }
 
     [Fact]
+    public void HiddenSelectionCannotBecomeTheNextQuery()
+    {
+        var model = MarkdownReader.Parse(Text);
+        var folds = new HtmlFolds();
+        var hidden = new ReadingRange(new(2, 0), new(4, 3));
+        Assert.True(hidden.Visible(model, folds).IsEmpty);
+        Assert.Null(TextSearch.ShortTerm(model, hidden, folds));
+        var partial = new ReadingRange(new(1, 1), new(4, 4));
+        Assert.Equal("uter", TextSearch.ShortTerm(model, partial, folds));
+        Assert.Equal("uter", partial.Text(model, folds));
+        folds.Reveal(Group(model, 3));
+        Assert.False(hidden.Visible(model, folds).IsEmpty);
+        Assert.Equal("content", TextSearch.ShortTerm(model, new(new(4, 0), new(4, 7)), folds));
+    }
+
+    [Fact]
+    public void ChangedSummaryCanRevealTheRestoredHitWithoutInheritingOpenState()
+    {
+        var model = MarkdownReader.Parse(Text);
+        var folds = new HtmlFolds();
+        folds.Reveal(Group(model, 3));
+        var previous = Assert.Single(TextSearch.Find(model, "content"));
+        var next = MarkdownReader.Parse(Text.Replace("outer", "changed"));
+        var current = folds.Next(model, next);
+        var hits = TextSearch.Find(next, "content");
+        var index = hits.Restore(model, previous, next, default);
+        Assert.Equal(0, index);
+        var owner = next.Blocks[hits[index].Start.Block].Html!.Owner;
+        Assert.True(current.Hidden(owner));
+        Assert.True(current.Reveal(owner));
+        Assert.False(current.Hidden(owner));
+        Assert.True(current.Finish());
+        Assert.True(current.Hidden(owner));
+    }
+
+    [Fact]
     public void OpenAttributeIsADefaultAndChangesNeverBleedIntoAnotherRevision()
     {
         var model = MarkdownReader.Parse(Details.Replace("<details>", "<details open>"));

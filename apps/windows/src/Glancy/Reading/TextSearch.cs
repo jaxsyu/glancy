@@ -100,14 +100,16 @@ internal sealed class TextSearch : IReadOnlyList<ReadingRange>
         return backwards ? Step(lo, matches.Count, true) : lo == matches.Count ? 0 : lo;
     }
 
-    internal static string? ShortTerm(ReadingDocument model, ReadingRange selection)
+    internal static string? ShortTerm(ReadingDocument model, ReadingRange selection, HtmlFolds? folds = null)
     {
+        selection = selection.Visible(model, folds);
         if (selection.IsEmpty || selection.Start.Block < 0 || selection.End.Block >= model.Blocks.Count)
             return null;
         // Never join an entire long selection just to reject it as a query.
         var term = "";
         for (var i = selection.Start.Block; i <= selection.End.Block; ++i)
         {
+            if (folds?.Hidden(model.Blocks[i].Html?.Owner) == true) continue;
             var span = ReadingPlain.BlockText(model.Blocks[i]).AsSpan();
             int a = i == selection.Start.Block ? selection.Start.Offset : 0;
             int b = i == selection.End.Block ? selection.End.Offset : span.Length;

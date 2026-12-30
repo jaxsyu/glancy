@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 收起详情后，隐藏的选区不会进入复制与查找框。只改摘要再保存时，仍在查看的命中可继续展开。
+- Collapsed selections no longer supply text to Copy or Find. A followed match can reopen its details after a change to the summary.
+
 - 手动收起详情后，即使重新开启远图或刷新了正文，隐藏的首图也不会预载。
 - Once you collapse details, the first image inside stays out of prefetch when remote images are re-enabled or the document reloads.
 

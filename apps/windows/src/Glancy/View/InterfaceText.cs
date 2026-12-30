@@ -1,4 +1,18 @@
+using System.Globalization;
+
 namespace Glancy.View;
+
+internal static partial class Ui
+{
+    internal static bool English { get; private set; }
+
+    internal static void Language(LanguageChoice language)
+    {
+        English = InterfaceText.English(language, CultureInfo.CurrentUICulture.Name);
+    }
+
+    internal static string T(string chinese, string english) => English ? english : chinese;
+}
 
 // Translate only Glancy's fixed status messages. Keep file names and content
 // separate, including on an already-visible batch report after a language change.

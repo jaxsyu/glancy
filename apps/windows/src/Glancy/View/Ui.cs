@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -7,16 +6,8 @@ using System.Windows.Media;
 
 namespace Glancy.View;
 
-internal static class Ui
+internal static partial class Ui
 {
-    internal static bool English { get; private set; }
-
-    internal static void Language(LanguageChoice language)
-    {
-        English = InterfaceText.English(language, CultureInfo.CurrentUICulture.Name);
-    }
-
-    internal static string T(string chinese, string english) => English ? english : chinese;
     internal static Style Style(string key) => (Style)Application.Current.FindResource(key);
 
     internal static TextBlock Label(string text, double size = 13.5, string ink = "InkBrush", bool bold = false)

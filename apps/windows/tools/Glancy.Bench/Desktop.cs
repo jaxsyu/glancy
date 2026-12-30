@@ -46,6 +46,22 @@ internal static class Desktop
         return pid == process && IsWindowVisible(window) && !IsIconic(window);
     }
 
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hwnd, StringBuilder value, int length);
+
+    internal static void CheckPicker(nint dialog, nint owner, int pid)
+    {
+        Check(dialog, pid);
+        var type = new StringBuilder(32);
+        var title = new StringBuilder(64);
+        GetClassName(dialog, type, type.Capacity);
+        GetWindowText(dialog, title, title.Capacity);
+        if (dialog == owner || !Owned(owner, pid) || GetWindow(dialog, 4) != owner ||
+            type.ToString() != "#32770" || title.ToString() != "打开文件")
+            throw new InvalidOperationException("Unverified file picker.");
+    }
+
     internal static nint PopupAt(nint owner, int pid, Point offset)
     {
         Check(owner, pid);

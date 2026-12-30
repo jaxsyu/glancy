@@ -41,6 +41,35 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException("Expected keyboard focus on " + label);
     }
 
+    internal static void CheckFileName(nint dialog, nint owner, int pid, string expected)
+    {
+        Desktop.CheckPicker(dialog, owner, pid);
+        var focused = AutomationElement.FocusedElement;
+        if (focused.Current.ProcessId != pid || focused.Current.ControlType != ControlType.Edit ||
+            !focused.Current.HasKeyboardFocus || !focused.Current.IsEnabled || focused.Current.IsOffscreen ||
+            focused.GetCurrentPattern(ValuePattern.Pattern) is not ValuePattern text ||
+            text.Current.IsReadOnly || text.Current.Value != expected)
+            throw new InvalidDataException("Expected the focused file name editor.");
+        // Do not mistake the Explorer address or search boxes for the file name.
+        var node = focused;
+        bool host = false;
+        for (int depth = 0; depth < 16 && node != null && node.Current.ProcessId == pid; ++depth)
+        {
+            if (node.Current.AutomationId is "FileNameControlHost" or "1148") host = true;
+            if (node.Current.NativeWindowHandle == dialog)
+            {
+                if (host)
+                {
+                    Desktop.CheckPicker(dialog, owner, pid);
+                    return;
+                }
+                break;
+            }
+            node = TreeWalker.RawViewWalker.GetParent(node);
+        }
+        throw new InvalidOperationException("File name field not under the expected dialog.");
+    }
+
     internal void ObserveLanguageMenu(string expected, Action<string> log)
     {
         // WPF can expose a non-activating menu through a separate HWND.

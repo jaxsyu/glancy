@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `picker-md` 在隔离桌面从空窗按 Ctrl+O，仅向归属、标题、文件名输入框和焦点全部核实的系统对话框输入自制副本路径。`full` 先验证取消。保留阅读窗口原图，不截图系统目录。
+- `picker-md` uses Ctrl+O from Home on the isolated desktop. It checks dialog ownership, title, focused file name field and exact input before submitting a sample path. `full` first tests Cancel. Only the reader is captured.
+
 - 键盘查找先检查输入框无选字，再核对独立剪贴板和命中计数。报告第 42 页同时核对唯一的维护成本和两笔 3,200。
 - Keyboard find now checks the query has no selected text before reading the clipboard. Page 42 exercises the unique maintenance label and both occurrences of 3,200.
 

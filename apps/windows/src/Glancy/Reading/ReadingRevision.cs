@@ -20,14 +20,16 @@ internal sealed class ReadingRevision
     private readonly Dictionary<(ReadingBlockKind, string), int> _owners = [];
     private readonly int[] _otherOwners;
     private readonly bool _unchanged;
+    private readonly DiagramIndex? _beforeDiagrams;
+    private readonly DiagramIndex? _afterDiagrams;
 
     internal ReadingRevision(ReadingDocument previous, ReadingDocument current, CancellationToken token = default)
     {
         _previous = previous;
         _current = current;
         var paths = new Dictionary<(int Parent, int Level, string Title), int>();
-        _old = Index(previous);
-        _next = Index(current);
+        _old = Index(previous, out _beforeDiagrams);
+        _next = Index(current, out _afterDiagrams);
         _unchanged = _old.AsSpan().SequenceEqual(_next);
         _otherOwners = new int[_old.Length];
         for (int i = _old.Length - 1; i >= 0 && !_unchanged; --i)
@@ -46,8 +48,9 @@ internal sealed class ReadingRevision
             _starts[key] = i;
         }
 
-        Line[] Index(ReadingDocument document)
+        Line[] Index(ReadingDocument document, out DiagramIndex? diagrams)
         {
+            diagrams = null;
             var lines = new Line[document.Blocks.Count];
             var stack = new Stack<(int Level, int Path)>();
             int section = -1;
@@ -67,9 +70,49 @@ internal sealed class ReadingRevision
                     section = i;
                 }
                 lines[i] = new(block.Kind, text, stack.Count > 0 ? stack.Peek().Path : 0, section);
+                if (DiagramSvg.IsDiagram(block))
+                    (diagrams ??= new()).Add(lines[i].Path, text, i);
             }
             return lines;
         }
+    }
+
+    private sealed class DiagramIndex
+    {
+        private readonly Dictionary<(int, string), int> _source = [];
+        private readonly Dictionary<int, int> _section = [];
+        internal void Add(int path, string text, int index)
+        {
+            if (!_source.TryAdd((path, text), index)) _source[(path, text)] = -1;
+            if (!_section.TryAdd(path, index)) _section[path] = -1;
+        }
+        internal int Source(Line line) => _source.GetValueOrDefault((line.Path, line.Text), -1);
+        internal int Only(int path) => _section.GetValueOrDefault(path, -1);
+    }
+
+    // Never infer chart identity from its ordinal or a single heading.
+    // For edited diagrams, require one in the same named section on both
+    // sides, the same declaration and a strict majority of shared lines.
+    internal int Diagram(int index)
+    {
+        if (_beforeDiagrams == null || _afterDiagrams == null || (uint)index >= (uint)_old.Length)
+            return -1;
+        var old = _old[index];
+        if (_beforeDiagrams.Source(old) != index) return -1;
+        var same = _afterDiagrams.Source(old);
+        if (same >= 0) return same;
+        if (old.Path == 0 || _beforeDiagrams.Only(old.Path) != index) return -1;
+        var next = _afterDiagrams.Only(old.Path);
+        if (next < 0 || old.Text.Length > 16384 || _next[next].Text.Length > 16384 ||
+            System.Text.Encoding.UTF8.GetByteCount(_next[next].Text) > 16384) return -1;
+        static string[] Statements(string value) => value.Split('\n', StringSplitOptions.TrimEntries |
+            StringSplitOptions.RemoveEmptyEntries).Where(s => s != "end" &&
+                !s.StartsWith("%%", StringComparison.Ordinal)).ToArray();
+        var a = Statements(old.Text);
+        var b = Statements(_next[next].Text);
+        if (a.Length < 2 || b.Length < 2 || a[0] != b[0]) return -1;
+        var common = a.Skip(1).Intersect(b.Skip(1), StringComparer.Ordinal).Count();
+        return common * 2 > Math.Max(a.Length, b.Length) - 1 ? next : -1;
     }
 
     private int Score(int before, int after)

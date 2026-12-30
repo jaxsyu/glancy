@@ -122,13 +122,94 @@ internal static partial class Program
                 Click(481, 125);
                 Key(Keys.Escape);
                 Shot("21-finish");
+                Key(Keys.Escape);
+                Click(671, 26);
+                Click(691, 125);
+                Shot("22-system");
+                Click(552, 125);
+                Key(Keys.Escape);
+                pixels.PointAtDocument(window, pid);
+                Shot("23-warm");
+                Click(671, 26);
+                Click(481, 125);
+                Key(Keys.Escape);
+                pixels.PointAtDocument(window, pid);
+                Resize(360);
+                Shot("24-minimum");
+                Resize(920);
+                Search("维护成本");
+                Shot("25-cost");
+                Key(Keys.End);
+                Key(Keys.Left);
+                Key(Keys.ShiftKey, Keys.Left);
+                Copy("query", "成");
+
+                Click(86, 26);
+                Shot("26-path");
+                Copy("name", Path.GetFileName(file), 79);
+                Copy("path", file, 125);
+                Shot("27-checks");
+                Key(Keys.Escape);
+                Copy("afterPath", "成");
+                Shot("28-after-path");
+                Click(671, 26);
+                Shot("29-preferences");
+                Key(Keys.Escape);
+                Copy("afterAppearance", "成");
+                Shot("30-after-preferences");
+                Key(Keys.ControlKey, Keys.Oemcomma);
+                panel = WaitForWindow(reader, "Glancy", window, out _);
+                Panel("31-settings");
+                PanelGuard();
+                Desktop.Keys(panel, pid, Keys.Escape);
+                Thread.Sleep(600);
+                Copy("afterSettings", "成");
+                Shot("32-after-settings");
+
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Search("断开桌面电源");
+                Copy("lastColumn", "断开桌面电源");
+                Shot("33-wide-hit");
+                Resize(460);
+                Shot("34-table");
+                Resize(360);
+                Shot("35-last-column");
+                Resize(920);
+                Shot("36-return");
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("37-home");
             }
             Guard();
             Desktop.Close(window, reader);
             Verify(file, input);
             File.Delete(file);
             log("readerExit=0 sampleUnchanged=True");
-            if (!copied) throw new InvalidDataException("Check the first copy and theme preview.");
+            if (!copied) throw new InvalidDataException("Check the clipboard and theme preview results.");
+
+            void Search(string query)
+            {
+                Key(Keys.ControlKey, Keys.F);
+                Key(Keys.ControlKey, Keys.A);
+                Guard();
+                Desktop.Type(window, pid, query);
+                Thread.Sleep(850);
+                Guard();
+            }
+
+            void Copy(string step, string expected, int? buttonY = null)
+            {
+                Guard();
+                var before = GetClipboardSequenceNumber();
+                if (buttonY is { } y) Click(366, y);
+                else Key(Keys.ControlKey, Keys.C);
+                Guard();
+                bool changed = GetClipboardSequenceNumber() != before;
+                bool exact = changed && Clipboard.GetText() == expected;
+                log($"copy={step} changed={changed} exact={exact}");
+                copied &= exact;
+            }
 
             bool Paper(int rgb)
             {

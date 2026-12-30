@@ -115,14 +115,20 @@ internal static class Desktop
         Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
     }
 
-    internal static void DragToSeventyPercent(nint window, int pid)
+    internal static void DragToSeventyPercent(nint window, int pid) =>
+        DragThumb(window, pid, 58, 508);
+
+    internal static void DragToEnd(nint window, int pid, int thumb) =>
+        DragThumb(window, pid, thumb + 4, 705);
+
+    private static void DragThumb(nint window, int pid, int from, int to)
     {
         Check(window, pid);
         var box = Area(window);
         if (Screen.PrimaryScreen is not { } screen || !screen.WorkingArea.Contains(box) ||
             box.Size != new Size(920, 710) || GetDpiForWindow(window) != 96)
             throw new InvalidOperationException("Use a visible 920 x 710 window on the primary 96 DPI desktop.");
-        var start = new Point(box.Right - 9, box.Top + 58);
+        var start = new Point(box.Right - 9, box.Top + from);
         Cursor.Position = start;
         Thread.Sleep(100);
         if (Cursor.Position != start || GetAncestor(WindowFromPoint(start), 2) != window || Area(window) != box)
@@ -133,9 +139,73 @@ internal static class Desktop
         Send(window, pid, [
             new Input { MouseFlags = 2 },
             new Input { MouseFlags = 0x8001, X = Absolute(box.Right - 9, screen.Bounds.Width),
-                Y = Absolute(box.Top + 508, screen.Bounds.Height) },
+                Y = Absolute(box.Top + to, screen.Bounds.Height) },
             new Input { MouseFlags = 4 }
         ]);
+    }
+
+    // Only the test reader at the reference scale accepts these text
+    // coordinates. Release our own press even if a capture fails.
+    internal static void Select(nint window, int pid, Point start, Point through,
+        int notches, Point end, Action<string> capture)
+    {
+        Check(window, pid);
+        var box = Area(window);
+        if (box.Size != new Size(920, 710) || GetDpiForWindow(window) != 96 ||
+            !Screen.FromHandle(window).WorkingArea.Contains(box) ||
+            SystemInformation.MouseWheelScrollLines != 3 || Math.Abs(notches) > 6)
+            throw new InvalidOperationException("Unexpected selection geometry.");
+
+        void Move(Point point)
+        {
+            Check(window, pid);
+            if (!new Rectangle(100, 55, 710, 645).Contains(point) || box != Area(window))
+                throw new InvalidOperationException("Cannot reach the expected text.");
+            var target = new Point(box.Left + point.X, box.Top + point.Y);
+            Cursor.Position = target;
+            Thread.Sleep(105);
+            Check(window, pid);
+            if (Cursor.Position != target || GetAncestor(WindowFromPoint(target), 2) != window)
+                throw new InvalidOperationException("Pointer left the reader.");
+        }
+
+        Move(start);
+        Send(window, pid, [new Input { MouseFlags = 2 }]);
+        try
+        {
+            Thread.Sleep(90);
+            Move(through);
+            Held();
+            capture("held");
+            for (int i = 0; i < Math.Abs(notches); ++i)
+            {
+                Held();
+                if (GetAncestor(WindowFromPoint(Cursor.Position), 2) != window)
+                    throw new InvalidOperationException("No longer over the document.");
+                Input[] wheel = [new Input { MouseFlags = 0x0800, Delta = Math.Sign(notches) * 120 }];
+                if (SendInput(1, wheel, Marshal.SizeOf<Input>()) != 1) throw new Win32Exception();
+                Thread.Sleep(145);
+            }
+            Move(end);
+            Held();
+            capture("end");
+        }
+        finally
+        {
+            if (GetAsyncKeyState(1) < 0 &&
+                SendInput(1, [new Input { MouseFlags = 4 }], Marshal.SizeOf<Input>()) != 1)
+                throw new Win32Exception();
+        }
+        Thread.Sleep(180);
+        Check(window, pid);
+
+        void Held()
+        {
+            Check(window, pid);
+            if (box != Area(window) || GetAsyncKeyState(1) >= 0 ||
+                new[] { 2, 4, 16, 17, 18, 91, 92 }.Any(key => GetAsyncKeyState(key) < 0))
+                throw new InvalidOperationException("Drag interrupted.");
+        }
     }
 
     internal static void Wheel(nint window, int pid, int delta)

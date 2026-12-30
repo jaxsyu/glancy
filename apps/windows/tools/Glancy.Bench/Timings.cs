@@ -12,13 +12,13 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
-            "cycle-md" or "deep-md" or "find-md" => args.Length == 8,
+            "cycle-md" or "deep-md" or "select-md" or "find-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" => args.Length == 7,
             _ => false
         });
 
     internal static bool ValidReader(string mode, string name) =>
-        name == "Glancy.exe" || mode == "deep-md" && name == "Glancy.LongRead.exe";
+        name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
 
     internal static byte[] Prepend(byte[] previous, int revision)
     {

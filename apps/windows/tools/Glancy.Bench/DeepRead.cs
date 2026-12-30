@@ -39,6 +39,14 @@ internal static partial class Program
                 Shot("00-top");
                 int top = ReaderPixels.ThumbTop(window, pid);
                 if (Math.Abs(top - 54) > 1) throw new InvalidOperationException("Start at the real top.");
+                if (mode == "select-md")
+                {
+                    var match = SelectAndReadEnd(window, pid, pixels, full);
+                    if (pinned) log("outline left closed for single-column calibration");
+                    Complete();
+                    if (!match) throw new InvalidDataException("Check clipboard and selection results.");
+                    return;
+                }
                 Desktop.DragToSeventyPercent(window, pid);
                 Thread.Sleep(1600);
                 pixels.PointAtDocument(window, pid);
@@ -114,18 +122,23 @@ internal static partial class Program
                     Shot("14-down");
                 }
                 if (pinned) Outline(true);
-                Desktop.Close(window, reader);
-                Verify(file, expected);
-                Verify(picture, trail);
-                File.Delete(file);
-                File.Delete(picture);
-                log("exit=0 inspect the same visible character and neighbours in every frame");
+                Complete();
             }
             catch
             {
                 log($"stopped pid={pid} stillRunning={!reader.HasExited}");
                 if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid)) Shot("failure");
                 throw;
+            }
+
+            void Complete()
+            {
+                Desktop.Close(window, reader);
+                Verify(file, expected);
+                Verify(picture, trail);
+                File.Delete(file);
+                File.Delete(picture);
+                log("readerExit=0 inspect the same visible character and neighbours in every frame");
             }
 
             bool OutlineVisible()

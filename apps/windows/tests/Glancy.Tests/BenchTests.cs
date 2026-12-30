@@ -13,6 +13,7 @@ public sealed class BenchTests
     [InlineData("cold-pdf", true, false)]
     [InlineData("cycle-md", false, true)]
     [InlineData("deep-md", false, true)]
+    [InlineData("select-md", false, true)]
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
     [InlineData("find-md", false, true)]
@@ -28,10 +29,12 @@ public sealed class BenchTests
     }
 
     [Fact]
-    public void OnlyTheDeepReadingCheckAcceptsAnIndependentReader()
+    public void OnlyLongReadingChecksAcceptAnIndependentReader()
     {
         Assert.True(Timings.ValidReader("deep-md", "Glancy.LongRead.exe"));
         Assert.True(Timings.ValidReader("deep-md", "Glancy.exe"));
+        Assert.True(Timings.ValidReader("select-md", "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader("select-md", "Glancy.Diag.exe"));
         Assert.False(Timings.ValidReader("cycle-md", "Glancy.LongRead.exe"));
         Assert.False(Timings.ValidReader("warm-md", "Glancy.LongRead.exe"));
         Assert.False(Timings.ValidReader("deep-md", "Glancy.Diag.exe"));

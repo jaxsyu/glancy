@@ -1,0 +1,122 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Glancy.Bench;
+
+internal static partial class Program
+{
+    private sealed partial class Series
+    {
+        // These are screen coordinates for the verified W3.1 seed in the
+        // standard 17/704 light layout. No calls into the reader's model.
+        private bool SelectAndReadEnd(nint window, int pid, ReaderPixels pixels, bool full)
+        {
+            const string mixed = "中文开始 Alpha e\u0301 🌿\nif (ok) {\n\treturn 42;\n}\n" +
+                "项目\t状态\nNB-2049\t已读\n山间小路\nBeta 中文结束";
+            var from = new Point(110, 407);
+            var to = new Point(218, 319);
+            bool passed = true;
+
+            Drag("01-forward", from, new Point(205, 487), -5, to);
+            CheckCopy("forward", mixed);
+            if (!full) return passed;
+            Key(Keys.Escape);
+            Drag("02-reverse", to, new Point(165, 189), 5, from);
+            CheckCopy("reverse", mixed);
+            Key(Keys.Escape);
+            Key(Keys.ControlKey, Keys.Home);
+            Thread.Sleep(550);
+            Shot("03-reset");
+            Drag("04-code", new Point(185, 516), new Point(201, 516), 0, new Point(258, 516));
+            CheckCopy("code", "return 42");
+
+            Key(Keys.ControlKey, Keys.A);
+            Shot("05-all");
+            CheckCopy("all", null);
+            Key(Keys.Escape);
+            Shot("06-cleared");
+            CheckCopy("empty", "");
+            Key(Keys.ControlKey, Keys.Home);
+            Thread.Sleep(550);
+            pixels.PointAtDocument(window, pid);
+            int thumb = ReaderPixels.ThumbTop(window, pid);
+            if (Math.Abs(thumb - 54) > 1)
+                throw new InvalidOperationException("Return to the top before dragging.");
+            Bottom("07-bottom", thumb);
+            Key(Keys.PageUp);
+            Thread.Sleep(500);
+            Shot("08-page-up");
+            thumb = ReaderPixels.ThumbTop(window, pid);
+            Bottom("09-bottom", thumb);
+            return passed;
+
+            void Drag(string step, Point origin, Point through, int notches, Point end)
+            {
+                log($"drag={step} start={origin} through={through} wheel={notches} end={end}");
+                Desktop.Select(window, pid, origin, through, notches, end, where => Shot(step + "-" + where));
+                Shot(step + "-released");
+            }
+
+            void Key(params Keys[] keys)
+            {
+                Desktop.Keys(window, pid, keys);
+                Thread.Sleep(185);
+                Desktop.Check(window, pid);
+            }
+
+            void CheckCopy(string step, string? expected)
+            {
+                Desktop.Check(window, pid);
+                const string sentinel = "Glancy.W31.empty";
+                if (expected == "") Clipboard.SetText(sentinel);
+                var previous = GetClipboardSequenceNumber();
+                Key(Keys.ControlKey, Keys.C);
+                var watch = Stopwatch.StartNew();
+                while (GetClipboardSequenceNumber() == previous && watch.ElapsedMilliseconds < 1500)
+                    Thread.Sleep(15);
+                Desktop.Check(window, pid);
+                bool changed = GetClipboardSequenceNumber() != previous;
+                if (!changed && expected != "")
+                {
+                    log($"copy={step} changed=False exact=False");
+                    passed = false;
+                    return;
+                }
+                var result = Clipboard.GetText().Replace("\r\n", "\n").Replace('\r', '\n');
+                var bytes = Encoding.UTF8.GetBytes(result);
+                var hash = Convert.ToHexString(SHA256.HashData(bytes));
+                bool exact = expected switch
+                {
+                    "" => !changed && result == sentinel,
+                    // Independently strip only the fixture's ATX/quote markers, code
+                    // fences and table delimiters; substitute alt and join with LF.
+                    null => changed && result.Length == 2517191 && bytes.Length == 5198353 &&
+                        hash == "9C6020647117DF0D981CCC4BBE2399A5AF752F871CE7160975C1D688F5C2C642",
+                    _ => changed && result == expected
+                };
+                log($"copy={step} changed={changed} exact={exact} units={result.Length} bytes={bytes.Length} sha256={hash}");
+                passed &= exact;
+            }
+
+            void Bottom(string name, int top)
+            {
+                Desktop.DragToEnd(window, pid, top);
+                var started = Stopwatch.GetTimestamp();
+                Thread.Sleep(120);
+                double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Shot(name + "-release");
+                pixels.PointAtDocument(window, pid);
+                var left = TimeSpan.FromMilliseconds(1500) - Stopwatch.GetElapsedTime(started);
+                if (left > TimeSpan.Zero) Thread.Sleep(left);
+                double settled = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Shot(name + "-settled");
+                int bottom = ReaderPixels.ThumbTop(window, pid);
+                log($"check={name} from={top} to={bottom} releaseMs={elapsed:F2} settledMs={settled:F2}");
+                passed &= Math.Abs(bottom - 697) <= 1;
+            }
+
+            void Shot(string name) => ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+        }
+    }
+}

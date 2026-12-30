@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 长文收起详情后滚动条跳过隐藏正文，下一章节仍可到达。
+- The long document scrollbar skips collapsed details and keeps the following section within reach.
+
 - 收起详情后，隐藏的选区不会进入复制与查找框。只改摘要再保存时，仍在查看的命中可继续展开。
 - Collapsed selections no longer supply text to Copy or Find. A followed match can reopen its details after a change to the summary.
 

@@ -105,6 +105,7 @@ public partial class ReaderWindow
         LocationMatch? match, ReadingAnchor? restore)
     {
         EnableSegments();
+        if (images.Folds != null) heights.ApplyFolds(images.Folds);
         heights.SetWidth(ReadingTheme.ColumnMetrics(ReaderWidth(), _type.Width).Column, _type.Size, _type.LineHeight, _type.Face);
         var total = document.Blocks.Count;
         var center = 0;

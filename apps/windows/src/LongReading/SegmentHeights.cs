@@ -42,6 +42,8 @@ internal sealed class SegmentHeights
     }
 
     private readonly Metrics[] _metrics;
+    private readonly List<(int Index, Disclosure Owner)>? _folds;
+    private readonly bool[]? _hidden;
     private readonly bool[] _measured;
     // Complete binary tree. Each internal node sums the heights of its two children.
     private readonly double[] _sums;
@@ -60,8 +62,15 @@ internal sealed class SegmentHeights
         {
             token.ThrowIfCancellationRequested();
             _metrics[i] = Metrics.Read(document.Blocks[i]);
+            if (document.Blocks[i].Html?.Owner is { } group)
+                (_folds ??= []).Add((i, group));
         }
         _measured = new bool[_metrics.Length];
+        if (_folds != null)
+        {
+            _hidden = new bool[_metrics.Length];
+            foreach (var (i, owner) in _folds) _hidden[i] = owner.InitiallyHidden;
+        }
         while (_leaves < _metrics.Length)
             _leaves *= 2;
         _sums = new double[2 * _leaves];
@@ -74,6 +83,22 @@ internal sealed class SegmentHeights
 
     public double Height(int index) => (uint)index < (uint)_metrics.Length
         ? _sums[_leaves + index] : throw new ArgumentOutOfRangeException(nameof(index));
+
+    // A folded body has no scroll distance. Keep its source indices so
+    // search and selection can continue to address the immutable document.
+    public void ApplyFolds(HtmlFolds folds)
+    {
+        if (_folds == null) return;
+        foreach (var (i, owner) in _folds)
+        {
+            var hide = folds.Hidden(owner);
+            if (_hidden![i] == hide) continue;
+            _hidden[i] = hide;
+            if (_measured[i]) MeasuredCount--;
+            _measured[i] = false;
+            Update(_leaves + i, hide ? 0 : _metrics[i].Estimate(_page));
+        }
+    }
 
     public void Freeze() => _frozen = true;
 
@@ -100,7 +125,7 @@ internal sealed class SegmentHeights
         MeasuredCount = 0;
         Array.Clear(_measured);
         for (var i = 0; i < _metrics.Length; i++)
-            _sums[_leaves + i] = _metrics[i].Estimate(_page);
+            _sums[_leaves + i] = _hidden?[i] == true ? 0 : _metrics[i].Estimate(_page);
         for (var node = _leaves - 1; node > 0; node--)
             _sums[node] = _sums[node * 2] + _sums[node * 2 + 1];
         return true;
@@ -108,7 +133,7 @@ internal sealed class SegmentHeights
 
     public bool Measure(int index, double height)
     {
-        if (_frozen || (uint)index >= (uint)_metrics.Length || !double.IsFinite(height) || height <= 0)
+        if (_frozen || (uint)index >= (uint)_metrics.Length || _hidden?[index] == true || !double.IsFinite(height) || height <= 0)
             return false;
         var node = _leaves + index;
         if (_measured[index] && Math.Abs(_sums[node] - height) < 0.01)
@@ -117,10 +142,15 @@ internal sealed class SegmentHeights
         if (!_measured[index])
             MeasuredCount++;
         _measured[index] = true;
+        Update(node, height);
+        return true;
+    }
+
+    private void Update(int node, double height)
+    {
         _sums[node] = height;
         while ((node /= 2) > 0)
             _sums[node] = _sums[node * 2] + _sums[node * 2 + 1];
-        return true;
     }
 
     // Descend in the same order as Find so a fractional Top(i) maps back to i.
@@ -158,6 +188,8 @@ internal sealed class SegmentHeights
                 node++;
             }
         }
-        return Math.Min(node - _leaves, _metrics.Length - 1);
+        int index = Math.Min(node - _leaves, _metrics.Length - 1);
+        while (index > 0 && _hidden?[index] == true) --index;
+        return index;
     }
 }

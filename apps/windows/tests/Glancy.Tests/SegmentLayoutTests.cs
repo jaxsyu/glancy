@@ -46,6 +46,36 @@ public sealed class SegmentLayoutTests
     }
 
     [Fact]
+    public void FoldedPagesDoNotConsumeScrollDistanceOrHideTheFollowingSection()
+    {
+        var model = MarkdownReader.Parse("<details><summary>Start</summary>\n\n" +
+            string.Concat(Enumerable.Repeat("hidden\n\n", 200)) + "</details>\n\n## Next\n\nEnd");
+        var heights = new SegmentHeights(model);
+        var folds = new HtmlFolds();
+        var group = model.Blocks.First().Html!.Summary!;
+        Assert.Equal(201, group.Limit);
+        Assert.Equal(heights.Top(1), heights.Top(group.Limit));
+        Assert.Equal(group.Limit, heights.Find(heights.Top(1)));
+        Assert.False(heights.Measure(3, 49));
+        Assert.True(SegmentRange.Around(heights, model.Blocks.Count, 0, 600).Contains(group.Limit));
+        var initial = heights.Total;
+        folds.Set(group, true);
+        heights.ApplyFolds(folds);
+        Assert.False(SegmentRange.Around(heights, model.Blocks.Count, 0, 600).Contains(group.Limit));
+        Assert.True(heights.Measure(3, 49));
+        Assert.True(heights.Total > initial);
+        folds.Set(group, false);
+        heights.ApplyFolds(folds);
+        Assert.Equal(0, heights.MeasuredCount);
+        Assert.Equal(initial, heights.Total);
+        heights.SetWidth(280);
+        Assert.Equal(heights.Top(1), heights.Top(group.Limit));
+        var suffix = new SegmentHeights(MarkdownReader.Parse("<details><summary>A</summary><p>B</p></details>"));
+        Assert.Equal(0, suffix.Find(suffix.Total));
+        Assert.Equal(1, SegmentTarget.At(suffix, suffix.Total).Fraction);
+    }
+
+    [Fact]
     public void InvalidSizesDoNotCorruptCumulativeDistances()
     {
         var heights = new SegmentHeights(MarkdownReader.Parse("甲\n\n乙"));

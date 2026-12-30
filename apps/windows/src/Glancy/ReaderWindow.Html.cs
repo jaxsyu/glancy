@@ -48,6 +48,14 @@ public partial class ReaderWindow
         var anchor = keepPosition && _pending == null ? CaptureVisible() : null;
         var selected = SelectionRange();
         RetireHiddenPictures(folds);
+#if GLANCY_LONG_READING
+        if (Segmented)
+        {
+            _segments.Heights.ApplyFolds(folds);
+            if (_bound.BlockRoots.Count > 2 * SegmentRange.SideLimit + 1)
+                Mount(WindowAround(anchor?.BlockIndex ?? CurrentHit?.Start.Block ?? _bound.First));
+        }
+#endif
         RefreshSummaryButtons();
         if (_bound.UpdateVisibility(_reading, _resources))
         {

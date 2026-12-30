@@ -35,12 +35,12 @@ internal readonly record struct SegmentRange(int First, int Limit)
         int first = center, limit = center + 1;
         var top = heights.Top(center);
         var bottom = top + heights.Height(center);
-        while (first > 0 && center - first < SideLimit &&
-            (center - first < 6 || top - heights.Top(first) < 4 * viewport))
-            first--;
-        while (limit < total && limit - center - 1 < SideLimit &&
-            (limit - center <= 6 || heights.Top(limit) - bottom < 5 * viewport))
-            limit++;
+        // Do not exhaust the viewport's allowance on hidden rows.
+        int before = 0, after = 0;
+        while (first > 0 && before < SideLimit && (before < 6 || top - heights.Top(first) < 4 * viewport))
+            if (heights.Height(--first) > 0) before++;
+        while (limit < total && after < SideLimit && (after < 6 || heights.Top(limit) - bottom < 5 * viewport))
+            if (heights.Height(limit++) > 0) after++;
         return new SegmentRange(first, limit);
     }
 

@@ -32,6 +32,10 @@ public sealed class LocalImageLoaderTests
         Assert.Equal(width, inner.Width);
         Assert.Equal(width, inner.Document.PageWidth);
         Assert.Equal(width, inner.Document.ColumnWidth);
+        Assert.True(picture.Width < 10);
+        Assert.True(picture.SizeFor(300, 15, null, PictureState.Missing));
+        picture.Show(null, PictureState.Missing);
+        Assert.True(picture.Width >= 96 && picture.Height >= 22);
     });
 
     [Fact]
@@ -51,8 +55,21 @@ public sealed class LocalImageLoaderTests
         Assert.Equal("湖畔", ReadingPlain.BlockText(model.Blocks[0]));
         slot.Show(null, PictureState.Missing);
         var retry = Assert.IsType<Button>(slot.Children[0]);
-        slot.Measure(new System.Windows.Size(slot.Width, slot.Height));
-        slot.Arrange(new System.Windows.Rect(0, 0, slot.Width, slot.Height));
+        // InputHitTest deliberately skips any visual outside a presentation
+        // source, even after Measure/Arrange. Give the real document a host
+        // without activating a window, taking input or adding a taskbar item.
+        var parameters = new System.Windows.Interop.HwndSourceParameters("Glancy image hit test", 840, 480)
+        {
+            WindowStyle = unchecked((int)0x90000000), // WS_POPUP | WS_VISIBLE
+            ExtendedWindowStyle = 0x08000080 // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        };
+        parameters.SetPosition(-16384, -16384);
+        using var surface = new System.Windows.Interop.HwndSource(parameters);
+        var viewer = new FlowDocumentScrollViewer { Document = view.Document, IsToolBarVisible = false };
+        surface.RootVisual = viewer;
+        viewer.UpdateLayout();
+        Assert.True(slot.IsVisible && slot.IsArrangeValid);
+        Assert.Same(surface, System.Windows.PresentationSource.FromVisual(slot));
         Assert.Same(slot, slot.InputHitTest(new(15, slot.Height / 2)));
         Assert.True(retry.TranslatePoint(default, slot).X >= slot.Width - 24);
         var inside = slot.InputHitTest(new(slot.Width - 12, slot.Height / 2));

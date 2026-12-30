@@ -43,12 +43,19 @@ internal sealed class ImageSite : Grid
         Show(null, PictureState.Waiting);
     }
 
-    internal bool SizeFor(double column, double em, RasterInfo? source = null)
+    internal bool SizeFor(double column, double em, RasterInfo? source = null, PictureState? status = null)
     {
-        if (source != null) _info = source;
+        bool failed = (status ?? State) is not (PictureState.Ready or PictureState.Waiting);
+        if (failed) _info = null;
+        else if (source != null) _info = source;
         _column = column;
         _em = em;
         var (w, h) = PictureSize.Fit(_span, _kind, column, em, _info);
+        if (failed)
+        {
+            w = Math.Max(w, Math.Min(96, column));
+            h = Math.Max(h, 23);
+        }
         if (Math.Abs(w - Width) < .1 && Math.Abs(h - Height) < .1) return false;
         Width = w;
         Height = h;

@@ -277,7 +277,7 @@ public partial class ReaderWindow
             {
                 foreach (var site in item.Sites)
                 {
-                    if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site), item.Info))
+                    if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site), item.Info, item.State))
                     {
                         resized = true;
                         if (site.Tag is ReadingMark { Kind: ReadingBlockKind.Table }) tables.Add(site.Block);

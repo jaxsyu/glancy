@@ -4,8 +4,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
-- 表格内图片载入或调整字号后重新计算横向范围。同名图片替换后再次请求大图时，尺寸与内容一起更新。图片缺失时，替代文字仍能打开原链接，右侧图标可单独重试。
-- Image cells now update the horizontal scroll range after loading and text-size changes. A new version of a picture updates its dimensions and pixels together on reload. A missing linked picture keeps its alt text clickable, with a separate retry control.
+- 表格内图片载入或调整字号后重新计算横向范围。同名图片替换后再次请求大图时，尺寸与内容一起更新。图片缺失时保留足够点击空间，替代文字仍能打开原链接，右侧图标可单独重试。
+- Image cells now update the horizontal scroll range after loading and text-size changes. A new version of a picture updates its dimensions and pixels together on reload. A missing linked picture reserves space for clickable alt text, with a separate retry control.
 
 - 空选区右键菜单也跟随界面语言，支持菜单键及 Shift+F10。切走窗口会结束按住预览，切回后可继续原来的查找。
 - The context menu follows the app language even without a selection. Use the menu key or Shift+F10. Switching windows ends a held preview and lets you resume an active search when you return.

@@ -234,7 +234,7 @@ internal sealed class TextMarks : FrameworkElement
     {
         owner = reader;
         scroll = null;
-        if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } host } &&
+        if (SourcePanel.Horizontal(root) is { Content: FlowDocumentScrollViewer inner } host &&
             inner.Document?.Blocks.FirstBlock is { } local)
         {
             paragraph = local;

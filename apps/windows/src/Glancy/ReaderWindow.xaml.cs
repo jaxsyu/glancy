@@ -1233,7 +1233,7 @@ public partial class ReaderWindow : Window
         }
         var root = _bound.RootAt(anchor.BlockIndex);
         FlowDocumentScrollViewer? owner = null;
-        if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } } &&
+        if (SourcePanel.Horizontal(root) is { Content: FlowDocumentScrollViewer inner } &&
             inner.Document?.Blocks.FirstBlock is { } local)
         {
             root = local;

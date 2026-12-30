@@ -98,6 +98,11 @@ internal sealed class BoundReadingView
             var paragraph = root;
             if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } })
                 paragraph = viewer.Document?.Blocks.FirstBlock;
+            if (root is BlockUIContainer { Child: SourcePanel })
+            {
+                ReadingDocumentView.Format(root, model, index, type, width, Folds);
+                continue;
+            }
             if (paragraph is not (Paragraph or Table))
                 continue;
             ReadingDocumentView.Format(paragraph, model, index, type, width, Folds);
@@ -138,6 +143,11 @@ internal sealed class BoundReadingView
         {
             var old = RootAt(index);
             double available = InnerWidth(index, column);
+            if (old is BlockUIContainer { Child: SourcePanel panel })
+            {
+                panel.Fit(available, Type.Size);
+                continue;
+            }
             var overflow = width > available;
             var table = TableLayout.For(paragraph);
             if (table != null && (overflow || old is BlockUIContainer)) HasWideTables = true;
@@ -195,7 +205,8 @@ internal sealed class BoundReadingView
 
 internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>? Prepared,
     Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null,
-    HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null);
+    HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null,
+    Func<ReadingBlock, int, SourcePanel?>? Panel = null);
 
 internal static class ReadingDocumentView
 {
@@ -243,6 +254,13 @@ internal static class ReadingDocumentView
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
         if (block.Kind == ReadingBlockKind.FencedCode && !string.IsNullOrEmpty(block.Language)) bound.HasFences = true;
+        if (block.Kind == ReadingBlockKind.FencedCode && images?.Panel?.Invoke(block, index) is { } panel)
+        {
+            var frame = new BlockUIContainer(panel) { Tag = panel.Tag };
+            Format(frame, document, index, bound.Type, bound.AvailableWidth, images.Folds);
+            bound.SizedBlocks.Add((index, frame, 0));
+            return frame;
+        }
         var element = CreateBlock(block, index, images);
         if (element is System.Windows.Documents.Table) bound.HasFlowCells = true;
         Format(element, document, index, bound.Type, bound.AvailableWidth, images?.Folds);
@@ -416,7 +434,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph Code(ReadingBlock block, int index)
+    internal static Paragraph Code(ReadingBlock block, int index)
     {
         var literal = block.Literal ?? string.Empty;
         var paragraph = new Paragraph
@@ -515,6 +533,11 @@ internal static class ReadingDocumentView
     {
         var margin = inner.Margin;
         inner.Margin = new Thickness(0);
+        return new BlockUIContainer(OverflowViewer(inner, page)) { Margin = margin, Tag = inner.Tag };
+    }
+
+    internal static ScrollViewer OverflowViewer(Block inner, double page)
+    {
         var innerDocument = new FlowDocument(inner)
         {
             FontFamily = inner.FontFamily,
@@ -554,11 +577,7 @@ internal static class ReadingDocumentView
         };
         if (Application.Current?.TryFindResource("WideBar") is Style bar)
             host.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar;
-        return new BlockUIContainer(host)
-        {
-            Margin = margin,
-            Tag = inner.Tag,
-        };
+        return host;
     }
 
     private static void KeepWideOffset(object sender, RequestBringIntoViewEventArgs e)

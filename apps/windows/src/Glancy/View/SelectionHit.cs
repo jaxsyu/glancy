@@ -239,8 +239,7 @@ internal static class SelectionHit
 
         void PaintLocal(int index)
         {
-            if (bound.RootAt(index) is not BlockUIContainer
-                { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } }
+            if (SourcePanel.Horizontal(bound.RootAt(index)) is not { Content: FlowDocumentScrollViewer viewer }
                 || viewer.Document?.Blocks.FirstBlock is not { Tag: ReadingMark mark } text)
                 return;
             var part = range.Clip(new(index, 0), new(index, mark.Length));

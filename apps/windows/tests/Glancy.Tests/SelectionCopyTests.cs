@@ -156,6 +156,36 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void SourcePanelHasOneLogicalCopyAndRestoresTheExactSearchableCode() => StaTest.RunSta(() =>
+    {
+        const string source = "graph LR\n    A[北岸] --> B";
+        var model = MarkdownReader.Parse("前文\n\n~~~mermaid\n" + source + "\n~~~\n\n后文");
+        var bound = ReadingDocumentView.Build(model, new(null, Panel: (b, i) => new SourcePanel(b, i)));
+        var panel = Assert.IsType<SourcePanel>(Assert.IsType<BlockUIContainer>(bound.RootAt(1)).Child);
+        var range = new TextRange(bound.RootAt(0).ContentStart, bound.RootAt(2).ContentEnd);
+        var before = SelectionCopy.FromSelection(model, range);
+        Assert.Contains(source, before);
+        Assert.Equal(before.IndexOf("graph", StringComparison.Ordinal), before.LastIndexOf("graph", StringComparison.Ordinal));
+        Assert.Null(SourcePanel.Horizontal(bound.RootAt(1)));
+        panel.UseSource(true);
+        var host = SourcePanel.Horizontal(bound.RootAt(1));
+        var viewer = Assert.IsType<FlowDocumentScrollViewer>(host!.Content);
+        bound.FitBlocks(120, null);
+        Assert.True(viewer.Width > 120);
+        var code = viewer.Document.Blocks.FirstBlock!;
+        var a = SelectionCopy.PointerAt(code, source.IndexOf("北岸"))!;
+        var b = a.GetPositionAtOffset(2)!;
+        Assert.Equal("北岸", SelectionCopy.FromSelection(model, new TextRange(a, b)));
+        bound.FitBlocks(704, null);
+        Assert.Equal(704, viewer.Width);
+        Assert.Equal(source, SelectionCopy.FromSelection(model, new TextRange(code.ContentStart, code.ContentEnd)));
+        Assert.Equal(before, SelectionCopy.FromSelection(model, range));
+        panel.UseSource(false);
+        Assert.Equal(before, SelectionCopy.FromSelection(model, range));
+        Assert.Null(panel.Source);
+    });
+
+    [Fact]
     public void DecodedHtmlHitStartsAfterMarkupAndCoversTheVisibleAmpersand() => StaTest.RunSta(() =>
     {
         const string query = "可读 & 完整";

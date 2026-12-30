@@ -157,7 +157,7 @@ internal sealed class ReadingViewport
                     || !bound.Contains(mark.BlockIndex))
                     continue;
                 var root = bound.RootAt(mark.BlockIndex);
-                var inner = (root as BlockUIContainer)?.Child is ScrollViewer { Content: FlowDocumentScrollViewer local }
+                var inner = SourcePanel.Horizontal(root) is { Content: FlowDocumentScrollViewer local }
                     ? local : null;
                 if (inner != null)
                 {

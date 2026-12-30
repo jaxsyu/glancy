@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\Glancy\Files\DocumentLink.cs;..\..\src\Glancy\Files\DocumentPaths.cs;..\..\src\Glancy\Files\MarkdownPath.cs;..\..\src\Glancy\Files\ImageAddress.cs;..\..\src\Glancy\Files\Handoff.cs" Link="Files\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Glancy\Reading\MarkdownReader.cs" Link="Reading\MarkdownReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\LocationMatcher.cs" Link="Reading\LocationMatcher.cs" />
+    <Compile Include="..\..\src\Glancy\View\SourcePanel.cs" Link="View\SourcePanel.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingDocumentView.cs" Link="View\ReadingDocumentView.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingMark.cs" Link="View\ReadingMark.cs" />
     <Compile Include="..\..\src\Glancy\View\Options.cs" Link="View\Options.cs" />

@@ -26,6 +26,7 @@ internal static class Desktop
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect area);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
@@ -89,20 +90,22 @@ internal static class Desktop
         Send(window, pid, [.. press, .. release]);
     }
 
-    internal static void Close(nint window, Process reader, bool last)
+    internal static void Close(nint window, Process reader, nint anchor = 0)
     {
         Keys(window, reader.Id, System.Windows.Forms.Keys.Menu, System.Windows.Forms.Keys.F4);
         var time = Stopwatch.StartNew();
-        if (last)
+        if (anchor == 0)
         {
             if (!reader.WaitForExit(8000) || reader.ExitCode != 0)
                 throw new InvalidOperationException("The reader did not exit normally.");
         }
         else
         {
-            while (Owned(window, reader.Id) && time.ElapsedMilliseconds < 5000) Thread.Sleep(10);
-            if (Owned(window, reader.Id) || reader.HasExited)
+            while ((IsWindow(window) || GetForegroundWindow() != anchor) && !reader.HasExited &&
+                time.ElapsedMilliseconds < 5000) Thread.Sleep(10);
+            if (IsWindow(window) || reader.HasExited)
                 throw new InvalidOperationException("The second reader did not close independently.");
+            Check(anchor, reader.Id);
         }
     }
 }

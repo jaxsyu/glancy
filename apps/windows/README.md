@@ -405,7 +405,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 & $tool --isolated-desktop cold-md pilot $exe $exeSha256 $dllSha256 $newOutput
 ```
 
-从核对过的候选清单传入普通版 `Glancy.exe` 路径、该文件及同目录 `Glancy.dll` 的 SHA-256 和不存在的本地结果目录。模式为 `cold-md`、`warm-md`、`cold-pdf`。每组先用独立路径校准一次，核对 `reference.png` 与 `reference-down.png` 的正文、位移方向和清晰度。热开保留该窗，再用另一个进程投递不同路径。冷开每次完整退出。默认 Markdown 样本含 416 段中英对照，共 102400 字节，SHA-256 为 `3C9ABFFDCA60B0D1B9DD0E59A1C2B4CCB91127AF155DBC8CCC6DD934AEA813C9`。末尾可追加已核对摘要的 A0 自制 100 KiB 基线文件路径。PDF 与下文 survey-50 相同。样本写在新目录，成功关闭、按字节复核后只移除工具创建的样本副本。
+从核对过的候选清单传入普通版 `Glancy.exe` 路径、该文件及同目录 `Glancy.dll` 的 SHA-256 和不存在的本地结果目录。模式为 `cold-md`、`warm-md`、`cold-pdf`。每组先用独立路径校准一次，核对 `reference.png` 与 `reference-down.png` 的正文、位移方向和清晰度。热开把该窗留在已向下滚动的位置，逐次核对前台和内容与文首不同，再用另一个进程投递不同路径。计时窗关闭以句柄销毁并返回保留窗为准。冷开每次完整退出。默认 Markdown 样本含 416 段中英对照，共 102400 字节，SHA-256 为 `3C9ABFFDCA60B0D1B9DD0E59A1C2B4CCB91127AF155DBC8CCC6DD934AEA813C9`。末尾可追加已核对摘要的 A0 自制 100 KiB 基线文件路径。PDF 与下文 survey-50 相同。样本写在新目录，成功关闭、按字节复核后只移除工具创建的样本副本。
 
 `pilot` 各测 3 次排查工具问题，不报 P95。正式用 `full`，每组另用新目录，30 次成功才按第 29 个值汇总。计时从系统创建进程前到新前台阅读窗标题正确且正文中央大块像素与校准参考逐像素一致。紧接着输入一格滚轮并反滚，报告输入到首次匹配位移后画面的时延，是首个位移的保守上界。可见窗口及标题时间仅供分解。另记抓屏最大间隔、约 45 ms 间隔采样的进程私有字节与工作集峰值、反滚后约 680 ms 的用量、句柄、阅读进程 CPU 增量、关窗时间和 WM_NULL 最长应答。应答采样不能覆盖所有 UI 停顿。结合 `trial.txt`、进程退出码、原图及失败输出复核，不混合环境或自动剔除慢值。
 

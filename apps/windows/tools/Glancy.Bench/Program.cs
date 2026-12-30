@@ -27,8 +27,9 @@ internal static class Program
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
                 throw new InvalidOperationException("Interactive x64 desktop required.");
             string exe = Path.GetFullPath(args[3]), root = Path.GetFullPath(args[6]);
-            if (Path.GetFileName(exe) != "Glancy.exe" || !Matches(exe, args[4]) ||
-                !Matches(Path.ChangeExtension(exe, ".dll"), args[5]))
+            using var host = File.OpenRead(exe);
+            using var assembly = File.OpenRead(Path.ChangeExtension(exe, ".dll"));
+            if (Path.GetFileName(exe) != "Glancy.exe" || !Matches(host, args[4]) || !Matches(assembly, args[5]))
                 throw new InvalidDataException("Verify the approved ordinary executable and assembly hashes.");
             if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
             NoOtherReaders();
@@ -51,11 +52,8 @@ internal static class Program
         }
     }
 
-    private static bool Matches(string path, string hash)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool Matches(Stream file, string hash) =>
+        Convert.ToHexString(SHA256.HashData(file)).Equals(hash, StringComparison.OrdinalIgnoreCase);
 
     private static byte[] BaselineCopy(string file)
     {
@@ -66,13 +64,21 @@ internal static class Program
         return data;
     }
 
-    private static void NoOtherReaders()
+    private static void NoOtherReaders(Process? anchor = null)
     {
         using var current = Process.GetCurrentProcess();
+        bool found = false, unexpected = false;
         foreach (var p in Process.GetProcessesByName("Glancy"))
+        {
             using (p)
-                if (current.SessionId == p.SessionId)
-                    throw new InvalidOperationException("Close readers in this test session first.");
+            {
+                if (p.SessionId != current.SessionId) continue;
+                if (p.Id == anchor?.Id) found = true;
+                else unexpected = true;
+            }
+        }
+        if (unexpected || (anchor != null && (!found || anchor.HasExited)))
+            throw new InvalidOperationException("Unexpected readers in this test session.");
     }
 
     private sealed class Series(string exe, string root, string mode, byte[] input, Action<string> log)
@@ -95,8 +101,10 @@ internal static class Program
             File.Delete(file);
         }
 
-        private Process Start(string file, out long start)
+        private Process Start(string file, out long start, Process? anchor = null, nint excluded = 0)
         {
+            NoOtherReaders(anchor);
+            if (anchor != null) Desktop.Check(excluded, anchor.Id);
             var info = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { file } };
             start = Stopwatch.GetTimestamp();
             return Process.Start(info) ?? throw new InvalidOperationException("Unable to deliver file.");
@@ -132,16 +140,25 @@ internal static class Program
             using var pixels = new ReaderPixels(window);
             pixels.Calibrate(window, calibration.Id, root);
             log($"control={pixels.Window.Width}x{pixels.Window.Height} dpi={pixels.Dpi} wheelLines={SystemInformation.MouseWheelScrollLines}");
-            if (!warm) Desktop.Close(window, calibration, true);
+            if (warm)
+            {
+                // The new HWND and title can precede its DWM frame. Never
+                // leave identical pixels behind a window being timed.
+                Desktop.Wheel(window, calibration.Id, -120);
+                pixels.Await(window, calibration.Id, pixels.Below, "keep open");
+                ReaderPixels.Save(window, calibration.Id, Path.Combine(root, "anchor.png"));
+            }
+            else Desktop.Close(window, calibration);
             var rows = new List<Sample>(count);
             log("n,visibleMs,captionMs,bodyMs,firstMs,reverseMs,peakPrivate,peakWS,idlePrivate,idleWS,handles,cpuMs,maxMessageMs,messageN,closeMs");
             for (int i = 1; i <= count; i++)
             {
                 var file = Write(i);
+                if (warm) pixels.Await(window, calibration.Id, pixels.Below, "anchor before launch");
                 rows.Add(MeasureOne(i, pixels, file, warm ? calibration : null, warm ? window : 0));
                 RemoveCopy(file);
             }
-            if (warm) Desktop.Close(window, calibration, true);
+            if (warm) Desktop.Close(window, calibration);
             RemoveCopy(first);
             NoOtherReaders();
             log($"n={rows.Count} maxCaptureIntervalMs={pixels.Gap:F2}");
@@ -160,7 +177,7 @@ internal static class Program
         private Sample MeasureOne(int index, ReaderPixels pixels, string file, Process? anchor, nint excluded)
         {
             var cpuBefore = anchor?.TotalProcessorTime ?? TimeSpan.Zero;
-            using var sender = Start(file, out long start);
+            using var sender = Start(file, out long start, anchor, excluded);
             var owner = anchor ?? sender;
             using var observation = new Observer(owner.Id);
             observation.Start();
@@ -199,7 +216,7 @@ internal static class Program
                 $"{owner.PrivateMemorySize64},{owner.WorkingSet64},{owner.HandleCount},{cpu:F2}," +
                 $"{observation.MaxResponse:F2},{observation.Heartbeats}";
             long close = Stopwatch.GetTimestamp();
-            Desktop.Close(window, owner, anchor == null);
+            Desktop.Close(window, owner, excluded);
             log($"{metrics},{Stopwatch.GetElapsedTime(close).TotalMilliseconds:F2}");
             return row;
         }

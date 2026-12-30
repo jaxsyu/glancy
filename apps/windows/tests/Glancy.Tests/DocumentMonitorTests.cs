@@ -1,5 +1,6 @@
 using System.IO;
 using Glancy.Files;
+using Glancy.Pdf;
 using Glancy.Reading;
 using Xunit;
 
@@ -7,6 +8,80 @@ namespace Glancy.Tests;
 
 public class DocumentMonitorTests
 {
+    [Theory]
+    [InlineData(".MarKDown")]
+    [InlineData(".PdF")]
+    public async Task LongReadOnlyPathsSurviveDeliverySearchAndReload(string extension)
+    {
+        var root = Directory.CreateTempSubdirectory("glancy-path-");
+        var first = Path.Combine(root.FullName, new string('甲', 140));
+        var folder = Path.Combine(first, new string('乙', 128));
+        var path = Path.Combine(folder, "北岸 (cafe\u0301 📚)" + extension);
+        var pdf = Handoff.Pdf(path);
+        byte[] original = pdf ? PdfSamples.Journal(2, false) : "# 北岸\r\n\n夜读 Site-002\n"u8.ToArray();
+        void CheckUnlocked()
+        {
+            using var exclusive = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            Assert.Equal(original.LongLength, exclusive.Length);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(path, original);
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            var stamp = File.GetLastWriteTimeUtc(path);
+            Assert.True(path.Length > 260);
+            var encoded = LaunchBatch.Create(DocumentPaths.Arguments([path])).Encode();
+            using var input = new MemoryStream(encoded);
+            var received = await LaunchBatch.Read(input, default);
+            Assert.Equal(0, received.Rejected);
+            Assert.Equal(path, Assert.Single(received.Paths));
+            Assert.Equal(extension == ".PdF", pdf);
+
+            var snapshot = Utf8DocumentReader.ReadSnapshot(path);
+            Assert.Equal(DocumentReadStatus.Read, snapshot.Status);
+            Assert.Equal(original, snapshot.Bytes);
+            Assert.NotNull(snapshot.Revision);
+            if (pdf)
+            {
+                await using var book = await PdfBook.Open(snapshot.Bytes, default);
+                var matches = await book.Find("site-002", 0, default);
+                Assert.Equal("Site-002", await book.SelectedText(Assert.Single(matches.Matches), default));
+                Assert.Equal(2, book.Pages.Count);
+                var next = Utf8DocumentReader.ReadSnapshot(path, expected: snapshot.Revision);
+                Assert.Equal(original, next.Bytes);
+                CheckUnlocked();
+            }
+            else
+            {
+                var loaded = ReadingSession.LoadMarkdown(path, 1, default, expected: snapshot.Revision);
+                Assert.NotNull(loaded.Document);
+                var model = loaded.Document.Document;
+                Assert.Equal("Site-002", Assert.Single(TextSearch.Find(model, "site-002")).Text(model));
+                var next = ReadingSession.LoadMarkdown(path, 2, default, model, snapshot.Revision);
+                Assert.Same(model, next.Document?.Document);
+                CheckUnlocked();
+            }
+            Assert.True(DocumentMonitor.Matches(path, snapshot.Revision));
+            Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
+            Assert.Equal(original, File.ReadAllBytes(path));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(folder)));
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
+            if (Directory.Exists(folder)) Directory.Delete(folder);
+            if (Directory.Exists(first)) Directory.Delete(first);
+            root.Delete();
+        }
+    }
+
     [Fact]
     public void VerifiedDirectoryHandleCannotBeReplacedByARegularFile()
     {

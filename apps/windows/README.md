@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 阅读器声明支持 Windows 长路径。在本机已启用相应策略时，支持长路径的系统接口可以直接使用该能力。资源管理器和外部应用仍可能限制路径长度，Glancy 不改系统策略。
+- The reader opts into long paths on Windows where the system policy allows them. Explorer and external apps may still limit path lengths. Glancy leaves system policy unchanged.
+
 - 窄窗目录打开时，再点“查找”会回到原查询。关闭设置时，先前控件已不可见的 PDF 窗口也可以立即用键盘翻页。
 - Choosing Find while a narrow outline is open returns to the existing query. When the previous control is no longer visible, dismissing settings returns keyboard navigation to the PDF.
 

@@ -11,13 +11,18 @@ internal static partial class Program
 
     private sealed partial class Series
     {
-        internal void TableViews(byte[] seats, bool full)
+        internal void TableViews(byte[]? seats, bool full)
         {
-            var file = Path.Combine(root, "表格综合测试.md");
-            var directory = Directory.CreateDirectory(Path.Combine(root, "图件 样本")).FullName;
+            var file = Path.Combine(root, seats == null ? "Glancy_架构设计.md" : "表格综合测试.md");
+            var directory = Path.Combine(root, "图件 样本");
             var picture = Path.Combine(directory, "座位分布.png");
             using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
-            using (var writer = new FileStream(picture, FileMode.CreateNew)) writer.Write(seats);
+            if (seats != null)
+            {
+                Directory.CreateDirectory(directory);
+                using var writer = new FileStream(picture, FileMode.CreateNew);
+                writer.Write(seats);
+            }
             using var reader = Start(file, out _);
             int pid = reader.Id, width = 920;
             log($"tables pid={pid} sample={Path.GetFileName(file)}");
@@ -25,6 +30,61 @@ internal static partial class Program
             try
             {
                 Thread.Sleep(1350);
+                if (seats == null) InspectArchitecture();
+                else InspectTables();
+                Guard();
+            }
+            catch
+            {
+                FailedMeasurement(window, reader, file);
+                throw;
+            }
+            Desktop.Close(window, reader);
+            Verify(file, input);
+            if (seats != null)
+            {
+                Verify(picture, seats);
+                File.Delete(picture);
+                Directory.Delete(directory);
+            }
+            File.Delete(file);
+            log("exit=0 sampleUnchanged=True" + (seats == null ? "" : " pictureUnchanged=True"));
+
+            void InspectArchitecture()
+            {
+                Hit("MarkdownReader.swift", "01-default");
+                Hit("Glancy/Probe.swift", "02-default-last");
+                Key(Keys.Escape);
+                if (!full) return;
+                Adjust();
+                Shot("03-layout");
+                Key(Keys.Escape);
+                Hit("MarkdownReader.swift", "04-reader");
+                Hit("BlockAttachment.swift", "05-attachment");
+                Hit("MarkdownStyle.swift", "06-style");
+                Hit("Glancy/Probe.swift", "07-last");
+                Hit("普通 Release 继续排除试验能力", "08-last-end");
+                Key(Keys.Escape);
+                Shot("09-uncovered");
+                Press(671, 26);
+                Press(680, 75);
+                Shot("10-reset");
+                Key(Keys.Escape);
+            }
+
+            void Adjust()
+            {
+                // Use the reader's own size control and numeric width field.
+                Press(671, 26);
+                Press(574, 262);
+                Press(702, 356);
+                Key(Keys.ControlKey, Keys.A);
+                Desktop.Type(window, pid, "630");
+                Key(Keys.Enter);
+            }
+
+            void InspectTables()
+            {
                 Shot("01-index");
                 Key(Keys.PageDown);
                 Shot("02-details");
@@ -42,13 +102,7 @@ internal static partial class Program
                     Hit("礁石旁", "11-breaks");
                     Key(Keys.Escape);
                     Key(Keys.ControlKey, Keys.Home);
-                    // Use the reader's own size control and numeric width field.
-                    Press(671, 26);
-                    Press(574, 262);
-                    Press(702, 356);
-                    Key(Keys.ControlKey, Keys.A);
-                    Desktop.Type(window, pid, "630");
-                    Key(Keys.Enter);
+                    Adjust();
                     Shot("12-layout");
                     Key(Keys.Escape);
                     Shot("13-index-16");
@@ -69,20 +123,7 @@ internal static partial class Program
                 }
                 Key(Keys.ControlKey, Keys.Home);
                 Shot("19-index-again");
-                Guard();
             }
-            catch
-            {
-                FailedMeasurement(window, reader, file);
-                throw;
-            }
-            Desktop.Close(window, reader);
-            Verify(file, input);
-            Verify(picture, seats);
-            File.Delete(file);
-            File.Delete(picture);
-            Directory.Delete(directory);
-            log("exit=0 sampleUnchanged=True pictureUnchanged=True");
 
             void Guard() => Desktop.Check(window, pid, Path.GetFileName(file), new Size(width, 710));
 

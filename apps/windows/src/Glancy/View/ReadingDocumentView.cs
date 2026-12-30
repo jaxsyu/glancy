@@ -179,10 +179,12 @@ internal static class ReadingDocumentView
         return new BoundReadingView { Document = flow };
     }
 
-    internal static Paragraph BuildRoot(BoundReadingView bound, ReadingDocument document,
+    internal static Block BuildRoot(BoundReadingView bound, ReadingDocument document,
         InlineResources? images, int index)
     {
         var block = document.Blocks[index];
+        if (block.Html?.Owner?.InitiallyHidden == true)
+            return new BlockUIContainer(new Border { Height = 0 }) { Margin = new(0), Padding = new(0) };
         var element = CreateBlock(block, index, images);
         Format(element, document, index, bound.Type, bound.AvailableWidth);
         if (Sized(block))

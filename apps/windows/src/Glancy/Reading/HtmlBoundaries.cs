@@ -66,15 +66,7 @@ internal static class HtmlBoundaries
             int last = pairs.GetValueOrDefault(i, i);
             for (int j = i + 1; j <= last; j++)
                 last = Math.Max(last, pairs.GetValueOrDefault(j, j));
-            if (last == i)
-            {
-                result.Add(blocks[i]);
-                continue;
-            }
-            var range = new SourceRange(blocks[i].Source.Start, blocks[last].Source.End);
-            var raw = source.Substring(range.Start, range.Length);
-            result.Add(new(ReadingBlockKind.Html, [], range,
-                Literal: raw.Replace("\r\n", "\n").Replace('\r', '\n')));
+            HtmlContent.Append(source, blocks, i, last, result);
             i = last;
         }
         return result;
@@ -143,7 +135,7 @@ internal static class HtmlBoundaries
                     else if (c == '>') break;
                 }
                 if (Void(name)) continue;
-                if (!close && name is ("style" or "script" or "textarea" or "title" or "xmp" or "iframe"))
+                if (!close && name is ("style" or "script" or "textarea" or "title" or "xmp" or "iframe" or "code" or "pre"))
                 {
                     opaqueStart = index;
                     opaqueEnd = $"</{name}>";

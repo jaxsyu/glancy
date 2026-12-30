@@ -55,7 +55,7 @@ internal sealed class OutlineIndex
             for (var i = 0; i < document.Blocks.Count; i++)
             {
                 token.ThrowIfCancellationRequested();
-                if (document.Blocks[i] is { Kind: ReadingBlockKind.Heading } block)
+                if (document.Blocks[i] is { Kind: ReadingBlockKind.Heading } block && block.Html?.LocalHeading != true)
                     yield return new(ReadingPlain.BlockText(block), block.HeadingLevel, i);
             }
         }

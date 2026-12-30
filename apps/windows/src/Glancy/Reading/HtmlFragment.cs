@@ -105,6 +105,7 @@ internal sealed class HtmlFragment(SourceRange original, bool inline = false, bo
             }
             var node = new HtmlNode(name);
             node.Validate(fields, tag?.Source ?? new(original.Start + start, original.Start + at - 1));
+            if (node.Link != null && tag?.Link != null) throw new InvalidDataException();
             if (name is "pre" or "code")
             {
                 var body = code;
@@ -119,9 +120,14 @@ internal sealed class HtmlFragment(SourceRange original, bool inline = false, bo
                 if (name == "pre" && body.StartsWith("<code>", StringComparison.OrdinalIgnoreCase) &&
                     body.EndsWith("</code>", StringComparison.OrdinalIgnoreCase)) body = body[6..^7];
                 node.Text = Decode(body).Replace("\r\n", "\n").Replace('\r', '\n');
+                if (tag != null) node.Inherit(tag);
                 Append(node);
             }
-            else if (empty) Append(node);
+            else if (empty)
+            {
+                if (tag != null) node.Inherit(tag);
+                Append(node);
+            }
             else
             {
                 if (_parents.Count > 32) throw new InvalidDataException();

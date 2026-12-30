@@ -20,7 +20,8 @@ internal sealed record FirstPicture(int Block, ImageAddress Address)
                 var address = ImageAddress.Parse("", raw);
                 if (address.Origin != ImageOrigin.Remote || ImageOriginPolicy.Parse(address.Value) == null)
                     continue;
-                return block.Kind == ReadingBlockKind.Table ? null : new(index, address);
+                return block.Kind == ReadingBlockKind.Table || block.Html?.Owner?.InitiallyHidden == true
+                    ? null : new(index, address);
             }
         }
         return null;

@@ -11,6 +11,8 @@
   <ItemGroup>
     <None Include="../../../../docs/design/samples/资料/报告.pdf" Link="报告.pdf" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../docs/design/samples/资料/报告-40页.pdf" Link="报告-40页.pdf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../docs/design/samples/HTML 综合测试.md" Link="HTML 综合测试.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../docs/design/samples/HTML 颜色.md" Link="HTML 颜色.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../docs/design/samples/排版测试.md" Link="排版测试.md" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

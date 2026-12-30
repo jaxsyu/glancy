@@ -224,10 +224,6 @@ internal static class MarkdownReader
         }
 
         Walk(root, InlineStyle.None, spans);
-        if (spans.Any(s => (s.Style & InlineStyle.Markup) != 0))
-            for (int i = 0; i < spans.Count; ++i)
-                if (spans[i].ImageUrl != null || spans[i].Link != null)
-                    spans[i] = spans[i] with { ImageUrl = null, Link = null };
         return spans;
     }
 
@@ -245,12 +241,7 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(breakInline.IsHard ? "\n" : " ", style, RangeOf(breakInline)));
                 break;
             case HtmlInline html:
-                var tag = html.Tag;
-                if (tag.Equals("<br>", StringComparison.OrdinalIgnoreCase) ||
-                    tag.Equals("<br/>", StringComparison.OrdinalIgnoreCase) ||
-                    tag.Equals("<br />", StringComparison.OrdinalIgnoreCase))
-                    tag = "\n";
-                spans.Add(new InlineSpan(tag, tag == "\n" ? style : style | InlineStyle.Markup, RangeOf(html)));
+                spans.Add(new InlineSpan(html.Tag, style | InlineStyle.Markup, RangeOf(html)));
                 break;
             case HtmlEntityInline entity:
                 spans.Add(new InlineSpan(entity.Transcoded.ToString(), style, RangeOf(entity)));

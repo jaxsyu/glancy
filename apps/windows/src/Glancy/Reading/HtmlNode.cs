@@ -96,6 +96,14 @@ internal sealed class HtmlNode(string name)
         Style = new(Name, attributes.GetValueOrDefault("align"), attributes.GetValueOrDefault("style"), Block || Cell);
     }
 
+    internal void Inherit(InlineSpan tag)
+    {
+        var flags = tag.Style & ~InlineStyle.Markup;
+        if (Inline != null) Inline = Inline with { Style = flags, Link = tag.Link };
+        else if (Name is "code" or "br")
+            Inline = new(Name == "br" ? "\n" : Text, flags, tag.Source, Link: tag.Link);
+    }
+
     internal void Accept(List<HtmlNode> parents, bool inline, bool cell)
     {
         if (Blank) return;

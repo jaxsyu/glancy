@@ -22,6 +22,7 @@ public sealed class BenchTests
     [InlineData("readonly-md", true, false)]
     [InlineData("matches-md", false, true)]
     [InlineData("marks-md", true, false)]
+    [InlineData("privacy-md", false, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
@@ -50,6 +51,23 @@ public sealed class BenchTests
         var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
         Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
+    }
+
+    [Fact]
+    public void PrivacyTrialRequiresAnExplicitSyntheticProfileAndKnownRunLayout()
+    {
+        string[] args = ["--isolated-desktop", "privacy-md", "full", "app", "exe", "dll", "folder"];
+        Assert.True(Timings.ValidArguments([.. args, "--synthetic-history"]));
+        Assert.False(Timings.ValidReader("privacy-md", "Glancy.Diag.exe"));
+        string family = Path.Combine(Path.GetTempPath(), "bench");
+        string output = Path.Combine(family, "G12", "ui");
+        string file = Path.Combine(family, "G9", "copy", "方案.md");
+        Assert.True(Timings.BenchCopy(file, output));
+        Assert.False(Timings.BenchCopy(file.Replace("G9", "user"), output));
+        Assert.False(Timings.BenchCopy(file.Replace("bench", "other"), output));
+        Assert.False(Timings.BenchCopy(Path.Combine(family, "G8", "..", "G9", "trial", "doc.md"), output));
+        Assert.False(Timings.BenchCopy(Path.ChangeExtension(file, "txt"), output));
+        Assert.False(Timings.BenchCopy("doc.md", output));
     }
 
     [Fact]

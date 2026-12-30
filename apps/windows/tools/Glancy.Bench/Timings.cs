@@ -12,6 +12,7 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
+            "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" or "tables-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" => args.Length == 7,
             _ => false
@@ -20,6 +21,20 @@ internal static class Timings
     internal static bool ValidReader(string mode, string name) =>
         mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
+
+    internal static bool BenchCopy(string path, string output)
+    {
+        if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
+            !Path.IsPathFullyQualified(output) || Path.GetFullPath(output) != output ||
+            !(path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
+              path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))) return false;
+        var family = Directory.GetParent(output)?.Parent;
+        var run = Directory.GetParent(path);
+        return family?.Parent != null && run?.Parent?.Parent is { } scope &&
+            string.Equals(scope.FullName, family.FullName, StringComparison.OrdinalIgnoreCase) &&
+            run.Parent.Name.StartsWith('G') && run.Parent.Name.Length is >= 2 and <= 4 &&
+            run.Parent.Name.AsSpan(1).IndexOfAnyExceptInRange('0', '9') == -1;
+    }
 
     internal static byte[] Marks()
     {

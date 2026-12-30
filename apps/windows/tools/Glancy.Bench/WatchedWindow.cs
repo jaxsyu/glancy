@@ -1,0 +1,85 @@
+using System.Windows.Automation;
+
+namespace Glancy.Bench;
+
+// Read native names, bounds and state from one verified foreground window.
+// Only Desktop sends input. No provider invokes, setting values or writing
+// the reader's configuration, and no enumeration of the rest of the desktop.
+internal sealed class WatchedWindow(nint handle, int pid, string title, Size size)
+{
+    internal nint Handle => handle;
+
+    internal void Check() => Desktop.Check(handle, pid, title, size);
+
+    private AutomationElement Root()
+    {
+        Check();
+        var root = AutomationElement.FromHandle(handle);
+        if (root.Current.ProcessId != pid) throw new InvalidOperationException("Unexpected automation owner.");
+        return root;
+    }
+
+    internal AutomationElement[] Children(ControlType type) =>
+        Root().FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, type))
+            .Cast<AutomationElement>().Where(e => e.Current.ProcessId == pid).ToArray();
+
+    internal AutomationElement Named(string label, ControlType type)
+    {
+        var found = Root().FindAll(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, type),
+            new PropertyCondition(AutomationElement.NameProperty, label)));
+        if (found.Count != 1 || found[0].Current.ProcessId != pid)
+            throw new InvalidDataException($"Expected one {type.ProgrammaticName} for {label}, count={found.Count}.");
+        return found[0];
+    }
+
+    internal void RequireFocus(string label)
+    {
+        Check();
+        var current = AutomationElement.FocusedElement.Current;
+        if (current.ProcessId != pid || !current.HasKeyboardFocus || current.Name != label)
+            throw new InvalidDataException("Expected keyboard focus on " + label);
+    }
+
+    internal void RequireToggle(string label, bool enabled)
+    {
+        var item = Named(label, ControlType.CheckBox);
+        if (item.GetCurrentPattern(TogglePattern.Pattern) is not TogglePattern toggle ||
+            toggle.Current.ToggleState != (enabled ? ToggleState.On : ToggleState.Off))
+            throw new InvalidDataException($"Expected {label}={enabled}.");
+    }
+
+    internal void RequireText(string label)
+    {
+        if (!Children(ControlType.Text).Any(e => e.Current.Name == label))
+            throw new InvalidDataException("Expected status " + label);
+    }
+
+    internal void Click(string label, ControlType? type = null)
+    {
+        var item = Named(label, type ?? ControlType.Button);
+        var shape = item.Current;
+        var r = shape.BoundingRectangle;
+        if (!shape.IsEnabled || shape.IsOffscreen || r.IsEmpty || r.Width < 4 || r.Height < 4)
+            throw new InvalidOperationException("Unavailable control " + label);
+        var area = Desktop.Area(handle);
+        var offset = new Point((int)(r.Left + r.Width / 2) - area.Left, (int)(r.Top + r.Height / 2) - area.Top);
+        Check();
+        Desktop.Press(handle, pid, size, offset);
+        Thread.Sleep(440);
+        Check();
+    }
+
+    internal void Key(params Keys[] keys)
+    {
+        Check();
+        Desktop.Keys(handle, pid, keys);
+        Thread.Sleep(360);
+    }
+
+    internal void Save(string folder, string name)
+    {
+        Check();
+        ReaderPixels.Save(handle, pid, Path.Combine(folder, name + ".png"));
+    }
+}

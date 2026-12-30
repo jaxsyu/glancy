@@ -4,6 +4,7 @@ import plistlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
 import check_bundle
@@ -49,8 +50,11 @@ class BundleTests(unittest.TestCase):
             root = app / "Contents"
             binaries = [root / "MacOS/Glancy"] + [root / "Helpers" / h for h in check_bundle.HELPERS]
             resources = [root / "Resources" / f for f in check_bundle.RESOURCES]
-            binaries.append(root / check_bundle.PREVIEW / "MacOS/GlancyPreview")
-            resources.extend(root / check_bundle.PREVIEW / f for f in check_bundle.PREVIEW_FILES if not f.startswith("MacOS/"))
+            preview = root / check_bundle.PREVIEW
+            binaries.extend([preview / "MacOS/GlancyPreview",
+                             preview / "XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine"])
+            self.assertCountEqual([str(p.relative_to(root)) for p in binaries], check_bundle.EXECUTABLES)
+            resources.extend(preview / f for f in check_bundle.PREVIEW_FILES if preview / f not in binaries)
             for file in binaries + resources + [root / "Info.plist", root / "_CodeSignature/CodeResources"]:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(b"fixture")
@@ -107,6 +111,20 @@ class BundleTests(unittest.TestCase):
             plist.write_bytes(plistlib.dumps(template))
             with self.assertRaisesRegex(ValueError, "Quick Look"):
                 check_bundle.preview_identity(plist, host)
+
+    @patch("check_bundle.subprocess.check_output")
+    @patch("check_bundle.tool")
+    def test_preview_and_service_have_no_extra_permissions(self, tool, output):
+        for identifier in ("org.glancy.reader.preview", "org.glancy.reader.preview.render"):
+            info = {"CFBundleIdentifier": identifier}
+            tool.return_value = "Signature=adhoc\nIdentifier=" + identifier
+            sandbox = {"com.apple.security.app-sandbox": True}
+            output.return_value = plistlib.dumps(sandbox)
+            check_bundle.sandboxed(Path("fixture"), info)
+            for permission in ("network.client", "files.user-selected.read-only", "inherit"):
+                output.return_value = plistlib.dumps({**sandbox, "com.apple.security." + permission: True})
+                with self.assertRaisesRegex(ValueError, "permissions"):
+                    check_bundle.sandboxed(Path("fixture"), info)
 
     def test_macos_deployment_and_runtime_paths(self):
         commands = """Load command 0

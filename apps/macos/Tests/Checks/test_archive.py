@@ -24,6 +24,21 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("Sources/ReaderCore/Document.swift:12", output.getvalue())
 
     @patch("check_archive.tool")
+    def test_preview_engine_includes_service_and_math_source(self, tool):
+        binary = Path("GlancyPreviewEngine")
+        dwarf = Path("DWARF/GlancyPreviewEngine")
+        nm = "0000000100001000 T _main\n0000000100002000 t _$s19GlancyPreviewEngine7typesetABC\n"
+        service = "main (in GlancyPreviewEngine) (Sources/PreviewEngine/main.swift:8)"
+        math = "typeset (in GlancyPreviewEngine) (Sources/Math/Typeset.swift:12)"
+        with redirect_stdout(StringIO()) as output:
+            tool.side_effect = [nm, service, math]
+            check_archive.symbolicate(binary, dwarf)
+            tool.side_effect = [nm, service, service]
+            with self.assertRaisesRegex(ValueError, "Sources/Math/"):
+                check_archive.symbolicate(binary, dwarf)
+        self.assertIn("Sources/Math/Typeset.swift:12", output.getvalue())
+
+    @patch("check_archive.tool")
     def test_symbols_after_the_first_batch(self, tool):
         # A module can have many early thunks or specializations emitted
         # by the host. Only a function in the actual module is evidence.

@@ -46,6 +46,17 @@ internal static partial class Program
         CopyMatch(window, pid, original, pdf);
     }
 
+    private static void ExpectNoHitCopy(nint window, int pid)
+    {
+        var sequence = GetClipboardSequenceNumber();
+        if (sequence == 0) throw new InvalidOperationException("No clipboard access.");
+        Desktop.Keys(window, pid, Keys.ControlKey, Keys.C);
+        Thread.Sleep(780);
+        Desktop.Check(window, pid);
+        if (GetClipboardSequenceNumber() != sequence)
+            throw new InvalidDataException("Unexpected clipboard change without a current match.");
+    }
+
     private static void CopyMatch(nint window, int pid, string original, bool pdf = false)
     {
         // The expected casing differs from the input. Require a fresh

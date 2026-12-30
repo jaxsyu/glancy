@@ -111,7 +111,19 @@ internal static partial class Program
                     Key(Keys.ControlKey, Keys.Oemplus);
                     Observe("02-zoom");
                     Key(Keys.F5);
-                    Observe("03-reload");
+                    if (pdf)
+                    {
+                        // Reloaded PDF text has no active copy target until
+                        // the user explicitly advances to a fresh result.
+                        Thread.Sleep(900);
+                        Guard();
+                        ReaderPixels.Save(window, pid, Path.Combine(root, "03-reload.png"));
+                        ExpectNoHitCopy(window, pid);
+                        log("reloadStaleCopy=False");
+                        Key(Keys.Enter);
+                        Observe("04-current");
+                    }
+                    else Observe("03-reload");
                     Key(Keys.ControlKey, Keys.D0);
                 }
                 Key(Keys.Escape);

@@ -53,6 +53,30 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void DiagramZoomKeepsPointerFocusAndClampsToScaledBounds()
+    {
+        var zoom = new DiagramZoom();
+        zoom.Layout(new(800, 600), new(480, 300));
+        Assert.Equal(50, zoom.Percent);
+        Assert.False(zoom.CanPan);
+        zoom.Scale(100, new(100, 50));
+        Assert.Equal(new Vector(-100, -50), zoom.Pan);
+        Assert.True(zoom.Move(new(900, -900)));
+        Assert.Equal(new Vector(160, -150), zoom.Pan);
+        zoom.Step(0, default);
+        Assert.Equal(100, zoom.Percent);
+        Assert.Equal(default, zoom.Pan);
+        zoom.Scale(800, default);
+        Assert.Equal(400, zoom.Percent);
+        zoom.Step(-1, default);
+        Assert.Equal(300, zoom.Percent);
+        zoom.Scale(0, default);
+        Assert.Equal(25, zoom.Percent);
+        Assert.False(zoom.Move(new(42, 0)));
+        Assert.Equal(100, new DiagramZoom().Percent);
+    }
+
+    [Fact]
     public void HighlightFollowsNativeRunsAndSelectionThroughReparenting() => StaTest.RunSta(() =>
     {
         const string source = "let a = 42;\n// 读📖";

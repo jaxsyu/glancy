@@ -158,6 +158,7 @@ internal sealed class ReaderAppearance
             ["FeedbackFillBrush"] = Tone(0xFFF8EA, 0x423622, 0xF7ECD8, paper),
             ["FeedbackInkBrush"] = Tone(0x824900, 0xFFE1AD, 0x754219, ink),
         };
+        resources[Reading.DiagramPalette.Key] = new Reading.DiagramPalette(dark, highContrast, warm);
         resources[SyntaxPaint.Key] = new SyntaxPaint(dark, highContrast, warm);
         ReadingTheme.AddInks(resources, dark, highContrast, warm);
         return resources;

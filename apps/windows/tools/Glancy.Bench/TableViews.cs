@@ -1,0 +1,134 @@
+namespace Glancy.Bench;
+
+internal static partial class Program
+{
+    private static byte[] ReadTables(string path, out byte[] seats)
+    {
+        seats = Verified(Path.Combine(Path.GetDirectoryName(path)!, "图件 样本", "座位分布.png"), 38741,
+            "0CDD943CFFDB5DB20623104C479692BFB2A1889EF9C20381C1F9B32D09C3890E");
+        return Verified(path, 3799, "1A32AE57233DAD4AEA544C53DC030E65166B126D412557573C915A5A8DD0E65B");
+    }
+
+    private sealed partial class Series
+    {
+        internal void TableViews(byte[] seats, bool full)
+        {
+            var file = Path.Combine(root, "表格综合测试.md");
+            var directory = Directory.CreateDirectory(Path.Combine(root, "图件 样本")).FullName;
+            var picture = Path.Combine(directory, "座位分布.png");
+            using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
+            using (var writer = new FileStream(picture, FileMode.CreateNew)) writer.Write(seats);
+            using var reader = Start(file, out _);
+            int pid = reader.Id, width = 920;
+            log($"tables pid={pid} sample={Path.GetFileName(file)}");
+            var window = WaitForWindow(reader, file, 0, out _);
+            try
+            {
+                Thread.Sleep(1350);
+                Shot("01-index");
+                Key(Keys.PageDown);
+                Shot("02-details");
+                Hit("BAY-321", "03-pinned");
+                Resize(580, "04-pinned");
+                Resize(460, "05-unpinned");
+                Resize(360, "06-left-fade");
+                Hit("西岸联络站", "07-right-fade");
+                Resize(920, "08-return");
+                Key(Keys.Escape);
+                if (full)
+                {
+                    Hit("先在舱口", "09-images");
+                    Hit("S-208", "10-colours");
+                    Hit("礁石旁", "11-breaks");
+                    Key(Keys.Escape);
+                    Key(Keys.ControlKey, Keys.Home);
+                    // Use the reader's own size control and numeric width field.
+                    Press(671, 26);
+                    Press(574, 262);
+                    Press(702, 356);
+                    Key(Keys.ControlKey, Keys.A);
+                    Desktop.Type(window, pid, "630");
+                    Key(Keys.Enter);
+                    Shot("12-layout");
+                    Key(Keys.Escape);
+                    Shot("13-index-16");
+                    Hit("BAY-321", "14-pin-16");
+                    Key(Keys.Escape);
+                    Press(671, 26);
+                    Press(623, 124);
+                    Key(Keys.Escape);
+                    Resize(580, "15-dark");
+                    Hit("S-208", "16-colours-dark");
+                    Key(Keys.Escape);
+                    Resize(920, "17-dark-return");
+                    Press(671, 26);
+                    Press(482, 125);
+                    Press(680, 75);
+                    Shot("18-default");
+                    Key(Keys.Escape);
+                }
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("19-index-again");
+                Guard();
+            }
+            catch
+            {
+                FailedMeasurement(window, reader, file);
+                throw;
+            }
+            Desktop.Close(window, reader);
+            Verify(file, input);
+            Verify(picture, seats);
+            File.Delete(file);
+            File.Delete(picture);
+            Directory.Delete(directory);
+            log("exit=0 sampleUnchanged=True pictureUnchanged=True");
+
+            void Guard() => Desktop.Check(window, pid, Path.GetFileName(file), new Size(width, 710));
+
+            void Key(params Keys[] keys)
+            {
+                Guard();
+                Desktop.Keys(window, pid, keys);
+                Thread.Sleep(320);
+                Guard();
+            }
+
+            void Press(int x, int y)
+            {
+                Guard();
+                Desktop.Press(window, pid, new Size(920, 710), new Point(x, y));
+                Thread.Sleep(390);
+                Guard();
+            }
+
+            void Shot(string label)
+            {
+                Thread.Sleep(400);
+                Guard();
+                ReaderPixels.Save(window, pid, Path.Combine(root, label + ".png"));
+                log($"phase={label} width={width}");
+            }
+
+            void Resize(int next, string label)
+            {
+                Guard();
+                Desktop.Resize(window, pid, width = next);
+                Thread.Sleep(360);
+                Shot(label);
+            }
+
+            void Hit(string text, string label)
+            {
+                Key(Keys.ControlKey, Keys.F);
+                Key(Keys.ControlKey, Keys.A);
+                Desktop.Type(window, pid, text.ToLowerInvariant());
+                Thread.Sleep(620);
+                Shot(label);
+                Guard();
+                CopyMatch(window, pid, text);
+                log($"external={text}");
+            }
+        }
+    }
+}

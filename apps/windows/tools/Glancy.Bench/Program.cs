@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md or tables-md 表格综合测试.md]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -33,12 +33,13 @@ internal static partial class Program
                 throw new InvalidDataException("Verify the approved reader executable and assembly hashes.");
             if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
             NoOtherReaders();
-            byte[]? trail = null;
+            byte[]? trail = null, seats = null;
             var input = args[1] switch
             {
                 "find-md" or "views-md" or "matches-md" => Verified(FixedPath(args[7]), 3158, Plan),
                 "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "chapters-md" => Timings.Chapters(1),
+                "tables-md" => ReadTables(FixedPath(args[7]), out seats),
                 "boundary-md" or "readonly-md" => Timings.Boundary(1),
                 "readonly-pdf" => PdfSamples.Booklet(false),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
@@ -53,7 +54,9 @@ internal static partial class Program
             try
             {
                 var series = new Series(exe, root, args[1], input, Log);
-                if (args[1] is "matches-md" or "chapters-md")
+                if (args[1] == "tables-md")
+                    series.TableViews(seats!, args[2] == "full");
+                else if (args[1] is "matches-md" or "chapters-md")
                     series.RevisionSequence(args[2] == "full");
                 else if (args[1] is "readonly-md" or "readonly-pdf")
                     series.ReadOnlyDocument(args[2] == "full");

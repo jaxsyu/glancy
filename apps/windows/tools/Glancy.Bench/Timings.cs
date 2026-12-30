@@ -12,7 +12,7 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
-            "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" => args.Length == 8,
+            "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" or "tables-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" => args.Length == 7,
             _ => false
         });

@@ -21,6 +21,7 @@ public sealed class BenchTests
     [InlineData("boundary-md", true, false)]
     [InlineData("readonly-md", true, false)]
     [InlineData("matches-md", false, true)]
+    [InlineData("tables-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]

@@ -469,6 +469,13 @@ public partial class ReaderWindow : Window
         ReaderView.Visibility = Visibility.Collapsed;
     }
 
+    private void BrandVisibility(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        // A direct document launch need not decode the empty-window image.
+        if (e.NewValue is true && sender is Image { Source: null } mark)
+            mark.Source = new BitmapImage(new Uri("pack://application:,,,/Assets/Glancy-256.png"));
+    }
+
     private void ShowOpenSurface()
     {
         LeavePdf();

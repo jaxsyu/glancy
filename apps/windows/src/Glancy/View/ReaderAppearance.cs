@@ -14,13 +14,13 @@ internal sealed class ReaderAppearance
     private ResourceDictionary _palette;
     private bool _dark, _warm, _contrast, _queued;
 
-    public ReaderAppearance(Application app)
+    public ReaderAppearance(Application app, AppearanceChoice choice)
     {
         _app = app;
         _resources = app.Resources;
-        _contrast = SystemParameters.HighContrast;
-        _dark = !_contrast && SystemDark();
-        _palette = Palette(_dark, _contrast);
+        Choice = choice;
+        (_dark, _contrast, _warm) = Resolve(choice);
+        _palette = Palette(_dark, _contrast, _warm);
         _resources.MergedDictionaries.Add(_palette);
     }
 
@@ -78,12 +78,17 @@ internal sealed class ReaderAppearance
         return IntPtr.Zero;
     }
 
-    private void Refresh()
+    private static (bool Dark, bool Contrast, bool Warm) Resolve(AppearanceChoice choice)
     {
         var contrast = SystemParameters.HighContrast;
-        var dark = !contrast && (Choice == AppearanceChoice.Dark ||
-            (Choice == AppearanceChoice.System && SystemDark()));
-        var warm = !contrast && Choice == AppearanceChoice.Warm;
+        var dark = !contrast && (choice == AppearanceChoice.Dark ||
+            (choice == AppearanceChoice.System && SystemDark()));
+        return (dark, contrast, !contrast && choice == AppearanceChoice.Warm);
+    }
+
+    private void Refresh()
+    {
+        var (dark, contrast, warm) = Resolve(Choice);
         if (!contrast && !_contrast && dark == _dark && warm == _warm)
             return;
 
@@ -111,9 +116,11 @@ internal sealed class ReaderAppearance
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    internal static ResourceDictionary Preview(AppearanceChoice choice) =>
-        Palette(choice == AppearanceChoice.Dark || (choice == AppearanceChoice.System && SystemDark()),
-            SystemParameters.HighContrast, choice == AppearanceChoice.Warm);
+    internal static ResourceDictionary Preview(AppearanceChoice choice)
+    {
+        var (dark, contrast, warm) = Resolve(choice);
+        return Palette(dark, contrast, warm);
+    }
 
     internal static ResourceDictionary Palette(bool dark, bool highContrast, bool warm = false)
     {

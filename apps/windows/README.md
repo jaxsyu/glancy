@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 启动时直接使用偏好中的主题，只有显示打开文件界面时才加载红山茶图标。
+- Startup uses the saved theme directly and loads the camellia on the open screen only when that screen appears.
+
 - 启动时并行读取本机偏好和加载窗口资源。打开文档前仍先确认远程图片开关，损坏的偏好继续默认关闭远图。
 - Glancy reads local preferences while loading window resources. It still checks the remote image setting before displaying a document and keeps remote images off when preferences are damaged.
 

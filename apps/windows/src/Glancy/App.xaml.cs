@@ -119,8 +119,7 @@ public partial class App : Application
         Images.Enable(Settings.RemoteImages);
         Ui.Language(Settings.Language);
         TraceStartup("preferences");
-        Appearance = new ReaderAppearance(this);
-        Appearance.Choose(Settings.Theme);
+        Appearance = new ReaderAppearance(this, Settings.Theme);
         TraceStartup("appearance");
         Recents.Changed += OnPrivateDataChanged;
         Positions.Changed += OnPrivateDataChanged;

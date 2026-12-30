@@ -38,14 +38,29 @@ internal static partial class Program
             if (!string.Equals(exe, FixedPath(Path.Combine(local, "Programs", "Glancy", "Glancy.exe")),
                     StringComparison.OrdinalIgnoreCase) || File.GetAttributes(shortcut).HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidDataException("Expected the ordinary per-user installation.");
-            using var pin = File.OpenRead(shortcut);
+            // The shell can request write access while resolving a .lnk.
+            // Check its bytes around resolution and again at each launch,
+            // without holding a deny-write handle across GetLink.
+            byte[] ShortcutDigest()
+            {
+                if (File.GetAttributes(shortcut).HasFlag(FileAttributes.ReparsePoint))
+                    throw new InvalidDataException("Shortcut redirected.");
+                using var file = File.Open(shortcut, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                if (file.Length is < 1 or > 65536) throw new InvalidDataException("Unexpected shortcut size.");
+                return SHA256.HashData(file);
+            }
+
+            var digest = ShortcutDigest();
+            log("shortcut=local");
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!)!;
             dynamic item = shell.NameSpace(programs).ParseName("Glancy.lnk");
+            log("shortcut=found");
             dynamic link = item.GetLink;
             if ((string)item.ExtendedProperty("System.AppUserModel.ID") != "Glancy.Reader" ||
                 !string.Equals((string)link.Path, exe, StringComparison.OrdinalIgnoreCase) ||
                 !string.IsNullOrEmpty((string?)link.Arguments))
                 throw new InvalidDataException("Invalid Start menu destination.");
+            log("shortcut=verified");
             Read(plan, input, false);
             Read(report, pdf, true);
             Verify(plan, input);
@@ -58,6 +73,9 @@ internal static partial class Program
                 var name = Path.GetFileName(file);
                 NoOtherReaders();
                 Verify(file, content);
+                if (!ShortcutDigest().AsSpan().SequenceEqual(digest))
+                    throw new InvalidDataException("Shortcut changed after verification.");
+                log("shortcut=launch");
                 using var reader = Process.Start(new ProcessStartInfo(shortcut) { UseShellExecute = true })
                     ?? throw new InvalidOperationException("No shortcut owner.");
                 int pid = reader.Id;

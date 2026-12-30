@@ -55,9 +55,31 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException("Expected status " + label);
     }
 
+    internal void RequireFocusElsewhere(params string[] labels)
+    {
+        Check();
+        var current = AutomationElement.FocusedElement.Current;
+        if (current.ProcessId != pid || !current.HasKeyboardFocus || labels.Contains(current.Name))
+            throw new InvalidDataException("Preview still has keyboard focus.");
+    }
+
     internal void Click(string label, ControlType? type = null)
     {
-        var item = Named(label, type ?? ControlType.Button);
+        Desktop.Press(handle, pid, size, Offset(label, type ?? ControlType.Button));
+        Thread.Sleep(440);
+        Check();
+    }
+
+    internal void TabDuringPress(string label, Action held)
+    {
+        Desktop.Press(handle, pid, size, Offset(label, ControlType.Button), held, tabWhileHeld: true);
+        Thread.Sleep(350);
+        Check();
+    }
+
+    private Point Offset(string label, ControlType type)
+    {
+        var item = Named(label, type);
         var shape = item.Current;
         var r = shape.BoundingRectangle;
         if (!shape.IsEnabled || shape.IsOffscreen || r.IsEmpty || r.Width < 4 || r.Height < 4)
@@ -65,9 +87,7 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         var area = Desktop.Area(handle);
         var offset = new Point((int)(r.Left + r.Width / 2) - area.Left, (int)(r.Top + r.Height / 2) - area.Top);
         Check();
-        Desktop.Press(handle, pid, size, offset);
-        Thread.Sleep(440);
-        Check();
+        return offset;
     }
 
     internal void Key(params Keys[] keys)

@@ -7,28 +7,29 @@ internal static partial class Program
 {
     private sealed partial class Series
     {
-        // Disposable profile only. Switch via the visible WPF language menu.
-        // Read back names, keyboard focus and pixels across a full process exit.
-        internal void LanguageViews(bool full)
+        // Disposable profile only. Use the real controls and read back names,
+        // keyboard focus and pixels before and after the interaction.
+        internal void SettingsViews(bool full)
         {
             var file = Path.Combine(root, "方案.md");
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(input);
             Visit(false);
-            if (full) Visit(true);
+            if (full && mode == "language-md") Visit(true);
             RemoveCopy(file);
 
             void Visit(bool reopen)
             {
                 using var reader = Start(file, out _);
                 int pid = reader.Id;
-                log($"language pid={pid} reopen={reopen}");
+                log($"settings pid={pid} reopen={reopen}");
                 var hwnd = WaitForWindow(reader, file, 0, out _);
                 var main = Reader(920);
                 WatchedWindow? panel = null;
                 try
                 {
                     Thread.Sleep(1050);
-                    if (!reopen)
+                    if (mode == "hold-md") Previews();
+                    else if (!reopen)
                     {
                         Settings(false);
                         Switch(true);
@@ -68,7 +69,7 @@ internal static partial class Program
                     main.Check();
                     Verify(file, input);
                     Desktop.Close(hwnd, reader);
-                    log($"languageExit=0 reopen={reopen} originalUnchanged=True");
+                    log($"settingsExit=0 reopen={reopen} originalUnchanged=True");
                 }
                 catch
                 {
@@ -127,6 +128,97 @@ internal static partial class Program
                     panel.Key(Keys.Enter);
                     panel = SettingsPanel(panel.Handle, toEnglish);
                     panel.Named(after, ControlType.Button);
+                }
+
+                void Previews()
+                {
+                    const string hold = "按住看原样", glimpse = "按住看正文";
+                    main.Click("阅读偏好");
+                    ExpectPaper(false);
+                    main.Click("外观 暖白", ControlType.RadioButton);
+                    ExpectPaper(true);
+                    main.Click(hold);
+                    main.RequireFocus(hold);
+                    Desktop.HoldKey(hwnd, pid, Keys.Space, () =>
+                    {
+                        main.RequireFocus("松开看调整");
+                        ExpectPaper(false);
+                        main.Save(root, "01-space");
+                        main.Key(Keys.Escape);
+                        main.RequireFocus(hold);
+                        ExpectPaper(true);
+                        main.Save(root, "02-escape");
+                    });
+                    Desktop.HoldKey(hwnd, pid, Keys.Enter, () =>
+                    {
+                        ExpectPaper(false);
+                        main.Save(root, "03-enter");
+                    });
+                    ExpectPaper(true);
+                    main.Save(root, "04-restored");
+                    log("aaSpaceEsc=True aaEnterRelease=True");
+                    if (full)
+                    {
+                        // A tab sent with the press moves focus before mouse-up.
+                        // The preview must already be gone while the button is down.
+                        main.TabDuringPress(hold, () =>
+                        {
+                            main.Save(root, "05-mouse-tab");
+                            main.RequireFocusElsewhere(hold, "松开看调整");
+                            ExpectPaper(true);
+                        });
+                        log("aaMouseTab=True");
+                    }
+                    main.Click("外观 浅色", ControlType.RadioButton);
+                    main.Key(Keys.Escape);
+                    ExpectPaper(false);
+                    Settings(false);
+                    var reading = panel!;
+                    reading.Key(Keys.Right);
+                    reading.RequireFocus("设置 阅读");
+                    reading.Click(glimpse);
+                    reading.RequireFocus(glimpse);
+                    Desktop.HoldKey(reading.Handle, pid, Keys.Enter, () =>
+                    {
+                        Preview("06-reading");
+                        reading.Key(Keys.Escape);
+                        reading.RequireFocus(glimpse);
+                        reading.Save(root, "07-escape");
+                    });
+                    Desktop.HoldKey(reading.Handle, pid, Keys.Space, () =>
+                    {
+                        Preview("08-space");
+                        reading.Key(Keys.Tab);
+                        reading.RequireFocusElsewhere(glimpse);
+                        reading.Save(root, "09-tab");
+                    });
+                    if (full)
+                    {
+                        reading.TabDuringPress(glimpse, () =>
+                        {
+                            reading.Save(root, "10-mouse-tab");
+                            reading.RequireFocusElsewhere(glimpse);
+                        });
+                    }
+                    log($"readingEnterEsc=True readingSpaceTab=True readingMouseTab={full}");
+                    Back();
+                    ExpectPaper(false);
+                    main.Save(root, "11-return");
+
+                    void Preview(string name)
+                    {
+                        reading.Check();
+                        if (!Desktop.Titled(hwnd, Path.GetFileName(file)) || Desktop.Area(hwnd).Size != new Size(920, 710)
+                            || !Screen.FromHandle(hwnd).WorkingArea.Contains(Desktop.Area(hwnd)))
+                            throw new InvalidOperationException("Unexpected reader behind settings.");
+                        ReaderPixels.Save(reading.Handle, pid, Path.Combine(root, name + ".png"), hwnd);
+                    }
+
+                    void ExpectPaper(bool warm)
+                    {
+                        if (!ReaderPixels.Paper(hwnd, pid, warm ? 0xFCF7EC : 0xFFFFFF))
+                            throw new InvalidDataException("Expected " + (warm ? "warm" : "light") + " paper.");
+                    }
                 }
 
                 void RestoreChinese()

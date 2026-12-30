@@ -112,7 +112,8 @@ internal static class Desktop
 
     // Logical points are used only at 96 DPI on an isolated desktop.
     // Check the native hit window at the new location before pressing.
-    internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null)
+    internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
+        bool tabWhileHeld = false)
     {
         Check(window, pid);
         var box = Area(window);
@@ -129,7 +130,11 @@ internal static class Desktop
             Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
             return;
         }
-        Send(window, pid, [new Input { MouseFlags = 2 }]);
+        Input down = new() { MouseFlags = 2 };
+        const ushort tab = (ushort)System.Windows.Forms.Keys.Tab;
+        Send(window, pid, tabWhileHeld
+            ? [down, new Input { Type = 1, Key = tab }, new Input { Type = 1, Key = tab, KeyFlags = 2 }]
+            : [down]);
         try
         {
             Thread.Sleep(400);
@@ -256,6 +261,31 @@ internal static class Desktop
         var press = keys.Select(k => new Input { Type = 1, Key = (ushort)k });
         var release = keys.Reverse().Select(k => new Input { Type = 1, Key = (ushort)k, KeyFlags = 2 });
         Send(window, pid, [.. press, .. release]);
+    }
+
+    internal static void HoldKey(nint window, int pid, Keys key, Action held)
+    {
+        if (key is not (System.Windows.Forms.Keys.Space or System.Windows.Forms.Keys.Enter)
+            || GetAsyncKeyState((int)key) < 0)
+            throw new InvalidOperationException("Unexpected preview key.");
+        Input down = new() { Type = 1, Key = (ushort)key };
+        Send(window, pid, [down]);
+        try
+        {
+            Thread.Sleep(420);
+            Check(window, pid);
+            if (GetAsyncKeyState((int)key) >= 0)
+                throw new InvalidOperationException("Preview key released early.");
+            held();
+        }
+        finally
+        {
+            Input up = new() { Type = 1, Key = (ushort)key, KeyFlags = 2 };
+            if (GetAsyncKeyState((int)key) < 0 && SendInput(1, [up], Marshal.SizeOf<Input>()) != 1)
+                throw new Win32Exception();
+        }
+        Thread.Sleep(420);
+        Check(window, pid);
     }
 
     internal static void Type(nint window, int pid, string value)

@@ -71,6 +71,17 @@ internal sealed class ReaderPixels : IDisposable
         full.Save(path, ImageFormat.Png);
     }
 
+    internal static bool Paper(nint window, int pid, int rgb)
+    {
+        Desktop.Check(window, pid);
+        var area = Desktop.Area(window);
+        using var strip = new Bitmap(6, 1);
+        using (var g = Graphics.FromImage(strip))
+            g.CopyFromScreen(area.Left + 32, area.Top + 128, 0, 0, strip.Size);
+        Desktop.Check(window, pid);
+        return Enumerable.Range(0, strip.Width).All(i => (strip.GetPixel(i, 0).ToArgb() & 0xffffff) == rgb);
+    }
+
     internal static int ThumbTop(nint window, int pid)
     {
         Desktop.Check(window, pid);

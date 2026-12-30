@@ -214,12 +214,7 @@ internal static partial class Program
             bool Paper(int rgb)
             {
                 Guard();
-                var area = Desktop.Area(window);
-                using var strip = new Bitmap(6, 1);
-                using (var g = Graphics.FromImage(strip))
-                    g.CopyFromScreen(area.Left + 32, area.Top + 128, 0, 0, strip.Size);
-                Guard();
-                return Enumerable.Range(0, strip.Width).All(i => (strip.GetPixel(i, 0).ToArgb() & 0xffffff) == rgb);
+                return ReaderPixels.Paper(window, pid, rgb);
             }
 
             void Guard() => Desktop.Check(window, pid, Path.GetFileName(file), size);

@@ -560,6 +560,8 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 连续保存与前插
 
+**预览失焦**。与下述界面语言使用同一前置条件和《方案》样本。`hold-md pilot` 检查两种预览的空格、回车、Esc 与释放。`hold-md full` 加入按住鼠标同时用 Tab 移开焦点，在松开前核对纸色、焦点与整窗。
+
 **界面语言**。仅在可丢弃的隔离账户使用普通版，先确认语言为简体中文、浅色、关闭远程图片、默认排版和 920×710。在 Bench 中用 `language-md full` 和《方案》原件的合成副本验证四页设置、Aa、360 和 920 宽菜单、退出重开与切回中文，`pilot` 不重启。失败时保留首错及已有画面，语言可能停留在英文。
 
 **隔离启动分段**。单独执行 `dotnet build tools/Glancy.LongRead -c Release -p:ObserveStartup=true`，使用 `bin/startup/Release/net10.0-windows/Glancy.Startup.exe` 与同名 DLL 的摘要，运行 Bench 的 `startup-md pilot`（带 A0 样本）或 `startup-pdf pilot`（无样本参数）。只在上述隔离账户使用。仅该构建在进程结束时向重定向的标准输出写入固定阶段名和性能计数器读数。以外部工具启动进程为零点，累计至应用入口、投递、资源、窗口显示、模型就绪、树挂载、提交和后续渲染事件。事件不能证明像素可见。仍记录图像和滚动结果，与普通版计时分开。默认 LongRead、Diag 和正式产品均不链接该工具。

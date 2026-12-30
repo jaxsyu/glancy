@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 修复右键查看 HTML 或复制代码时，菜单分隔线误用菜单项样式导致的闪退。
+- Fixed a crash on opening the HTML or code context menu. Its separators now retain their native style.
+
 - 跳出宽表时清除固定首列。固定区不会显示被遮挡链接的地址，键盘菜单也跟随点击位置。
 - Leaving a wide table clears its pinned strip. Links behind the strip no longer show misleading hints and the keyboard menu follows the visible cell.
 

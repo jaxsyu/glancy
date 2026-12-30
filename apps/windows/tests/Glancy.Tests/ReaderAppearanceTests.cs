@@ -11,6 +11,29 @@ namespace Glancy.Tests;
 public sealed class ReaderAppearanceTests
 {
     [Fact]
+    public void SourceMenuOpensWithASeparatorBetweenActions() => StaTest.RunSta(() =>
+    {
+        var style = new Style(typeof(MenuItem));
+        var menu = new ContextMenu { ItemContainerStyleSelector = new FlyoutStyles { ItemStyle = style } };
+        var copy = new MenuItem { Header = "复制" };
+        var divider = new Separator();
+        var source = new MenuItem { Header = "查看原始 HTML" };
+        menu.Items.Add(copy);
+        menu.Items.Add(divider);
+        menu.Items.Add(source);
+        try
+        {
+            menu.IsOpen = true;
+            menu.UpdateLayout();
+            Assert.True(menu.IsOpen);
+            Assert.Same(style, copy.Style);
+            Assert.NotSame(style, divider.Style);
+            Assert.Same(style, source.Style);
+        }
+        finally { menu.IsOpen = false; }
+    });
+
+    [Fact]
     public void SessionColorsRespectSystemContrast() => StaTest.RunSta(() =>
     {
         var light = ReaderAppearance.Palette(false, false);

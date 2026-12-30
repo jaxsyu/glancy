@@ -34,14 +34,14 @@ public partial class ReaderWindow
 
         // A new FlowDocument can still be waiting for the first text layout
         // even when its scroll offset stays zero. Coalesce one extra paint.
-        if (_refreshAfterLayout || _bound is not ({ HasPanels: true } or { HasWideTables: true })) return;
+        if (_refreshAfterLayout || (_bound?.HasPanels != true && !_marks.Needed)) return;
         _refreshAfterLayout = true;
         Dispatcher.InvokeAsync(() =>
         {
             _refreshAfterLayout = false;
             if (!Alive || !ReaderView.IsVisible) return;
             if (_bound?.HasPanels == true) _panels?.InvalidateVisual();
-            if (_bound?.HasWideTables == true) _marks.InvalidateVisual();
+            if (_marks.Needed) _marks.InvalidateVisual();
         }, DispatcherPriority.Loaded);
     }
 

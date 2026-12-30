@@ -156,6 +156,38 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void DecodedHtmlHitStartsAfterMarkupAndCoversTheVisibleAmpersand() => StaTest.RunSta(() =>
+    {
+        const string query = "可读 & 完整";
+        var model = MarkdownReader.Parse("<span style='font-weight:700'>浅蓝底与强调</span>，" +
+            "<X-note title='A &amp; B'>可读 &amp; 完整</X-note>。");
+        var hit = Assert.Single(Glancy.Reading.TextSearch.Find(model, query));
+        var view = ReadingDocumentView.Create(model, null);
+        var viewer = new FlowDocumentScrollViewer { Document = view.Document, IsToolBarVisible = false };
+        viewer.Measure(new(920, 320));
+        viewer.Arrange(new(0, 0, 920, 320));
+        viewer.UpdateLayout();
+        var text = view.RootAt(hit.Start.Block);
+        var a = SelectionCopy.PointerAt(text, hit.Start.Offset)!;
+        var b = SelectionHit.Boundary(text, hit.End.Offset, true);
+        Assert.Equal(query, new TextRange(a, b).Text);
+        var parts = InlineMap.Of(text);
+        double width = 0;
+        for (int i = parts.FirstVisible(0); i < parts.Count; i++)
+        {
+            var (inline, mark) = parts[i];
+            int first = Math.Max(0, hit.Start.Offset - mark.Offset);
+            int last = Math.Min(mark.Length, hit.End.Offset - mark.Offset);
+            if (last <= first) continue;
+            var box = Assert.Single(TextMarks.LineBoxes((Run)inline, first, last, 0, 320));
+            width += box.Width;
+        }
+        Assert.True(width > 60);
+        Assert.Equal(b.GetCharacterRect(LogicalDirection.Backward).X -
+            a.GetCharacterRect(LogicalDirection.Forward).X, width, 1);
+    });
+
+    [Fact]
     public void WideBlockRightPaddingExtendsToEndOfTheActualLine() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("前文\n\n```csv\nhead,first\nlong second row,NIGHT-ROW-END\n```");

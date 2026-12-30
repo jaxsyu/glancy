@@ -350,7 +350,13 @@ public partial class ReaderWindow
         {
             _revealCheck = null;
             if (_followingHit && Alive && CurrentHit is { } hit && _bound != null && _bound.Contains(hit.Start.Block))
+            {
                 RevealColumn(hit);
+                // The first paint can race a FlowDocument reformat, e.g.
+                // after a disclosure opens. Paint at the final placement
+                // even if the horizontal offset did not have to change.
+                _marks.InvalidateVisual();
+            }
         }, DispatcherPriority.Loaded);
     }
 

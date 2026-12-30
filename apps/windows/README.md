@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 在重排和定位完成时重绘查找标记，避免折叠内容附近只有计数，看不到当前命中。
+- Refresh search highlights after layout and navigation so the current result stays visible near expandable content.
+
 - 横滚宽表时，固定首列保留原始表头和内容。点击链接按固定后的文字区域判断，列内留白不会触发跳转。
 - The pinned column keeps its original header and content while scrolling. Link targets follow the pinned text and exclude cell padding.
 

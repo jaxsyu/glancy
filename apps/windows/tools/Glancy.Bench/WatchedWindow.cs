@@ -106,6 +106,29 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         }
     }
 
+    internal void ChooseFromMenu(string label, Point inside)
+    {
+        Check();
+        var menu = Desktop.PopupAt(handle, pid, inside);
+        var root = AutomationElement.FromHandle(menu);
+        if (root.Current.ProcessId != pid) throw new InvalidDataException("Wrong menu process.");
+        var rows = root.FindAll(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.NameProperty, label)));
+        if (rows.Count != 1) throw new InvalidDataException("Expected one menu item for " + label);
+        var item = rows[0].Current;
+        if (item.ProcessId != pid || !item.IsEnabled || item.IsOffscreen || item.BoundingRectangle.IsEmpty)
+            throw new InvalidOperationException("Unavailable menu item.");
+        var bounds = item.BoundingRectangle;
+        var area = Desktop.Area(handle);
+        var point = new Point((int)(bounds.Left + bounds.Width / 2) - area.Left,
+            (int)(bounds.Top + bounds.Height / 2) - area.Top);
+        Check();
+        Desktop.Press(handle, pid, size, point, menu: menu);
+        Thread.Sleep(520);
+        Desktop.Check(handle, pid);
+    }
+
     internal void RequireToggle(string label, bool enabled)
     {
         var item = Named(label, ControlType.CheckBox);

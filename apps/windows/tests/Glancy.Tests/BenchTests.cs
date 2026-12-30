@@ -34,6 +34,7 @@ public sealed class BenchTests
     [InlineData("keyboard-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
+    [InlineData("fresh-md", false, true)]
     [InlineData("language-md", false, true)]
     [InlineData("hold-md", false, true)]
     [InlineData("cycle", false, false)]

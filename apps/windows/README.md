@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `fresh-md` 仅用于全新可丢弃的英文测试账户和无外图的原样《方案》。先核验系统语言与外观、最近文档开、位置关、远图开，再用真实控件改为浅色、简体中文和关闭远图。`full` 立即重开核验。
+- Use `fresh-md` only on a new disposable English profile with the verified offline plan. It checks the initial language, theme and privacy choices before selecting Light, Simplified Chinese and remote images off via the UI. `full` verifies the changes after reopening.
+
 - 外部打开菜单和设置会过滤名称或程序标识中带隐藏方向控制符的处理程序，防止误认交接目标。正常多语应用名不受影响。
 - The Open With menu and preferences exclude apps with hidden directional controls in their names or identifiers. Ordinary multilingual names remain available.
 

@@ -14,7 +14,7 @@ internal static partial class Program
             var file = Path.Combine(root, "方案.md");
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(input);
             Visit(false);
-            if (full && mode == "language-md") Visit(true);
+            if (full && mode is "language-md" or "fresh-md") Visit(true);
             RemoveCopy(file);
 
             void Visit(bool reopen)
@@ -28,7 +28,23 @@ internal static partial class Program
                 try
                 {
                     Thread.Sleep(1050);
-                    if (mode == "hold-md") Previews();
+                    if (mode == "fresh-md")
+                    {
+                        if (!reopen) FirstUse();
+                        else
+                        {
+                            main.Named("更多", ControlType.Button);
+                            Settings(false);
+                            panel!.Named("语言 简体中文", ControlType.Button);
+                            panel.Key(Keys.Right);
+                            panel.Key(Keys.Right);
+                            panel.RequireToggle("自动加载远程图片", false);
+                            panel.Save(root, "06-privacy-reopened");
+                            Back();
+                            log("reopenedChinese=True remoteOff=True");
+                        }
+                    }
+                    else if (mode == "hold-md") Previews();
                     else if (!reopen)
                     {
                         Settings(false);
@@ -114,6 +130,49 @@ internal static partial class Program
                 {
                     main.ReturnFrom(panel!, log);
                     panel = null;
+                }
+
+                // Use only on the explicitly requested disposable, English
+                // first-run profile with a verified offline plan. Observe all
+                // original switches before changing any preference.
+                void FirstUse()
+                {
+                    main.Named("More", ControlType.Button);
+                    main.Save(root, "01-first-en");
+                    Settings(true);
+                    panel!.Named("Language System default", ControlType.Button);
+                    var system = panel.Named("Appearance System", ControlType.RadioButton);
+                    if (system.GetCurrentPattern(SelectionItemPattern.Pattern) is not SelectionItemPattern selected ||
+                        !selected.Current.IsSelected)
+                        throw new InvalidDataException("Expected system appearance.");
+                    panel.Save(root, "02-defaults");
+                    panel.Key(Keys.Right);
+                    panel.Key(Keys.Right);
+                    panel.RequireFocus("Settings Privacy");
+                    panel.RequireToggle("Keep recent documents", true);
+                    panel.RequireToggle("Remember reading position", false);
+                    const string remote = "Load remote images automatically";
+                    panel.RequireToggle(remote, true);
+                    panel.Save(root, "03-default-privacy");
+                    log("firstSystemLanguage=True systemTheme=True recentOn=True positionOff=True remoteOn=True");
+                    panel.Click(remote, ControlType.CheckBox);
+                    panel.RequireToggle(remote, false);
+                    panel.Click("Settings General", ControlType.RadioButton);
+                    panel.Click("Appearance Light", ControlType.RadioButton);
+                    panel.Click("Language System default");
+                    panel.Key(Keys.Home);
+                    panel.Key(Keys.Down);
+                    panel.Save(root, "04-choose");
+                    panel.ObserveLanguageMenu("简体中文", log);
+                    // Exercise real pointer activation. The separate keyboard
+                    // trial still requires keyboard focus before Enter.
+                    panel.ChooseFromMenu("简体中文", new Point(468, 260));
+                    panel = SettingsPanel(panel.Handle, false);
+                    panel.Named("语言 简体中文", ControlType.Button);
+                    panel.Save(root, "05-chinese");
+                    Back();
+                    main.Named("更多", ControlType.Button);
+                    log("chinese=True lightChosen=True remoteOff=True");
                 }
 
                 void Switch(bool toEnglish)

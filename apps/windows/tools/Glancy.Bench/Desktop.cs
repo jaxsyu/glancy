@@ -142,7 +142,7 @@ internal static class Desktop
     // Logical points are used only at 96 DPI on an isolated desktop.
     // Check the native hit window at the new location before pressing.
     internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
-        Action? afterTab = null)
+        Action? afterTab = null, nint menu = 0)
     {
         Check(window, pid);
         var box = Area(window);
@@ -152,7 +152,10 @@ internal static class Desktop
         var point = new Point(box.Left + offset.X, box.Top + offset.Y);
         Cursor.Position = point;
         Thread.Sleep(105);
-        if (Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window || Area(window) != box)
+        if (menu != 0 && (held != null || afterTab != null || PopupAt(window, pid, offset) != menu))
+            throw new InvalidOperationException("The open menu changed.");
+        if (Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != (menu == 0 ? window : menu) ||
+            Area(window) != box)
             throw new InvalidOperationException("Button is not reachable.");
         if (held == null)
         {

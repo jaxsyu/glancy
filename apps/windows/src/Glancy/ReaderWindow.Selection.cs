@@ -58,12 +58,16 @@ public partial class ReaderWindow
             StopDrag();
             CancelProjection();
         };
-        ReaderView.ContextMenuOpening += (_, e) =>
+        // A local null suppresses WPF's editor fallback (including English
+        // labels in a Chinese reader on an English installation).
+        ReaderView.ContextMenu = null;
+        ReaderHost.PreviewKeyDown += (_, e) =>
         {
-            if (_joined is not { IsEmpty: false })
+            if (e.Key != Key.Apps && !(e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
                 return;
+            if (_reading == null && PdfShown?.Book.CanCopy != true) return;
             e.Handled = true;
-            OpenCopyMenu();
+            OpenCopyMenu(keyboard: true);
         };
     }
 
@@ -277,11 +281,12 @@ public partial class ReaderWindow
             SelectionCopy.FromSelection(_reading, selection) : "";
     }
 
-    private void OpenCopyMenu()
+    private void OpenCopyMenu(bool keyboard = false)
     {
         var menu = new ContextMenu
         {
-            PlacementTarget = PdfShown != null ? _pdfView : ReaderView, Placement = PlacementMode.MousePoint,
+            PlacementTarget = PdfShown != null ? _pdfView : ReaderView,
+            Placement = keyboard ? PlacementMode.Center : PlacementMode.MousePoint,
             Style = (Style)FindResource("Flyout"),
         };
         menu.Items.Add(new MenuItem { Header = Ui.T("复制", "Copy"), InputGestureText = "Ctrl+C",

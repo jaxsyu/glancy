@@ -756,7 +756,7 @@ public partial class ReaderWindow : Window
             return;
         }
 
-        if (bar == null && e.ChangedButton == MouseButton.Right && HasSelection)
+        if (bar == null && e.ChangedButton == MouseButton.Right && _reading != null)
         {
             e.Handled = true;
             OpenCopyMenu();

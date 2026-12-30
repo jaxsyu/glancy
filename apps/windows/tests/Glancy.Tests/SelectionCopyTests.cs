@@ -18,6 +18,7 @@ public sealed class SelectionCopyTests
             new Paragraph(new Run(new string('W', 240))), 1800));
         var host = Assert.IsType<ScrollViewer>(root.Child);
         var viewer = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        Assert.Null(viewer.ReadLocalValue(FrameworkElement.ContextMenuProperty));
         var handled = new List<(DependencyObject Target, bool Handled)>();
         viewer.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
             new RequestBringIntoViewEventHandler((_, e) => handled.Add((e.TargetObject, e.Handled))), true);

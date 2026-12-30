@@ -424,6 +424,7 @@ internal static class ReadingDocumentView
         {
             Background = Brushes.Transparent,
             IsToolBarVisible = false,
+            ContextMenu = null,
             IsSelectionEnabled = true,
             IsInactiveSelectionHighlightEnabled = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,

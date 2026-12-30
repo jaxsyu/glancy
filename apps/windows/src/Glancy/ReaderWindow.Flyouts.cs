@@ -13,6 +13,7 @@ public partial class ReaderWindow
 {
     private Button? _flyTrigger;
     private IInputElement? _returnFocus;
+    private WeakReference<IInputElement>? _resumeAfterFly;
     private HoldButton? _original;
     private Action? _refreshFly;
     private Fly _fly;
@@ -51,7 +52,30 @@ public partial class ReaderWindow
                 HideFly();
             }
         };
-        Deactivated += (_, _) => HideFly(false);
+        Deactivated += (_, _) =>
+        {
+            if (_fly != Fly.None && _returnFocus is { } prior && IsVisibleHere(prior))
+                _resumeAfterFly = new(prior);
+            HideFly(false);
+        };
+        // Restoring only on activation avoids taking focus back from the
+        // app the user just switched to. A new pointer press wins.
+        PreviewMouseDown += (_, _) => _resumeAfterFly = null;
+        Activated += (_, _) =>
+        {
+            if (_resumeAfterFly is not { } pending) return;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (_resumeAfterFly != pending) return;
+                _resumeAfterFly = null;
+                if (!Alive || !IsActive || _fly != Fly.None || SettingsShade.IsVisible ||
+                    Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed)
+                    return;
+                if (pending.TryGetTarget(out var prior) && IsVisibleHere(prior))
+                    Keyboard.Focus(prior);
+                else if (_hasDocument) FocusBody();
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        };
         Closed += (_, _) => HideFly(false);
         FlyBox.SizeChanged += (_, _) => PlaceFly();
         Client.SizeChanged += (_, _) => PlaceFly();

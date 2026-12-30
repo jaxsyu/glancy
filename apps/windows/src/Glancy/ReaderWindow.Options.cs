@@ -19,7 +19,7 @@ public partial class ReaderWindow
 
     internal void ApplyOptions(Options options, bool resetZoom)
     {
-        ImagePreferences(options);
+        ImagePreferences(Host.Settings);
         LanguageChanged();
         if (resetZoom)
             _textZoom = 100;

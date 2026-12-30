@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 空选区右键菜单也跟随界面语言，支持菜单键及 Shift+F10。切走窗口会结束按住预览，切回后可继续原来的查找。
+- The context menu follows the app language even without a selection. Use the menu key or Shift+F10. Switching windows ends a held preview and lets you resume an active search when you return.
+
 - 本地图片在正文显示后按需载入。支持 PNG、JPEG、WebP 和 GIF 静态首帧。同图复用，可按当前窗口及屏幕分辨率补清晰度。找不到原图时可在原处重试。
 - Local PNG, JPEG, WebP and GIF pictures load near the reading position after text appears. Glancy shares first frames, increases detail for larger views or displays, and lets you retry missing images in place.
 

@@ -181,6 +181,8 @@ internal sealed class BoundReadingView
                     continue;
                 }
                 viewer.Document.Blocks.Remove(paragraph);
+                if (ReadingDocumentView.IsFramedCode(paragraph))
+                    paragraph.ClearValue(TextElement.BackgroundProperty);
                 paragraph.Margin = old.Margin;
                 viewer.Document = null;
             }
@@ -442,6 +444,8 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
+    private const int CodeHeaderHeight = 39;
+
     internal static Paragraph Code(ReadingBlock block, int index, bool embedded = false)
     {
         bool frame = !embedded && block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode;
@@ -449,7 +453,7 @@ internal static class ReadingDocumentView
         var paragraph = new Paragraph
         {
             FontFamily = ReadingTheme.MonoFont,
-            Padding = frame ? new Thickness(17, 39, 17, 15) : new Thickness(16, 12, 20, 16),
+            Padding = frame ? new Thickness(17, CodeHeaderHeight, 17, 15) : new Thickness(16, 12, 20, 16),
             Margin = new Thickness(0),
             TextAlignment = TextAlignment.Left,
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
@@ -538,11 +542,28 @@ internal static class ReadingDocumentView
             FlowDocument.ColumnWidthProperty.IsValidValue(width);
     }
 
+    internal static bool IsFramedCode(Block block) =>
+        block.Tag is ReadingMark { Kind: ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode }
+        && block.Padding.Top == CodeHeaderHeight;
+
     internal static Block Overflow(Block inner, double page)
     {
         var margin = inner.Margin;
         inner.Margin = new Thickness(0);
-        return new BlockUIContainer(OverflowViewer(inner, page)) { Margin = margin, Tag = inner.Tag };
+        var host = OverflowViewer(inner, page);
+        if (IsFramedCode(inner))
+        {
+            // The nested document has its own theme scope. Keep its paper
+            // bound while scrolling, inside the outer frame and its border.
+            ReadingTheme.Soft.Apply(inner, TextElement.BackgroundProperty);
+            host.SizeChanged += static (sender, args) =>
+            {
+                var size = args.NewSize;
+                ((ScrollViewer)sender).Clip = new RectangleGeometry(
+                    new Rect(1, 1, Math.Max(0, size.Width - 2), Math.Max(0, size.Height - 2)), 7, 7);
+            };
+        }
+        return new BlockUIContainer(host) { Margin = margin, Tag = inner.Tag };
     }
 
     internal static ScrollViewer OverflowViewer(Block inner, double page)

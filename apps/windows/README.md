@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 宽代码横滚时沿用独立阅读区的主题底色，放宽窗口恢复正文后仍保留圆角。
+- Wide code now follows theme changes in its own scrolling area and keeps its rounded frame after widening.
+
 - 同时从应用和任务栏移除不同文档时保留两次选择。其他安装持有的旧记录不能重新发布到任务栏。
 - Keep both removals when Glancy and Windows drop different entries at once. A second installation can no longer republish a stale list.
 

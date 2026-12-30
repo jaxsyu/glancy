@@ -46,6 +46,27 @@ public class ReaderLayoutTests
     });
 
     [Fact]
+    public void WideCodeUsesNestedThemeInsideTheFrameAndReleasesItOnReturn() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("~~~cs\n" + new string('X', 65) + "\n~~~");
+        var bound = ReadingDocumentView.Create(model, null);
+        var width = Assert.Single(bound.SizedBlocks).Width;
+        var code = Assert.IsType<Paragraph>(bound.RootAt(0));
+        bound.FitBlocks(width - 1, null);
+        var frame = Assert.IsType<BlockUIContainer>(bound.RootAt(0));
+        var host = Assert.IsType<System.Windows.Controls.ScrollViewer>(frame.Child);
+        host.Measure(new(width - 1, 180));
+        host.Arrange(new(0, 0, width - 1, 180));
+        host.UpdateLayout();
+        Assert.NotNull(code.Background);
+        Assert.IsType<System.Windows.Media.RectangleGeometry>(host.Clip);
+        bound.FitBlocks(width + 1, null);
+        Assert.Same(code, bound.RootAt(0));
+        Assert.Null(code.Background);
+        Assert.Equal(39, code.Padding.Top);
+    });
+
+    [Fact]
     public void SmallPreferredWidthDoesNotAlterBreakpoint() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("# Title\n\nBody");

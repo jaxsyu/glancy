@@ -61,7 +61,27 @@ internal static partial class Program
                 Thread.Sleep(400);
                 target.Save(root, "03-independent");
                 CopyQueryHit(target, pid, "断开桌面电源");
+                const string dismiss = "关闭批量打开提示";
+                target.Check();
+                Desktop.Resize(second, pid, 360);
+                var narrow = new WatchedWindow(second, pid, good, new Size(360, 710));
+                Thread.Sleep(640);
+                narrow.Save(root, "03-narrow");
+                var close = narrow.Named(dismiss, System.Windows.Automation.ControlType.Button).Current;
+                var edit = narrow.Named("在文档中查找", System.Windows.Automation.ControlType.Edit).Current;
+                if (close.IsOffscreen || close.BoundingRectangle.IsEmpty ||
+                    edit.IsOffscreen || edit.BoundingRectangle.IsEmpty ||
+                    close.BoundingRectangle.Bottom >= edit.BoundingRectangle.Top)
+                    throw new InvalidDataException("The find field overlaps the batch controls.");
+                narrow.Click(dismiss);
+                narrow.WaitForQuery("断开桌面电源", 2500);
+                narrow.RequireText("1 / 1");
+                narrow.Save(root, "03-dismissed");
+                narrow.Check();
+                Desktop.Resize(second, pid, 920);
+                Thread.Sleep(610);
                 target.Key(Keys.Escape);
+                log("batchClearOfQuery=True focusAfterDismiss=True");
                 CheckFiles();
                 target.Check();
                 closing = true;

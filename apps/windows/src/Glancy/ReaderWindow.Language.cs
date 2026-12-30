@@ -58,6 +58,7 @@ public partial class ReaderWindow
         RetryButton.Content = T("重试", "Retry");
         EmptyAction.Content = T("查看空版", "Show empty version");
         DismissIssue.Content = BatchDismiss.Content = T("关闭", "Close");
+        AutomationProperties.SetName(BatchDismiss, T("关闭批量打开提示", "Dismiss file opening errors"));
         UpdateIssueLabels();
         if (_failureCount > 0)
             ReportFailures(_failures, _failureCount);

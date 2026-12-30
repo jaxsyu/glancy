@@ -137,6 +137,9 @@ public partial class ReaderWindow : Window
         _failureCount = count;
         BatchDetails.Text = string.Join("\n", failures.Select(f => f.Display(Ui.English)));
         BatchLabel.Text = Ui.T($"{count} 份文件未能打开", count == 1 ? "1 file did not open" : $"{count} files did not open");
+        // Leave the launcher action reachable even in a minimum-height
+        // empty window. The caption still identifies the application.
+        BrandMark.Visibility = HomeTitle.Visibility = Visibility.Collapsed;
         BatchBar.Visibility = Visibility.Visible;
     }
 
@@ -146,6 +149,10 @@ public partial class ReaderWindow : Window
         _failures = [];
         _failureCount = 0;
         BatchDetails.Text = "";
+        BrandMark.Visibility = HomeTitle.Visibility = Visibility.Visible;
+        if (Finder.IsVisible) Query.Focus();
+        else if (OpenSurface.IsVisible) StartButton.Focus();
+        else FocusBody();
     }
 
     private void OnOpen(object sender, ExecutedRoutedEventArgs e)

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 多选中有文件无法打开时，错误汇总单独排列，避免盖住标题或被查找框挡住。关闭汇总后可继续输入。
+- File opening errors now have their own space above the document. The close button stays reachable during search and returns focus to the query.
+
 - 保留鼠标移到最大化按钮上的高亮。按下后移出再松开时，查找输入框仍能继续输入。
 - Highlight the maximize button on hover and preserve find focus when a title button press is cancelled by moving away.
 

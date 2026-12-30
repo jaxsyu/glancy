@@ -21,6 +21,7 @@
     <Grid x:Name="Client">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <Border x:Name="DocumentBar" Height="43" Background="{DynamicResource PaperBrush}"
@@ -126,12 +127,28 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" x:Name="Surface">
+        <Border x:Name="BatchBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource PanelBrush}"
+                HorizontalAlignment="Stretch" Margin="14,4,14,5" Padding="10,4,5,10"
+                BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="704">
+            <StackPanel>
+                <DockPanel>
+                    <Button x:Name="BatchDismiss" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                            Padding="8,0" Click="DismissBatch" Content="关闭"/>
+                    <TextBlock x:Name="BatchLabel" VerticalAlignment="Center" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+                <ScrollViewer MaxHeight="74" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="BatchDetails" TextWrapping="Wrap" Margin="0,2,7,0" FontSize="13"/>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2" x:Name="Surface">
             <Grid x:Name="OpenSurface">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,30">
                     <Image x:Name="BrandMark" IsVisibleChanged="BrandVisibility" Width="90" Height="90"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock Text="Glancy" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"
+                    <TextBlock x:Name="HomeTitle" Text="Glancy" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"
                                Margin="0,9,0,23" LineHeight="36" LineStackingStrategy="BlockLineHeight"
                                Foreground="{DynamicResource HeadingBrush}"/>
                     <Button x:Name="StartButton" Style="{StaticResource OpenFileButton}" HorizontalAlignment="Center"
@@ -278,7 +295,7 @@
                 </Thumb>
             </Grid>
         </Grid>
-        <Button x:Name="ExitFocus" Grid.Row="1" Tag="focus" Click="OnShellAction" AutomationProperties.Name="退出专注阅读"
+        <Button x:Name="ExitFocus" Grid.Row="2" Tag="focus" Click="OnShellAction" AutomationProperties.Name="退出专注阅读"
                 Visibility="Collapsed" Margin="0,10,14,0" VerticalAlignment="Top" HorizontalAlignment="Right"
                 ToolTip="退出专注阅读 (Esc)">
             <Button.Style>
@@ -297,7 +314,7 @@
             </Button.Style>
             <view:Glyph Symbol="shrink"/>
         </Button>
-        <Border x:Name="UpdateBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
+        <Border x:Name="UpdateBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
                 HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,6,14,14" Padding="4"
                 BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="420">
             <StackPanel>
@@ -327,29 +344,14 @@
                 </StackPanel>
             </StackPanel>
         </Border>
-        <Border x:Name="BatchBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="14" Padding="10,4,5,10"
-                BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="450">
-            <StackPanel>
-                <DockPanel>
-                    <Button x:Name="BatchDismiss" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
-                            Padding="8,0" Click="DismissBatch" Content="关闭"/>
-                    <TextBlock x:Name="BatchLabel" VerticalAlignment="Center" FontWeight="SemiBold"
-                               AutomationProperties.LiveSetting="Polite"/>
-                </DockPanel>
-                <ScrollViewer MaxHeight="125" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="BatchDetails" TextWrapping="Wrap" Margin="0,2,7,0" FontSize="13"/>
-                </ScrollViewer>
-            </StackPanel>
-        </Border>
-        <Border x:Name="FeedbackBar" Grid.Row="1" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"
+        <Border x:Name="FeedbackBar" Grid.Row="2" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"
                 BorderThickness="1" BorderBrush="{DynamicResource ControlEdgeBrush}"
                 Background="{DynamicResource FeedbackFillBrush}" Visibility="Collapsed"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="520">
             <TextBlock x:Name="FeedbackText" FontSize="13" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
         </Border>
-        <Grid x:Name="Finder" Grid.Row="1" VerticalAlignment="Top" HorizontalAlignment="Right"
+        <Grid x:Name="Finder" Grid.Row="2" VerticalAlignment="Top" HorizontalAlignment="Right"
               Width="346" Margin="10,1,14,0" Height="43" Visibility="Collapsed">
             <Border Background="{DynamicResource PanelBrush}" CornerRadius="9"
                     BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1">
@@ -396,7 +398,7 @@
                 </Grid>
             </DockPanel>
         </Grid>
-        <Canvas x:Name="FlyShade" Grid.RowSpan="2" Background="Transparent" Visibility="Collapsed"
+        <Canvas x:Name="FlyShade" Grid.RowSpan="3" Background="Transparent" Visibility="Collapsed"
                 Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.IsTabStop="False"
                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabNavigation="Cycle">
             <Grid x:Name="FlyBox">
@@ -410,7 +412,7 @@
                               VerticalScrollBarVisibility="Auto" Focusable="False"/>
             </Grid>
         </Canvas>
-        <Border x:Name="SettingsShade" Grid.RowSpan="2" Visibility="Collapsed"
+        <Border x:Name="SettingsShade" Grid.RowSpan="3" Visibility="Collapsed"
                 Background="#27162332" WindowChrome.IsHitTestVisibleInChrome="True"/>
     </Grid>
     </view:Confirmation>

@@ -90,7 +90,7 @@ public sealed class PdfBookTests
     [Fact]
     public async Task CancellingQueuedWorkDoesNotWaitForUnrelatedPageOrLeakOnClose()
     {
-        var book = await PdfBook.Open(Single(""), default);
+        await using var book = await PdfBook.Open(Single(""), default);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var gate = new ManualResetEventSlim();
         using var token = new CancellationTokenSource();
@@ -99,9 +99,9 @@ public sealed class PdfBookTests
             entered.SetResult();
             return gate.Wait(TimeSpan.FromSeconds(8));
         });
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var pending = PdfBook.Open(Single(""), token.Token);
             var render = book.Render(0, 100, 100, token.Token);
             var waiting = book.Render(0, 100, 100, default);
@@ -119,7 +119,6 @@ public sealed class PdfBookTests
         {
             gate.Set();
             Assert.True(await busy);
-            await book.DisposeAsync();
         }
     }
 
@@ -146,11 +145,19 @@ public sealed class PdfBookTests
             finally { Interlocked.Decrement(ref active); }
         });
         var first = Add(0, PdfPriority.Index);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var index = Add(1, PdfPriority.Index);
-        var visible = Add(2, PdfPriority.Visible);
-        var release = Add(3, PdfPriority.Release);
-        gate.Set();
+        Task<int> index, visible, release;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            index = Add(1, PdfPriority.Index);
+            visible = Add(2, PdfPriority.Visible);
+            release = Add(3, PdfPriority.Release);
+        }
+        finally
+        {
+            gate.Set();
+            await first;
+        }
         await Task.WhenAll(first, index, visible, release);
         Assert.Equal(new[] { 0, 3, 2, 1 }, order);
     }

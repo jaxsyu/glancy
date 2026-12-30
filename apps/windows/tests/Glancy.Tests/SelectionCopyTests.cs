@@ -61,6 +61,36 @@ public sealed class SelectionCopyTests
         Assert.Equal("文开始 Alpha\nif (ok) {\n    return 42;\n}\nBeta ", SelectionCopy.FromSelection(model, editor.Selection));
     });
 
+    [Theory]
+    [InlineData("<table><tr><td>A</td><td>longer column</td></tr></table>")]
+    [InlineData("<pre>if (ready) return 42;</pre>")]
+    public void HorizontalOverflowUsesTheSpaceInsideTheContainer(string content) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("<div style='padding:24px'>" + content + "</div>");
+        var view = ReadingDocumentView.Create(model, null);
+        var (index, text, natural) = Assert.Single(view.SizedBlocks);
+        Assert.Equal(152, view.InnerWidth(index, 200));
+        view.FitBlocks(natural + 32, null);
+        Assert.IsType<BlockUIContainer>(view.RootAt(index));
+        Assert.Equal(152, view.InnerWidth(index, 200));
+        view.FitBlocks(natural + 56, null);
+        Assert.Same(text, view.RootAt(index));
+    });
+
+    [Fact]
+    public void CollapsedSummaryKeepsThePanelBottomPadding() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("<details style='padding:32px'><summary>A</summary><p>B</p></details>\n\nC");
+        var folds = new HtmlFolds();
+        var resources = new InlineResources(null, Folds: folds);
+        var view = ReadingDocumentView.Build(model, resources);
+        Assert.Equal(32, view.RootAt(0).Margin.Bottom);
+        folds.Set(model.Blocks[0].Html!.Summary!, true);
+        Assert.True(view.UpdateVisibility(model, resources));
+        Assert.Equal(0, view.RootAt(0).Margin.Bottom);
+        Assert.Equal(32, view.RootAt(1).Margin.Bottom);
+    });
+
     [Fact]
     public void WideTextInterceptsFocusAndInactiveCaretRequestsBeforeTheScrollHost() => StaTest.RunSta(() =>
     {

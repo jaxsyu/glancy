@@ -20,6 +20,13 @@ internal sealed class BoundReadingView
     public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
     internal bool HasPanels { get; set; }
+    internal HtmlFolds? Folds { get; set; }
+
+    internal double InnerWidth(int index, double column)
+    {
+        var margin = RootAt(index).Margin;
+        return Math.Max(1, column - margin.Left - margin.Right);
+    }
     public bool DeferredFit { get; private set; }
     internal ReadingType Type { get; private set; } = ReadingType.Default;
     internal double AvailableWidth { get; private set; } = double.PositiveInfinity;
@@ -28,6 +35,9 @@ internal sealed class BoundReadingView
     // summary in its original text container so keyboard focus survives.
     internal bool UpdateVisibility(ReadingDocument model, InlineResources resources)
     {
+        for (var i = First; i < Limit; i++)
+            if (model.Blocks[i].Html is { Summary: not null, Box: not null } && RootAt(i) is Paragraph title)
+                ReadingDocumentView.Format(title, model, i, Type, AvailableWidth, resources.Folds);
         int index = First;
         for (; index < Limit; ++index)
         {
@@ -87,7 +97,7 @@ internal sealed class BoundReadingView
                 paragraph = viewer.Document?.Blocks.FirstBlock as Paragraph;
             if (paragraph is null)
                 continue;
-            ReadingDocumentView.Format(paragraph, model, index, type, width);
+            ReadingDocumentView.Format(paragraph, model, index, type, width, Folds);
             if (root != paragraph)
             {
                 root.Margin = paragraph.Margin;
@@ -123,7 +133,8 @@ internal sealed class BoundReadingView
         foreach (var (index, paragraph, width) in SizedBlocks)
         {
             var old = RootAt(index);
-            var overflow = width > column;
+            double available = InnerWidth(index, column);
+            var overflow = width > available;
             var table = TableLayout.For(paragraph);
             if (overflow == (old is BlockUIContainer))
             {
@@ -135,7 +146,7 @@ internal sealed class BoundReadingView
                     inner.Width = width;
                     inner.Document.PageWidth = inner.Document.ColumnWidth = width;
                 }
-                table?.Arrange(paragraph, column);
+                table?.Arrange(paragraph, available);
                 continue;
             }
 
@@ -160,7 +171,7 @@ internal sealed class BoundReadingView
 
             // A selected inner paragraph still occupies its narrow local
             // page. Expand the gaps only when it can actually move out.
-            table?.Arrange(paragraph, column);
+            table?.Arrange(paragraph, available);
             var next = old.NextBlock;
             Document.Blocks.Remove(old);
             var replacement = overflow ? ReadingDocumentView.Overflow(paragraph, width) : paragraph;
@@ -227,7 +238,7 @@ internal static class ReadingDocumentView
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
         var element = CreateBlock(block, index, images);
-        Format(element, document, index, bound.Type, bound.AvailableWidth);
+        Format(element, document, index, bound.Type, bound.AvailableWidth, images?.Folds);
         if (Sized(block))
         {
             bound.SizedBlocks.Add((index, element, RequiredWidth(element, ReadingPlain.BlockText(block))));
@@ -238,6 +249,7 @@ internal static class ReadingDocumentView
     internal static void AppendTo(BoundReadingView bound, ReadingDocument document,
         InlineResources? images, int limit)
     {
+        bound.Folds = images?.Folds;
         for (var i = bound.Limit; i < limit; i++)
         {
             var previous = bound.BlockRoots.LastOrDefault();
@@ -271,7 +283,7 @@ internal static class ReadingDocumentView
     // Collapse adjacent spaces into a single leading margin. It must be the
     // same when a segment starts halfway through the document.
     internal static void Format(Paragraph paragraph, ReadingDocument document, int index,
-        ReadingType type, double width)
+        ReadingType type, double width, HtmlFolds? folds)
     {
         var block = document.Blocks[index];
         var previous = index == 0 ? null : document.Blocks[index - 1];
@@ -343,7 +355,9 @@ internal static class ReadingDocumentView
                 right = inset;
                 if (html.First) gap += box.Margin + box.Padding + box.Border;
                 else if (previous?.Html?.Box == box) gap = Math.Min(gap, .54 * em);
-                if (html.Last) bottom = box.Margin + box.Padding + box.Border;
+                if (html.Last || html.Summary is { } group && !(folds?.Expanded(group) ?? group.Open) &&
+                    document.Blocks[group.Limit - 1].Html is { Last: true } end && ReferenceEquals(box, end.Box))
+                    bottom = box.Margin + box.Padding + box.Border;
             }
         }
         paragraph.Margin = new Thickness(indent, gap, right, bottom);

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 详情和容器里的图片、表格与预格式段按内侧实际可用宽度排版，收起时保留末端留白。
+- Images, tables and preformatted text fit the space inside panels and details, with trailing padding preserved when collapsed.
+
 - 向上跨屏拖选时，原生选区跟随移动中的指针，避免滚动位置被拖动起点拉回。
 - When dragging up across the viewport, the native selection follows the moving end so the original anchor does not pull the page back.
 

@@ -372,7 +372,9 @@ public partial class ReaderWindow
             {
                 foreach (var site in item.Sites)
                 {
-                    if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site), item.Info, item.State))
+                    if (!_bound.Contains(site.Block)) continue;
+                    if (site.SizeFor(_bound.InnerWidth(site.Block, _bound.Document.ColumnWidth),
+                        ImageEm(site), item.Info, item.State))
                     {
                         resized = true;
                         if (site.Tag is ReadingMark { Kind: ReadingBlockKind.Table }) tables.Add(site.Block);
@@ -421,7 +423,8 @@ public partial class ReaderWindow
         }
         HashSet<int>? tables = null;
         foreach (var site in _nearby)
-            if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site)) &&
+            if (_bound.Contains(site.Block) &&
+                site.SizeFor(_bound.InnerWidth(site.Block, _bound.Document.ColumnWidth), ImageEm(site)) &&
                 site.Tag is ReadingMark { Kind: ReadingBlockKind.Table })
                 (tables ??= []).Add(site.Block);
         if (tables != null) RemeasureTables(tables);

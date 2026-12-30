@@ -13,7 +13,7 @@ namespace Glancy;
 
 public partial class ReaderWindow
 {
-    private sealed class ChapterRow(OutlineEntry entry, bool folded) : INotifyPropertyChanged
+    internal sealed class ChapterRow(OutlineEntry entry, bool folded) : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
         internal OutlineEntry Entry => entry;
@@ -28,7 +28,19 @@ public partial class ReaderWindow
             ? T("包含当前章节", "Contains the current section") : T("当前章节", "Current section");
         public bool Marked { get; private set; }
         public bool IsAncestor { get; private set; }
-        internal void Mark(bool selected, bool ancestor)
+        // Both binding notifications and ScrollIntoView can run layout and
+        // report a newer chapter before the previous update returns.
+        internal static bool SetCurrent(ref ChapterRow? current, ChapterRow? next, bool ancestor)
+        {
+            var previous = current;
+            current = next;
+            if (previous != next) previous?.Mark(false, false);
+            if (current != next) return false;
+            next?.Mark(true, ancestor);
+            return previous != next && current == next;
+        }
+
+        private void Mark(bool selected, bool ancestor)
         {
             if (Marked == selected && IsAncestor == ancestor)
                 return;
@@ -264,14 +276,9 @@ public partial class ReaderWindow
         var index = CurrentChapter();
         var visible = _outline.VisibleAncestor(index, _folds, false);
         var row = _rows.GetValueOrDefault(visible);
-        if (_marked != row)
-        {
-            _marked?.Mark(false, false);
-            _marked = row;
-            if (row != null && !_browsing && !Chapters.IsKeyboardFocusWithin)
-                Chapters.ScrollIntoView(row);
-        }
-        row?.Mark(true, visible != index);
+        if (ChapterRow.SetCurrent(ref _marked, row, visible != index) &&
+            row != null && !_browsing && !Chapters.IsKeyboardFocusWithin)
+            Chapters.ScrollIntoView(row);
     }
 
     private void OnLocateHeading(object sender, RoutedEventArgs e) => LocateChapter();

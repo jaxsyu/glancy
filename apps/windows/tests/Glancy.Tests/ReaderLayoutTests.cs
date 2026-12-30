@@ -8,6 +8,37 @@ namespace Glancy.Tests;
 
 public class ReaderLayoutTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheNewestChapterIsTheOnlyMarkAfterNestedLayout(bool onArrival)
+    {
+        var entries = OutlineIndex.Create(MarkdownReader.Parse("# A\n## B\n## C")).Entries;
+        var first = new ReaderWindow.ChapterRow(entries[0], false);
+        var middle = new ReaderWindow.ChapterRow(entries[1], false);
+        var last = new ReaderWindow.ChapterRow(entries[2], false);
+        ReaderWindow.ChapterRow? current = null;
+        Assert.True(ReaderWindow.ChapterRow.SetCurrent(ref current, first, false));
+        (onArrival ? middle : first).PropertyChanged += (_, _) =>
+        {
+            if (current == middle)
+                ReaderWindow.ChapterRow.SetCurrent(ref current, last, false);
+        };
+        Assert.False(ReaderWindow.ChapterRow.SetCurrent(ref current, middle, false));
+        Assert.Same(last, current);
+        Assert.False(first.Marked);
+        Assert.False(middle.Marked);
+        Assert.True(last.Marked);
+        Assert.True(ReaderWindow.ChapterRow.SetCurrent(ref current, first, true));
+        Assert.True(first.IsAncestor);
+        Assert.False(last.Marked);
+        Assert.False(ReaderWindow.ChapterRow.SetCurrent(ref current, first, false));
+        Assert.False(first.IsAncestor);
+        Assert.True(first.Marked);
+        Assert.True(ReaderWindow.ChapterRow.SetCurrent(ref current, null, false));
+        Assert.False(first.Marked);
+    }
+
     [Fact]
     public void OpeningFromTheLauncherStaysOnItsDisplay()
     {

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 全选长文时不再把光标放到屏外临时排版的末端。复制仍包含完整正文。
+- Selecting all in a long document no longer sends the caret to the temporary layout boundary. Copy still includes the complete text.
+
 - 不同实例保存偏好时只合并各自改动。退出或重试保存阅读宽度时，会保留其他实例已经关闭的远程图片设置。
 - Saving or retrying layout changes preserves the remote image choice saved by another instance, including on exit.
 

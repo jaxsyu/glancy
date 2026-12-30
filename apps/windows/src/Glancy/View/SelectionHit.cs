@@ -195,6 +195,19 @@ internal static class SelectionHit
     {
         if (bound.BlockRoots.Count == 0 || reader.Document != bound.Document)
             return true;
+        // A clipped range has no real caret at this document's edge.
+        // Selecting that edge makes WPF follow it as more blocks mount,
+        // repeatedly scrolling the page on Ctrl+A. TextMarks still uses
+        // the complete range and paints only visible glyphs.
+        bool Clipped(ReadingRange span) => !span.IsEmpty &&
+            (!bound.Contains(span.Start.Block) || !bound.Contains(span.End.Block));
+        if (Clipped(range))
+        {
+            range = default;
+            previous = null;
+        }
+        else if (previous is { } prior && Clipped(prior))
+            previous = null;
         var ready = reader.Selection != null;
         reader.SelectionOpacity = range.IsEmpty ? .36 : 0;
         var last = bound.BlockRoots[^1].Tag as ReadingMark;

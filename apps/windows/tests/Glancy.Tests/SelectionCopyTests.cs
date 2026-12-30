@@ -61,6 +61,31 @@ public sealed class SelectionCopyTests
         Assert.Equal("文开始 Alpha\nif (ok) {\n    return 42;\n}\nBeta ", SelectionCopy.FromSelection(model, editor.Selection));
     });
 
+    [Theory]
+    [InlineData(0, 12)]
+    [InlineData(8, 20)]
+    [InlineData(20, 32)]
+    public void APartialDocumentMustNotMoveTheCaretToASyntheticEdge(int first, int limit) => StaTest.RunSta(() =>
+    {
+        var lines = Enumerable.Range(0, 32).Select(i => $"Section {i:D2}").ToArray();
+        var model = MarkdownReader.Parse(string.Join("\n\n", lines));
+        var bound = SegmentBlocks.CreateRange(model, null, first, limit);
+        var reader = new FlowDocumentScrollViewer { Document = bound.Document, IsToolBarVisible = false };
+        reader.Measure(new Size(580, 320));
+        reader.Arrange(new Rect(0, 0, 580, 320));
+        reader.UpdateLayout();
+
+        var local = new ReadingRange(new(first + 1, 0), new(first + 1, 7));
+        Assert.True(SelectionHit.Paint(reader, bound, local));
+        Assert.False(reader.Selection.IsEmpty);
+        var all = ReadingRange.Entire(model);
+        Assert.True(SelectionHit.Paint(reader, bound, all, local));
+        Assert.True(reader.Selection.IsEmpty);
+        Assert.Equal(string.Join('\n', lines), all.Text(model));
+        Assert.True(SelectionHit.Paint(reader, bound, local, all));
+        Assert.Equal("Section", SelectionCopy.FromSelection(model, reader.Selection));
+    });
+
     [Fact]
     public void ProjectionHidesTheNativeHighlightAndKeepsTheCodeSelection() => StaTest.RunSta(() =>
     {

@@ -35,6 +35,7 @@ internal sealed class RemoteImages(IImageNetwork network)
     private static readonly DocumentBytes Unavailable = new(DocumentReadStatus.Failed, [], false);
     private readonly object _gate = new();
     private readonly SemaphoreSlim _slots = new(3);
+    private readonly SemaphoreSlim _routeChecks = new(4);
     private CancellationTokenSource? _enabled;
     internal bool HasRoom => _slots.CurrentCount > 0;
 
@@ -110,6 +111,27 @@ internal sealed class RemoteImages(IImageNetwork network)
         return await access.Start(() => network.Resolve(proxy ? host : host + ".", ct)).ConfigureAwait(false);
     }
 
+    // The platform proxy selector can synchronously wait for auto-discovery.
+    // Bound that work independently. A cancellation releases the image slot
+    // immediately and an old result can never start a new hop.
+    private async Task<(bool Allowed, Uri? Proxy)> SelectRoute(Uri target, IPAddress[] addresses,
+        ImageAccess access, CancellationToken token)
+    {
+        await _routeChecks.WaitAsync(token).ConfigureAwait(false);
+        var task = Task.Run<(bool, Uri?)>(() =>
+        {
+            try
+            {
+                access.Check();
+                if (!ImageOriginPolicy.Allowed(addresses, network.Interfaces())) return (false, null);
+                access.Check();
+                return (true, network.SystemProxy(target));
+            }
+            finally { _routeChecks.Release(); }
+        });
+        return await task.WaitAsync(token).ConfigureAwait(false);
+    }
+
     private async Task<DocumentBytes> Transfer(string source, ImageAccess access, CancellationToken token)
     {
         var url = ImageOriginPolicy.Parse(source);
@@ -120,8 +142,8 @@ internal sealed class RemoteImages(IImageNetwork network)
             if (!visited.Add(url.AbsoluteUri)) return Blocked;
             var targets = await Addresses(url, false, access, token).ConfigureAwait(false);
             access.Check();
-            if (!ImageOriginPolicy.Allowed(targets, network.Interfaces())) return Blocked;
-            var proxy = network.SystemProxy(url);
+            var (allowed, proxy) = await SelectRoute(url, targets, access, token).ConfigureAwait(false);
+            if (!allowed) return Blocked;
             access.Check();
             var peers = targets;
             if (proxy != null)
@@ -174,14 +196,23 @@ internal sealed class RemoteImages(IImageNetwork network)
             await stream.ReadExactlyAsync(known, token).ConfigureAwait(false);
             return known;
         }
-        using var body = new MemoryStream();
-        var buffer = new byte[32768];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+        // For a chunked body the buffer itself never exceeds the budget.
+        // Probe one byte before growing, returning full buffers as-is.
+        var buffer = GC.AllocateUninitializedArray<byte>(32768);
+        var probe = new byte[1];
+        var lengthRead = 0;
+        while (true)
         {
-            if (read > RasterInfo.MaxBytes - body.Length) return null;
-            body.Write(buffer, 0, read);
+            if (lengthRead == buffer.Length)
+            {
+                if (await stream.ReadAsync(probe, token).ConfigureAwait(false) == 0) return buffer;
+                if (lengthRead == RasterInfo.MaxBytes) return null;
+                Array.Resize(ref buffer, Math.Min(lengthRead * 2, RasterInfo.MaxBytes));
+                buffer[lengthRead++] = probe[0];
+            }
+            int read = await stream.ReadAsync(buffer.AsMemory(lengthRead), token).ConfigureAwait(false);
+            if (read == 0) return lengthRead == 0 ? null : buffer[..lengthRead];
+            lengthRead += read;
         }
-        return body.Length == 0 ? null : body.ToArray();
     }
 }

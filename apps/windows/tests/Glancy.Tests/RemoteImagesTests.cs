@@ -31,8 +31,10 @@ public sealed class RemoteImagesTests
             (_, _) => Task.FromResult(new[] { Public });
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Send { get; set; } =
             (_, _) => Task.FromResult(Success());
-        public IEnumerable<IPAddress> Interfaces() => Self;
-        public Uri? SystemProxy(Uri origin) => Proxy;
+        public Action? OnInterfaces { get; set; }
+        public Action? OnProxy { get; set; }
+        public IEnumerable<IPAddress> Interfaces() { OnInterfaces?.Invoke(); return Self; }
+        public Uri? SystemProxy(Uri origin) { OnProxy?.Invoke(); return Proxy; }
         public Task<IPAddress[]> Resolve(string host, CancellationToken ct)
         {
             Lookups.Enqueue(host);
@@ -90,6 +92,53 @@ public sealed class RemoteImagesTests
         client.Enable(true);
         Assert.Equal(LocalImageTests.Pixel(), (await client.Fetch(First, default)).Bytes);
         Assert.Equal(4, wire.Lookups.Count);
+    }
+
+    [Fact]
+    public async Task SwitchOffDuringLocalAddressCheckDoesNotInvokeProxyDiscovery()
+    {
+        int calls = 0;
+        var wire = new Network { OnProxy = () => Interlocked.Increment(ref calls) };
+        var client = new RemoteImages(wire);
+        wire.OnInterfaces = () => client.Enable(false);
+        client.Enable(true);
+        Assert.Empty((await client.Fetch(First, default)).Bytes);
+        Assert.Equal(0, calls);
+        Assert.Empty(wire.Attempts);
+    }
+
+    [Fact]
+    public async Task BlockedProxySelectionDoesNotHoldTheDownloadSlotAfterSwitchOff()
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stalled = new ManualResetEventSlim();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var wire = new Network
+        {
+            OnProxy = () =>
+            {
+                if (Interlocked.Increment(ref calls) != 1) return;
+                ready.SetResult();
+                stalled.Wait(TimeSpan.FromSeconds(12));
+                done.SetResult();
+            }
+        };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        var old = client.Fetch(First, default);
+        try
+        {
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            client.Enable(false);
+            Assert.Empty((await old.WaitAsync(TimeSpan.FromSeconds(2))).Bytes);
+            client.Enable(true);
+            var next = await client.Fetch(First, default).WaitAsync(TimeSpan.FromSeconds(4));
+            Assert.Equal(DocumentReadStatus.Read, next.Status);
+        }
+        finally { stalled.Set(); }
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.Single(wire.Attempts);
     }
 
     [Fact]
@@ -236,6 +285,33 @@ public sealed class RemoteImagesTests
             client.Enable(true);
             Assert.Empty((await client.Fetch(First, default)).Bytes);
             Assert.Empty(wire.Attempts);
+        }
+    }
+
+    private sealed class Chunked(byte[] bytes) : MemoryStream(bytes, writable: false)
+    {
+        public override bool CanSeek => false;
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(32768, true)]
+    [InlineData(32769, true)]
+    [InlineData(RasterInfo.MaxBytes, true)]
+    [InlineData(RasterInfo.MaxBytes + 1, false)]
+    public async Task LimitsUnknownLengthBodiesWithoutLosingBoundaryPixels(int size, bool allowed)
+    {
+        var bytes = new byte[size];
+        if (size > 0) bytes[^1] = 73;
+        using var body = new StreamContent(new Chunked(bytes));
+        Assert.Null(body.Headers.ContentLength);
+        var result = await RemoteImages.ReadBody(body, default);
+        if (!allowed) Assert.Null(result);
+        else
+        {
+            Assert.NotNull(result);
+            Assert.Equal(size, result.Length);
+            Assert.Equal(73, result[^1]);
         }
     }
 

@@ -21,6 +21,8 @@
     <Compile Include="..\..\src\Glancy\Reading\FormulaMarkup.cs" Link="Reading\FormulaMarkup.cs" />
     <Compile Include="..\..\src\Glancy\Reading\MarkdownReader.cs" Link="Reading\MarkdownReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\LocationMatcher.cs" Link="Reading\LocationMatcher.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\ReadingPosition.cs" Link="Reading\ReadingPosition.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\RestoreRequest.cs" Link="Reading\RestoreRequest.cs" />
     <Compile Include="..\..\src\Glancy\View\SourcePanel.cs" Link="View\SourcePanel.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingDocumentView.cs" Link="View\ReadingDocumentView.cs" />
     <Compile Include="..\..\src\Glancy\View\ReadingMark.cs" Link="View\ReadingMark.cs" />

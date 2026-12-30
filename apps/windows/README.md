@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 同时从应用和任务栏移除不同文档时保留两次选择。其他安装持有的旧记录不能重新发布到任务栏。
+- Keep both removals when Glancy and Windows drop different entries at once. A second installation can no longer republish a stale list.
+
 - 关闭最近文档或清空后立刻打开新稿，也会先核对 Windows 清空旧分类的结果。
 - When hiding recents or opening a new document just after a clear, check that Windows removed the previous category.
 

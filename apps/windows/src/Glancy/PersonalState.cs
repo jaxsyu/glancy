@@ -25,7 +25,7 @@ internal sealed class PersonalState<T> where T : class
     private T? _retry;
     private readonly List<Func<T, T>> _pendingEdits = [];
 #if !GLANCY_DIAG
-    private byte[]? _snapshot;
+    private volatile byte[]? _snapshot;
 #endif
     private readonly string? _folder;
 
@@ -140,6 +140,28 @@ internal sealed class PersonalState<T> where T : class
         });
         _pendingEdits.Clear();
     }
+
+    // Publication is separate from the storage queue. Other installations
+    // can commit a newer snapshot while the shell is busy.
+    internal bool CurrentForPublication(T value)
+    {
+        if (Busy || _fault != DataFault.None || !ReferenceEquals(value, _value)) return false;
+#if !GLANCY_DIAG
+        var saved = UserFile.Read(StorePath, 4 * 1024 * 1024);
+        if (!IsCurrent(saved)) return false;
+#endif
+        return !Busy && ReferenceEquals(value, _value);
+    }
+
+    // An independent shell removal applies to the same surviving entry
+    // even if an unrelated local edit has advanced the generation.
+    internal Task Reconcile(long generation, Func<T, bool, T> merge) => Enqueue(() =>
+    {
+        T Change(T current) => merge(current, generation == Generation);
+        if (_fault == DataFault.None) Write(Change);
+        else if (_retry != null && _pendingEdits.Count == 0) _retry = Change(_retry);
+        else _pendingEdits.Add(Change);
+    });
 
     internal Task Record(long generation, Func<T, T> change) => Enqueue(() =>
     {

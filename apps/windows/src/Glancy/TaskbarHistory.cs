@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Windows.Shell;
 using Glancy.Files;
 using Glancy.Reading;
@@ -72,20 +73,13 @@ internal sealed class TaskbarHistory
                 {
                     var result = await ShellThread.Run(() =>
                     {
-                        if (revision != Interlocked.Read(ref _revision) || generation != _store.Generation ||
-                            !ReferenceEquals(list, _store.Value)) return null;
-                        if (!_bound)
-                        {
-                            Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(AppId));
-                            _bound = true;
-                        }
-                        return Publish(list);
+                        return PublishCurrent(list, revision, generation);
                     }, default).ConfigureAwait(false);
                     if (result != null)
                     {
-                        if (result.Removed.Count > 0 || list.ClearTaskbar && result.Cleared)
-                            await _store.Record(generation,
-                                current => current.Acknowledge(list, result.Removed, result.Cleared))
+                        if (result.Cleared || list.Items.Any(i => !i.HiddenOnTaskbar && result.Removed.Contains(i.Path)))
+                            await _store.Reconcile(generation,
+                                (current, same) => current.Acknowledge(list, result.Removed, same && result.Cleared))
                                 .ConfigureAwait(false);
                         Status(list.ClearTaskbar && !result.Cleared, result.Limited);
                     }
@@ -126,6 +120,27 @@ internal sealed class TaskbarHistory
     {
         internal readonly HashSet<string> Removed = new(DocumentPaths.Comparer);
         internal bool Limited, Cleared;
+    }
+
+    private Update? PublishCurrent(RecentList list, long revision, long generation)
+    {
+        using var user = WindowsIdentity.GetCurrent();
+        using var gate = new Mutex("Glancy.Taskbar." + user.User?.Value,
+            new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
+        try { if (!gate.WaitOne(1500)) throw new IOException("Jump List busy."); }
+        catch (AbandonedMutexException) { }
+        try
+        {
+            if (revision != Interlocked.Read(ref _revision) || generation != _store.Generation ||
+                !_store.CurrentForPublication(list)) return null;
+            if (!_bound)
+            {
+                Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(AppId));
+                _bound = true;
+            }
+            return Publish(list);
+        }
+        finally { gate.ReleaseMutex(); }
     }
 
     private Update Publish(RecentList list)

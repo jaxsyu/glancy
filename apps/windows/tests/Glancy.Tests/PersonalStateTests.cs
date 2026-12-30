@@ -8,6 +8,45 @@ namespace Glancy.Tests;
 public class PersonalStateTests
 {
     [Fact]
+    public async Task SlowShellRemovalSurvivesADifferentLocalRemovalAndOtherInstallationsCannotRepublish()
+    {
+        const string a = @"C:\a.md", b = @"C:\b.pdf";
+        var directory = Directory.CreateTempSubdirectory("glancy-jump-");
+        PersonalState<RecentList> Open() =>
+            new("recent.bin", RecentList.Default, list => list.Valid(), folder: directory.FullName);
+        try
+        {
+            var store = Open();
+            await store.Load();
+            await store.Record(store.Generation, list => list.Opened(a, 1).Opened(b, 2));
+            var sent = store.Value;
+            var revision = store.Generation;
+            var removed = new HashSet<string> { a };
+            Assert.True(store.CurrentForPublication(sent));
+            await store.Edit(list => list.Remove(b));
+            await store.Reconcile(revision, (value, same) => value.Acknowledge(sent, removed, same));
+            Assert.Empty(store.Value.Destinations());
+            Assert.Equal(a, Assert.Single(store.Value.Items).Path);
+            var other = Open();
+            await other.Load();
+            Assert.True(other.CurrentForPublication(other.Value));
+            Assert.True(Assert.Single(other.Value.Items).HiddenOnTaskbar);
+            await store.Edit(list => list.Clear());
+            Assert.False(other.CurrentForPublication(other.Value));
+            var cleared = store.Value;
+            var version = store.Generation;
+            await store.Edit(list => list.Clear());
+            await store.Reconcile(version, (value, same) => value.Acknowledge(cleared, removed, same));
+            Assert.True(store.Value.ClearTaskbar);
+        }
+        finally
+        {
+            File.Delete(Path.Combine(directory.FullName, "recent.bin"));
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task ProtectedListsAreIndependentAndRejectStaleWorkAndDamagedData()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-private-");

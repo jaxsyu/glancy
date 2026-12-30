@@ -344,7 +344,7 @@ internal static class ReadingDocumentView
                     FlowDirection.LeftToRight, new Typeface(type.Family, FontStyles.Normal,
                         FontWeights.Normal, FontStretches.Normal), em, Brushes.Black, 1)
                     .WidthIncludingTrailingWhitespace;
-                var prefix = IsTask(block) ? 1.65 * em : Advance(block.ListPrefix ?? "");
+                var prefix = IsTask(block) ? 1.65 * em : Advance(ListMarker(block));
                 if (((Paragraph)paragraph).Inlines.FirstInline is InlineUIContainer { Child: TaskMarker marker })
                 {
                     // Markdig leaves the separating space in the next literal.
@@ -645,6 +645,11 @@ internal static class ReadingDocumentView
         return rule;
     }
 
+    // Change only the glyph. Source offsets, plain copy and search keep
+    // the same two UTF-16 units for both Markdown and HTML bullets.
+    private static string ListMarker(ReadingBlock block) =>
+        block is { ListLevel: > 1, ListPrefix: "• " } ? "◦ " : block.ListPrefix ?? "";
+
     private static bool IsTask(ReadingBlock block) =>
         block.Kind == ReadingBlockKind.ListItem && block.ListPrefix is "☑ " or "☐ ";
 
@@ -672,7 +677,9 @@ internal static class ReadingDocumentView
                 offset++;
                 continue;
             }
-            var inline = CreateInline(span, index, offset, block.Kind, images);
+            var displayed = offset == 0 && !block.Continuation && block.ListLevel > 1 && span.Text == "• " && span.Text == block.ListPrefix
+                ? span with { Text = ListMarker(block) } : span;
+            var inline = CreateInline(displayed, index, offset, block.Kind, images);
             paragraph.Inlines.Add(inline);
             if (images?.Equation != null && inline is Run run && FormulaMarkup.Source(span) is { } source)
                 images.Equation(paragraph, run, source);

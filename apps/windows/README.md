@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 引用竖线按整行留出上下圆角，嵌套无序列表改用空心圆，保留原有复制文本和查找位置。
+- Quote bars span full lines with inset rounded ends. Nested unordered items use hollow bullets and keep their copy text and search offsets.
+
 - `relocate-md full` 在隔离目录移走方案副本，验证旧版可找可复制，使用系统重新定位对话框后依次重建旧路径、原子替换新路径，确认只跟随新文件并撤销旧命中。
 - `relocate-md full` moves a test copy, verifies find and copy on the previous version, then uses the native location picker. Recreating the old path and replacing the new one check watcher ownership and stale hit removal.
 

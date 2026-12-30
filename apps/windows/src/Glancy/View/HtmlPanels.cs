@@ -69,10 +69,10 @@ internal sealed class HtmlPanels : FrameworkElement
             {
                 var root = view.RootAt(i);
                 if (root.Tag is not ReadingMark { Kind: ReadingBlockKind.Quote }) continue;
-                double top = Edge(root, false);
+                double top = Edge(root, false, quote: true);
                 i = LastQuoteParagraph(view, model, i, limit);
                 if (!double.IsFinite(top) || top >= ActualHeight) continue;
-                double bottom = Edge(view.RootAt(i), true);
+                double bottom = Edge(view.RootAt(i), true, quote: true);
                 if (!double.IsFinite(bottom)) bottom = ActualHeight + 48;
                 if (bottom <= top || bottom <= 0) continue;
                 dc.DrawRoundedRectangle(root.BorderBrush, null,
@@ -96,7 +96,7 @@ internal sealed class HtmlPanels : FrameworkElement
             }
         }
 
-        double Edge(Block root, bool after)
+        double Edge(Block root, bool after, bool quote = false)
         {
             if (root is BlockUIContainer { Child: FrameworkElement child } && child.IsArrangeValid && child.IsVisible &&
                 _reader.IsAncestorOf(child))
@@ -105,9 +105,15 @@ internal sealed class HtmlPanels : FrameworkElement
             if (!pointer.HasValidLayout) return double.NaN;
             var rect = pointer.GetCharacterRect(after ? LogicalDirection.Backward : LogicalDirection.Forward);
             if (rect.IsEmpty) return double.NaN;
-            return origin.Y + (after ? rect.Bottom : rect.Top);
+            return origin.Y + (quote ? QuoteBarEdge(rect, root.LineHeight, after) : after ? rect.Bottom : rect.Top);
         }
     }
+
+    // WPF's insertion rectangle stops at the glyph row, above the line's
+    // trailing space. Inset the rule one DIP from each full line edge.
+    internal static double QuoteBarEdge(Rect rect, double lineHeight, bool after) => after
+        ? rect.Top + (double.IsFinite(lineHeight) ? Math.Max(rect.Height, lineHeight) : rect.Height) - 1
+        : rect.Top + 1;
 
     internal static int LastQuoteParagraph(BoundReadingView view, ReadingDocument model, int start, int limit)
     {

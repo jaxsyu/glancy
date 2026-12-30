@@ -254,6 +254,17 @@ public sealed class ReaderAppearanceTests
         Assert.Equal(before, restored.Text);
     });
 
+    [Theory]
+    [InlineData(22, 28, 167)]
+    [InlineData(40, 28, 179)]
+    [InlineData(22, double.NaN, 161)]
+    public void QuoteBarIncludesTrailingSpaceWithoutClippingTallerInlines(double height, double line, double end)
+    {
+        var rect = new Rect(108, 140, 0, height);
+        Assert.Equal(141, HtmlPanels.QuoteBarEdge(rect, line, false));
+        Assert.Equal(end, HtmlPanels.QuoteBarEdge(rect, line, true));
+    }
+
     [Fact]
     public void QuoteBarsFollowVisibleRunsWithoutChangingSelectedText() => StaTest.RunSta(() =>
     {

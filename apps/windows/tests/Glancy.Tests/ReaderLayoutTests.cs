@@ -174,6 +174,23 @@ public class ReaderLayoutTests
         Assert.IsType<Run>(InlineMap.Of(view.RootAt(2)).At(0));
     });
 
+    [Theory]
+    [InlineData("- Outer\n  - Inner\n  - Next")]
+    [InlineData("<ul><li>Outer<ul><li>Inner</li><li>Next</li></ul></li></ul>")]
+    public void InnerListsUseAHollowBulletAndRetainPlainOffsets(string text) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse(text);
+        var view = ReadingDocumentView.Create(model, null);
+        var first = Assert.IsType<Paragraph>(view.RootAt(0));
+        var child = Assert.IsType<Paragraph>(view.RootAt(1));
+        Assert.Equal("• ", Assert.IsType<Run>(first.Inlines.FirstInline).Text);
+        Assert.Equal("◦ ", Assert.IsType<Run>(child.Inlines.FirstInline).Text);
+        Assert.True(child.Margin.Left > first.Margin.Left);
+        Assert.Equal(child.Margin.Left, view.RootAt(2).Margin.Left);
+        var range = new TextRange(SelectionCopy.PointerAt(child, 0)!, SelectionCopy.PointerAt(child, 7)!);
+        Assert.Equal("• Inner", SelectionCopy.FromSelection(model, range));
+    });
+
     [Fact]
     public void ContinuationsAlignWithoutAnExtraTaskBullet() => StaTest.RunSta(() =>
     {

@@ -26,6 +26,7 @@ public partial class App : Application
 
 #if !GLANCY_DIAG
     private OpenDelivery? _delivery;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 #endif
 
     protected override void OnExit(ExitEventArgs e)
@@ -45,8 +46,11 @@ public partial class App : Application
     }
 
 #if !GLANCY_DIAG
-    private Task AcceptDelivery(LaunchBatch batch, CancellationToken token)
+    private async Task AcceptDelivery(LaunchBatch batch, CancellationToken token)
     {
+        // Re-election can finish on a worker before the UI continuation
+        // has applied preferences and accepted the owner's own arguments.
+        await _ready.Task.WaitAsync(token).ConfigureAwait(false);
         // Acknowledge acceptance on the UI thread, before creating any
         // windows. Unstarted deliveries time out without reaching OpenDocuments.
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -56,7 +60,7 @@ public partial class App : Application
             accepted.SetResult();
             OpenDocuments(batch.Paths, rejected: batch.Rejected);
         }, System.Windows.Threading.DispatcherPriority.Normal, token);
-        return Task.WhenAny(accepted.Task, operation.Task).Unwrap();
+        await Task.WhenAny(accepted.Task, operation.Task).Unwrap().ConfigureAwait(false);
     }
 
     private async void OnStartup(object sender, StartupEventArgs e)
@@ -96,6 +100,9 @@ public partial class App : Application
 #endif
         var batch = LaunchBatch.Create(paths);
         OpenDocuments(batch.Paths, rejected: batch.Rejected);
+#if !GLANCY_DIAG
+        _ready.SetResult();
+#endif
         if (Preferences.Unavailable)
             NotifyPreferenceFailure();
     }

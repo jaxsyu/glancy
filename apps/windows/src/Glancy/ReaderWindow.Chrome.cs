@@ -93,6 +93,18 @@ public partial class ReaderWindow
         MaxButton.ClearValue(BackgroundProperty);
     }
 
+    internal static bool RouteInitialWheel(UIElement window, UIElement reader, Point at, int delta)
+    {
+        if (delta == 0 || window.InputHitTest(at) is not { } target ||
+            target != reader.InputHitTest(window.TranslatePoint(at, reader))) return false;
+        var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+        {
+            RoutedEvent = Mouse.PreviewMouseWheelEvent
+        };
+        target.RaiseEvent(wheel);
+        return wheel.Handled;
+    }
+
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         // HTMAXBUTTON receives non-client motion instead of WPF MouseEnter.
@@ -116,9 +128,21 @@ public partial class ReaderWindow
         // HTMAXBUTTON enables the Windows snap menu. DefWindowProc would
         // track a different (standard caption) rectangle on mouse down.
         bool press = wParam == 9 && message is 0xA1 or 0xA3; // WM_NCLBUTTONDOWN / DBLCLK
-        if (!press && message is not (0x84 or 0x020E))
+        if (!press && message is not (0x84 or 0x020A or 0x020E))
             return 0;
         var screen = new Point((short)(long)lParam, (short)((long)lParam >> 16));
+        if (message == 0x020A) // WM_MOUSEWHEEL
+        {
+            // A wheel doesn't activate WPF's mouse source. With a stationary
+            // pointer the first wheel over a new window may precede any move.
+            // Leave normal routing, gestures and non-document controls alone.
+            if (!handled && !ReaderHost.IsMouseOver && ReaderHost.IsVisible && IsEnabled &&
+                (_hasDocument || PdfShown != null) && !Prompt.Showing && _fly == Fly.None &&
+                (ushort)(long)wParam == 0 && Keyboard.Modifiers == ModifierKeys.None &&
+                Mouse.Captured == null && WindowPlacement.OwnsPoint(hwnd, screen))
+                handled = RouteInitialWheel(this, ReaderHost, PointFromScreen(screen), (short)((long)wParam >> 16));
+            return 0;
+        }
         if (message == 0x020E) // WM_MOUSEHWHEEL is not routed as WPF MouseWheel.
         {
             if (PdfShown != null && ReaderHost.IsMouseOver && _pdfView!.ExtentWidth > _pdfView.ViewportWidth)

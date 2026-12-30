@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 鼠标停在新文档上方时，首次滚轮即使早于移动消息也可滚动正文。窗口和阅读区同时命中才处理，保留精细滚动步长。
+- Handle the first wheel over a newly opened document even before pointer motion. Require matching window and page hits and preserve partial deltas.
+
 - 查找跳转或滚动后关闭已离开原位的图片和正文提示，避免慢图的旧提示遮住命中行。
 - Dismiss stale image and text tips when finding or scrolling moves the page, so a waiting image cannot obscure a match.
 

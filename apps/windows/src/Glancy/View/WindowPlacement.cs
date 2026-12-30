@@ -6,6 +6,12 @@ namespace Glancy.View;
 
 internal static class WindowPlacement
 {
+    internal static bool OwnsPoint(nint window, Point screen) =>
+        WindowFromPoint(new Pixel { X = (int)screen.X, Y = (int)screen.Y }) == window;
+
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(Pixel point);
+
     internal static bool InButton(Point at, Size size) =>
         at.X >= 0 && at.X < size.Width && at.Y >= 0 && at.Y < size.Height;
 

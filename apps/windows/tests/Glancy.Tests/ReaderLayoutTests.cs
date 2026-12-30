@@ -2,7 +2,10 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
+using Border = System.Windows.Controls.Border;
+using Grid = System.Windows.Controls.Grid;
 using System.Windows.Documents;
+using System.Windows.Media;
 using Glancy.Reading;
 using Glancy.View;
 using Xunit;
@@ -11,6 +14,39 @@ namespace Glancy.Tests;
 
 public class ReaderLayoutTests
 {
+    [Fact]
+    public void StationaryWheelRoutesOnceToTheVisibleDocumentTarget() => StaTest.RunSta(() =>
+    {
+        var root = new Grid { Background = Brushes.White };
+        var surface = new Border { Background = Brushes.Transparent };
+        var host = new Border { Margin = new Thickness(0, 52, 0, 0), Child = surface };
+        var overlay = new Border { Background = Brushes.White, Width = 80, HorizontalAlignment = HorizontalAlignment.Right };
+        root.Children.Add(host);
+        root.Children.Add(overlay);
+        // InputHitTest skips visuals without a presentation source.
+        var parameters = new System.Windows.Interop.HwndSourceParameters("Glancy first wheel", 920, 710)
+        {
+            WindowStyle = unchecked((int)0x90000000), ExtendedWindowStyle = 0x08000080
+        };
+        parameters.SetPosition(-16384, -16384);
+        using var window = new System.Windows.Interop.HwndSource(parameters) { RootVisual = root };
+        root.UpdateLayout();
+        Assert.True(surface.IsVisible && surface.IsArrangeValid);
+        var inputs = new List<int>();
+        host.PreviewMouseWheel += (_, e) =>
+        {
+            Assert.Same(surface, e.OriginalSource);
+            inputs.Add(e.Delta);
+            e.Handled = true;
+        };
+        Assert.False(ReaderWindow.RouteInitialWheel(root, host, new Point(24, 32), -120));
+        Assert.False(ReaderWindow.RouteInitialWheel(root, host, new Point(root.ActualWidth - 4, 82), -120));
+        Assert.False(ReaderWindow.RouteInitialWheel(root, host, new Point(24, 82), 0));
+        Assert.True(ReaderWindow.RouteInitialWheel(root, host, new Point(24, 82), -30));
+        Assert.True(ReaderWindow.RouteInitialWheel(root, host, new Point(root.ActualWidth - 90, root.ActualHeight - 4), 120));
+        Assert.Equal(new[] { -30, 120 }, inputs);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -63,7 +63,7 @@ public partial class ReaderWindow
     // Observe a wheel at the native boundary and at both ends of the
     // routed preview. Never retain an input element or its text.
     private int _nativeWheel, _previewWheel, _hostWheel, _moves, _shifts;
-    private bool _overHost, _wheelHandled;
+    private bool _overHost, _wheelHandled, _activeBeforeWheel, _overBeforeWheel;
     private short _nativeDelta;
     private string _overType = "-";
     private double _firstOffset, _lastOffset;
@@ -93,6 +93,8 @@ public partial class ReaderWindow
             if (message == 0x020a)
             {
                 _nativeWheel++;
+                _activeBeforeWheel = Mouse.PrimaryDevice.ActiveSource == PresentationSource.FromVisual(this);
+                _overBeforeWheel = ReaderHost.IsMouseOver;
                 _nativeDelta = (short)((long)wParam >> 16);
                 _shifts = 0;
                 _firstOffset = _lastOffset = double.NaN;
@@ -107,7 +109,7 @@ public partial class ReaderWindow
     {
         var client = _documentScroll == null ? null : ClientOf(_documentScroll);
         return FormattableString.Invariant(
-            $"ok native={_nativeWheel} delta={_nativeDelta} moves={_moves} window={_previewWheel} host={_hostWheel} hit={_overType} over={_overHost} handled={_wheelHandled} shifts={_shifts} first={_firstOffset:F2} last={_lastOffset:F2} offset={client?.VerticalOffset:F2} height={client?.ViewportHeight:F2} extent={client?.ExtentHeight:F2} pending={_pending?.Destination} segmented={Segmented}");
+            $"ok native={_nativeWheel} delta={_nativeDelta} moves={_moves} activeBefore={_activeBeforeWheel} overBefore={_overBeforeWheel} window={_previewWheel} host={_hostWheel} hit={_overType} over={_overHost} handled={_wheelHandled} shifts={_shifts} first={_firstOffset:F2} last={_lastOffset:F2} offset={client?.VerticalOffset:F2} height={client?.ViewportHeight:F2} extent={client?.ExtentHeight:F2} pending={_pending?.Destination} segmented={Segmented}");
     }
 
     internal void StartDiagnostics(bool segmented)

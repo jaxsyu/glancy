@@ -175,16 +175,9 @@ internal sealed class FlowCells
                     }
                     else if (item is InlineUIContainer { Child: FrameworkElement picture })
                     {
-                        // Live slots already fit their raster inside the cell.
-                        // Loading and failure messages need their full height.
-                        if (picture is System.Windows.Controls.Image)
-                        {
-                            picture.MaxWidth = 9 * em;
-                            picture.MaxHeight = 1.65 * em;
-                        }
-                        picture.Measure(new Size(picture.MaxWidth, picture.MaxHeight));
-                        image = Math.Max(image, picture.DesiredSize.Width);
-                        width += picture.DesiredSize.Width;
+                        var size = TableLayout.MeasurePicture(picture, em);
+                        image = Math.Max(image, size.Width);
+                        width += size.Width;
                     }
                 }
                 Finish(mark.Offset + mark.Length);

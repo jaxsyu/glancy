@@ -78,6 +78,30 @@ public sealed class LocalImageLoaderTests
     });
 
     [Fact]
+    public void FallbackForOver256ColumnsAllowsAMissingImageToSizeJustItsOwnRow() => StaTest.RunSta(() =>
+    {
+        static string Row(string cell, string extra) =>
+            "| " + cell + " | " + string.Join(" | ", Enumerable.Repeat(extra, 256)) + " |";
+        var model = MarkdownReader.Parse(Row("图", "x") + "\n" + Row("---", "---") +
+            "\n" + Row("![备用底片](missing.png)", "1"));
+        ImageSite? slot = null;
+        var bound = ReadingDocumentView.Build(model, new(null, (span, mark) =>
+            slot = new ImageSite(span, mark, @"D:\book\plan.md", _ => { })));
+        var (_, text, _) = Assert.Single(bound.SizedBlocks);
+        var paragraph = Assert.IsType<Paragraph>(text);
+        Assert.NotNull(slot);
+        var layout = TableLayout.For(text)!;
+        slot.SizeFor(704, 15, null, PictureState.Missing);
+        slot.Show(null, PictureState.Missing);
+        layout.Measure(text);
+        var gaps = paragraph.Inlines.OfType<InlineUIContainer>().Select(i => i.Child).OfType<Border>().ToArray();
+        Assert.Equal(514, gaps.Length);
+        Assert.True(slot.DesiredSize.Height >= 84);
+        Assert.True(gaps[0].Height < slot.DesiredSize.Height);
+        Assert.True(gaps[257].Height > slot.DesiredSize.Height);
+    });
+
+    [Fact]
     public void MissingThumbnailKeepsItsReasonSeparateAndUnclippedInsideTheTable() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("| 图件 |\n| --- |\n| ![备用底片](missing.png) |");

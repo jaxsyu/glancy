@@ -139,21 +139,27 @@ internal sealed class TableLayout
     // In the prototype a single-line row is 1.6 em plus .64 em on each side.
     private static double RowHeight(Block paragraph) => (1.6 + 2 * .64) * paragraph.FontSize;
 
+    internal static Size MeasurePicture(FrameworkElement picture, double em)
+    {
+        // Live slots size the message separately from the raster. Only
+        // standalone bitmaps still need the thumbnail limit imposed here.
+        if (picture is Image)
+        {
+            picture.MaxWidth = 9 * em;
+            picture.MaxHeight = 1.65 * em;
+        }
+        picture.Measure(new Size(picture.MaxWidth, picture.MaxHeight));
+        return picture.DesiredSize;
+    }
+
     internal double Measure(Block paragraph)
     {
         if (_cells != null) return _cells.Measure();
         Array.Clear(_columns);
         var em = paragraph.FontSize;
-        var height = RowHeight(paragraph);
         foreach (var row in _rows)
         {
-            // Use the existing empty first inset to size the line. The
-            // content, hit targets and text selection share this baseline.
-            if (row.Length > 0)
-            {
-                row[0].Gap.Height = height;
-                TextBlock.SetBaselineOffset(row[0].Gap, height / 2 + .36 * em);
-            }
+            var height = RowHeight(paragraph);
             for (var col = 0; col < row.Length; ++col)
             {
                 var cell = row[col];
@@ -168,14 +174,20 @@ internal sealed class TableLayout
                     }
                     else if (inline is InlineUIContainer { Child: FrameworkElement image, Tag: ReadingMark { IsAttachment: true } })
                     {
-                        image.MaxWidth = 9 * em;
-                        image.MaxHeight = 1.65 * em;
-                        image.Measure(new Size(image.MaxWidth, image.MaxHeight));
-                        width += image.DesiredSize.Width;
+                        var size = MeasurePicture(image, em);
+                        width += size.Width;
+                        height = Math.Max(height, size.Height + 1.28 * em);
+                        inline.BaselineAlignment = BaselineAlignment.Baseline;
+                        TextBlock.SetBaselineOffset(image, size.Height / 2 + .36 * em);
                     }
                 }
                 cell.Width = width;
                 _columns[col] = Math.Max(_columns[col], Math.Ceiling(width) + 1);
+            }
+            if (row.Length > 0)
+            {
+                row[0].Gap.Height = height;
+                TextBlock.SetBaselineOffset(row[0].Gap, height / 2 + .36 * em);
             }
         }
         _natural = Math.Ceiling(_columns.Sum() + (1.8 * _columns.Length + .19) * em + 3);
@@ -238,8 +250,9 @@ internal sealed class TableLayout
         if (_width < 2 || paragraph.GetValue(HeaderProperty) is not Brush soft ||
             paragraph.GetValue(LineProperty) is not Brush line)
             return;
-        var h = RowHeight(paragraph);
-        var height = h * _rows.Count;
+        if (_rows.Count == 0) return;
+        double Height(Cell[] row) => row.Length > 0 ? row[0].Gap.Height : RowHeight(paragraph);
+        var height = _rows.Sum(Height);
         if (!double.IsFinite(height) || height <= 1)
             return;
         var bounds = new Rect(.5, .5, _width - 1, height - 1);
@@ -250,7 +263,7 @@ internal sealed class TableLayout
             if (_header)
             {
                 dc.PushClip(new RectangleGeometry(bounds, 7, 7));
-                dc.DrawRectangle(soft, null, new Rect(0, 0, _width, h));
+                dc.DrawRectangle(soft, null, new Rect(0, 0, _width, Height(_rows[0])));
                 dc.Pop();
             }
             if (paragraph.GetValue(Palette) is HtmlPaint palette)
@@ -258,24 +271,28 @@ internal sealed class TableLayout
                 dc.PushClip(new RectangleGeometry(bounds, 7, 7));
                 var slack = (_width - _natural) / _columns.Length;
                 var em = paragraph.FontSize;
+                double top = 0;
                 for (var r = 0; r < _rows.Count; ++r)
                 {
-                    double x = 0;
+                    double x = 0, h = Height(_rows[r]);
                     for (var c = 0; c < _rows[r].Length; ++c)
                     {
                         double next = c == _columns.Length - 1 ? _width
                             : x + _columns[c] + slack + 1.8 * em + (c == 0 ? .19 * em : 0);
                         if (_rows[r][c].Source.Background is { } rgb)
-                            dc.DrawRectangle(palette.Background(rgb), null, new Rect(x, r * h, next - x, h));
+                            dc.DrawRectangle(palette.Background(rgb), null, new Rect(x, top, next - x, h));
                         x = next;
                     }
+                    top += h;
                 }
                 dc.Pop();
             }
             dc.DrawRoundedRectangle(null, pen, bounds, 7, 7);
+            double bottom = 0;
             for (var r = 1; r < _rows.Count; ++r)
             {
-                var y = Math.Round(r * h) + .5;
+                bottom += Height(_rows[r - 1]);
+                var y = Math.Round(bottom) + .5;
                 dc.DrawLine(pen, new Point(0, y), new Point(_width, y));
             }
         }

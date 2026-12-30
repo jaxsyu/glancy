@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 超宽表格超出 256 列时，坏图说明只撑开当前行，保留其他行的正常间距。
+- In tables wider than 256 columns, missing-image messages expand just the row they belong to.
+
 - 图片等待区按版心和声明尺寸预留空间。文件缺失或网络图片关闭时，原位置分行显示图名与原因，表格不再把说明裁成缩略图大小。
 - Image placeholders reserve space for the column and declared dimensions. Missing and disabled images show a separate description and reason, including inside tables.
 

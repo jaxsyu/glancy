@@ -18,9 +18,9 @@ public sealed class SelectionCopyTests
             new Paragraph(new Run(new string('W', 240))), 1800));
         var host = Assert.IsType<ScrollViewer>(root.Child);
         var viewer = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
-        var handled = new List<bool>();
+        var handled = new List<(DependencyObject Target, bool Handled)>();
         viewer.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
-            new RequestBringIntoViewEventHandler((_, e) => handled.Add(e.Handled)), true);
+            new RequestBringIntoViewEventHandler((_, e) => handled.Add((e.TargetObject, e.Handled))), true);
         viewer.BringIntoView();
         viewer.SelectionOpacity = 0;
         viewer.BringIntoView(new Rect(0, 8, 1, 18));
@@ -28,7 +28,13 @@ public sealed class SelectionCopyTests
         viewer.BringIntoView(new Rect(0, 8, 1, 18));
         var block = viewer.Document.Blocks.FirstBlock!;
         block.BringIntoView();
-        Assert.Equal(new[] { true, true, true, true }, handled);
+        // FlowDocumentScrollViewer forwards the paragraph request as a
+        // nested viewer request before its instance handlers see the original.
+        Assert.Equal(new (DependencyObject, bool)[]
+        {
+            (viewer, true), (viewer, true), (viewer, true),
+            (viewer, true), (block, true),
+        }, handled);
     });
 
     [Fact]

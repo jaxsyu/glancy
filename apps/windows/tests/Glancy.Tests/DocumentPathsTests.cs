@@ -84,6 +84,24 @@ public class DocumentPathsTests
         }
     }
 
+    [Theory]
+    [InlineData("项目1", "项目11")]
+    [InlineData("项目11", "项目111")]
+    public void ARepeatedSuffixCannotHideTheEndOfTheShorterFolder(string first, string second)
+    {
+        var left = System.IO.Path.GetFullPath(first + "/资料/阅读笔记第二季度.pdf");
+        var right = System.IO.Path.GetFullPath(second + "/资料/阅读笔记第二季度.pdf");
+        string Narrow(string path)
+        {
+            var label = DocumentPaths.Label(path, [left, right]);
+            return View.FileNameLabel.Fit(label.Header, 10, s => s.Length, label.Difference);
+        }
+        Assert.NotEqual(Narrow(left), Narrow(right));
+        Assert.Contains("1" + System.IO.Path.DirectorySeparatorChar, Narrow(left));
+        Assert.EndsWith(".pdf", Narrow(left));
+        Assert.EndsWith(".pdf", Narrow(right));
+    }
+
     [Fact]
     public void NarrowIdenticalNamesRetainDifferentParentsAndTheExtension()
     {

@@ -35,7 +35,7 @@ internal static class FileNameLabel
             {
                 // Skip a shared prefix rather than hiding the difference in
                 // the middle ellipsis. Never split a combining sequence.
-                int from = focus + 1 - Math.Max(1, head - 1);
+                int from = focus + 1 - head;
                 prefix = (from > 0 ? ellipsis : "") + name[starts[from]..starts[focus + 1]];
             }
             var candidate = prefix + ellipsis + name[starts[^tail]..];

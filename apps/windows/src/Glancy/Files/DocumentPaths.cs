@@ -102,7 +102,9 @@ internal static class DocumentPaths
             while (start < Math.Min(first.Length, second.Length) &&
                 char.ToUpperInvariant(first[start]) == char.ToUpperInvariant(second[start]))
                 start++;
-            difference = Math.Max(difference, Math.Min(first.Length - 1, start));
+            // If one name prefixes another, its following separator is
+            // significant (for example, the folders "Book1" and "Book11").
+            difference = Math.Max(difference, start);
         }
         var folder = depth > parts.Length ? Path.GetDirectoryName(path) ?? "" :
             string.Join(separator, parts.AsSpan(parts.Length - depth));

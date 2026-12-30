@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 注释、CDATA 和原始文本中的结束标签不再提前暴露隐藏图片。首图预读预算用尽时不再发起预读。
+- End tags inside comments, CDATA and raw text no longer expose hidden pictures. Speculative downloads stop when their storage budget is full.
+
 - 先识别跨空行的 HTML 容器，再处理其中的链接和图片，避免折叠或不安全的内容提前访问网络。
 - HTML wrappers are identified across blank lines before their links or pictures can cause activity, including inside collapsed and unsafe content.
 

@@ -13,6 +13,8 @@ internal static class HtmlBoundaries
         Dictionary<string, Stack<int>> opened = new(StringComparer.Ordinal);
         Dictionary<int, int> pairs = [];
         bool hasHtml = false;
+        string? opaqueEnd = null;
+        int opaqueStart = 0;
         for (int i = 0; i < blocks.Count; ++i)
         {
             var block = blocks[i];
@@ -32,6 +34,7 @@ internal static class HtmlBoundaries
             }
         }
         if (!hasHtml) return blocks;
+        if (opaqueEnd != null) pairs[opaqueStart] = blocks.Count - 1;
         // A damaged container cannot turn its remaining Markdown into
         // actionable controls. Resume at a new independent section.
         var incomplete = opened.Values.SelectMany(s => s).ToHashSet();
@@ -65,9 +68,30 @@ internal static class HtmlBoundaries
         {
             for (int cursor = 0; cursor < raw.Length;)
             {
+                if (opaqueEnd != null)
+                {
+                    int at = raw.IndexOf(opaqueEnd, cursor, StringComparison.OrdinalIgnoreCase);
+                    if (at < 0) return;
+                    cursor = at + opaqueEnd.Length;
+                    pairs[opaqueStart] = Math.Max(index, pairs.GetValueOrDefault(opaqueStart));
+                    opaqueEnd = null;
+                    continue;
+                }
                 var start = raw.IndexOf('<', cursor);
                 if (start < 0) break;
+                // A delimiter quoted in a comment or a raw text element
+                // cannot close the surrounding resource boundary.
+                var rest = raw.AsSpan(start);
+                opaqueEnd = rest.StartsWith("<!--") ? "-->" :
+                    rest.StartsWith("<![CDATA[") ? "]]>" :
+                    rest.StartsWith("<?") ? "?>" : null;
                 cursor = start + 1;
+                if (opaqueEnd != null)
+                {
+                    opaqueStart = index;
+                    cursor += opaqueEnd == "-->" ? 3 : opaqueEnd == "]]>" ? 8 : 1;
+                    continue;
+                }
                 bool close = cursor < raw.Length && raw[cursor] == '/';
                 if (close) cursor++;
                 int n = cursor;
@@ -87,6 +111,12 @@ internal static class HtmlBoundaries
                     else if (c == '>') break;
                 }
                 if (Void(name)) continue;
+                if (!close && name is ("style" or "script" or "textarea" or "title" or "xmp" or "iframe"))
+                {
+                    opaqueStart = index;
+                    opaqueEnd = $"</{name}>";
+                    continue;
+                }
                 if (close)
                 {
                     if (opened.TryGetValue(name, out var group) && group.TryPop(out var first))

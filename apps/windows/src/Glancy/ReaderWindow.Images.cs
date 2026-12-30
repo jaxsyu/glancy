@@ -23,6 +23,7 @@ public partial class ReaderWindow
         // open readers, retain at most one image budget across their first
         // payloads. A cache miss is harmless when its slot becomes visible.
         private static int _retained;
+        internal static bool HasBudget => _retained < RasterInfo.MaxBytes;
         internal DocumentBytes? Held
         {
             get;
@@ -171,7 +172,7 @@ public partial class ReaderWindow
             if (CanReadAhead && _firstPicture is { } first)
             {
                 if (_pictures.ContainsKey(first.Address)) _aheadStarted = true;
-                else if (RemoteReads.CurrentCount > 0 && Host.Images.HasRoom)
+                else if (Picture.HasBudget && RemoteReads.CurrentCount > 0 && Host.Images.HasRoom)
                 {
                     _aheadStarted = true;
                     var extra = new Picture(first.Address) { Ahead = true };

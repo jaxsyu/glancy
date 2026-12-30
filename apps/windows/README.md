@@ -466,6 +466,8 @@ dotnet build tools/Glancy.Diag -c Release
 
 复用管道只读观测。`metrics` 的 `offset/scrollable/remain` 是局部量。拖动目标用 `requested/requestedMax`，稳定滑块比例用 `globalOffset/globalMax`。另列 `estimatedOffset`、不含页边距的 `estimatedTotal`、实测间距数 `measured`、目标块 `targetBlock` 和块内高度比例 `fraction`。用 `hit` 取实际全局块、原字偏移和 Y，`char 全局块,偏移` 复查同字。估算比例不能证明命中字。检查 `first/limit/mounted/peak/changes/retired/pinned`、`user/inputMs` 和 `endIntent`。`tailMounted` 只表示挂载了全文末块，`releaseMs/tailAtRelease` 记录最后一次松手，`tailVisible/tailY` 是查询时的末端几何。缺测时保留未判定。
 
+**打开阶段抽查**。在 Diag 启动时直接传入文档，读取当前窗管道的 `opening`。仅统计第一次请求，用从窗口构造开始的累计毫秒表示。依次为开始读取流程 `begin`、PDF 快照到达 `bytes`、模型抵达界面线程 `model`、PDF 准备好目标页 `raster`、开始创建或挂接视图 `build` 和完成挂接 `commit`。重复阶段取最后一次，未到达的阶段不列出。仅供分解内部开销，普通版首屏以外部观测为准。
+
 **关窗对象检查**。仅用独立的 Diag 和隔离样本。一次启动保留窗、5 MiB Markdown 与 500 页 PDF。通过保留窗管道读 `resources`，可以看到进程内的活动阅读窗、目录监听、图片与解码、PDF 固定快照、等待工作、瓦片、字节和文字层。分别在载入、跳转、关窗和静置时比对。`attachedJobs` 数当前各窗图片表中仍在处理的请求。`imageJobs` 覆盖整个进程的阅读图片请求，包含等待、读取、解码以及脱离窗口后还在收尾的请求。指标不含其他进程或系统缓存。
 
 专查对象持有时在 Diag 命令行加 `--retention`。关窗仅记弱引用，最多保留 64 个窗口样本，每窗最多抽查 16 张图。最后一次关闭 1.6 秒后在后台请求两次托管回收，中间等待终结器。观察保留窗的 `collectedThrough` 追上 `closed` 后再读 `*Alive`，分子为仍可达数，分母为抽样数。未出现的类别没有样本。结果只说明观察时是否仍持有。此组不能用于正常速度或内存走势判断。普通版无该命令、记录和回收逻辑。

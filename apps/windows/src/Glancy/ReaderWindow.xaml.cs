@@ -193,6 +193,7 @@ public partial class ReaderWindow : Window
             ShowLoading();
         }
 
+        DiagOnOpeningStep(loadId, "begin");
         BeginOpening(path);
         _requestedPage = null;
         _linkIdentity = null;
@@ -252,6 +253,7 @@ public partial class ReaderWindow : Window
                 if (!_session.IsCurrent(loadId))
                     return;
 
+                DiagOnOpeningStep(loadId, "model");
                 if (result.Document is { } candidate)
                 {
                     if (!samePath)
@@ -313,11 +315,13 @@ public partial class ReaderWindow : Window
         if (!samePath)
             CommitPosition();
         LeavePdf();
+        DiagOnOpeningStep(loadId, "build");
         var recovery = Present(result.Document, saved.Anchor, changes
 #if GLANCY_LONG_READING
             , heights
 #endif
         );
+        DiagOnOpeningStep(loadId, "commit");
         StartMonitoring(path, result.Document.Revision);
         if (!samePath)
             RegisterShown(path);
@@ -443,6 +447,7 @@ public partial class ReaderWindow : Window
         return recovery;
     }
 
+    partial void DiagOnOpeningStep(int id, string stage);
     partial void DiagOnOpen(string source);
     partial void DiagBeforeLayout();
     partial void DiagOnQueue();

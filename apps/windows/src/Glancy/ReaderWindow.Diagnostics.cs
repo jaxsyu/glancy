@@ -17,6 +17,15 @@ namespace Glancy;
 public partial class ReaderWindow
 {
     private readonly Stopwatch _diagClock = Stopwatch.StartNew();
+    // First load only, on the dispatcher. Times start at ReaderWindow
+    // construction, not process launch. A commit does not prove visibility.
+    private readonly Dictionary<string, long> _openingSteps = new();
+
+    partial void DiagOnOpeningStep(int id, string stage)
+    {
+        if (id == 1) _openingSteps[stage] = _diagClock.ElapsedMilliseconds;
+    }
+
     private long _firstPresentedMs = -1;
     private string _restore = "none";
     private long _restoreMs;
@@ -278,6 +287,7 @@ public partial class ReaderWindow
             "ping" => "ok",
             "metrics" => DiagMetrics(),
             "resources" => DiagResources(),
+            "opening" => "ok " + string.Join(' ', _openingSteps.Select(p => $"{p.Key}={p.Value}")),
             "anchor" => DiagAnchor("cache", _position.Cached),
             "hit" => DiagAnchor("live", CaptureVisible()),
             "target" => DiagAnchor("target", _diagTarget),

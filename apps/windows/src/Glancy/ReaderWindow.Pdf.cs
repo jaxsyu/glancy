@@ -70,6 +70,7 @@ public partial class ReaderWindow
                 var epoch = Volatile.Read(ref _watchEpoch);
                 var data = await Task.Run(() => Utf8DocumentReader.ReadSnapshot(path, token, expected), token);
                 token.ThrowIfCancellationRequested();
+                DiagOnOpeningStep(loadId, "bytes");
                 if (data.Status != DocumentReadStatus.Read)
                 {
                     error = data.Status == DocumentReadStatus.Empty ? "这份文件是空的。" :
@@ -100,6 +101,7 @@ public partial class ReaderWindow
                         return;
                     }
                     incoming = await PdfDisplay.Open(data.Bytes, token);
+                    DiagOnOpeningStep(loadId, "model");
                     while (_session.IsCurrent(loadId))
                     {
                         var request = LinkedPage(loadId);
@@ -112,6 +114,7 @@ public partial class ReaderWindow
                         var viewport = PdfViewport();
                         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
                         await incoming.Prepare(target, viewport, dpi, token);
+                        DiagOnOpeningStep(loadId, "raster");
                         if (_hasDocument) await Dispatcher.Yield(DispatcherPriority.Background);
                         if (!await Task.Run(() => DocumentMonitor.Matches(path, data.Revision), token) ||
                             same && epoch != Volatile.Read(ref _watchEpoch))
@@ -129,7 +132,9 @@ public partial class ReaderWindow
                         FinishOpening();
                         _requestedPage = null;
                         if (!same) CommitPosition();
+                        DiagOnOpeningStep(loadId, "build");
                         PresentPdf(path, incoming, same);
+                        DiagOnOpeningStep(loadId, "commit");
                         incoming = null;
                         StartMonitoring(path, data.Revision);
                         if (!same) RegisterShown(path);

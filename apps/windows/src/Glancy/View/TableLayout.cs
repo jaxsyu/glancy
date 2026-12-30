@@ -39,7 +39,7 @@ internal sealed class TableLayout
     private bool _plain;
 
     internal TableLayout(Paragraph paragraph, ReadingBlock block, int index,
-        IReadOnlyDictionary<string, BitmapSource>? images)
+        InlineResources? images)
     {
         var rows = block.Rows!;
         _columns = new double[rows.Max(row => row.Cells.Count)];
@@ -103,7 +103,7 @@ internal sealed class TableLayout
                         width += new FormattedText(run.Text, CultureInfo.CurrentUICulture,
                             FlowDirection.LeftToRight, face, run.FontSize, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
                     }
-                    else if (inline is InlineUIContainer { Child: Image image })
+                    else if (inline is InlineUIContainer { Child: FrameworkElement image, Tag: ReadingMark { IsImage: true } })
                     {
                         image.MaxWidth = 9 * em;
                         image.MaxHeight = 1.65 * em;

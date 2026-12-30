@@ -183,6 +183,7 @@ public partial class ReaderWindow
         _selectionScroll.Stop();
         _dragSource = null;
         _dragStart = null;
+        FlushPictures();
         _linkPress = null;
         _joining = false;
         if (Mouse.Captured == ReaderHost)

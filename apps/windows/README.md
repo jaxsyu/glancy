@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 本地图片在正文显示后按需载入。支持 PNG、JPEG、WebP 和 GIF 静态首帧。同图复用，可按当前窗口及屏幕分辨率补清晰度。找不到原图时可在原处重试。
+- Local PNG, JPEG, WebP and GIF pictures load near the reading position after text appears. Glancy shares first frames, increases detail for larger views or displays, and lets you retry missing images in place.
+
 - 如果链接所指的文件在点击后被替换，打开前会停止并提示重试，避免加载错误版本中的资源。
 - Opening a link stops before reading a file replaced after the click, so the replacement cannot start loading resources.
 
@@ -135,7 +138,7 @@ dotnet test tests/Glancy.Tests/Glancy.Tests.csproj -c Release
 dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=false -p:PublishTrimmed=false -p:PublishSingleFile=false -p:PublishAot=false -o <仓库外的发布目录>
 ```
 
-无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。图片暂只读取文档同目录、校验通过的本地 PNG，失败时保留替代文字。
+无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。本地图片按内容检查格式和尺寸，支持相对路径、本机绝对路径和本机 file URL。只读取普通本地卷上的已下载文件，失败时保留替代文字。单图上限 20 MiB、4800 万像素、每边 32768、长宽比 100，解码长边至多 1800 像素。
 
 ### 图像解码依赖
 

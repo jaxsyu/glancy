@@ -37,7 +37,7 @@ public partial class ReaderWindow
     private sealed partial class SegmentState
     {
         public required SegmentHeights Heights;
-        public required IReadOnlyDictionary<string, BitmapSource> Images;
+        public required InlineResources Images;
         public SegmentRange Range;
         public SegmentTarget Target;
         public double TargetY, Estimate;
@@ -101,7 +101,7 @@ public partial class ReaderWindow
     }
 
     private BoundReadingView CreateSegments(ReadingDocument document,
-        IReadOnlyDictionary<string, BitmapSource> images, SegmentHeights heights,
+        InlineResources images, SegmentHeights heights,
         LocationMatch? match, ReadingAnchor? restore)
     {
         EnableSegments();

@@ -8,7 +8,7 @@ namespace Glancy.View;
 internal static class SegmentBlocks
 {
     public static BoundReadingView CreateRange(ReadingDocument document,
-        IReadOnlyDictionary<string, BitmapSource>? images, int first, int limit)
+        InlineResources? images, int first, int limit)
     {
         var bound = CreateEmpty();
         SetRange(bound, document, images, first, limit);
@@ -18,7 +18,7 @@ internal static class SegmentBlocks
     // The caller includes selection/capture dependencies in [first, limit). Overlapping
     // roots stay attached to the same TextContainer with their original global marks.
     public static void SetRange(BoundReadingView bound, ReadingDocument document,
-        IReadOnlyDictionary<string, BitmapSource>? images, int first, int limit)
+        InlineResources? images, int first, int limit)
     {
         if (first < 0 || first > limit || limit > document.Blocks.Count)
         {

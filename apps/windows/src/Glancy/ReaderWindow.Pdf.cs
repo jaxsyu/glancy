@@ -187,6 +187,7 @@ public partial class ReaderWindow
     {
         bool focus = !_hasDocument || ReaderView.IsKeyboardFocusWithin;
         StopRestore();
+        EndImages();
         _position.Commit(false, null);
         _captureTimer.Stop();
         StopDrag();

@@ -43,6 +43,7 @@ public partial class ReaderWindow : Window
         InitializeComponent();
         InitializeChrome();
         ApplyOptions(Host.Settings, false);
+        HookImages();
         HookSelection();
         HookFind();
         HookUpdates();
@@ -217,7 +218,6 @@ public partial class ReaderWindow : Window
         (ReadingAnchor? Anchor, bool Approximate) saved = default;
         var protectEmpty = !acceptEmpty && previous?.SourceText.Length > 0;
         LoadResult result;
-        IReadOnlyDictionary<string, BitmapSource>? images;
 #if GLANCY_LONG_READING
         SegmentHeights? heights;
 #endif
@@ -231,18 +231,17 @@ public partial class ReaderWindow : Window
                     var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
                     var revision = !unchanged && previous != null
                         ? new ReadingRevision(previous, load.Document!.Document, token) : null;
-                    var batch = unchanged ? null : LocalImageLoader.Load(load.Document!, token);
 #if GLANCY_LONG_READING
                     var index = unchanged ? null : PrepareLongReading(load.Document!.Document, token);
-                    return (load, batch, revision, index);
+                    return (load, revision, index);
 #else
-                    return (load, batch, revision);
+                    return (load, revision);
 #endif
                 }, token);
 #if GLANCY_LONG_READING
-                (result, images, changes, heights) = prepared;
+                (result, changes, heights) = prepared;
 #else
-                (result, images, changes) = prepared;
+                (result, changes) = prepared;
 #endif
                 if (!_session.IsCurrent(loadId))
                     return;
@@ -291,7 +290,7 @@ public partial class ReaderWindow : Window
             ShowLoadIssue(path, "新版暂时为空，仍显示原来的内容。", true);
             return;
         }
-        if (!result.Succeeded || result.Document is null || images is null)
+        if (!result.Succeeded || result.Document is null)
         {
             if (!keepExistingOnFailure)
             {
@@ -308,7 +307,7 @@ public partial class ReaderWindow : Window
         if (!samePath)
             CommitPosition();
         LeavePdf();
-        var recovery = Present(result.Document, images, saved.Anchor, changes
+        var recovery = Present(result.Document, saved.Anchor, changes
 #if GLANCY_LONG_READING
             , heights
 #endif
@@ -332,7 +331,7 @@ public partial class ReaderWindow : Window
         }
     }
 
-    private Recovery Present(SessionDocument session, IReadOnlyDictionary<string, BitmapSource> images, ReadingAnchor? saved,
+    private Recovery Present(SessionDocument session, ReadingAnchor? saved,
         ReadingRevision? changes
 #if GLANCY_LONG_READING
         , SegmentHeights? heights
@@ -344,11 +343,12 @@ public partial class ReaderWindow : Window
             _pending?.HistoryGeneration;
         var keepFocus = _hasDocument;
         var samePath = string.Equals(_documentPath, session.Path, StringComparison.OrdinalIgnoreCase);
+        var images = BeginImages(session);
         var bound =
 #if GLANCY_LONG_READING
             heights != null ? null :
 #endif
-            ReadingDocumentView.Create(session.Document, images);
+            ReadingDocumentView.Build(session.Document, images);
         var live = samePath ? CaptureVisible() : null;
         var progress = samePath ? ReadingFraction() : 0;
         var selected = changes?.Manual(SelectionRange());
@@ -473,6 +473,7 @@ public partial class ReaderWindow : Window
         _selectionOwner = null;
         ReaderView.Document = null;
         ReaderView.Visibility = Visibility.Collapsed;
+        EndImages();
         OpenSurface.Visibility = Visibility.Visible;
     }
 
@@ -558,6 +559,7 @@ public partial class ReaderWindow : Window
             SegmentWidthChanged(_bound.Document.ColumnWidth);
         }
 #endif
+        FitImages();
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         ProjectSelection();
         QueueFindReveal();
@@ -744,6 +746,9 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
+        for (var visual = e.OriginalSource as Visual; visual != null && visual != ReaderView;
+            visual = VisualTreeHelper.GetParent(visual) as Visual)
+            if (visual is Button { Tag: ImageSite }) return;
         var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
         if (bar?.Orientation == Orientation.Horizontal)
         {
@@ -922,6 +927,7 @@ public partial class ReaderWindow : Window
 
         DocumentBar.BorderThickness = new Thickness(0, 0, 0, e.VerticalOffset > 0 ? 1 : 0);
         TrackChapter();
+        QueueImages();
         DiagOnScroll(e);
 #if GLANCY_LONG_READING
         if (Segmented)

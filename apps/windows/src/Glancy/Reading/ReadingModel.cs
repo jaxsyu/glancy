@@ -35,7 +35,10 @@ internal sealed record InlineSpan(
     InlineStyle Style,
     SourceRange Source,
     string? ImageUrl = null,
-    string? Link = null);
+    string? Link = null,
+    string? Title = null,
+    int? Width = null,
+    int? Height = null);
 
 internal enum CellAlignment { Auto, Left, Center, Right }
 

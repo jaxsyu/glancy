@@ -55,7 +55,7 @@ public partial class ReaderWindow
         return viewer.InputHitTest(ReaderView.TranslatePoint(point, viewer)) switch
         {
             Inline { Tag: ReadingMark mark } => mark,
-            Image { Tag: ReadingMark mark } => mark,
+            FrameworkElement { Tag: ReadingMark mark } => mark,
             _ => null
         };
     }

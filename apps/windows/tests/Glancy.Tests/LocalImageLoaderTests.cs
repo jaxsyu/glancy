@@ -10,6 +10,34 @@ namespace Glancy.Tests;
 public sealed class LocalImageLoaderTests
 {
     [Fact]
+    public void RetryAndImageShareTheSameLogicalAltAndLink() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("[![湖畔](../lake.jpg \"照片\")](next.md)");
+        ImageSite? retried = null;
+        var view = ReadingDocumentView.Build(model, new(null,
+            (span, mark) => new ImageSite(span, mark, @"D:\book\text\readme.md", s => retried = s)));
+        var text = Assert.IsType<Paragraph>(Assert.Single(view.BlockRoots));
+        var inline = Assert.IsType<InlineUIContainer>(text.Inlines.FirstInline);
+        var slot = Assert.IsType<ImageSite>(inline.Child);
+        Assert.Equal(@"D:\book\lake.jpg", slot.Address.Value);
+        var mark = Assert.IsType<ReadingMark>(slot.Tag);
+        Assert.Equal("next.md", mark.Link);
+        Assert.Same(inline.Tag, slot.Tag);
+        Assert.Equal("湖畔", ReadingPlain.BlockText(model.Blocks[0]));
+        slot.Show(null, PictureState.Missing);
+        var retry = Assert.IsType<Button>(slot.Children[0]);
+        retry.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        Assert.Same(slot, retried);
+        var pixels = System.Windows.Media.Imaging.BitmapSource.Create(2, 1, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32, null, new byte[8], 8);
+        slot.Show(pixels, PictureState.Ready);
+        Assert.Same(pixels, Assert.IsType<Image>(slot.Children[0]).Source);
+        Assert.Equal("照片", slot.ToolTip);
+        Assert.Same(slot, inline.Child);
+        Assert.Same(inline, InlineMap.Of(text).At(1));
+    });
+
+    [Fact]
     public async Task StaticFirstFramesRespectBoundedDecodeAndPhysicalPlacement()
     {
         byte[] block = [0x2c, 3, 0, 6, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0];

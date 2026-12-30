@@ -309,7 +309,7 @@ internal static class MarkdownReader
                 var alt = altSpans.Count == 0
                     ? (string.IsNullOrWhiteSpace(link.Title) ? "[图片]" : link.Title)
                     : string.Concat(altSpans.Select(span => span.Text));
-                spans.Add(new InlineSpan(alt, style, RangeOf(link), ImageUrl: link.Url));
+                spans.Add(new InlineSpan(alt, style, RangeOf(link), ImageUrl: link.Url, Title: link.Title));
                 break;
             case LinkInline link:
                 int start = spans.Count;

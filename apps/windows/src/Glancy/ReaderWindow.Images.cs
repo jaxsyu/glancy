@@ -1,0 +1,310 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Glancy.Files;
+using Glancy.Reading;
+using Glancy.View;
+using Microsoft.Win32;
+using static Glancy.View.Ui;
+
+namespace Glancy;
+
+public partial class ReaderWindow
+{
+    private sealed class Picture(ImageAddress address)
+    {
+        internal readonly ImageAddress Address = address;
+        internal readonly HashSet<ImageSite> Sites = [];
+        internal RasterInfo? Info;
+        internal BitmapSource? Frame;
+        internal PictureState State;
+        internal CancellationTokenSource? Work;
+        internal int Detail;
+    }
+
+    private readonly Dictionary<ImageAddress, Picture> _pictures = [];
+    private readonly Dictionary<int, HashSet<ImageSite>> _sites = [];
+    private readonly HashSet<ImageSite> _nearby = [];
+    private DispatcherOperation? _visibilityCheck, _pictureUpdate;
+    private readonly HashSet<Picture> _imageArrivals = [];
+    private int _pictureEdition;
+    private bool _allowRemote;
+
+    private void HookImages()
+    {
+        Closed += (_, _) => EndImages();
+        DpiChanged += (_, _) => QueueImages();
+    }
+
+    private InlineResources BeginImages(SessionDocument document)
+    {
+        EndImages();
+        var edition = _pictureEdition;
+        var path = document.Path;
+        return new InlineResources(null, (span, mark) =>
+        {
+            var site = new ImageSite(span, mark, path, RetryPicture);
+            site.Loaded += (_, _) =>
+            {
+                if (edition != _pictureEdition) return;
+                if (!_sites.TryGetValue(site.Block, out var group))
+                    _sites[site.Block] = group = [];
+                group.Add(site);
+                QueueImages();
+            };
+            site.Unloaded += (_, _) =>
+            {
+                if (edition != _pictureEdition) return;
+                if (_sites.TryGetValue(site.Block, out var group) && group.Remove(site) && group.Count == 0)
+                    _sites.Remove(site.Block);
+                if (_nearby.Remove(site)) RetireSite(site);
+            };
+            return site;
+        });
+    }
+
+    private void EndImages()
+    {
+        _pictureEdition++;
+        _visibilityCheck?.Abort();
+        _pictureUpdate?.Abort();
+        _visibilityCheck = _pictureUpdate = null;
+        _imageArrivals.Clear();
+        foreach (var picture in _pictures.Values)
+            picture.Work?.Cancel();
+        _pictures.Clear();
+        _sites.Clear();
+        _nearby.Clear();
+    }
+
+    private void ImagePreferences(Options options)
+    {
+        _allowRemote = options.RemoteImages;
+        foreach (var site in _nearby)
+        {
+            if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote)
+            {
+                RetireSite(site);
+                site.Show(null, PictureState.Off);
+            }
+            else site.Show(site.Pixels, site.State);
+        }
+        QueueImages();
+    }
+
+    private void QueueImages()
+    {
+        if (_visibilityCheck != null || _sites.Count == 0) return;
+        _visibilityCheck = Dispatcher.InvokeAsync(() =>
+        {
+            _visibilityCheck = null;
+            if (!Alive || _bound == null || !ReaderView.IsVisible || _sites.Count == 0) return;
+            int top = _bound.First + SelectionHit.BlockAt(_bound, -ReaderView.ActualHeight);
+            int end = _bound.First + SelectionHit.BlockAt(_bound, ReaderView.ActualHeight * 2);
+            var wanted = new HashSet<ImageSite>();
+            for (int block = top; block <= end; block++)
+                if (_sites.TryGetValue(block, out var sites))
+                    foreach (var site in sites)
+                        if (site.IsVisible && site.IsArrangeValid && ReaderView.IsAncestorOf(site))
+                        {
+                            var y = site.TranslatePoint(default, ReaderView).Y;
+                            if (y + site.ActualHeight >= -ReaderView.ActualHeight && y <= ReaderView.ActualHeight * 2)
+                                wanted.Add(site);
+                        }
+            foreach (var old in _nearby)
+                if (!wanted.Contains(old)) RetireSite(old);
+            _nearby.Clear();
+            foreach (var site in wanted)
+            {
+                _nearby.Add(site);
+                if (site.Address.Origin == ImageOrigin.Invalid || site.Address.Origin == ImageOrigin.Remote)
+                {
+                    site.Show(null, !_allowRemote && site.Address.Origin == ImageOrigin.Remote
+                        ? PictureState.Off : PictureState.Blocked);
+                    continue;
+                }
+                if (!_pictures.TryGetValue(site.Address, out var picture))
+                    _pictures.Add(site.Address, picture = new Picture(site.Address));
+                if (picture.Sites.Add(site)) Arrived(picture);
+            }
+            foreach (var picture in _pictures.Values) RequestPicture(picture);
+        }, DispatcherPriority.Background);
+    }
+
+    private void RetireSite(ImageSite site)
+    {
+        if (!_pictures.TryGetValue(site.Address, out var picture) || !picture.Sites.Remove(site)) return;
+        site.Show(null, PictureState.Waiting);
+        if (picture.Sites.Count != 0) return;
+        picture.Work?.Cancel();
+        _pictures.Remove(site.Address);
+        _imageArrivals.Remove(picture);
+    }
+
+    private void RetryPicture(ImageSite site)
+    {
+        if (!_pictures.TryGetValue(site.Address, out var picture) || !picture.Sites.Contains(site)) return;
+        if (site.State == PictureState.Permission && site.Address.Origin == ImageOrigin.Local)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = T("请选择同一张原图", "Select the original image"),
+                AddToRecent = false, DereferenceLinks = false, CheckFileExists = false,
+                FileName = MarkdownPath.DisplayName(site.Address.Value)
+            };
+            if (dialog.ShowDialog(this) != true || !Alive || !picture.Sites.Contains(site) ||
+                _pictures.GetValueOrDefault(site.Address) != picture) return;
+            if (!DocumentPaths.Comparer.Equals(dialog.FileName, site.Address.Value))
+            {
+                ShowFeedback("请选择同一张原图。", "Please choose the same image.");
+                return;
+            }
+        }
+        picture.State = PictureState.Waiting;
+        Arrived(picture);
+        RequestPicture(picture);
+    }
+
+    private static readonly SemaphoreSlim LocalReads = new(2);
+
+    private static int DetailFor(Picture picture, RasterInfo info)
+    {
+        int pixels = picture.Sites.Count == 0 ? 1 : picture.Sites.Max(site => site.Needed(info));
+        // Avoid a new decode at every device pixel while dragging an edge.
+        return Math.Min(Math.Min(RasterInfo.DecodeEdge, Math.Max(info.Width, info.Height)), ((pixels + 127) / 128) * 128);
+    }
+
+    private async void RequestPicture(Picture picture)
+    {
+        if (picture.Work != null || picture.Sites.Count == 0 ||
+            picture.State is not (PictureState.Waiting or PictureState.Ready) ||
+            picture.Frame != null && picture.Info != null && picture.Detail >= DetailFor(picture, picture.Info))
+            return;
+        using var job = picture.Work = new();
+        var token = job.Token;
+        try
+        {
+            await LocalReads.WaitAsync(token);
+            try
+            {
+                var data = await Task.Run(() => ImageFile.Read(picture.Address.Value, token), token);
+                if (token.IsCancellationRequested) return;
+                RasterInfo? info = null;
+                if (data.Status == DocumentReadStatus.Read)
+                    info = await Task.Run(() => RasterInfo.Read(data.Bytes, token), token);
+                if (token.IsCancellationRequested) return;
+                if (info == null)
+                {
+                    picture.State = data.Status switch
+                    {
+                        DocumentReadStatus.Missing => PictureState.Missing,
+                        DocumentReadStatus.AccessDenied => PictureState.Permission,
+                        DocumentReadStatus.NotLocal => PictureState.Blocked,
+                        DocumentReadStatus.Changed => PictureState.Changed,
+                        DocumentReadStatus.Read => PictureState.Invalid,
+                        _ => PictureState.Failed
+                    };
+                }
+                else
+                {
+                    picture.Info = info;
+                    // Reserve the actual rectangle before decoding. A later
+                    // size/DPI change asks for a larger frame after this one.
+                    Arrived(picture);
+                    var detail = DetailFor(picture, info);
+                    var frame = await RasterDecoder.Decode(data.Bytes, info, detail, token);
+                    if (token.IsCancellationRequested) return;
+                    if (frame == null)
+                        picture.State = PictureState.Invalid;
+                    else if (detail >= picture.Detail)
+                    {
+                        picture.Frame = frame;
+                        picture.Detail = detail;
+                        picture.State = PictureState.Ready;
+                    }
+                }
+                if (picture.State != PictureState.Ready)
+                {
+                    picture.Frame = null;
+                    picture.Detail = 0;
+                }
+                Arrived(picture);
+            }
+            finally { LocalReads.Release(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            picture.Work = null;
+            if (!token.IsCancellationRequested && picture.State == PictureState.Ready &&
+                picture.Info is { } loaded && picture.Detail < DetailFor(picture, loaded))
+                RequestPicture(picture);
+        }
+    }
+
+    private void Arrived(Picture picture)
+    {
+        _imageArrivals.Add(picture);
+        FlushPictures();
+    }
+
+    private void FlushPictures()
+    {
+        if (_pictureUpdate != null || _imageArrivals.Count == 0) return;
+        _pictureUpdate = Dispatcher.InvokeAsync(() =>
+        {
+            _pictureUpdate = null;
+            if (!Alive || _bound == null) return;
+            if (_dragStart != null) return;
+            var arrivals = _imageArrivals.ToArray();
+            _imageArrivals.Clear();
+            var anchor = _pending == null && !_position.FollowEnd &&
+                (_bound.First > 0 || _documentScroll is { VerticalOffset: > .5 }) ? CaptureVisible() : null;
+            bool resized = false;
+            var tables = new HashSet<int>();
+            foreach (var item in arrivals)
+            {
+                foreach (var site in item.Sites)
+                {
+                    if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site), item.Info))
+                    {
+                        resized = true;
+                        if (site.Tag is ReadingMark { Kind: ReadingBlockKind.Table }) tables.Add(site.Block);
+                    }
+                    site.Show(item.Frame, item.State);
+                }
+                RequestPicture(item);
+            }
+            if (resized)
+            {
+                foreach (var index in tables)
+                {
+                    int n = _bound.SizedBlocks.FindIndex(row => row.Index == index);
+                    if (n < 0) continue;
+                    var row = _bound.SizedBlocks[n];
+                    if (TableLayout.For(row.Text) is { } table)
+                        _bound.SizedBlocks[n] = (index, row.Text, table.Measure(row.Text));
+                }
+                if (tables.Count != 0)
+                    _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
+                if (anchor != null) RestoreCharacter(anchor);
+                else if (_pending != null || _position.FollowEnd) RestoreAfterResize();
+                else RequestCapture();
+                QueueImages();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private double ImageEm(ImageSite site) =>
+        site.Tag is ReadingMark { Kind: ReadingBlockKind.Table } ? _type.Size * .88 : _type.Size;
+
+    private void FitImages()
+    {
+        if (_bound == null) return;
+        foreach (var site in _nearby)
+            site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site));
+        QueueImages();
+    }
+}

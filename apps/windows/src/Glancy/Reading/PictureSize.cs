@@ -1,0 +1,37 @@
+using Glancy.Files;
+
+namespace Glancy.Reading;
+
+internal readonly record struct PictureSize(double Width, double Height)
+{
+    internal static PictureSize Fit(InlineSpan span, ReadingBlockKind kind, double column,
+        double em, RasterInfo? source)
+    {
+        var table = kind == ReadingBlockKind.Table;
+        var block = kind == ReadingBlockKind.Image;
+        double limit = Math.Max(1, table ? Math.Min(9 * em, column) : column);
+        double height = table ? 1.65 * em : 720;
+        double w, h;
+        if (source is { } info)
+        {
+            // A single supplied side defines the other. Two sides define a box.
+            var (width, naturalHeight) = info.DisplaySize;
+            double ratio = span.Width.HasValue ? (double)span.Width.Value / width :
+                span.Height.HasValue ? (double)span.Height.Value / naturalHeight : 1;
+            if (span.Height.HasValue) ratio = Math.Min(ratio, (double)span.Height.Value / naturalHeight);
+            w = width * ratio;
+            h = naturalHeight * ratio;
+        }
+        else
+        {
+            w = span.Width ?? (block ? Math.Min(limit, 360) : Math.Min(limit, 8 * em));
+            h = span.Height ?? (block ? 120 : 1.4 * em);
+        }
+        double fit = Math.Min(1, Math.Min(limit / Math.Max(1, w), height / Math.Max(1, h)));
+        return new(Math.Max(1, w * fit), Math.Max(1, h * fit));
+    }
+
+    internal int Needed(RasterInfo source, double scale) =>
+        (int)Math.Clamp(Math.Ceiling(Math.Max(Width, Height) * scale),
+            1, Math.Min(RasterInfo.DecodeEdge, Math.Max(source.Width, source.Height)));
+}

@@ -133,9 +133,15 @@ internal sealed class BoundReadingView
     }
 }
 
+internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>? Prepared,
+    Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null);
+
 internal static class ReadingDocumentView
 {
-    public static BoundReadingView Create(ReadingDocument document, IReadOnlyDictionary<string, BitmapSource>? images)
+    public static BoundReadingView Create(ReadingDocument document, IReadOnlyDictionary<string, BitmapSource>? images) =>
+        Build(document, images == null ? null : new(images));
+
+    internal static BoundReadingView Build(ReadingDocument document, InlineResources? images)
     {
         var bound = CreateEmpty();
         AppendTo(bound, document, images, document.Blocks.Count);
@@ -166,7 +172,7 @@ internal static class ReadingDocumentView
     }
 
     internal static Paragraph BuildRoot(BoundReadingView bound, ReadingDocument document,
-        IReadOnlyDictionary<string, BitmapSource>? images, int index)
+        InlineResources? images, int index)
     {
         var block = document.Blocks[index];
         var element = CreateBlock(block, index, images);
@@ -179,7 +185,7 @@ internal static class ReadingDocumentView
     }
 
     internal static void AppendTo(BoundReadingView bound, ReadingDocument document,
-        IReadOnlyDictionary<string, BitmapSource>? images, int limit)
+        InlineResources? images, int limit)
     {
         for (var i = bound.Limit; i < limit; i++)
         {
@@ -192,11 +198,11 @@ internal static class ReadingDocumentView
     private static Paragraph CreateBlock(
         ReadingBlock block,
         int index,
-        IReadOnlyDictionary<string, BitmapSource>? images)
+        InlineResources? images)
     {
         return block.Kind switch
         {
-            ReadingBlockKind.Heading => Heading(block, index),
+            ReadingBlockKind.Heading => Heading(block, index, images),
             ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
                 Code(block, index),
             ReadingBlockKind.Table => Table(block, index, images),
@@ -275,16 +281,16 @@ internal static class ReadingDocumentView
                     run.FontSize = .88 * em;
     }
 
-    private static Paragraph Heading(ReadingBlock block, int index)
+    private static Paragraph Heading(ReadingBlock block, int index, InlineResources? images)
     {
-        var paragraph = Body(block, index, null);
+        var paragraph = Body(block, index, images);
         paragraph.FontWeight = block.HeadingLevel == 1 ? FontWeights.Bold : FontWeight.FromOpenTypeWeight(650);
         (block.HeadingLevel >= 6 ? ReadingTheme.Secondary : ReadingTheme.Heading)
             .Apply(paragraph, TextElement.ForegroundProperty);
         return paragraph;
     }
 
-    private static Paragraph Body(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph Body(ReadingBlock block, int index, InlineResources? images)
     {
         var paragraph = new Paragraph
         {
@@ -294,7 +300,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph Quote(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph Quote(ReadingBlock block, int index, InlineResources? images)
     {
         var paragraph = Body(block, index, images);
         ReadingTheme.Secondary.Apply(paragraph, TextElement.ForegroundProperty);
@@ -303,7 +309,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph ImageParagraph(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph ImageParagraph(ReadingBlock block, int index, InlineResources? images)
     {
         var paragraph = new Paragraph
         {
@@ -351,7 +357,7 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph Table(ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static Paragraph Table(ReadingBlock block, int index, InlineResources? images)
     {
         var paragraph = new Paragraph
         {
@@ -471,7 +477,7 @@ internal static class ReadingDocumentView
         return rule;
     }
 
-    private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, IReadOnlyDictionary<string, BitmapSource>? images)
+    private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, InlineResources? images)
     {
         var offset = 0;
         foreach (var span in block.Inlines)
@@ -482,7 +488,7 @@ internal static class ReadingDocumentView
     }
 
     internal static Inline CreateInline(InlineSpan span, int index, int offset, ReadingBlockKind kind,
-        IReadOnlyDictionary<string, BitmapSource>? images)
+        InlineResources? images)
     {
         if (!string.IsNullOrEmpty(span.ImageUrl))
             return CreateImageInline(span, index, offset, kind, images);
@@ -512,16 +518,25 @@ internal static class ReadingDocumentView
         int index,
         int offset,
         ReadingBlockKind kind,
-        IReadOnlyDictionary<string, BitmapSource>? images)
+        InlineResources? images)
     {
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, true, span.Link);
+        if (images?.Picture is { } create)
+        {
+            var slot = create(span, mark);
+            var inline = new InlineUIContainer(slot)
+            {
+                BaselineAlignment = BaselineAlignment.Bottom, Tag = mark
+            };
+            return DecorateLink(inline, span.Link);
+        }
         var alt = new Run(span.Text)
         {
             FontSize = 14,
             Tag = mark,
         };
 
-        if (images is null || span.ImageUrl is null || !images.TryGetValue(span.ImageUrl, out var bitmap))
+        if (images?.Prepared == null || span.ImageUrl is null || !images.Prepared.TryGetValue(span.ImageUrl, out var bitmap))
         {
             ReadingTheme.Secondary.Apply(alt, TextElement.ForegroundProperty);
             return DecorateLink(alt, span.Link);

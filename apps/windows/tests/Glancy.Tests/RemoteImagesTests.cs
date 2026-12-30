@@ -244,8 +244,9 @@ public sealed class RemoteImagesTests
         using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
         var headers = new List<string>();
         while (await reader.ReadLineAsync(token) is { Length: > 0 } line) headers.Add(line);
-        Assert.DoesNotContain(headers, line => line.Contains("uthorization") || line.Contains("Cookie") ||
-            line.Contains("Referer") || line.Contains("traceparent") || line.Contains("#local"));
+        string[] sensitive = ["Authorization", "Proxy-Authorization", "Cookie", "Referer", "traceparent", "tracestate", "baggage"];
+        Assert.DoesNotContain(headers, line => line.Contains("#local") ||
+            sensitive.Contains(line.Split(':', 2)[0].Trim(), StringComparer.OrdinalIgnoreCase));
         return headers;
     }
 

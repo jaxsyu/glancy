@@ -335,6 +335,14 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 
+在隔离 Windows 桌面运行下列显式测试。宿主只用自制临时文件，检查同步撤销、快速切换、持锁释放、主题交接、尺寸和退出。加 `--observe` 可延长逐屏观察时间。请核对深色文首、360 宽浅色及末节 `PREVIEW-END`。该测试不替代资源管理器的加载与卸载检查。
+
+```powershell
+dotnet msbuild src/Glancy/Glancy.csproj -t:BuildPreviewTestHost -p:Configuration=Release
+$handler = (Resolve-Path 'src/Glancy.Preview/bin/Release/net10.0-windows/Glancy.PreviewHandler.dll').Path
+& .\artifacts\render\Glancy.PreviewHost.exe $handler --observe
+```
+
 ### 远程图片
 
 HTTP 和协议相对地址只尝试 HTTPS。每次跳转都重查目标及全部解析地址，禁止本机、内网、凭据、Cookie、来源页、降级和持久缓存。所有窗口共用 20 MiB 首图预读保留空间。最多 3 个并发、4 次跳转、每次下载总计 20 秒，大小受单图预算限制。关闭时取消未完成任务并丢弃结果。开启时，若第一条合规引用在表格中，不会跳过它去提前加载下一张。

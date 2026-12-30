@@ -80,6 +80,18 @@ public class ImageOriginPolicyTests
     public void RechecksEveryLocationAndRefusesDowngrade(string location) =>
         Assert.Null(ImageOriginPolicy.Redirect(new("https://example.com/p"), location));
 
+    [Theory]
+    [InlineData("![bad](http://127.0.0.1/m)\n\n![next](//img.example.com/b)", "https://img.example.com/b")]
+    [InlineData("![abc](http://img.example.com/a)\n\n![b](//img.example.com/b)", "https://img.example.com/a")]
+    [InlineData("![a](p.png)\n\n[![label](https://img.example.com/x)](a.md)", "https://img.example.com/x")]
+    [InlineData("| image | alt |\n| --- | --- |\n|![a](//img.example.com/a)|b|\n\n![b](//img.example.com/b)", null)]
+    [InlineData("~~~md\n![a](//img.example.com/a)\n~~~", null)]
+    public void OnlyTheFirstEligibleReferenceCanRunAhead(string text, string? url)
+    {
+        var model = Glancy.Reading.MarkdownReader.Parse(text);
+        Assert.Equal(url, Glancy.Reading.FirstPicture.Find(model)?.Address.Value);
+    }
+
     [Fact]
     public void APrivateOrLocalAnswerRejectsTheEntireSet()
     {

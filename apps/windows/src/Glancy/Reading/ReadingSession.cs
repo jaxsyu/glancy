@@ -7,6 +7,7 @@ internal sealed class SessionDocument
     public required string Path { get; init; }
     public required string DisplayName { get; init; }
     public required ReadingDocument Document { get; init; }
+    internal FirstPicture? Ahead { get; init; }
     public required DocumentReadStatus Status { get; init; }
     public FileRevision? Revision { get; init; }
 }
@@ -152,6 +153,7 @@ internal sealed class ReadingSession : IDisposable
                 Path = path,
                 DisplayName = MarkdownPath.DisplayName(path),
                 Document = document,
+                Ahead = FirstPicture.Find(document),
                 Revision = revision,
                 Status = status,
             },

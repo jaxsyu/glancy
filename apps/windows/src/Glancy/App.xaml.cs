@@ -10,6 +10,7 @@ public partial class App : Application
     internal PersonalState<RecentList> Recents { get; } = new("recent.bin", RecentList.Default, v => v.Valid());
     internal PersonalState<PositionList> Positions { get; } =
         new("positions.bin", PositionList.Default, v => v.Valid(), v => !v.Enabled);
+    internal RemoteImages Images { get; } = new(new ImageNetwork());
     private long _requestOrder;
     internal event Action? PrivacyChanged;
     internal Preferences Preferences { get; private set; } = null!;
@@ -27,6 +28,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Images.Enable(false);
         Pdf.PdfBook.EndSession();
 #if !GLANCY_DIAG
         Preferences?.Flush();
@@ -75,6 +77,7 @@ public partial class App : Application
 #endif
         Preferences = new Preferences();
         Preferences.Failed += NotifyPreferenceFailure;
+        Images.Enable(Settings.RemoteImages);
         Ui.Language(Settings.Language);
         Appearance = new ReaderAppearance(this);
         Appearance.Choose(Settings.Theme);
@@ -104,6 +107,7 @@ public partial class App : Application
     {
         if (!next.Valid() || (Settings == next && resetZoom == null))
             return;
+        if (next.RemoteImages != Settings.RemoteImages) Images.Enable(next.RemoteImages);
         Preferences.Set(next);
         Ui.Language(next.Language);
         Appearance.Choose(next.Theme);

@@ -18,6 +18,8 @@ public partial class ReaderWindow
         internal readonly ImageAddress Address = address;
         internal readonly HashSet<ImageSite> Sites = [];
         internal RasterInfo? Info;
+        internal bool Ahead;
+        internal DocumentBytes? Held;
         internal FileRevision? Revision;
         internal BitmapSource? Frame;
         internal PictureState State;
@@ -32,6 +34,9 @@ public partial class ReaderWindow
     private readonly HashSet<Picture> _imageArrivals = [];
     private int _pictureEdition;
     private bool _allowRemote;
+    private FirstPicture? _firstPicture;
+    private bool _aheadStarted;
+    private bool CanReadAhead => _allowRemote && !_aheadStarted && _firstPicture != null;
 
     private void HookImages()
     {
@@ -42,6 +47,7 @@ public partial class ReaderWindow
     private InlineResources BeginImages(SessionDocument document)
     {
         EndImages();
+        _firstPicture = document.Ahead;
         var edition = _pictureEdition;
         var path = document.Path;
         return new InlineResources(null, (span, mark) =>
@@ -69,6 +75,8 @@ public partial class ReaderWindow
     private void EndImages()
     {
         _pictureEdition++;
+        _firstPicture = null;
+        _aheadStarted = false;
         _visibilityCheck?.Abort();
         _pictureUpdate?.Abort();
         _visibilityCheck = _pictureUpdate = null;
@@ -83,11 +91,22 @@ public partial class ReaderWindow
     private void ImagePreferences(Options options)
     {
         _allowRemote = options.RemoteImages;
+        if (!_allowRemote)
+        {
+            _aheadStarted = false;
+            foreach (var remote in _pictures.Values.Where(p => p.Address.Origin == ImageOrigin.Remote).ToArray())
+            {
+                remote.Work?.Cancel();
+                _imageArrivals.Remove(remote);
+                remote.Frame = null;
+                remote.Held = null;
+                _pictures.Remove(remote.Address);
+            }
+        }
         foreach (var site in _nearby)
         {
             if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote)
             {
-                RetireSite(site);
                 site.Show(null, PictureState.Off);
             }
             else site.Show(site.Pixels, site.State);
@@ -97,11 +116,11 @@ public partial class ReaderWindow
 
     private void QueueImages()
     {
-        if (_visibilityCheck != null || _sites.Count == 0) return;
+        if (_visibilityCheck != null || _sites.Count == 0 && !CanReadAhead) return;
         _visibilityCheck = Dispatcher.InvokeAsync(() =>
         {
             _visibilityCheck = null;
-            if (!Alive || _bound == null || !ReaderView.IsVisible || _sites.Count == 0) return;
+            if (!Alive || _bound == null || !ReaderView.IsVisible || _sites.Count == 0 && !CanReadAhead) return;
             int top = _bound.First + SelectionHit.BlockAt(_bound, -ReaderView.ActualHeight);
             int end = _bound.First + SelectionHit.BlockAt(_bound, ReaderView.ActualHeight * 2);
             var wanted = new HashSet<ImageSite>();
@@ -120,7 +139,7 @@ public partial class ReaderWindow
             foreach (var site in wanted)
             {
                 _nearby.Add(site);
-                if (site.Address.Origin == ImageOrigin.Invalid || site.Address.Origin == ImageOrigin.Remote)
+                if (site.Address.Origin == ImageOrigin.Invalid || !_allowRemote && site.Address.Origin == ImageOrigin.Remote)
                 {
                     site.Show(null, !_allowRemote && site.Address.Origin == ImageOrigin.Remote
                         ? PictureState.Off : PictureState.Blocked);
@@ -128,9 +147,21 @@ public partial class ReaderWindow
                 }
                 if (!_pictures.TryGetValue(site.Address, out var picture))
                     _pictures.Add(site.Address, picture = new Picture(site.Address));
+                picture.Ahead = false;
                 if (picture.Sites.Add(site)) Arrived(picture);
             }
             foreach (var picture in _pictures.Values) RequestPicture(picture);
+            if (CanReadAhead && _firstPicture is { } first)
+            {
+                if (_pictures.ContainsKey(first.Address)) _aheadStarted = true;
+                else if (RemoteReads.CurrentCount > 0 && Host.Images.HasRoom)
+                {
+                    _aheadStarted = true;
+                    var extra = new Picture(first.Address) { Ahead = true };
+                    _pictures.Add(first.Address, extra);
+                    RequestPicture(extra);
+                }
+            }
         }, DispatcherPriority.Background);
     }
 
@@ -169,6 +200,8 @@ public partial class ReaderWindow
     }
 
     private static readonly SemaphoreSlim LocalReads = new(2);
+    // Bound compressed buffers waiting for WPF or native decoding too.
+    private static readonly SemaphoreSlim RemoteReads = new(3);
 
     private static int DetailFor(Picture picture, RasterInfo info)
     {
@@ -179,7 +212,9 @@ public partial class ReaderWindow
 
     private async void RequestPicture(Picture picture)
     {
-        if (picture.Work != null || picture.Sites.Count == 0 ||
+        var remote = picture.Address.Origin == ImageOrigin.Remote;
+        if (remote && !_allowRemote || picture.Work != null ||
+            picture.Sites.Count == 0 && (!picture.Ahead || picture.Held != null) ||
             picture.State is not (PictureState.Waiting or PictureState.Ready) ||
             picture.Frame != null && picture.Info != null && picture.Detail >= DetailFor(picture, picture.Info))
             return;
@@ -187,10 +222,14 @@ public partial class ReaderWindow
         var token = job.Token;
         try
         {
-            await LocalReads.WaitAsync(token);
+            var slots = remote ? RemoteReads : LocalReads;
+            await slots.WaitAsync(token);
             try
             {
-                var data = await Task.Run(() => ImageFile.Read(picture.Address.Value, token), token);
+                var data = picture.Held ?? (remote
+                    ? await Host.Images.Fetch(picture.Address.Value, token, spareOnly: picture.Ahead)
+                    : await Task.Run(() => ImageFile.Read(picture.Address.Value, token), token));
+                picture.Held = null;
                 if (token.IsCancellationRequested) return;
                 RasterInfo? info = null;
                 if (data.Status == DocumentReadStatus.Read)
@@ -204,12 +243,19 @@ public partial class ReaderWindow
                         DocumentReadStatus.AccessDenied => PictureState.Permission,
                         DocumentReadStatus.NotLocal => PictureState.Blocked,
                         DocumentReadStatus.Changed => PictureState.Changed,
-                        DocumentReadStatus.Read => PictureState.Invalid,
+                        DocumentReadStatus.Read or DocumentReadStatus.DecodeFailed => PictureState.Invalid,
                         _ => PictureState.Failed
                     };
                 }
                 else
                 {
+                    if (picture.Ahead && picture.Sites.Count == 0)
+                    {
+                        // Keep only the first compressed payload until an
+                        // actual slot supplies the display and DPI bounds.
+                        picture.Held = data;
+                        return;
+                    }
                     // Detail comparisons are meaningful within one edition only.
                     if (picture.Revision != data.Revision || picture.Info != info)
                     {
@@ -241,12 +287,13 @@ public partial class ReaderWindow
                 }
                 Arrived(picture);
             }
-            finally { LocalReads.Release(); }
+            finally { slots.Release(); }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
             picture.Work = null;
+            if (remote && CanReadAhead && !token.IsCancellationRequested) QueueImages();
             if (!token.IsCancellationRequested && picture.State == PictureState.Ready &&
                 picture.Info is { } loaded && picture.Detail < DetailFor(picture, loaded))
                 RequestPicture(picture);
@@ -317,7 +364,12 @@ public partial class ReaderWindow
 
     private void FitImages()
     {
-        if (_bound == null || _sites.Count == 0) return;
+        if (_bound == null) return;
+        if (_sites.Count == 0)
+        {
+            if (CanReadAhead) QueueImages();
+            return;
+        }
         HashSet<int>? tables = null;
         foreach (var site in _nearby)
             if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site)) &&

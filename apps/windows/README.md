@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 远程图片默认开启，可在「设置 → 隐私」跨窗口关闭。图片提供方可能获知 IP 地址和访问时间。视口附近优先，空闲时可提前读取第一张合规正文图片。
+- Remote pictures load by default. Turn them off in Settings → Privacy for every window. Hosts may learn your IP address and access time. Pictures near the viewport take priority. The first eligible body picture may load in advance.
+
 - 表格内图片载入或调整字号后重新计算横向范围。同名图片替换后再次请求大图时，尺寸与内容一起更新。图片缺失时保留足够点击空间，替代文字仍能打开原链接，右侧图标可单独重试。
 - Image cells now update the horizontal scroll range after loading and text-size changes. A new version of a picture updates its dimensions and pixels together on reload. A missing linked picture reserves space for clickable alt text, with a separate retry control.
 
@@ -145,6 +148,12 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 ```
 
 无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。本地图片按内容检查格式和尺寸，支持相对路径、本机绝对路径和本机 file URL。只读取普通本地卷上的已下载文件，失败时保留替代文字。单图上限 20 MiB、4800 万像素、每边 32768、长宽比 100，解码长边至多 1800 像素。
+
+### 远程图片
+
+HTTP 和协议相对地址只尝试 HTTPS。每次跳转都重查目标及全部解析地址，禁止本机、内网、凭据、Cookie、来源页、降级和持久缓存。最多 3 个并发、4 次跳转、每次下载总计 20 秒，大小受单图预算限制。关闭时取消未完成任务并丢弃结果。开启时，若第一条合规引用在表格中，不会跳过它去提前加载下一张。
+
+直连使用已检查的数字地址，保留主机名和系统证书校验。跟随 .NET 系统代理与绕过列表。HTTP(S) 代理需支持匿名数字地址 CONNECT。不提供代理认证，不改系统设置。NET-01 仍需跟踪，代理后的真正源站无法在本机独立证明。无法区分透明代理映射与实际保留网段的配置时，拒绝 198.18.0.0/15 及混合解析。某些网络下只能显示替代文字。
 
 ### 图像解码依赖
 

@@ -307,6 +307,8 @@ public sealed class SelectionCopyTests
         {
             var target = Rect.Offset(box, 25, 17);
             Assert.True(ink.Paint(dc, target, new(25, 17), box.Top + box.Height / 2, background, foreground));
+            var clipped = new Rect(box.Left + 158, box.Top, box.Width / 2, box.Height);
+            Assert.True(ink.Paint(dc, clipped, new(158, 0), box.Top + box.Height / 2, background, foreground));
             Assert.False(ink.Paint(dc, new(0, 0, 300, 20), default, 10, background, foreground));
             Assert.False(ink.Paint(dc, new(0, 110, 300, 20), default, 120, background, foreground));
         }
@@ -318,6 +320,7 @@ public sealed class SelectionCopyTests
         for (int i = 0; i < pixels.Length; i += 4)
         {
             if (pixels[i + 3] < 250) continue;
+            Assert.True(i / 4 % 320 < box.Left + 158 + box.Width / 2 + 1);
             if (pixels[i + 2] < 120) letters++;
             if (pixels[i + 2] > 245) fill++;
         }

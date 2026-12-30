@@ -10,13 +10,17 @@ namespace Glancy.View;
 internal sealed class MatchInk
 {
     private readonly record struct Part(Rect Bounds, GlyphRun Run, Vector Shift);
-    private readonly List<Part> _parts = [];
+    // A common single-character query can hit every line. Look only
+    // through runs crossing the same short vertical band as each hit.
+    private readonly Dictionary<int, List<Part>> _bands = [];
+    private static int Band(double y) => (int)Math.Floor(y / 32);
     private int _remaining = 4096;
 
     internal MatchInk(Visual surface, Rect visible)
     {
         Visit(surface, default, visible, 0);
-        _parts.Sort(static (a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
+        foreach (var parts in _bands.Values)
+            parts.Sort(static (a, b) => a.Bounds.Left.CompareTo(b.Bounds.Left));
     }
 
     private void Visit(Visual visual, Vector shift, Rect visible, int depth)
@@ -47,9 +51,17 @@ internal sealed class MatchInk
         if (--_remaining < 0 || depth > 32) return;
         if (drawing is GlyphRunDrawing { GlyphRun: { } run, ForegroundBrush: { Opacity: > 0 } })
         {
+            // Enormous single-line code should never be replayed once per hit.
+            if (run.GlyphIndices.Count > 4096) return;
             var bounds = run.ComputeAlignmentBox();
             bounds.Offset((Vector)run.BaselineOrigin + shift);
-            if (bounds.IntersectsWith(visible)) _parts.Add(new(bounds, run, shift));
+            if (bounds.Height > 256 || !bounds.IntersectsWith(visible)) return;
+            int start = Band(bounds.Top), end = Band(bounds.Bottom);
+            for (int i = start; i <= end; i++)
+            {
+                if (!_bands.TryGetValue(i, out var parts)) _bands.Add(i, parts = []);
+                parts.Add(new(bounds, run, shift));
+            }
         }
         else if (drawing is DrawingGroup group && group.Opacity > 0 && Translate(group.Transform, ref shift))
             foreach (var child in group.Children)
@@ -72,13 +84,14 @@ internal sealed class MatchInk
     // line is missing or we reached the work limit on a large surface.
     internal bool Paint(DrawingContext dc, Rect target, Vector offset, double centerY, Brush paper, Brush ink)
     {
+        if (!_bands.TryGetValue(Band(centerY), out var parts)) return false;
         double left = target.Left - offset.X, right = target.Right - offset.X;
         bool OnLine(Rect b) => b.Top <= centerY && b.Bottom > centerY && b.Right > left && b.Left < right;
         double covered = left;
         int first = -1, last = -1;
-        for (int i = 0; i < _parts.Count; i++)
+        for (int i = 0; i < parts.Count; i++)
         {
-            var box = _parts[i].Bounds;
+            var box = parts[i].Bounds;
             if (box.Left >= right || box.Left > covered + .5) break;
             if (!OnLine(box)) continue;
             if (first == -1) first = i;
@@ -91,7 +104,7 @@ internal sealed class MatchInk
         dc.PushClip(new RectangleGeometry(target));
         for (int i = first; i <= last; i++)
         {
-            var part = _parts[i];
+            var part = parts[i];
             if (!OnLine(part.Bounds)) continue;
             var shift = part.Shift + offset;
             dc.PushTransform(new TranslateTransform(shift.X, shift.Y));

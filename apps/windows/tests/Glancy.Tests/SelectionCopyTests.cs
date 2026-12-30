@@ -459,8 +459,8 @@ public sealed class SelectionCopyTests
         var run = Assert.Single(TableLayout.Content(block).OfType<Run>(), r => r.Text == "西岸联络站");
         var rect = Assert.Single(TextMarks.LineBoxes(run, 0, run.Text.Length, 0, 320));
         var point = new Point(rect.X + rect.Width / 2 + host.HorizontalOffset, rect.Y + rect.Height / 2);
-        Assert.Same(run.Tag, TableLayout.FixedLink(viewer, TableLayout.SourcePoint(viewer, point)));
-        Assert.Null(TableLayout.FixedLink(viewer, new Point(2, point.Y)));
+        Assert.Same(run.Tag, TextMarks.FixedLink(viewer, TableLayout.SourcePoint(viewer, point)));
+        Assert.Null(TextMarks.FixedLink(viewer, new Point(2, point.Y)));
     });
 
     [Theory]

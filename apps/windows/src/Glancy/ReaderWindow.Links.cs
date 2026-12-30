@@ -55,7 +55,7 @@ public partial class ReaderWindow
         if (bar != null || !viewer.IsArrangeValid) return null;
         var local = ReaderView.TranslatePoint(point, viewer);
         var source = TableLayout.SourcePoint(viewer, local);
-        if (source != local) return TableLayout.FixedLink(viewer, source);
+        if (source != local) return TextMarks.FixedLink(viewer, source);
         return viewer.InputHitTest(local) switch
         {
             Inline { Tag: ReadingMark mark } => mark,

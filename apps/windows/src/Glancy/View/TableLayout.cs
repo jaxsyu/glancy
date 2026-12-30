@@ -78,30 +78,6 @@ internal sealed class TableLayout
         };
     }
 
-    // A glyph outside the host's clip can be absent from native input
-    // hit testing. Only accept actual ink boxes in the projected strip.
-    internal static ReadingMark? FixedLink(FlowDocumentScrollViewer owner, Point source)
-    {
-        if (owner.Document?.Blocks.FirstBlock is not { } text) return null;
-        var items = InlineMap.Of(text);
-        for (int i = items.FirstVisible(source.Y); i < items.Count; i++)
-        {
-            var (inline, mark) = items[i];
-            if (!inline.ContentStart.HasValidLayout) break;
-            var first = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
-            if (first.IsEmpty) continue;
-            if (first.Top > source.Y && !mark.IsImage &&
-                InlineMap.StartsRow(text, inline)) break;
-            if (mark.Link == null) continue;
-            if (inline is Run run && TextMarks.LineBoxes(run, 0, mark.Length, source.Y, source.Y + 1)
-                .Any(box => box.Contains(source))) return mark;
-            if (inline is InlineUIContainer { Child: FrameworkElement image } && image.IsArrangeValid &&
-                owner.IsAncestorOf(image) && new Rect(image.TranslatePoint(default, owner), image.RenderSize)
-                    .Contains(source)) return mark;
-        }
-        return null;
-    }
-
     // Incoming points are already local to the scrolled text viewer.
     // Translate only the pinned strip, never a neighbouring visible column.
     internal static Point SourcePoint(FlowDocumentScrollViewer owner, Point point)

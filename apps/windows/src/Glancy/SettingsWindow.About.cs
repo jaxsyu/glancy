@@ -116,6 +116,8 @@ internal partial class SettingsWindow
             using var input = new StreamReader(stream);
             parts.Add(resource["Notices/".Length..] + "\n\n" + input.ReadToEnd());
         }
+        parts.Add(T("PDFium 162.0.8244.0 及其第三方声明随应用放在 Notices\\PDFium 文件夹中。",
+            "PDFium 162.0.8244.0 and its third-party licenses are in Notices\\PDFium next to the application."));
         text.Text = string.Join("\n\n", parts);
         var copy = ActionText(T("全部复制", "Copy all"), () =>
         {

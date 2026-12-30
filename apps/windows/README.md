@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 安装目录保留 PDFium 和第三方组件的完整离线声明，可从关于页查看位置。
+- The About page identifies the installation folder containing the complete offline PDFium and third-party notices.
+
 - 设置页签用键盘导航时才显示焦点轮廓，调整了阅读页数值控件和关于页的留白。
 - Settings tabs show focus outlines for keyboard navigation. Reading controls and About spacing have been refined.
 
@@ -109,7 +112,7 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 - 空窗打开文档时，阅读窗会留在当前显示器的可用区域，支持非整数倍显示缩放。滚动条与窗口缩放边缘分开。
 - Opening a document from the launcher keeps the reader within the current display’s work area, including at fractional display scales. The scrollbar clears the resize border.
 
-原生窗口仍在开发。目录与查找仍在实现中。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
+原生窗口仍在开发。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
 
 ## 构建
 
@@ -121,6 +124,14 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 ```
 
 无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
+
+### PDFium 依赖
+
+首次构建使用系统 tar 和固定的 [pdfium-binaries chromium/8244](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8244)。离线构建可先把同一原包放在 `apps/windows/artifacts/pdfium/8244/pdfium-win-x64.tgz`。不提交下载物。构建时先核对压缩包再提取，并校验 DLL。应用运行时不下载 PDF 组件。
+
+- [PDFium 162.0.8244.0](https://pdfium.googlesource.com/pdfium/+/2be387ab2df44893ceeafda0a692c20c48bad941)，维护方构建提交 `b7acff4fd5461dc9d3d44a2b77fcda48da2ebb92`。包内 args.gn 指明 Windows x64 standalone、V8 与 XFA 均禁用。直接导入 KERNEL32、ADVAPI32、GDI32、USER32。
+- 压缩包 SHA-256 为 `10b05c6add7e0cdc5d675321b794215356c3ec48bff410c673d62a83538b798b`。DLL 为 `f8cea576810eeec19bb58c26a9119759c50d9e418d6be39057e6b1437ef7f760`。
+- Windows 维护者跟进上游安全修订。升级时同步核对 revinfo.json、args.gn、导入表、ABI、许可证和两个摘要。重新验证权限、被动阅读、混合页面、字段、复制和释放。安装树保留 Notices/PDFium 中的原始 MIT 声明、PDFium BSD 条款及所有第三方声明。
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，首窗管道 `glancy-w31-<pid>`，后续按创建次序加 `-2`、`-3`，关窗后不复用编号）。该构建复用同一阅读路径，不进入正式发布目录。
 

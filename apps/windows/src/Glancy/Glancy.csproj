@@ -25,4 +25,5 @@
     <InternalsVisibleTo Include="Glancy.Tests" />
   </ItemGroup>
   <Import Project="Notices.targets" />
+  <Import Project="Pdfium.targets" />
 </Project>

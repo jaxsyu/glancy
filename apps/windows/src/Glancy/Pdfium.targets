@@ -1,0 +1,39 @@
+<Project>
+  <!-- Only the standalone Windows x64 archive without V8 and XFA. No runtime downloads. -->
+  <PropertyGroup>
+    <_PdfiumVersion>8244</_PdfiumVersion>
+    <_PdfiumDirectory>$(MSBuildThisFileDirectory)..\..\artifacts\pdfium\$(_PdfiumVersion)</_PdfiumDirectory>
+    <_PdfiumArchive>$(_PdfiumDirectory)\pdfium-win-x64.tgz</_PdfiumArchive>
+    <_PdfiumHash>10b05c6add7e0cdc5d675321b794215356c3ec48bff410c673d62a83538b798b</_PdfiumHash>
+    <_PdfiumDllHash>f8cea576810eeec19bb58c26a9119759c50d9e418d6be39057e6b1437ef7f760</_PdfiumDllHash>
+  </PropertyGroup>
+  <Target Name="FetchPdfium" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(_PdfiumDirectory)" />
+    <DownloadFile Condition="!Exists('$(_PdfiumArchive)')"
+                  SourceUrl="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/$(_PdfiumVersion)/pdfium-win-x64.tgz"
+                  DestinationFolder="$(_PdfiumDirectory)" DestinationFileName="pdfium-win-x64.tgz" Retries="2" />
+    <VerifyFileHash File="$(_PdfiumArchive)" Hash="$(_PdfiumHash)" Algorithm="SHA256" />
+  </Target>
+  <Target Name="ExtractPdfium" DependsOnTargets="FetchPdfium" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(_PdfiumArchive);$(MSBuildThisFileFullPath)"
+          Outputs="$(_PdfiumDirectory)\bin\pdfium.dll;$(_PdfiumDirectory)\licenses\pdfium.txt;$(_PdfiumDirectory)\LICENSE">
+    <Exec WorkingDirectory="$(_PdfiumDirectory)"
+          Command="tar -xzf pdfium-win-x64.tgz bin/pdfium.dll LICENSE VERSION args.gn licenses" />
+    <Touch Files="$(_PdfiumDirectory)\bin\pdfium.dll;$(_PdfiumDirectory)\licenses\pdfium.txt;$(_PdfiumDirectory)\LICENSE" />
+  </Target>
+  <Target Name="IncludePdfium" DependsOnTargets="ExtractPdfium" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(_PdfiumDirectory)\bin\pdfium.dll" Hash="$(_PdfiumDllHash)" Algorithm="SHA256" />
+    <ItemGroup>
+      <_PdfiumLicenses Include="$(_PdfiumDirectory)\licenses\*" />
+      <Content Include="$(_PdfiumDirectory)\bin\pdfium.dll" Link="pdfium.dll"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <_PdfiumPackage Include="$(_PdfiumDirectory)\LICENSE;$(_PdfiumDirectory)\VERSION;$(_PdfiumDirectory)\args.gn" />
+      <Content Include="@(_PdfiumPackage)"
+               Link="Notices\PDFium\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="@(_PdfiumLicenses)" Link="Notices\PDFium\licenses\%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(_PdfiumLicenses->Count())' != '20'" Text="Expected the complete PDFium 8244 third-party notices." />
+  </Target>
+</Project>

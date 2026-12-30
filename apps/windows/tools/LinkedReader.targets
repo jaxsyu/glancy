@@ -17,4 +17,5 @@
     <Page Include="$(MSBuildThisFileDirectory)..\src\Glancy\SettingsWindow.xaml" Link="SettingsWindow.xaml" />
   </ItemGroup>
   <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Notices.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)..\src\Glancy\Pdfium.targets" />
 </Project>

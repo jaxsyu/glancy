@@ -28,8 +28,8 @@ internal static class Handoff
     internal static bool IsApplication(string? id, string? label)
     {
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(label) ||
-            label.Length > 260 || id.Length > 32766 || label.Any(char.IsControl) ||
-            id.Any(char.IsControl) || id.Contains("glancy", StringComparison.OrdinalIgnoreCase) ||
+            label.Length > 260 || id.Length > 32766 || ContainsFormatting(label) ||
+            ContainsFormatting(id) || id.Contains("glancy", StringComparison.OrdinalIgnoreCase) ||
             label.Contains("glancy", StringComparison.OrdinalIgnoreCase))
             return false;
         // Packaged applications may have a package family + '!' + app id.
@@ -47,7 +47,7 @@ internal static class Handoff
 
     internal static bool AttachmentApplication(string id, string label)
     {
-        if (!IsApplication(id, label) || !Displayable(id) || !Displayable(label)) return false;
+        if (!IsApplication(id, label) || id.Length > 2048) return false;
         var leaf = id[(id.LastIndexOf('\\') + 1)..].ToLowerInvariant();
         return !leaf.StartsWith("python", StringComparison.Ordinal) &&
             !leaf.StartsWith("ruby", StringComparison.Ordinal) &&

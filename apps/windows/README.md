@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 外部打开菜单和设置会过滤名称或程序标识中带隐藏方向控制符的处理程序，防止误认交接目标。正常多语应用名不受影响。
+- The Open With menu and preferences exclude apps with hidden directional controls in their names or identifiers. Ordinary multilingual names remain available.
+
 - 独立启动计时版细分 HWND、首轮外框与正文测量、排列和落点恢复。首个渲染回调后停止记时，仍以外部可读帧和滚动确认实际打开。
 - The isolated startup build times native window creation, first shell and document layout, and position restoration. Collection ends on the first rendering callback after commit. The external readable frame and scrolling checks still determine opening time.
 

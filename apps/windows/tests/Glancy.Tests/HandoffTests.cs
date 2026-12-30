@@ -49,6 +49,9 @@ public class HandoffTests
     [InlineData(@"C:\link.lnk", "Reader", false)]
     [InlineData(@"C:\app.exe:run.exe", "Reader", false)]
     [InlineData(@"C:\app.exe", "Reader\nSpoof", false)]
+    [InlineData(@"C:\app.exe", "Reader\u202Etxt", false)]
+    [InlineData("C:\\\u2066Reader\u2069\\app.exe", "Reader", false)]
+    [InlineData(@"C:\local\app.exe", "قارئ · 阅读", true)]
     public void OnlyIdentifiedShellApplicationsMayReceiveDocuments(string id, string label, bool allowed) =>
         Assert.Equal(allowed, Handoff.IsApplication(id, label));
 

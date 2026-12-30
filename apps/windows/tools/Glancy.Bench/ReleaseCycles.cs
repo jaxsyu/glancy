@@ -50,7 +50,7 @@ internal static partial class Program
         {
             Thread.Sleep(160);
             Desktop.Keys(window, pid, Keys.ControlKey, Keys.C);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < (pdf ? 75 : 10); ++i)
             {
                 Thread.Sleep(20);
                 Desktop.Check(window, pid);
@@ -65,8 +65,6 @@ internal static partial class Program
 
     private static void Jump(nint window, int pid, bool pdf)
     {
-        Desktop.Keys(window, pid, Keys.Escape);
-        Thread.Sleep(100);
         if (!pdf)
         {
             Desktop.Keys(window, pid, Keys.ControlKey, Keys.Home);
@@ -124,6 +122,10 @@ internal static partial class Program
                     Thread.Sleep(350);
                     FindEnd(window, reader.Id, pdf);
                     long copy = Stopwatch.GetTimestamp();
+                    // Let match positioning settle before Escape cancels
+                    // pending work. Compare two views with the finder closed.
+                    Thread.Sleep(650);
+                    Desktop.Keys(window, reader.Id, Keys.Escape);
                     Verify(ref hit, "hit");
                     Jump(window, reader.Id, pdf);
                     Verify(ref jump, "jump");

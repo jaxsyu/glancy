@@ -117,11 +117,44 @@ internal static partial class Desktop
         {
             if (!view.HasExited && Owned(main.Handle, pid) && Owned(tray, shell))
             {
-                Check(menu, host);
-                Keys(menu, host, System.Windows.Forms.Keys.Escape);
-                Thread.Sleep(700);
+                ReturnToReader();
             }
         }
         main.Check();
+
+        // Escape can leave focus on the taskbar. Dismiss by clicking the
+        // verified blank part of this reader's non-client title instead.
+        void ReturnToReader()
+        {
+            var reader = main.Handle;
+            var box = Area(reader);
+            var target = new Point(box.Left + 420, box.Top + 26);
+            Verify();
+            Cursor.Position = target;
+            Thread.Sleep(110);
+            var packed = (nint)((target.X & 0xffff) | target.Y << 16);
+            if (SendMessageTimeoutW(reader, 0x84, 0, packed, 2, 500, out var hit) == 0 || hit != 2)
+                throw new InvalidOperationException("Expected the reader caption.");
+            Verify();
+            Send(menu, host, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }], target, reader);
+            if (!SpinWait.SpinUntil(() => GetForegroundWindow() == reader, 1800))
+            {
+                var current = GetForegroundWindow();
+                log($"returnFailed tray={current == tray} menu={current == menu} none={current == 0}");
+                throw new InvalidOperationException("Reader did not regain focus.");
+            }
+            main.Check();
+
+            void Verify()
+            {
+                Check(menu, host);
+                if (!Owned(tray, shell) || !Owned(reader, pid) || !Titled(reader, sample) ||
+                    GetDpiForWindow(reader) != 96 || box.Size != new Size(920, 710) || Area(reader) != box ||
+                    !GetWindowRect(menu, out var popupRect) ||
+                    Rectangle.FromLTRB(popupRect.Left, popupRect.Top, popupRect.Right, popupRect.Bottom).Contains(target) ||
+                    GetAncestor(WindowFromPoint(target), 2) != reader)
+                    throw new InvalidOperationException("Reader not reachable behind the Jump List.");
+            }
+        }
     }
 }

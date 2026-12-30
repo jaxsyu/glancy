@@ -408,6 +408,7 @@ public partial class ReaderWindow
         Finder.VerticalAlignment = below ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         SyncExitFocus();
         Finder.Margin = new Thickness(10, below ? 0 : _focusMode ? 8 : 53 - DocumentBar.Height, 14, below ? 10 : 0);
+        Notices.Margin = new Thickness(0, 0, 0, below ? Finder.Height + Finder.Margin.Bottom : 0);
     }
 
     private void RevealColumn(ReadingRange hit)

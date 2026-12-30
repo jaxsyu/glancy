@@ -312,50 +312,52 @@
             </Button.Style>
             <view:Glyph Symbol="shrink"/>
         </Button>
-        <Border x:Name="UpdateBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
-                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,6,14,14" Padding="4"
-                BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="420">
-            <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="LoadingLabel" Margin="8,2,6,2" VerticalAlignment="Center"
-                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                               Foreground="{DynamicResource InkBrush}"/>
-                    <Button x:Name="AlertToggle" HorizontalAlignment="Left" Style="{StaticResource QuietButton}" Padding="8,0" Tag="details"
-                            Click="UpdateAction" AutomationProperties.Name="查看文件状态">
-                        <TextBlock x:Name="AlertLabel" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
-                    </Button>
-                    <Button x:Name="CancelLoad" Grid.Column="1" Style="{StaticResource QuietButton}" Padding="8,0"
-                            Tag="cancel" Click="UpdateAction" Content="取消"/>
-                </Grid>
-                <StackPanel x:Name="AlertDetails" Margin="7,0,7,4">
-                    <TextBlock x:Name="IssueText" TextWrapping="Wrap" FontSize="13" MaxWidth="295"
-                               AutomationProperties.LiveSetting="Polite" Margin="2,0,2,6"/>
-                    <WrapPanel MaxWidth="296">
-                        <Button x:Name="RetryButton" Style="{StaticResource QuietButton}" Tag="retry"
-                                Padding="7,0" Click="UpdateAction" Content="重试"/>
-                        <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" Tag="empty"
-                                Padding="7,0" Click="UpdateAction" Content="查看空版"/>
-                        <Button x:Name="ReopenButton" Style="{StaticResource QuietButton}" Padding="7,0"
-                                Command="ApplicationCommands.Open" CommandParameter="relocate"/>
-                        <Button x:Name="ExternalRetry" Style="{StaticResource QuietButton}" Tag="retry-external"
-                                Padding="7,0" Click="OnShellAction" Visibility="Collapsed"/>
-                        <Button x:Name="DismissIssue" Style="{StaticResource QuietButton}" Tag="dismiss"
-                                Padding="7,0" Click="UpdateAction" Content="关闭"/>
-                    </WrapPanel>
+        <DockPanel x:Name="Notices" Grid.Row="2" LastChildFill="False" VerticalAlignment="Bottom">
+            <Border x:Name="UpdateBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{DynamicResource PaperBrush}"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,6,14,14" Padding="4"
+                    BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="420">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LoadingLabel" Margin="8,2,6,2" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                   Foreground="{DynamicResource InkBrush}"/>
+                        <Button x:Name="AlertToggle" HorizontalAlignment="Left" Style="{StaticResource QuietButton}" Padding="8,0" Tag="details"
+                                Click="UpdateAction" AutomationProperties.Name="查看文件状态">
+                            <TextBlock x:Name="AlertLabel" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                        </Button>
+                        <Button x:Name="CancelLoad" Grid.Column="1" Style="{StaticResource QuietButton}" Padding="8,0"
+                                Tag="cancel" Click="UpdateAction" Content="取消"/>
+                    </Grid>
+                    <StackPanel x:Name="AlertDetails" Margin="7,0,7,4">
+                        <TextBlock x:Name="IssueText" TextWrapping="Wrap" FontSize="13" MaxWidth="295"
+                                   AutomationProperties.LiveSetting="Polite" Margin="2,0,2,6"/>
+                        <WrapPanel MaxWidth="296">
+                            <Button x:Name="RetryButton" Style="{StaticResource QuietButton}" Tag="retry"
+                                    Padding="7,0" Click="UpdateAction" Content="重试"/>
+                            <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" Tag="empty"
+                                    Padding="7,0" Click="UpdateAction" Content="查看空版"/>
+                            <Button x:Name="ReopenButton" Style="{StaticResource QuietButton}" Padding="7,0"
+                                    Command="ApplicationCommands.Open" CommandParameter="relocate"/>
+                            <Button x:Name="ExternalRetry" Style="{StaticResource QuietButton}" Tag="retry-external"
+                                    Padding="7,0" Click="OnShellAction" Visibility="Collapsed"/>
+                            <Button x:Name="DismissIssue" Style="{StaticResource QuietButton}" Tag="dismiss"
+                                    Padding="7,0" Click="UpdateAction" Content="关闭"/>
+                        </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-        </Border>
-        <Border x:Name="FeedbackBar" Grid.Row="2" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"
-                BorderThickness="1" BorderBrush="{DynamicResource ControlEdgeBrush}"
-                Background="{DynamicResource FeedbackFillBrush}" Visibility="Collapsed"
-                HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="520">
-            <TextBlock x:Name="FeedbackText" FontSize="13" TextWrapping="Wrap"
-                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
-        </Border>
+            </Border>
+            <Border x:Name="FeedbackBar" DockPanel.Dock="Bottom" Margin="14,7,14,20" Padding="12,8" CornerRadius="6"
+                    BorderThickness="1" BorderBrush="{DynamicResource ControlEdgeBrush}"
+                    Background="{DynamicResource FeedbackFillBrush}" Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="520">
+                <TextBlock x:Name="FeedbackText" FontSize="13" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource FeedbackInkBrush}"/>
+            </Border>
+        </DockPanel>
         <Grid x:Name="Finder" Grid.Row="2" VerticalAlignment="Top" HorizontalAlignment="Right"
               Width="346" Margin="10,1,14,0" Height="43" Visibility="Collapsed">
             <Border Background="{DynamicResource PanelBrush}" CornerRadius="9"

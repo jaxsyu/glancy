@@ -147,6 +147,7 @@ public partial class ReaderWindow
         _openingTimer.Stop();
         _loadingPath = null;
         UpdateBar.Visibility = Visibility.Collapsed;
+        Notices.VerticalAlignment = VerticalAlignment.Bottom;
         if (_changedWhileLoading && _hasDocument)
             ScheduleSave();
         _changedWhileLoading = false;
@@ -156,7 +157,7 @@ public partial class ReaderWindow
     {
         var center = pending && !_hasDocument;
         UpdateBar.HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        UpdateBar.VerticalAlignment = center ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+        Notices.VerticalAlignment = center ? VerticalAlignment.Center : VerticalAlignment.Bottom;
         AlertToggle.Visibility = pending ? Visibility.Collapsed : Visibility.Visible;
         LoadingLabel.Visibility = CancelLoad.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
         UpdateIssueLabels();

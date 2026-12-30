@@ -14,7 +14,10 @@ internal static partial class Program
             // original workload and delay only its first read on this volume.
             var slow = new byte[checked(input.Length * 6)];
             for (int i = 0; i < 6; ++i) input.CopyTo(slow, i * input.Length);
-            bool update = mode == "cancel-update-md";
+            const string query = "在文档中查找";
+            bool finding = mode == "cancel-find-md";
+            bool update = finding || mode == "cancel-update-md";
+            int width = 920;
             bool launch = mode == "cancel-launch-md";
             var file = Path.Combine(root, SlowImage.DocumentName);
             var current = update ? Timings.Boundary(1) : slow;
@@ -36,6 +39,17 @@ internal static partial class Program
                     Launch();
                     Ready();
                     Thread.Sleep(850);
+                    if (finding)
+                    {
+                        Guard();
+                        Resize(415);
+                        var narrow = Main();
+                        narrow.Key(Keys.ControlKey, Keys.F);
+                        narrow.RequireFocus(query);
+                        Desktop.Type(window, pid, "借阅记录");
+                        narrow.WaitForText("1 / 1", 4000);
+                        Thread.Sleep(400);
+                    }
                     Main().Save(root, "01-before");
                     var staging = Path.Combine(root, "next.tmp");
                     using (var writer = new FileStream(staging, FileMode.CreateNew)) writer.Write(slow);
@@ -84,7 +98,15 @@ internal static partial class Program
                     $"cpuFromBeforeClickMs={(reader.TotalProcessorTime - cpu).TotalMilliseconds:F1}");
                 if (update)
                 {
-                    const string query = "在文档中查找", expected = "Coast-0097";
+                    if (finding)
+                    {
+                        main.RequireFocus(query);
+                        main.WaitForQuery("借阅记录", 1500);
+                        main.Key(Keys.Escape);
+                        Resize(920);
+                        main = Main();
+                    }
+                    const string expected = "Coast-0097";
                     main.Key(Keys.ControlKey, Keys.F);
                     main.RequireFocus(query);
                     PrepareQueryClipboard(main, pid);
@@ -108,10 +130,25 @@ internal static partial class Program
                 if (closing || process == null || window == 0) throw;
                 try
                 {
-                    Guard(allowCompleted: true);
-                    Main().Save(root, "failure");
-                    Verify(file, current);
-                    Guard(allowCompleted: true);
+                    if (!launch && !update && Desktop.Area(window).Size == new Size(510, 368))
+                    {
+                        var home = new WatchedWindow(window, pid, caption, new(510, 368));
+                        home.Check();
+                        if (Desktop.Title(window) != caption || process.HasExited ||
+                            !string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Unexpected home.");
+                        home.Save(root, "failure-home");
+                        Verify(file, current);
+                        home.Check();
+                    }
+                    else
+                    {
+                        Guard(allowCompleted: true);
+                        Main().Save(root, "failure");
+                        Verify(file, current);
+                        Guard(allowCompleted: true);
+                        if (width != 920) Resize(920);
+                    }
                     Desktop.Close(window, process);
                     log("normalClose=True");
                 }
@@ -124,7 +161,15 @@ internal static partial class Program
                 observation?.Dispose();
             }
 
-            WatchedWindow Main() => new(window, pid, caption, new Size(920, 710));
+            WatchedWindow Main() => new(window, pid, caption, new Size(width, 710));
+
+            void Resize(int target)
+            {
+                Desktop.Resize(window, pid, target);
+                width = target;
+                Thread.Sleep(580);
+                Guard();
+            }
 
             void Launch()
             {
@@ -166,6 +211,16 @@ internal static partial class Program
                 }
                 log($"observedCancelMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
                 main.Save(root, "02-pending");
+                if (finding)
+                {
+                    main.RequireFocus(query);
+                    var field = main.Named(query, ControlType.Edit).Current.BoundingRectangle;
+                    var cancel = main.Named("取消", ControlType.Button).Current.BoundingRectangle;
+                    int top = Desktop.Area(window).Top;
+                    log($"queryY={field.Top - top} cancelBottom={cancel.Bottom - top}");
+                    if (field.IsEmpty || cancel.IsEmpty || field.Top - top < 630 || cancel.Bottom >= field.Top)
+                        throw new InvalidOperationException("Expected the cancel action above bottom-docked search.");
+                }
                 var label = main.Named(update ? "正在更新文档，当前显示上次读取的内容。" : "正在打开…", ControlType.Text);
                 if (label.Current.IsOffscreen || label.Current.BoundingRectangle.IsEmpty ||
                     main.Children(ControlType.Button).Any(b => b.Current.Name == "查看文件状态" && !b.Current.IsOffscreen))

@@ -225,13 +225,7 @@ internal static partial class Program
                     if (Path.Exists(original)) throw new IOException("The original path must remain empty.");
                     main.Click(selected);
                     const string rejected = "无法交给所选应用。请确认文件与应用仍可用。";
-                    var watch = System.Diagnostics.Stopwatch.StartNew();
-                    while (!main.Children(ControlType.Text).Any(t => t.Current.Name == rejected))
-                    {
-                        if (watch.ElapsedMilliseconds > 4500)
-                            throw new TimeoutException("Expected rejection of the moved document.");
-                        Thread.Sleep(100);
-                    }
+                    main.WaitForText(rejected, 4500);
                     main.RequireText("2 / 2");
                     if (!main.Named(selected, ControlType.Button).Current.IsEnabled || Path.Exists(original))
                         throw new InvalidDataException("The handler did not return to its ready state.");

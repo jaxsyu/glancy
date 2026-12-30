@@ -33,6 +33,7 @@ public sealed class BenchTests
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("picker-md", false, true)]
+    [InlineData("relocate-md", false, true)]
     [InlineData("keyboard-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
@@ -57,6 +58,9 @@ public sealed class BenchTests
         string[] args = ["--isolated-desktop", "handler-md", "pilot", "app", "exe", "dll", "folder", "sample"];
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("handler-md", "Glancy.Startup.exe"));
+        args[1] = "relocate-md";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("relocate-md", "Glancy.Startup.exe"));
     }
 
     [Theory]

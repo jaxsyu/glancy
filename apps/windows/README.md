@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `relocate-md full` 在隔离目录移走方案副本，验证旧版可找可复制，使用系统重新定位对话框后依次重建旧路径、原子替换新路径，确认只跟随新文件并撤销旧命中。
+- `relocate-md full` moves a test copy, verifies find and copy on the previous version, then uses the native location picker. Recreating the old path and replacing the new one check watcher ownership and stale hit removal.
+
 - 重复图标复用已冻结的矢量轮廓，每个按钮保留独立描边和 24 DIP 光学框，切换最大化或复制状态时只换轮廓。
 - Repeated symbols share frozen vector geometry. Each button retains its own stroke and 24 DIP optical bounds, including when toggling maximize or copy state.
 

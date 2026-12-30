@@ -41,9 +41,12 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException("Expected keyboard focus on " + label);
     }
 
-    internal static void CheckFileName(nint dialog, nint owner, int pid, string expected)
+    internal void OpenRelocation() =>
+        Desktop.Press(handle, pid, size, Offset("重新定位…", ControlType.Button));
+
+    internal static void CheckFileName(nint dialog, nint owner, int pid, string expected, bool relocate = false)
     {
-        Desktop.CheckPicker(dialog, owner, pid);
+        Desktop.CheckPicker(dialog, owner, pid, relocate);
         var focused = AutomationElement.FocusedElement;
         if (focused.Current.ProcessId != pid || focused.Current.ControlType != ControlType.Edit ||
             !focused.Current.HasKeyboardFocus || !focused.Current.IsEnabled || focused.Current.IsOffscreen ||
@@ -61,7 +64,7 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
                 if (host && focused.Current.HasKeyboardFocus && !text.Current.IsReadOnly &&
                     text.Current.Value == expected && focused.Current.HasKeyboardFocus)
                 {
-                    Desktop.CheckPicker(dialog, owner, pid);
+                    Desktop.CheckPicker(dialog, owner, pid, relocate);
                     return;
                 }
                 break;
@@ -170,6 +173,18 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         if (item.GetCurrentPattern(TogglePattern.Pattern) is not TogglePattern toggle ||
             toggle.Current.ToggleState != (enabled ? ToggleState.On : ToggleState.Off))
             throw new InvalidDataException($"Expected {label}={enabled}.");
+    }
+
+    internal void WaitForText(string label, int milliseconds)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!Children(ControlType.Text).Any(item => item.Current.Name == label))
+        {
+            if (watch.ElapsedMilliseconds > milliseconds)
+                throw new TimeoutException("Expected status " + label);
+            Thread.Sleep(120);
+        }
+        Check();
     }
 
     internal void RequireText(string label)

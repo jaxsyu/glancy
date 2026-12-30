@@ -50,7 +50,7 @@ internal static class Desktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint hwnd, StringBuilder value, int length);
 
-    internal static void CheckPicker(nint dialog, nint owner, int pid)
+    internal static void CheckPicker(nint dialog, nint owner, int pid, bool relocate = false)
     {
         Check(dialog, pid);
         var type = new StringBuilder(32);
@@ -58,7 +58,7 @@ internal static class Desktop
         GetClassName(dialog, type, type.Capacity);
         GetWindowText(dialog, title, title.Capacity);
         if (dialog == owner || !Owned(owner, pid) || GetWindow(dialog, 4) != owner ||
-            type.ToString() != "#32770" || title.ToString() != "打开文件")
+            type.ToString() != "#32770" || title.ToString() != (relocate ? "重新定位文档" : "打开文件"))
             throw new InvalidOperationException("Unverified file picker.");
     }
 

@@ -25,7 +25,11 @@ internal static class Program
             palette.Add(Palette(background, foreground));
 
             using var cancelled = new CancellationTokenSource();
-            var page = new PreviewPage();
+            // HwndSource has no Window in the Application's window lists.
+            // Keep initial lookup for detached documents, and invalidate
+            // dynamic references on this visual tree when the host changes.
+            var page = new PreviewPage { Resources = palette[1] };
+            void RefreshPalette() => page.Resources = palette[1] = Palette(background, foreground);
             using var host = new HwndSource(new HwndSourceParameters("Glancy Markdown",
                 Math.Max(1, rect.Right), Math.Max(1, rect.Bottom))
             {
@@ -45,12 +49,12 @@ internal static class Program
                 switch (message)
                 {
                     case 0x15 or 0x1a or 0x31a:
-                        app.Dispatcher.InvokeAsync(() => palette[1] = Palette(background, foreground));
+                        app.Dispatcher.InvokeAsync(RefreshPalette);
                         break;
                     case ThemeMessage:
                         background = (uint)w;
                         foreground = (uint)l;
-                        palette[1] = Palette(background, foreground);
+                        RefreshPalette();
                         handled = true;
                         break;
                     case FocusMessage:

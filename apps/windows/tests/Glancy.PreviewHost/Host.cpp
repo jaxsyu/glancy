@@ -97,6 +97,24 @@ static bool Exclusive() {
 static HWND Frame() { return GetWindow(window, GW_CHILD); }
 static HWND Child() { HWND frame = Frame(); return frame ? GetWindow(frame, GW_CHILD) : nullptr; }
 
+// Test actual output, not just successful setter calls. The document
+// leaves a gutter at the upper left at both host widths.
+static bool Paper(HWND child, COLORREF expected) {
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    CHECK(SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0));
+    if (contrast.dwFlags & HCF_HIGHCONTRASTON) expected = GetSysColor(COLOR_WINDOW);
+    POINT at{8, 8};
+    CHECK(Child() == child && ClientToScreen(child, &at) && WindowFromPoint(at) == child);
+    HDC screen = GetDC(nullptr);
+    CHECK(screen);
+    COLORREF color = GetPixel(screen, at.x, at.y);
+    ReleaseDC(nullptr, screen);
+    printf("Paper RGB %d %d %d expected %d %d %d\n", GetRValue(color), GetGValue(color),
+        GetBValue(color), GetRValue(expected), GetGValue(expected), GetBValue(expected));
+    return color == expected;
+}
+
 static bool Sequence() {
     CHECK(WriteSample());
     CHECK(Begin() && !Exclusive());
@@ -137,6 +155,7 @@ static bool Sequence() {
     CHECK(Pause(1300) && Child() == child);
     printf("CHECK DARK child pid=%lu\n", pid);
     CHECK(Pause(hold));
+    CHECK(Paper(child, RGB(32,34,37)));
     RECT narrow{0, 0, 360, 544};
     OK(preview->SetRect(&narrow));
     OK(visuals->SetBackgroundColor(RGB(255,255,255)));
@@ -147,6 +166,7 @@ static bool Sequence() {
     }));
     puts("CHECK LIGHT 360x544");
     CHECK(Pause(hold));
+    CHECK(Paper(child, RGB(255,255,255)));
     OK(preview->SetFocus());
     MSG message{};
     message.hwnd = window;

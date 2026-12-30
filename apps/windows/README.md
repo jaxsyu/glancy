@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 预览启动期间切换明暗时，已创建的文字、背景和表格也同步跟随宿主。
+- Markdown preview refreshes the existing text, paper and tables if its host changes colors during launch.
+
 - 当前用户安装器提供开始菜单和打开方式，默认不接管文件关联。可选 Markdown 预览避开已有处理程序，卸载保留用户偏好与阅读记录。
 - The per-user installer adds a Start menu shortcut and Open With entries. It preserves default apps, existing preview handlers and reading data on removal.
 
@@ -356,7 +359,7 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 
-在隔离 Windows 桌面运行下列显式测试。宿主只用自制临时文件，检查同步撤销、快速切换、持锁释放、主题交接、尺寸和退出。加 `--observe` 可延长逐屏观察时间。请核对深色文首、360 宽浅色及末节 `PREVIEW-END`。该测试不替代资源管理器的加载与卸载检查。
+在隔离 Windows 桌面运行下列显式测试。宿主只用自制临时文件，检查同步撤销、快速切换、持锁释放、主题交接、尺寸和退出。测试宿主只在前台可见时运行，核对预览左上页边的真实深浅颜色。加 `--observe` 可延长逐屏观察时间。请核对深色文首、360 宽浅色及末节 `PREVIEW-END`。该测试不替代资源管理器的加载与卸载检查。
 
 ```powershell
 dotnet msbuild src/Glancy/Glancy.csproj -t:BuildPreviewTestHost -p:Configuration=Release

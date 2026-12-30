@@ -113,11 +113,14 @@ internal static partial class Desktop
             throw new InvalidOperationException("Check the visible reader and reference layout.");
     }
 
-    private static void Send(nint window, int pid, Input[] inputs)
+    private static void Send(nint window, int pid, Input[] inputs, Point? requirePoint = null)
     {
         Check(window, pid);
         foreach (var key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 })
             if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Mouse button or modifier held.");
+        if (requirePoint is { } point && (GetAncestor(WindowFromPoint(point), 2) != window ||
+            GetForegroundWindow() != window || Cursor.Position != point))
+            throw new InvalidOperationException("Target changed before pointer input.");
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
             throw new Win32Exception();
     }
@@ -302,7 +305,7 @@ internal static partial class Desktop
             throw new InvalidOperationException($"Pointer moved by {point.X - expected.Value.X},{point.Y - expected.Value.Y} before wheel.");
         if (GetAncestor(WindowFromPoint(point), 2) != window)
             throw new InvalidOperationException("Pointer is outside the reading window.");
-        Send(window, pid, [new Input { Delta = delta, MouseFlags = 0x0800 }]);
+        Send(window, pid, [new Input { Delta = delta, MouseFlags = 0x0800 }], point);
     }
 
     internal static void Keys(nint window, int pid, params Keys[] keys)

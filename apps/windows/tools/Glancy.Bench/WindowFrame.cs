@@ -36,8 +36,9 @@ internal static partial class Desktop
 
     internal static void CaptionButton(nint window, int pid, string title, Rectangle box, bool maximized)
     {
-        PointAt(9, new Point(box.Right - 69, box.Top + 26), window, pid, title, box, maximized);
-        Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
+        var point = new Point(box.Right - 69, box.Top + 26);
+        PointAt(9, point, window, pid, title, box, maximized);
+        Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }], point);
         Thread.Sleep(760);
     }
 
@@ -68,7 +69,7 @@ internal static partial class Desktop
         var dy = to.Bottom - from.Bottom;
         if (dx == 0 && dy == 0) throw new InvalidOperationException("Empty frame movement.");
         PointAt(move ? 2 : 17, start, window, pid, title, from, false);
-        Send(window, pid, [new Input { MouseFlags = 2 }]);
+        Send(window, pid, [new Input { MouseFlags = 2 }], start);
         try
         {
             var previous = start;

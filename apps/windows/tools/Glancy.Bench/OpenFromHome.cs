@@ -49,7 +49,7 @@ internal static partial class Program
                 Desktop.Type(window, pid, "开放时间");
                 Thread.Sleep(600);
                 main.Save(root, "03-search");
-                CopyMatch(window, pid, "开放时间");
+                CopyQueryHit(main, pid, "开放时间");
                 main.Key(Keys.Escape);
                 Verify(file, input);
                 main.Check();

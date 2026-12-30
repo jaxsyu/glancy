@@ -59,8 +59,7 @@ internal static partial class Program
 
     private static void CopyMatch(nint window, int pid, string original, bool pdf = false)
     {
-        // The expected casing differs from the input. Require a fresh
-        // independent clipboard change before accepting the real match.
+        // Require a fresh independent clipboard change for the real match.
         var sequence = GetClipboardSequenceNumber();
         var time = Stopwatch.StartNew();
         while (time.Elapsed.TotalSeconds < 15)

@@ -147,13 +147,45 @@ internal static partial class Program
                 main.Save(root, name);
                 count ??= "1 / 1";
                 main.RequireText(count);
-                var field = main.Named(query, ControlType.Edit);
-                if (field.GetCurrentPattern(TextPattern.Pattern) is not TextPattern text ||
-                    text.GetSelection().Any(range => range.GetText(1).Length != 0))
-                    throw new InvalidDataException("Cannot credit a copy with selected query text.");
-                main.RequireFocus(query);
-                CopyMatch(window, pid, expected, pdf);
+                log($"verified={count} action={name}");
+                CopyQueryHit(main, pid, expected, pdf);
                 log($"copied={expected} action={name} count={count} querySelected=False");
+            }
+        }
+
+        // Ctrl+Insert follows the TextBox copy command. Ctrl+C alone is
+        // intercepted by the reader when the query selection is empty.
+        private void CopyQueryHit(WatchedWindow main, int pid, string expected, bool pdf = false)
+        {
+            const string query = "在文档中查找";
+            main.RequireFocus(query);
+            var field = main.Named(query, ControlType.Edit);
+            if (field.GetCurrentPattern(ValuePattern.Pattern) is not ValuePattern value ||
+                value.Current.Value != expected.ToLowerInvariant())
+                throw new InvalidDataException("Unexpected query text.");
+            var typed = value.Current.Value;
+            CheckQueryCopy(false);
+            CopyMatch(main.Handle, pid, expected, pdf);
+
+            // Positive control on this very field. Check the independent
+            // clipboard sequence even when both strings are identical.
+            main.RequireFocus(query);
+            main.Key(Keys.ControlKey, Keys.A);
+            CheckQueryCopy(true);
+            main.Key(Keys.End);
+            main.RequireFocus(query);
+            log("queryCopyBefore=False hitCopy=True selectedQueryCopy=True");
+
+            void CheckQueryCopy(bool selected)
+            {
+                main.RequireFocus(query);
+                uint sequence = GetClipboardSequenceNumber();
+                if (sequence == 0) throw new InvalidOperationException("No clipboard access.");
+                main.Key(Keys.ControlKey, Keys.Insert);
+                main.RequireFocus(query);
+                bool copied = GetClipboardSequenceNumber() != sequence;
+                if (copied != selected || copied && Clipboard.GetText() != typed)
+                    throw new InvalidDataException($"Unexpected query selection. Expected selected={selected}.");
             }
         }
     }

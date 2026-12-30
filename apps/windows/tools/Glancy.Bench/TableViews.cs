@@ -210,7 +210,8 @@ internal static partial class Program
                 Thread.Sleep(620);
                 Shot(label);
                 Guard();
-                CopyMatch(window, pid, text);
+                var main = new WatchedWindow(window, pid, Path.GetFileName(file), new Size(width, 710));
+                CopyQueryHit(main, pid, text);
                 log($"external={text}");
             }
         }

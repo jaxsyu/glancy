@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 键盘、文件对话框和排版样本在复制命中前用 Ctrl+Insert 核对查找框无选区，再全选查询做阳性对照，两次复制分别核对系统剪贴板序号及内容。
+- Keyboard, picker and layout trials check for an empty find selection with Ctrl+Insert before copying a match. A selected query must then produce another independent clipboard change with the typed text.
+
 - `quotes-md` 和 `colors-md` 分别使用《引用与分隔线》《HTML 颜色》的原样副本。检查回顶、折叠命中、恢复与外部复制，`full` 补 16/630、580 和 360 深色与复位。
 - `quotes-md` and `colors-md` exercise the original quotation and HTML color samples, including return to top, disclosure search, restoration and clipboard checks. `full` adds 16/630, dark narrow windows and reset.
 

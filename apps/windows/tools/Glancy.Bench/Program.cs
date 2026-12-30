@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md or tables-md 表格综合测试.md or privacy-md --synthetic-history]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/matches-md 方案.md or tables-md 表格综合测试.md or privacy-md --synthetic-history]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -36,7 +36,7 @@ internal static partial class Program
             byte[]? trail = null, seats = null;
             var input = args[1] switch
             {
-                "find-md" or "views-md" or "matches-md" => Verified(FixedPath(args[7]), 3158, Plan),
+                "find-md" or "views-md" or "language-md" or "matches-md" => Verified(FixedPath(args[7]), 3158, Plan),
                 "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "chapters-md" => Timings.Chapters(1),
                 "marks-md" or "privacy-md" => Timings.Marks(),
@@ -67,6 +67,8 @@ internal static partial class Program
                     series.WheelTrace(args[2] == "full");
                 else if (args[1] == "boundary-md")
                     series.CrossLayoutBoundary(args[2] == "full");
+                else if (args[1] == "language-md")
+                    series.LanguageViews(args[2] == "full");
                 else if (args[1] == "views-md")
                     series.Views(args[2] == "full");
                 else if (args[1] == "find-md")

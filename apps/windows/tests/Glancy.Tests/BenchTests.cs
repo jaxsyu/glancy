@@ -29,6 +29,7 @@ public sealed class BenchTests
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("views-md", false, true)]
+    [InlineData("language-md", false, true)]
     [InlineData("cycle", false, false)]
     public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
     {

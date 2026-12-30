@@ -44,6 +44,26 @@ public sealed class HtmlFoldTests
     }
 
     [Fact]
+    public void SpeculationRechecksManualFoldsOnReenableAndAfterReload()
+    {
+        const string text = "<details open><summary>first</summary><img src='https://example.com/a'></details>" +
+            "\n\n![later](https://example.com/b)";
+        var model = MarkdownReader.Parse(text);
+        var first = FirstPicture.Find(model)!;
+        var folds = new HtmlFolds();
+        Assert.True(first.Eligible(model, folds));
+        folds.Set(Group(model, 0), false);
+        Assert.False(first.Eligible(model, folds));
+        var next = MarkdownReader.Parse("intro\n\n" + text);
+        var candidate = FirstPicture.Find(next)!;
+        Assert.Equal(first.Address, candidate.Address);
+        var changed = folds.Next(model, next);
+        Assert.False(candidate.Eligible(next, changed));
+        changed.Set(Group(next, 1), true);
+        Assert.True(candidate.Eligible(next, changed));
+    }
+
+    [Fact]
     public void OpenAttributeIsADefaultAndChangesNeverBleedIntoAnotherRevision()
     {
         var model = MarkdownReader.Parse(Details.Replace("<details>", "<details open>"));

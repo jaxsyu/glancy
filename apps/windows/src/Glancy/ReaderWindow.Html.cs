@@ -47,6 +47,7 @@ public partial class ReaderWindow
         if (_reading == null || _bound == null || _resources?.Folds is not { } folds) return;
         var anchor = keepPosition && _pending == null ? CaptureVisible() : null;
         var selected = SelectionRange();
+        RetireHiddenPictures(folds);
         RefreshSummaryButtons();
         if (_bound.UpdateVisibility(_reading, _resources))
         {

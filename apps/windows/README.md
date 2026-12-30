@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 手动收起详情后，即使重新开启远图或刷新了正文，隐藏的首图也不会预载。
+- Once you collapse details, the first image inside stays out of prefetch when remote images are re-enabled or the document reloads.
+
 - 点 HTML 摘要或用空格、回车展开详情，读屏可获知展开状态。查找时临时显示命中所在的内容，退出查找保留手动选择，普通复制跳过收起部分。
 - Click an HTML summary or use Space or Enter to toggle details. Screen readers can query its state. Search opens hidden matches temporarily, respects manual choices and excludes collapsed text from normal copy.
 

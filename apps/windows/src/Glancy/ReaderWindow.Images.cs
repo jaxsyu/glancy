@@ -50,7 +50,25 @@ public partial class ReaderWindow
     private bool _allowRemote;
     private FirstPicture? _firstPicture;
     private bool _aheadStarted;
-    private bool CanReadAhead => _allowRemote && !_aheadStarted && _firstPicture != null;
+    private bool CanReadAhead => _allowRemote && !_aheadStarted &&
+        _firstPicture?.Eligible(_reading, _resources?.Folds) == true;
+
+    private void RetireHiddenPictures(HtmlFolds folds)
+    {
+        if (_reading == null) return;
+        foreach (var site in _nearby.ToArray())
+        {
+            if (!folds.Hidden(_reading.Blocks[site.Block].Html?.Owner)) continue;
+            _nearby.Remove(site);
+            RetireSite(site);
+        }
+        if (_firstPicture is not { } first || first.Eligible(_reading, folds) ||
+            !_pictures.TryGetValue(first.Address, out var picture) || !picture.Ahead) return;
+        picture.Work?.Cancel();
+        picture.Held = null;
+        _imageArrivals.Remove(picture);
+        _pictures.Remove(first.Address);
+    }
 
     private void HookImages()
     {
@@ -152,7 +170,8 @@ public partial class ReaderWindow
             int end = _bound.First + SelectionHit.BlockAt(_bound, ReaderView.ActualHeight * 2);
             var wanted = new HashSet<ImageSite>();
             for (int block = top; block <= end; block++)
-                if (_sites.TryGetValue(block, out var sites))
+                if (_sites.TryGetValue(block, out var sites) && _reading != null &&
+                    _resources?.Folds?.Hidden(_reading.Blocks[block].Html?.Owner) != true)
                     foreach (var site in sites)
                         if (site.IsVisible && site.IsArrangeValid && ReaderView.IsAncestorOf(site))
                         {

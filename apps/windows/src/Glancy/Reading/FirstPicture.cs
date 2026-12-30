@@ -6,6 +6,12 @@ namespace Glancy.Reading;
 // first place without authorizing a speculative load of the next picture.
 internal sealed record FirstPicture(int Block, ImageAddress Address)
 {
+    // Preparation happens off-thread, before manual choices from an
+    // earlier revision have been mapped into this window.
+    internal bool Eligible(ReadingDocument? document, HtmlFolds? folds) =>
+        document != null && (uint)Block < (uint)document.Blocks.Count &&
+        folds?.Hidden(document.Blocks[Block].Html?.Owner) != true;
+
     internal static FirstPicture? Find(ReadingDocument document)
     {
         if (!document.SourceText.Contains("//", StringComparison.Ordinal)) return null;

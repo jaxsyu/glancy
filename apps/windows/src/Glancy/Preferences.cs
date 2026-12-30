@@ -7,7 +7,7 @@ namespace Glancy;
 
 internal sealed class Preferences
 {
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    private DispatcherTimer? _timer;
     private readonly string? _path;
     private Options _saved;
     private bool _haveFile;
@@ -42,7 +42,18 @@ internal sealed class Preferences
         _path = null;
 #endif
         _saved = Current;
-        _timer.Tick += (_, _) => Save();
+    }
+
+    // Construction may run on a worker. Create the debounce timer only
+    // when an edit is actually made on the owning dispatcher.
+    private void ScheduleSave()
+    {
+        if (_timer == null)
+        {
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _timer.Tick += (_, _) => Save();
+        }
+        _timer.Start();
     }
 
     internal void Set(Options next)
@@ -53,11 +64,11 @@ internal sealed class Preferences
         Current = next;
         if (_path == null)
             return;
-        _timer.Stop();
+        _timer?.Stop();
         if (_write != null) return;
         if (Current == _saved) Report(false);
         else if (privacy) Save();
-        else _timer.Start();
+        else ScheduleSave();
     }
 
     internal void Retry()
@@ -95,7 +106,7 @@ internal sealed class Preferences
 
     private async void Save()
     {
-        _timer.Stop();
+        _timer?.Stop();
         if (_write != null || Current == _saved)
             return;
         var snapshot = _writing = Current;
@@ -110,13 +121,13 @@ internal sealed class Preferences
         if (snapshot != Current && Current != _saved)
         {
             if (Current.RemoteImages != _saved.RemoteImages) Save();
-            else _timer.Start();
+            else ScheduleSave();
         }
     }
 
     internal void Flush()
     {
-        _timer.Stop();
+        _timer?.Stop();
         if (_path == null)
             return;
         if (_write?.GetAwaiter().GetResult() == true)

@@ -29,6 +29,31 @@ public sealed class PreferenceStorageTests
     }
 
     [Fact]
+    public void ReadingOnAWorkerDoesNotBindDebouncedSavesToIt()
+    {
+        WithPreferences((folder, path) =>
+        {
+            var original = new Options { RemoteImages = false, Language = LanguageChoice.English };
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(original));
+            Preferences? preferences = null;
+            StaTest.RunSta(() =>
+            {
+                preferences = new Preferences(folder);
+                Assert.Null(Dispatcher.FromThread(Thread.CurrentThread));
+            });
+            Assert.NotNull(preferences);
+            Assert.Equal(original, preferences.Current);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                AwaitNotification(preferences, () => preferences.Set(original with { Width = 641 }));
+                Assert.True(preferences.CanRetry);
+            }
+            AwaitNotification(preferences, preferences.Retry);
+            Assert.Equal(original with { Width = 641 }, new Preferences(folder).Current);
+        });
+    }
+
+    [Fact]
     public void AFailedImageChoiceCanBeRetriedAndReopened()
     {
         WithPreferences((folder, path) =>

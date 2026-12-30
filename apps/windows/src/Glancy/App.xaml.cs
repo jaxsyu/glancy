@@ -77,12 +77,17 @@ public partial class App : Application
         }
 
         TraceStartup("primary");
+        // Only the primary process loads preferences. Resolve the privacy
+        // choice before opening any documents, even if disk access is slow.
+        var preferences = Task.Run(static () => new Preferences());
         var app = CreatePrimary(delivery, LaunchBatch.Create(paths));
         TraceStartup("app");
         try
         {
             app.InitializeComponent();
             TraceStartup("resources");
+            app.Preferences = preferences.GetAwaiter().GetResult();
+            TraceStartup("preferencesReady");
             return app.Run();
         }
         finally { app._launch?.Session?.Dispose(); }
@@ -109,7 +114,7 @@ public partial class App : Application
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
         TraceStartup("startup");
-        Preferences = new Preferences();
+        Preferences ??= new Preferences();
         Preferences.StorageChanged += NotifyPreferenceFailure;
         Images.Enable(Settings.RemoteImages);
         Ui.Language(Settings.Language);

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 启动时并行读取本机偏好和加载窗口资源。打开文档前仍先确认远程图片开关，损坏的偏好继续默认关闭远图。
+- Glancy reads local preferences while loading window resources. It still checks the remote image setting before displaying a document and keeps remote images off when preferences are damaged.
+
 - 在 Aa 或阅读设置中按住预览，再用 Tab 移到其他控件，画面会立即恢复，不必等到松开鼠标。
 - Tabbing away from a preview in Aa or Reading settings now restores the view immediately, even with the mouse button held.
 

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 仅供初始两项均未指定的可丢弃中文隔离账户使用 `handler-md full`。设置中单独选 Notepad、取消切换，移走方案副本后验证交接被拒且命中保留，再重开核对并清除。
+- Use `handler-md full` only on a disposable Chinese desktop with both handlers unset. It checks Notepad selection for Markdown, cancellation, rejection after moving the copy, the current match, persistence and clearing.
+
 - 同一则 Markdown 或 HTML 引用的 3 DIP 圆头竖线贯穿段间留白，相邻独立引用之间断开。阅读与预览共用可见区域绘制，不合并原生段落。
 - Markdown and HTML quotes share one rounded 3 DIP bar across paragraphs. Separate quotes keep a gap. Reading and preview draw visible bars while preserving native selection boundaries.
 

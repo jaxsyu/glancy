@@ -37,6 +37,7 @@ public sealed class BenchTests
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
     [InlineData("fresh-md", false, true)]
+    [InlineData("handler-md", false, true)]
     [InlineData("language-md", false, true)]
     [InlineData("hold-md", false, true)]
     [InlineData("cycle", false, false)]
@@ -48,6 +49,14 @@ public sealed class BenchTests
         Assert.False(Timings.ValidArguments(args[1..]));
         Assert.False(Timings.ValidArguments(["test", .. args[1..]]));
         Assert.False(Timings.ValidArguments([.. args, "sample", "extra"]));
+    }
+
+    [Fact]
+    public void HandlerTrialRequiresAnExplicitFullRun()
+    {
+        string[] args = ["--isolated-desktop", "handler-md", "pilot", "app", "exe", "dll", "folder", "sample"];
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("handler-md", "Glancy.Startup.exe"));
     }
 
     [Theory]

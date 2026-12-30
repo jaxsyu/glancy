@@ -14,7 +14,7 @@ internal static partial class Program
             var file = Path.Combine(root, "方案.md");
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(input);
             Visit(false);
-            if (full && mode is "language-md" or "fresh-md") Visit(true);
+            if (full && mode is "language-md" or "fresh-md" or "handler-md") Visit(true);
             RemoveCopy(file);
 
             void Visit(bool reopen)
@@ -45,6 +45,7 @@ internal static partial class Program
                             log("reopenedChinese=True remoteOff=True");
                         }
                     }
+                    else if (mode == "handler-md") Handlers();
                     else if (mode == "hold-md") Previews();
                     else if (!reopen)
                     {
@@ -172,6 +173,66 @@ internal static partial class Program
                     Back();
                     main.Named("更多", ControlType.Button);
                     log("chinese=True lightChosen=True remoteOff=True");
+                }
+
+                void Handlers()
+                {
+                    const string selected = "使用 Notepad 打开", unassigned = "用其他应用打开";
+                    Settings(false);
+                    var title = reopen ? "Markdown Notepad" : "Markdown 未指定";
+                    panel!.Named("PDF 未指定", ControlType.Button);
+                    panel.Named(title, ControlType.Button);
+                    panel.Save(root, reopen ? "05-remembered" : "01-initial");
+                    panel.Click(title);
+                    Thread.Sleep(620);
+                    panel.ChooseMarkdownHandler(reopen ? "未指定" : "Notepad");
+                    panel.Named(reopen ? "Markdown 未指定" : "Markdown Notepad", ControlType.Button);
+                    panel.Named("PDF 未指定", ControlType.Button);
+                    panel.Save(root, reopen ? "06-cleared" : "02-chosen");
+                    Back();
+                    main.Named(reopen ? unassigned : selected, ControlType.Button);
+                    if (reopen)
+                    {
+                        log("remembered=True cleared=True pdfUnassigned=True");
+                        return;
+                    }
+
+                    main.Click("选择其他应用");
+                    Thread.Sleep(600);
+                    main.Save(root, "03-list");
+                    main.Key(Keys.Escape);
+                    main.Named(selected, ControlType.Button);
+                    main.Key(Keys.ControlKey, Keys.F);
+                    main.RequireFocus("在文档中查找");
+                    Desktop.Type(hwnd, pid, "维护成本");
+                    Thread.Sleep(620);
+                    main.Key(Keys.F3);
+                    main.RequireText("2 / 2");
+                    Verify(file, input);
+                    var moved = Path.Combine(root, "moved.md");
+                    File.Move(file, moved);
+                    try
+                    {
+                        Thread.Sleep(1350);
+                        Verify(moved, input);
+                        main.Check();
+                        if (Path.Exists(file)) throw new IOException("The original path must remain empty.");
+                        // Exercise the rejection path only. No valid file is
+                        // ever handed to a third-party program in this trial.
+                        main.Click(selected);
+                        main.RequireText("无法交给所选应用。请确认文件与应用仍可用。");
+                        main.RequireText("2 / 2");
+                        main.Named(selected, ControlType.Button);
+                        main.Save(root, "04-missing");
+                        log("cancelPreserved=True missingRejected=True hit=2/2");
+                    }
+                    finally
+                    {
+                        Verify(moved, input);
+                        File.Move(moved, file);
+                    }
+                    Thread.Sleep(850);
+                    main.RequireText("2 / 2");
                 }
 
                 void ExpectAppearance(string name)

@@ -127,6 +127,20 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         Check();
     }
 
+    internal void ChooseMarkdownHandler(string label)
+    {
+        // The native context menu may open upwards at a work-area edge.
+        var point = new Point(460, 416);
+        Check();
+        try { Desktop.PopupAt(handle, pid, point); }
+        catch (InvalidOperationException)
+        {
+            Check();
+            point = new Point(460, 348);
+        }
+        ChooseFromMenu(label, point);
+    }
+
     internal void ChooseFromMenu(string label, Point inside)
     {
         Check();

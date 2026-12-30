@@ -21,7 +21,7 @@ internal static partial class Desktop
         var data = new DataObject();
         data.SetData(DataFormats.FileDrop, false, new[] { file });
         int own = Environment.ProcessId;
-        bool ready = false, cancelled = false, finished = false, driving = false;
+        bool ready = false, cancelled = false, finished = false, driving = false, dropped = false;
         Check(reader, pid, caption, size);
         if (!Unchanged(reader, box)) throw new InvalidOperationException("The target moved.");
         source.Show();
@@ -41,6 +41,8 @@ internal static partial class Desktop
                 Volatile.Write(ref cancelled, true);
                 e.Action = DragAction.Cancel;
             }
+            else if (e.Action == DragAction.Drop)
+                dropped = true;
         };
 
         Check(handle, own);
@@ -64,7 +66,7 @@ internal static partial class Desktop
         finally { if (!driving) Release(); }
         source.Close();
         Application.DoEvents();
-        if (Volatile.Read(ref cancelled) || !Volatile.Read(ref ready))
+        if (Volatile.Read(ref cancelled) || !Volatile.Read(ref ready) || !dropped)
             throw new InvalidOperationException("Interrupted OLE drag.");
         return result;
 

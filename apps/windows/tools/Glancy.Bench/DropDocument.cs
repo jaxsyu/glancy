@@ -18,6 +18,7 @@ internal static partial class Program
             var size = new Size(920, 710);
             var main = new WatchedWindow(anchor, pid, caption, size);
             nint second = 0;
+            bool closing = false;
             log($"drop pid={pid}");
             try
             {
@@ -47,19 +48,22 @@ internal static partial class Program
                 CopyQueryHit(added, pid, "借阅台前排着七个人");
                 Verify(file, current);
                 added.Check();
+                closing = true;
                 Desktop.Close(second, process, anchor);
                 second = 0;
+                closing = false;
                 main.Save(root, "04-return");
                 Verify(anchorFile, input);
                 main.Check();
+                closing = true;
                 Desktop.Close(anchor, process);
                 log("emptyAccepted=True followed=True copyExact=True exit=0");
             }
             catch
             {
                 if (second != 0)
-                    FailedMeasurement(second, process, file, anchor, current, (anchorFile, input));
-                else FailedMeasurement(anchor, process, anchorFile);
+                    FailedMeasurement(second, process, file, anchor, current, (anchorFile, input), alreadyClosing: closing);
+                else FailedMeasurement(anchor, process, anchorFile, alreadyClosing: closing);
                 throw;
             }
             RemoveCopy(file);

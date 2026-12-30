@@ -61,6 +61,28 @@ public sealed class SelectionCopyTests
         Assert.Equal("文开始 Alpha\nif (ok) {\n    return 42;\n}\nBeta ", SelectionCopy.FromSelection(model, editor.Selection));
     });
 
+    [Fact]
+    public void EscapeClearsANativeReverseSelectionBeforeSelectingCodeAgain() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("中文开始\n\n~~~\nif (ok) {\n\treturn 42;\n}\n~~~\n\nBeta 中文结束");
+        var bound = ReadingDocumentView.Create(model, null);
+        var editor = new RichTextBox(bound.Document) { IsReadOnly = true };
+        var selection = editor.Selection;
+        selection.Select(SelectionCopy.PointerAt(bound.RootAt(2), 5)!,
+            SelectionCopy.PointerAt(bound.RootAt(0), 0)!);
+        Assert.Contains("中文开始", SelectionCopy.FromSelection(model, selection));
+        Assert.True(SelectionHit.Collapse(selection));
+        Assert.True(selection.IsEmpty);
+        Assert.False(SelectionHit.Collapse(selection));
+        Assert.False(SelectionHit.Collapse(null));
+
+        var code = bound.RootAt(1);
+        var offset = "if (ok) {\n\t".Length;
+        selection.Select(SelectionCopy.PointerAt(code, offset)!,
+            SelectionCopy.PointerAt(code, offset + "return 42".Length)!);
+        Assert.Equal("return 42", SelectionCopy.FromSelection(model, selection));
+    });
+
     [Theory]
     [InlineData(0, 12)]
     [InlineData(8, 20)]

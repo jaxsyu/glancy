@@ -281,9 +281,19 @@ internal static class SelectionHit
         else selection?.Select(first, last);
     }
 
-    private static void Clear(FlowDocumentScrollViewer viewer)
+    private static void Clear(FlowDocumentScrollViewer viewer) => Collapse(viewer.Selection);
+
+    internal static bool Collapse(TextSelection? selection)
     {
-        if (viewer.Selection is { IsEmpty: false } selection)
-            selection.Select(selection.Start, selection.Start);
+        if (selection is not { IsEmpty: false })
+            return false;
+        var edge = selection.Start;
+        // An upward drag ends at Start. After a downward drag the anchor
+        // may already be above the viewport. Keep the visible end in place.
+        if (edge.HasValidLayout && edge.GetCharacterRect(LogicalDirection.Forward) is
+            { IsEmpty: false, Bottom: < 0 })
+            edge = selection.End;
+        selection.Select(edge, edge);
+        return true;
     }
 }

@@ -892,6 +892,16 @@ public partial class ReaderWindow : Window
             e.Handled = true;
             return;
         }
+        // A drag inside one text container stays native. Leaving that
+        // selection active makes a subsequent press on the selected code
+        // drag the old text instead of starting a fresh selection.
+        if (_joined == null && e.Key == Key.Escape && SelectionHit.Collapse(ActiveSelection()))
+        {
+            _marks.InvalidateVisual();
+            CommandManager.InvalidateRequerySuggested();
+            e.Handled = true;
+            return;
+        }
         if (_joined != null && e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down)
         {
             ForgetJoined();

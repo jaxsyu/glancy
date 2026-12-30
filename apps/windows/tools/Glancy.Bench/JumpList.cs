@@ -10,13 +10,8 @@ internal static partial class Desktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint FindWindow(string className, string? name);
 
-    // Observe the real per-app Jump List. Only operate the application's
-    // unique task button, never click a destination, pin, or shell command.
-    internal static void JumpList(WatchedWindow main, int pid, string root, string name, string sample,
-        bool expected, Action<string> log, bool empty = false)
+    private static (nint Tray, int Owner) ExplorerTaskbar()
     {
-        Thread.Sleep(1200);
-        main.Check();
         var tray = FindWindow("Shell_TrayWnd", null);
         if (tray == 0 || !IsWindowVisible(tray)) throw new InvalidOperationException("Taskbar unavailable.");
         GetWindowThreadProcessId(tray, out int shell);
@@ -25,6 +20,18 @@ internal static partial class Desktop
         if (!string.Equals(owner.MainModule?.FileName, Path.Combine(windows, "explorer.exe"),
                 StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Unexpected taskbar owner.");
+        return (tray, shell);
+    }
+
+    // Observe the real per-app Jump List. Only operate the application's
+    // unique task button, never click a destination, pin, or shell command.
+    internal static void JumpList(WatchedWindow main, int pid, string root, string name, string sample,
+        nint taskList, bool expected, Action<string> log, bool empty = false)
+    {
+        Thread.Sleep(1200);
+        main.Check();
+        var (tray, shell) = ExplorerTaskbar();
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var taskbar = AutomationElement.FromHandle(tray);
         var buttons = taskbar.FindAll(TreeScope.Descendants, new PropertyCondition(
             AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>().ToArray();
@@ -38,8 +45,20 @@ internal static partial class Desktop
         }
         var matches = buttons.Where(Ours).ToArray();
         log($"jump={name} identifiedButtons={matches.Length}");
-        if (matches.Length != 1) throw new InvalidOperationException("Cannot isolate the reader task button.");
-        var area = matches[0].Current.BoundingRectangle;
+        if (matches.Length > 1) throw new InvalidOperationException("Cannot isolate the reader task button.");
+        var area = ButtonBounds();
+        System.Windows.Rect ButtonBounds()
+        {
+            if (matches.Length == 0)
+            {
+                var old = ClassicButton(tray, shell, taskList);
+                if (old.IsEmpty) throw new InvalidOperationException("Cannot identify the reader task button.");
+                log($"classicButton={old.X},{old.Y},{old.Width},{old.Height}");
+                return new(old.X, old.Y, old.Width, old.Height);
+            }
+            if (!Ours(matches[0])) throw new InvalidOperationException("Task button changed.");
+            return matches[0].Current.BoundingRectangle;
+        }
         if (area.IsEmpty || area.Width < 12 || area.Height < 12)
             throw new InvalidOperationException("Task button bounds unavailable.");
         var point = new Point((int)(area.X + area.Width / 2), (int)(area.Y + area.Height / 2));
@@ -47,7 +66,7 @@ internal static partial class Desktop
         Cursor.Position = point;
         Thread.Sleep(140);
         main.Check();
-        if (!Ours(matches[0]) || matches[0].Current.BoundingRectangle != area ||
+        if (ButtonBounds() != area ||
             GetAncestor(WindowFromPoint(point), 2) != tray || !Owned(tray, shell))
             throw new InvalidOperationException("Task button moved.");
         Send(main.Handle, pid, [new Input { MouseFlags = 8 }, new Input { MouseFlags = 16 }], point, tray);

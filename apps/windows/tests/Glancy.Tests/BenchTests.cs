@@ -124,6 +124,19 @@ public sealed class BenchTests
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
     }
 
+    [Theory]
+    [InlineData("Glancy - 1 running window", 1074790400, true)]
+    [InlineData("Glancy - 1 running window", 1074790400 | 0x80, true)]
+    [InlineData("Glancy - 1 running window", 1074823168, false)]
+    [InlineData("Glancy - 1 running window", 1074790400 | 0x10000, false)]
+    [InlineData("Glancy - 1 running window", 1074790401, false)]
+    [InlineData("Glancy - 1 running window", 1048576, false)]
+    [InlineData("Glancy - 2 running windows", 1074790400, false)]
+    [InlineData("Other Glancy - 1 running window", 1074790400, false)]
+    [InlineData(null, 1074790400, false)]
+    public void ClassicTaskNeedsTheObservedSingleVisibleReader(string? caption, int state, bool expected) =>
+        Assert.Equal(expected, Timings.VisibleGlancyTask(caption, state));
+
     [Fact]
     public void ShellTrialRequiresExplicitSyntheticUpgrade()
     {

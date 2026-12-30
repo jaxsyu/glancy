@@ -10,7 +10,8 @@ internal static partial class Program
         // disposable desktop. Never edit history files or shell destinations.
         internal void ShellHistory(string plan)
         {
-            const string sample = "GLANCY-HARBOR.md", remember = "记住阅读位置";
+            const string remember = "记住阅读位置";
+            var sample = $"GLANCY-HARBOR-{Directory.GetParent(root)!.Name}.md";
             var report = Path.Combine(Path.GetDirectoryName(plan)!, "资料", "报告.pdf");
             var pdf = Verified(report, 152641, "C38B297B678FE70D45D09AEAAC5D846904EE41D0813109B8EAB04ACC29CE6D65");
             var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -19,6 +20,7 @@ internal static partial class Program
                 throw new InvalidOperationException("Expected upgraded installation.");
             var file = Path.Combine(root, sample);
             using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
+            var taskList = Desktop.TaskListBeforeOpen();
             using var reader = Start(file, out _);
             int pid = reader.Id;
             log($"reader={pid} sample={sample}");
@@ -40,7 +42,7 @@ internal static partial class Program
                 CheckPrivacy(initial.Count, "02-private");
                 Back();
                 Guard();
-                Desktop.JumpList(main, pid, root, "03-taskbar", sample, true, log);
+                Desktop.JumpList(main, pid, root, "03-taskbar", sample, taskList, true, log);
                 OpenList();
                 if (!History().SetEquals(initial)) throw new InvalidOperationException("History changed.");
                 main.Click("从最近文档移除 " + sample);
@@ -49,7 +51,7 @@ internal static partial class Program
                 main.Save(root, "04-single");
                 main.Key(Keys.Escape);
                 Guard();
-                Desktop.JumpList(main, pid, root, "05-taskbar", sample, false, log);
+                Desktop.JumpList(main, pid, root, "05-taskbar", sample, taskList, false, log);
                 OpenList();
                 if (!History().SetEquals(initial)) throw new InvalidOperationException("History changed after removal.");
                 main.Click("清空");
@@ -65,7 +67,7 @@ internal static partial class Program
                     throw new InvalidOperationException("Local menu still contains destinations.");
                 main.Key(Keys.Escape);
                 Guard();
-                Desktop.JumpList(main, pid, root, "08-taskbar", sample, false, log, empty: true);
+                Desktop.JumpList(main, pid, root, "08-taskbar", sample, taskList, false, log, empty: true);
                 CheckPrivacy(0, "09-private");
                 panel!.Click(remember, ControlType.CheckBox);
                 panel.RequireFocus("取消");

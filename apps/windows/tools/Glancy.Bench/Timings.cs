@@ -27,6 +27,13 @@ internal static class Timings
             _ => false
         });
 
+    internal static bool VisibleGlancyTask(string? name, int state)
+    {
+        // MSAA focusable + has popup. Exclude unavailable, invisible and offscreen.
+        const int required = 0x100000 | 0x40000000, blocked = 0x1 | 0x8000 | 0x10000;
+        return name == "Glancy - 1 running window" && (state & (required | blocked)) == required;
+    }
+
     internal static bool MaximizedBounds(System.Drawing.Rectangle work, System.Drawing.Rectangle box) =>
         work.Width is >= 960 and <= 4096 && work.Height is >= 600 and <= 2400 && box.Contains(work) &&
         work.Left - box.Left <= 24 && work.Top - box.Top <= 24 &&

@@ -23,7 +23,8 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
     Header* data = nullptr;
     COLORREF background = CLR_INVALID, foreground = CLR_INVALID;
     Reader reader;
-    bool reading = false;
+    bool reading = false, focusPending = false;
+    ULONGLONG started = 0;
     ULONG generation = 0;
 
     static void* operator new(size_t size) noexcept { return CoTaskMemAlloc(size); }
@@ -101,7 +102,10 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
     HRESULT STDMETHODCALLTYPE SetFocus() override {
         if (!frame) return E_FAIL;
         if (HWND child = reader.Child(frame)) PostMessageW(child, FocusMessage, 0, 0);
-        else ::SetFocus(frame);
+        else {
+            focusPending = true;
+            ::SetFocus(frame);
+        }
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE QueryFocus(HWND* result) override {
@@ -154,25 +158,39 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
     }
     HRESULT STDMETHODCALLTYPE Unload() override {
         ++generation;
+        focusPending = false;
+        started = 0;
         reader.Stop();
-        if (frame) {
-            HWND old = frame;
-            frame = nullptr;
+        HWND old = frame;
+        frame = nullptr;
+        if (old) {
             RemoveWindowSubclass(old, Messages, 1);
             RemovePropW(old, FrameProperty);
-            DestroyWindow(old);
         }
+        // Release may pump an activation. No member of a new request
+        // may be touched after that point.
         ReleaseInput();
+        if (old) DestroyWindow(old);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DoPreview() override {
-        if (!stream || frame || !IsWindow(parent)) return E_UNEXPECTED;
+        if (!stream || frame || section || !IsWindow(parent)) return E_UNEXPECTED;
+        focusPending = false;
+        started = 0;
+        ULONG request = ++generation;
         constexpr DWORD size = sizeof(Header) + MaxBytes;
         section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
         data = section ? (Header*)MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, size) : nullptr;
         if (!data) { ReleaseInput(); return E_OUTOFMEMORY; }
-        frame = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | SS_CENTER | SS_CENTERIMAGE,
+        // WM_PARENTNOTIFY is synchronous. A host may unload us or
+        // initialize the next file before CreateWindowEx returns.
+        HWND created = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | SS_CENTER | SS_CENTERIMAGE,
             rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, parent, nullptr, module, nullptr);
+        if (request != generation || !data || !stream) {
+            if (created) DestroyWindow(created);
+            return E_ABORT;
+        }
+        frame = created;
         if (!frame || !SetPropW(frame, FrameProperty, (HANDLE)(uintptr_t)GetCurrentProcessId()) ||
             !SetWindowSubclass(frame, Messages, 1, (DWORD_PTR)this)) {
             Unload();
@@ -180,7 +198,8 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         }
         *data = { 0x31504C47, 0, (uint64_t)frame, GetCurrentProcessId(), background, foreground, 0 };
         ShowWindow(frame, SW_SHOWNOACTIVATE);
-        if (!PostMessageW(frame, ReadMessage, ++generation, 0)) { Unload(); return E_FAIL; }
+        if (request != generation || frame != created || !data || !stream) return E_ABORT;
+        if (!PostMessageW(frame, ReadMessage, request, 0)) { Unload(); return E_FAIL; }
         return S_OK;
     }
 
@@ -216,13 +235,36 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
             if (status == S_OK && length > 0 && data->length < MaxBytes) {
                 if (PostMessageW(frame, ReadMessage, request, 0)) return;
             } else if (reader.Start(module, section)) {
-                SetTimer(frame, WatchChild, 400, nullptr);
-                ReleaseInput();
-                return;
+                started = GetTickCount64();
+                if (SetTimer(frame, WatchChild, 250, nullptr)) {
+                    ReleaseInput();
+                    return;
+                }
             }
         }
         Failed();
-        ReleaseInput();
+        if (request == generation) ReleaseInput();
+    }
+
+    void CheckChild() {
+        if (!reader.process) return;
+        if (WaitForSingleObject(reader.process, 0) != WAIT_TIMEOUT) { Failed(); return; }
+        if (!started) return;
+        HWND child = reader.Child(frame);
+        if (!child) {
+            if (GetTickCount64() - started >= 15000) Failed();
+            return;
+        }
+        // Color, size and focus may have changed while the child only
+        // had the immutable snapshot, before its HWND was ready.
+        started = 0;
+        Theme();
+        if (focusPending && GetFocus() == frame) PostMessageW(child, FocusMessage, 0, 0);
+        focusPending = false;
+        RECT bounds;
+        if (GetClientRect(frame, &bounds))
+            SetWindowPos(child, nullptr, 0, 0, bounds.right, bounds.bottom,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 
     static LRESULT CALLBACK Messages(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR ref) {
@@ -245,8 +287,9 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
                 SetWindowPos(child, nullptr, 0, 0, LOWORD(l), HIWORD(l),
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         } else if (msg == WM_TIMER && w == WatchChild) {
-            if (view->reader.process && WaitForSingleObject(view->reader.process, 0) == WAIT_OBJECT_0)
-                view->Failed();
+            view->AddRef();
+            view->CheckChild();
+            view->Release();
             return 0;
         }
         return DefSubclassProc(window, msg, w, l);

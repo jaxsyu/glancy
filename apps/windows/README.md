@@ -329,6 +329,10 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。本地图片按内容检查格式和尺寸，支持相对路径、本机绝对路径和本机 file URL。只读取普通本地卷上的已下载文件，失败时保留替代文字。单图上限 20 MiB、4800 万像素、每边 32768、长宽比 100，解码长边至多 1800 像素。
 
+### 核对发布内容
+
+`dotnet run --project tools/Glancy.PackageCheck -c Release -- $publish src/Glancy.Preview/obj/project.assets.json` 检查从 `src/Glancy.Preview` 发布的完整自包含目录（含普通阅读器和五个预览文件）。工具只读 PE 元数据与文件，不执行被检查程序。它核对两个应用的架构、运行时及依赖，逐文件比对恢复出的 .NET 包，检查 PDFium 构建参数及声明、WebP、Markdig、离线渲染器和内嵌许可，并拒绝额外文件、符号链接和本项目的诊断管道引用。通过时输出相对路径的 SHA-256 清单。SDK 自带的框架文件完整保留；运行时安全更新需要重新构建、检查并分发。
+
 ### 资源管理器预览
 
 `dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览仅接收系统提供的 Markdown 流，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不打开文件路径、不请求网络、不写历史或位置。图片使用替代文字，链接不可点击。预览中不运行脚本，Mermaid 以源码显示。

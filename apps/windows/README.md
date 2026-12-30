@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 主动移开查找后，键盘打开的代码和 HTML 菜单使用当前正文插入点，避免复制先前命中处的源码。
+- After leaving a search result, keyboard code and HTML actions use the current reading caret to avoid copying the earlier match.
+
 - 右键或按 Shift+F10 可查看和复制原始 HTML，保留未解码的实体、属性和原换行。代码块另可整段复制。
 - Right-click or press Shift+F10 to inspect and copy original HTML, including entities, attributes and line endings. Code blocks also offer a full-block copy action.
 

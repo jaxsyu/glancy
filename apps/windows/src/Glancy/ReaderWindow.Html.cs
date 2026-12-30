@@ -112,7 +112,7 @@ public partial class ReaderWindow
             if (Keyboard.FocusedElement is Inline { Tag: ReadingMark mark }) return new(mark.BlockIndex, mark.Offset);
             if (SelectionRange()?.Visible(_reading, _resources?.Folds) is { IsEmpty: false } selection)
                 return selection.Start;
-            if (CurrentHit is { } match) return match.Start;
+            if (_followingHit && CurrentHit is { } match) return match.Start;
             if (ActiveSelection() is { } caret && SelectionCopy.TryMap(caret.Start, out var start))
                 return new(start.BlockIndex, start.Offset);
             return null;

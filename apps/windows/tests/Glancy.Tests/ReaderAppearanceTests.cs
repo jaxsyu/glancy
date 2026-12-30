@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -11,6 +12,18 @@ namespace Glancy.Tests;
 
 public sealed class ReaderAppearanceTests
 {
+    [Fact]
+    public void ConfirmationExposesTheQuestionAndDialogState() => StaTest.RunSta(() =>
+    {
+        const string question = "清除所有阅读位置？";
+        var card = new Confirmation.Card(question);
+        var peer = UIElementAutomationPeer.CreatePeerForElement(card);
+        Assert.NotNull(peer);
+        Assert.True(peer.IsDialog());
+        Assert.Equal(question, peer.GetName());
+        Assert.Equal(AutomationControlType.Group, peer.GetAutomationControlType());
+    });
+
     [Fact]
     public void SharedReaderControlsLoadWithoutStartingTheApplication() => StaTest.RunSta(() =>
     {

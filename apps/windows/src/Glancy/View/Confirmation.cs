@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -77,7 +78,7 @@ internal sealed class Confirmation : Grid
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(-8, 12, -3, -3),
             Children = { cancel, accept }
         });
-        var card = new Border
+        var card = new Card(title)
         {
             MaxWidth = 390, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(10),
             Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = .16 },
@@ -97,8 +98,6 @@ internal sealed class Confirmation : Grid
         KeyboardNavigation.SetTabNavigation(shade, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetControlTabNavigation(shade, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetDirectionalNavigation(shade, KeyboardNavigationMode.Cycle);
-        AutomationProperties.SetName(card, title);
-        AutomationProperties.SetIsDialog(card, true);
         cancel.Click += (_, _) => Finish(false);
         accept.Click += (_, _) => Finish(true);
         _finish = Finish;
@@ -132,6 +131,23 @@ internal sealed class Confirmation : Grid
             button.FontSize = 13;
             button.Padding = new Thickness(12, 0, 12, 0);
             return button;
+        }
+    }
+
+    internal sealed class Card : Border
+    {
+        internal Card(string title)
+        {
+            AutomationProperties.SetName(this, title);
+            AutomationProperties.SetIsDialog(this, true);
+        }
+
+        protected override AutomationPeer OnCreateAutomationPeer() => new DialogPeer(this);
+
+        private sealed class DialogPeer(Card owner) : FrameworkElementAutomationPeer(owner)
+        {
+            protected override string GetClassNameCore() => "Confirmation";
+            protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Group;
         }
     }
 

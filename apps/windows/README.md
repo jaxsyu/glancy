@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 辅助技术可识别确认对话框及其问题标题。
+- Confirmation dialogs expose their question and dialog role to assistive technology.
+
 - 清除确认期间若其他窗口更新了记录，保留新内容并提示重新确认。
 - If another window updates the records during confirmation, Glancy preserves the changes and asks you to confirm again.
 

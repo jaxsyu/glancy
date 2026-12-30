@@ -185,9 +185,6 @@ internal sealed class PersonalState<T> where T : class
     });
 
 #if !GLANCY_DIAG
-    private static string SavedLockName(string path) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
-
     private bool IsCurrent(byte[]? bytes) => bytes == null ? _snapshot == null :
         _snapshot != null && SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot);
 #endif
@@ -212,17 +209,7 @@ internal sealed class PersonalState<T> where T : class
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
         var path = StorePath;
-        // Different installs, sessions and elevation levels can use the same
-        // per-account file. Serialize the compare and atomic replacement.
-        using var mutex = new Mutex("Glancy.UserState." + SavedLockName(path),
-            new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
-        try
-        {
-            if (!mutex.WaitOne(1000))
-                throw new IOException("Storage busy.");
-        }
-        catch (AbandonedMutexException) { /* The snapshot must still match. */ }
-        try
+        UserFile.Commit(path, () =>
         {
             if (!IsCurrent(UserFile.Read(path, 4 * 1024 * 1024)))
             {
@@ -231,8 +218,7 @@ internal sealed class PersonalState<T> where T : class
             }
             UserFile.Replace(path, bytes);
             _snapshot = SHA256.HashData(bytes);
-        }
-        finally { mutex.ReleaseMutex(); }
+        });
 #endif
         _value = next;
         _retry = null;

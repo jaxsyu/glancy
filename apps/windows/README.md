@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 不同实例保存偏好时只合并各自改动。退出或重试保存阅读宽度时，会保留其他实例已经关闭的远程图片设置。
+- Saving or retrying layout changes preserves the remote image choice saved by another instance, including on exit.
+
 - 设置窗口会就地显示偏好读写问题。自动加载远图的更改立即开始保存，写入失败可直接重试。读取失败时保留原文件并说明更改仅在本次使用时有效。
 - Settings now shows preference errors where you made the change. Remote image choices start saving immediately. Retry a failed write directly, or keep working for this session if the previous file can’t be read.
 

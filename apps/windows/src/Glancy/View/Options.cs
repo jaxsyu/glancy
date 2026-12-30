@@ -42,6 +42,30 @@ internal sealed record Options
         WindowHeight is >= 320 and <= 32768 && MarkdownHandler is not { Length: > 32767 } &&
         PdfHandler is not { Length: > 32767 };
 
+    // An installation or another session may have changed a different
+    // preference since our last write. Apply only this session's edits.
+    internal Options MergeEdits(Options previous, Options edited)
+    {
+        if (previous == this) return edited;
+        return this with
+        {
+            Theme = edited.Theme != previous.Theme ? edited.Theme : Theme,
+            Language = edited.Language != previous.Language ? edited.Language : Language,
+            Face = edited.Face != previous.Face ? edited.Face : Face,
+            Size = edited.Size != previous.Size ? edited.Size : Size,
+            Spacing = edited.Spacing != previous.Spacing ? edited.Spacing : Spacing,
+            Width = edited.Width != previous.Width ? edited.Width : Width,
+            WindowWidth = edited.WindowWidth != previous.WindowWidth ? edited.WindowWidth : WindowWidth,
+            WindowHeight = edited.WindowHeight != previous.WindowHeight ? edited.WindowHeight : WindowHeight,
+            RememberOutline = edited.RememberOutline != previous.RememberOutline ? edited.RememberOutline : RememberOutline,
+            OutlineOpen = edited.OutlineOpen != previous.OutlineOpen ? edited.OutlineOpen : OutlineOpen,
+            FitPage = edited.FitPage != previous.FitPage ? edited.FitPage : FitPage,
+            RemoteImages = edited.RemoteImages != previous.RemoteImages ? edited.RemoteImages : RemoteImages,
+            MarkdownHandler = edited.MarkdownHandler != previous.MarkdownHandler ? edited.MarkdownHandler : MarkdownHandler,
+            PdfHandler = edited.PdfHandler != previous.PdfHandler ? edited.PdfHandler : PdfHandler,
+        };
+    }
+
     internal Options ResetLayout() => this with
     {
         Face = BodyFace.System, Size = 17, Spacing = 1.79, Width = 704

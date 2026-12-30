@@ -10,6 +10,7 @@ internal sealed class Preferences
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly string? _path;
     private Options _saved;
+    private bool _haveFile;
     private Task<bool>? _write;
     private Options? _writing;
     public Options Current { get; private set; } = new();
@@ -25,7 +26,10 @@ internal sealed class Preferences
             var path = folder == null ? UserFile.PathFor("preferences.json") :
                 System.IO.Path.Combine(folder, "preferences.json");
             if (UserFile.Read(path, 512 * 1024) is { } bytes)
+            {
                 Current = Options.FromStorage(bytes);
+                _haveFile = true;
+            }
             _path = path;
         }
         catch (Exception e) when (UserFile.Expected(e))
@@ -72,7 +76,18 @@ internal sealed class Preferences
     {
         try
         {
-            UserFile.Replace(_path!, JsonSerializer.SerializeToUtf8Bytes(value));
+            var path = _path!;
+            UserFile.Commit(path, () =>
+            {
+                var bytes = UserFile.Read(path, 512 * 1024);
+                if (bytes == null && _haveFile)
+                    throw new System.IO.InvalidDataException();
+                var disk = bytes == null ? new Options() : Options.FromStorage(bytes);
+                var merged = disk.MergeEdits(_saved, value);
+                if (merged != disk)
+                    UserFile.Replace(path, JsonSerializer.SerializeToUtf8Bytes(merged));
+                _haveFile = true;
+            });
             return true;
         }
         catch (Exception e) when (UserFile.Expected(e)) { return false; }

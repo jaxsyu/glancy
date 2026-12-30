@@ -73,6 +73,53 @@ public sealed class PreferenceStorageTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnotherReadersOptOutSurvivesStaleLayoutChanges(bool retry)
+    {
+        WithPreferences((folder, path) =>
+        {
+            var original = new Options { Width = 650 };
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(original));
+            var first = new Preferences(folder);
+            var second = new Preferences(folder);
+            var changed = first.Current with { Width = 700 };
+            if (retry)
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    AwaitNotification(first, () => first.Set(changed));
+                Assert.True(first.CanRetry);
+            }
+            else first.Set(changed);
+            second.Set(second.Current with { RemoteImages = false, Language = LanguageChoice.Chinese });
+            second.Flush();
+            Assert.False(new Preferences(folder).Current.RemoteImages);
+            if (retry) AwaitNotification(first, first.Retry);
+            first.Flush();
+            Assert.False(first.Unavailable);
+            Assert.Equal(second.Current with { Width = 700 }, new Preferences(folder).Current);
+            first.Set(first.Current with { Size = 18 });
+            first.Flush();
+            Assert.Equal(second.Current with { Width = 700, Size = 18 }, new Preferences(folder).Current);
+            Assert.Single(Directory.GetFiles(folder));
+        });
+    }
+
+    [Fact]
+    public void LayoutSaveAfterAnExternalInvalidChangePreservesTheFile()
+    {
+        WithPreferences((folder, path) =>
+        {
+            var open = new Preferences(folder);
+            File.WriteAllText(path, "{}");
+            open.Set(open.Current with { Size = 18 });
+            open.Flush();
+            Assert.True(open.CanRetry);
+            Assert.Equal("{}", File.ReadAllText(path));
+        });
+    }
+
     private static void AwaitNotification(Preferences preferences, Action action)
     {
         var frame = new DispatcherFrame();

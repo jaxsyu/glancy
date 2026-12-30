@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Glancy.Files;
@@ -48,6 +50,25 @@ internal static class UserFile
         {
             return null;
         }
+    }
+
+    private static string SavedLockName(string path) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+
+    internal static void Commit(string path, Action write)
+    {
+        // Different installs, sessions and elevation levels can use the same
+        // per-account file. Serialize the compare and atomic replacement.
+        using var mutex = new Mutex("Glancy.UserState." + SavedLockName(path),
+            new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
+        try
+        {
+            if (!mutex.WaitOne(1000))
+                throw new IOException("Storage busy.");
+        }
+        catch (AbandonedMutexException) { /* The snapshot must still match. */ }
+        try { write(); }
+        finally { mutex.ReleaseMutex(); }
     }
 
     internal static void Replace(string path, byte[] bytes)

@@ -168,6 +168,7 @@
                        FontSize="14" Foreground="{DynamicResource MutedBrush}"/>
             <Grid x:Name="ReaderHost" PreviewMouseWheel="OnUserScrollInput" SizeChanged="OnReaderHostSizeChanged">
                 <FlowDocumentScrollViewer x:Name="ReaderView" IsInactiveSelectionHighlightEnabled="True"
+                                          Template="{StaticResource ReaderSurface}"
                                           FocusVisualStyle="{x:Null}"
                                           SelectionBrush="{DynamicResource SelectionBrush}" SelectionOpacity=".36"
                                           Visibility="Collapsed" HorizontalAlignment="Center"

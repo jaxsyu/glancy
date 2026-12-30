@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- Markdown 正文直接使用阅读滚动条，省去未显示的系统文档工具栏，继续使用原生文字选择。
+- The Markdown view uses the reading scrollbar directly, retaining native selection without building a hidden document toolbar.
+
 - 多选中有文件无法打开时，错误汇总单独排列，避免盖住标题或被查找框挡住。关闭汇总后可继续输入。
 - File opening errors now have their own space above the document. The close button stays reachable during search and returns focus to the query.
 

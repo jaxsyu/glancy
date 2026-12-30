@@ -36,6 +36,37 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void MainDocumentUsesTheNativeContentHostWithoutAnotherToolbar() => StaTest.RunSta(() =>
+    {
+        var dictionary = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/Glancy;component/View/ReadingControls.xaml", UriKind.Relative));
+        var template = Assert.IsType<ControlTemplate>(dictionary["ReaderSurface"]);
+        var viewer = new FlowDocumentScrollViewer
+        {
+            Document = new FlowDocument(new Paragraph(new Run("A文档"))),
+            Template = template,
+            IsToolBarVisible = false,
+            IsSelectionEnabled = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        viewer.ApplyTemplate();
+        var host = Assert.IsType<ScrollViewer>(template.FindName("PART_ContentHost", viewer));
+        Assert.Same(dictionary["ReaderScroller"], host.Template);
+        Assert.Null(template.FindName("PART_ToolBarHost", viewer));
+        Assert.True(host.CanContentScroll);
+        Assert.False(host.Focusable);
+        Assert.Equal(ScrollBarVisibility.Disabled, host.HorizontalScrollBarVisibility);
+        Assert.Equal(ScrollBarVisibility.Auto, host.VerticalScrollBarVisibility);
+        Assert.NotNull(host.Content);
+        host.ApplyTemplate();
+        Assert.IsType<ScrollContentPresenter>(host.Template.FindName("PART_ScrollContentPresenter", host));
+        Assert.IsType<ScrollBar>(host.Template.FindName("PART_VerticalScrollBar", host));
+        Assert.NotNull(viewer.Selection);
+        viewer.Document = null;
+    });
+
+    [Fact]
     public void PreviewKeepsAlternativesAndTextWithoutActivationOrReservedButtons() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("[label](https://example.invalid/)\n\n" +

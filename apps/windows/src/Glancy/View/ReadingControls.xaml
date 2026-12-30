@@ -152,4 +152,10 @@
                 Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
         </Grid>
     </ControlTemplate>
+    <!-- Glancy already supplies its own find bar and commands. Keep the
+         native document/selection host without creating a second toolbar. -->
+    <ControlTemplate x:Key="ReaderSurface" TargetType="FlowDocumentScrollViewer">
+        <ScrollViewer x:Name="PART_ContentHost" CanContentScroll="True"
+                      FocusVisualStyle="{x:Null}" Template="{StaticResource ReaderScroller}"/>
+    </ControlTemplate>
 </ResourceDictionary>

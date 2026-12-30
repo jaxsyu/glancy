@@ -831,8 +831,12 @@ public partial class ReaderWindow : Window
         {
             if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
             {
-                chart.CopySource();
+                // The switch button may still have focus immediately
+                // after a partial source selection became a chart.
                 e.Handled = true;
+                if (e.OriginalSource == chart.Canvas || !HasSelection)
+                    chart.CopySource();
+                else ApplicationCommands.Copy.Execute(null, ReaderView);
                 return;
             }
             if (e.OriginalSource == chart.Canvas && Keyboard.Modifiers == ModifierKeys.None &&

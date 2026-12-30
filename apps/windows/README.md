@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从源码切回图表后直接 Ctrl+C 复制所选片段。聚焦画布或使用图表复制按钮可取整段源码。
+- Ctrl+C immediately after switching back to a diagram copies the selected excerpt. Focus the canvas or use its Copy button for the full source.
+
 - 跨段选区覆盖图表和公式，切回图形保留源码选文。右键点行内公式两侧均可复制对应源码。
 - Cross-block selections include rendered diagrams and math. Source selections survive a change of view, and either side of an inline formula offers its source menu.
 

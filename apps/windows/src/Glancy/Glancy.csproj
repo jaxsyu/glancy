@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Glancy.Tests" />
+    <InternalsVisibleTo Include="Glancy.Preview" />
   </ItemGroup>
   <Import Project="Notices.targets" />
   <Import Project="Pdfium.targets" />

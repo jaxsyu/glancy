@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 提供独立的 Markdown 预览组件，复用阅读排版、表格、折叠与数学公式。支持深浅色和滚动，长文提示预览范围，图片保留说明。
+- A separate Markdown preview reuses reader typography, tables, disclosures and math. It supports scrolling and light or dark themes, labels partial previews and shows image alternatives.
+
 - 宽代码横滚时沿用独立阅读区的主题底色，放宽窗口恢复正文后仍保留圆角。
 - Wide code now follows theme changes in its own scrolling area and keeps its rounded frame after widening.
 
@@ -325,6 +328,12 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 ```
 
 无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。本地图片按内容检查格式和尺寸，支持相对路径、本机绝对路径和本机 file URL。只读取普通本地卷上的已下载文件，失败时保留替代文字。单图上限 20 MiB、4800 万像素、每边 32768、长宽比 100，解码长边至多 1800 像素。
+
+### 资源管理器预览
+
+`dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览仅接收系统提供的 Markdown 流，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不打开文件路径、不请求网络、不写历史或位置。图片使用替代文字，链接不可点击。预览中不运行脚本，Mermaid 以源码显示。
+
+预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 
 ### 远程图片
 

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <AssemblyName>Glancy.Preview</AssemblyName>
+    <RootNamespace>Glancy.Preview</RootNamespace>
+    <ApplicationManifest>..\Glancy\app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Glancy\Assets\Glancy.ico</ApplicationIcon>
+    <Version>0.3.0</Version>
+    <Product>Glancy</Product>
+    <Company>Glancy</Company>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Glancy\Glancy.csproj" />
+  </ItemGroup>
+  <Target Name="IncludePreviewHandler" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="..\Glancy\Glancy.csproj" Targets="BuildPreviewBridge">
+      <Output TaskParameter="TargetOutputs" ItemName="_BridgeBinary" />
+    </MSBuild>
+    <Error Condition="'@(_BridgeBinary)' == ''" Text="Missing native preview handler." />
+    <ItemGroup>
+      <Content Include="@(_BridgeBinary)" Link="Glancy.PreviewHandler.dll" CopyToOutputDirectory="IfDifferent" CopyToPublishDirectory="IfDifferent" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -25,6 +25,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/Glancy.Preview/Equations.cs" Link="Preview/Equations.cs" />
     <Compile Include="../Glancy.Sample/SyntaxSamples.cs" Link="SyntaxSamples.cs" />
     <Compile Include="../Glancy.Sample/PdfSamples.cs" Link="PdfSamples.cs" />
     <None Update="Fixtures/*.pdf" CopyToOutputDirectory="PreserveNewest" />

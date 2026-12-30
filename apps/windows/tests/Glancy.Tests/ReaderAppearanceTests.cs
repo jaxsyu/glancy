@@ -22,6 +22,45 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void PreviewKeepsAlternativesAndTextWithoutActivationOrReservedButtons() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("[label](https://example.invalid/)\n\n" +
+            "[![alt](x.png)](other.md)\n\n```mermaid\ngraph LR\nA-->B\n```");
+        var resources = new InlineResources(null, Picture: (_, _) => throw new InvalidOperationException(),
+            Preview: true);
+        var view = ReadingDocumentView.Build(model, resources);
+        Assert.Equal(3, view.BlockRoots.Count);
+        foreach (var index in new[] { 0, 1 })
+        {
+            var block = Assert.IsType<Paragraph>(view.RootAt(index));
+            var run = Assert.IsType<Run>(block.Inlines.FirstInline);
+            Assert.Equal(index == 0 ? "label" : "alt", run.Text);
+            Assert.Null(((ReadingMark)run.Tag).Link);
+            Assert.Null(run.ToolTip);
+            Assert.False(run.Focusable);
+        }
+        Assert.False(view.HasCode);
+        var code = Assert.IsType<Paragraph>(view.RootAt(2));
+        Assert.False(ReadingDocumentView.IsFramedCode(code));
+        Assert.Contains("A-->B", new TextRange(code.ContentStart, code.ContentEnd).Text);
+    });
+
+    [Fact]
+    public void PreviewTypesetsPlainAndQuotedMathButLimitsRepeatedAttachments() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("One $x$.\n\n> Two $x$.\n\n" +
+            string.Join(' ', Enumerable.Repeat("$x$", 200)));
+        var math = Preview.Equations.Prepare(model, default);
+        var view = ReadingDocumentView.Build(model, new InlineResources(null, Equation: math.Register, Preview: true));
+        math.Fit(view);
+        var counts = view.BlockRoots.Cast<Paragraph>().Select(p =>
+            p.Inlines.OfType<InlineUIContainer>().Count(i => i.Child is FormulaGlyph)).ToArray();
+        Assert.Equal(new[] { 1, 1, 94 }, counts);
+        math.Fit(view);
+        Assert.Equal(94, ((Paragraph)view.RootAt(2)).Inlines.OfType<InlineUIContainer>().Count());
+    });
+
+    [Fact]
     public void SourceMenuOpensWithASeparatorBetweenActions() => StaTest.RunSta(() =>
     {
         var style = new Style(typeof(MenuItem));

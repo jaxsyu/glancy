@@ -210,7 +210,7 @@ internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>
     Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null,
     HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null,
     Func<ReadingBlock, int, SourcePanel?>? Panel = null,
-    Action<Paragraph, Run, string>? Equation = null);
+    Action<Paragraph, Run, string>? Equation = null, bool Preview = false);
 
 internal static class ReadingDocumentView
 {
@@ -266,7 +266,7 @@ internal static class ReadingDocumentView
             bound.SizedBlocks.Add((index, frame, 0));
             return frame;
         }
-        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode)
+        if (images?.Preview != true && block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode)
             bound.HasPanels = bound.HasCode = true;
         var element = CreateBlock(block, index, images);
         if (element is System.Windows.Documents.Table) bound.HasFlowCells = true;
@@ -300,7 +300,7 @@ internal static class ReadingDocumentView
         {
             ReadingBlockKind.Heading => Heading(block, index, images),
             ReadingBlockKind.Formula or ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
-                Code(block, index),
+                Code(block, index, embedded: images?.Preview == true),
             ReadingBlockKind.Table => Table(block, index, images),
             ReadingBlockKind.Rule => Rule(index),
             ReadingBlockKind.Quote => Quote(block, index, images),
@@ -662,6 +662,14 @@ internal static class ReadingDocumentView
     internal static Inline CreateInline(InlineSpan span, int index, int offset, ReadingBlockKind kind,
         InlineResources? images)
     {
+        // Explorer provides a byte stream, never a base directory.
+        // Keep labels and alternatives, with no target or resolver.
+        if (images?.Preview == true)
+        {
+            if (span.Link != null) span = span with { Link = null };
+            if (!string.IsNullOrEmpty(span.ImageUrl))
+                return CreateImageInline(span, index, offset, kind, null);
+        }
         if (!string.IsNullOrEmpty(span.ImageUrl))
             return CreateImageInline(span, index, offset, kind, images);
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, false, span.Link);

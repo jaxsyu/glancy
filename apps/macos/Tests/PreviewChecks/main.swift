@@ -203,6 +203,40 @@ for (type, ext) in [(NSBitmapImageRep.FileType.jpeg, "jpg"), (.gif, "gif")] {
 try Data(base64Encoded: "UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA")!.write(to: root.appendingPathComponent("tiny.webp"))
 let web = try images.picture(.local("tiny.webp"))
 check(web.original.size == NSSize(width: 1, height: 1))
+// Verify the actual decoder output, not just the presence of an attachment.
+func swatch(_ color: CGColor) -> CGImage {
+    let renderer = CGContext(data: nil, width: 2400, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    renderer.clear(CGRect(x: 0, y: 0, width: 2400, height: 120))
+    renderer.setFillColor(color)
+    renderer.fill(CGRect(x: 40, y: 0, width: 2360, height: 120))
+    return renderer.makeImage()!
+}
+let translucent = NSBitmapImageRep(cgImage: swatch(CGColor(red: 0, green: 1, blue: 0, alpha: 0.5)))
+try translucent.representation(using: .png, properties: [:])!.write(to: root.appendingPathComponent("tint.png"))
+for (scale, pixels) in [(1, 750), (2, 1500), (3, 1800)] {
+    let cache = PreviewImages(md, task: Operation())
+    let tint = try cache.picture(.local("tint.png"), scale: CGFloat(scale))
+    let again = try cache.picture(.local("./tint.png"), scale: CGFloat(scale))
+    check(tint.original === again.original)
+    let raster = NSBitmapImageRep(cgImage: tint.original.cgImage(forProposedRect: nil, context: nil, hints: nil)!)
+    check(raster.pixelsWide == pixels && raster.colorAt(x: 2, y: 10)!.alphaComponent == 0)
+    let green = raster.colorAt(x: 80, y: 10)!.usingColorSpace(.deviceRGB)!
+    check(abs(green.alphaComponent - 0.5) < 0.02 && green.greenComponent > 0.9 && green.redComponent < 0.1)
+}
+let animated = NSMutableData()
+let gif = CGImageDestinationCreateWithData(animated, "com.compuserve.gif" as CFString, 2, nil)!
+for color in [CGColor(red: 1, green: 0, blue: 0, alpha: 1), CGColor(red: 0, green: 0, blue: 1, alpha: 1)] {
+    CGImageDestinationAddImage(gif, swatch(color), nil)
+}
+check(CGImageDestinationFinalize(gif))
+try animated.write(to: root.appendingPathComponent("two.gif"))
+let frame = try images.picture(.local("two.gif")).original
+let still = NSBitmapImageRep(cgImage: frame.cgImage(forProposedRect: nil, context: nil, hints: nil)!)
+let red = still.colorAt(x: 80, y: 10)!.usingColorSpace(.deviceRGB)!
+check(red.redComponent > 0.9 && red.blueComponent < 0.1)
+print("PASS transparency, original color, scale-dependent detail, shared image and static first GIF frame")
+
 let many = try render(fixture("many.md", (0..<10).map { i in
     try png.write(to: root.appendingPathComponent("chart\(i).png"))
     return "![图\(i)](chart\(i).png)"

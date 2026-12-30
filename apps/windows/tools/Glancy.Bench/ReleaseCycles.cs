@@ -42,6 +42,11 @@ internal static partial class Program
         Desktop.Keys(window, pid, Keys.ControlKey, Keys.F);
         Thread.Sleep(100);
         Desktop.Type(window, pid, original.ToLowerInvariant());
+        CopyMatch(window, pid, original, pdf);
+    }
+
+    private static void CopyMatch(nint window, int pid, string original, bool pdf = false)
+    {
         // The expected casing differs from the input. Require a fresh
         // independent clipboard change before accepting the real match.
         var sequence = GetClipboardSequenceNumber();

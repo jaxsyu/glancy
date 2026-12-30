@@ -20,7 +20,7 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf pilot|full " +
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md pilot|full " +
                     "<Glancy.exe> <exe SHA256> <Glancy.dll SHA256> <new output> [A0 mix-100k.md or required cycle-md sample.md]");
                 return 2;
             }
@@ -49,6 +49,8 @@ internal static partial class Program
             var series = new Series(exe, root, args[1], input, Log);
             if (args[1] is "cycle-md" or "cycle-pdf")
                 series.Cycle(args[2] == "full" ? 20 : 2, trail);
+            else if (args[1] == "save-md")
+                series.Saves(args[2] == "full");
             else series.Measure(args[2] == "full" ? Timings.FullCount : 3);
             Log($"cleanExit utc={DateTime.UtcNow:O}");
             return 0;

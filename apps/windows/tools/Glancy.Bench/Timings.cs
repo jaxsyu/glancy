@@ -13,7 +13,7 @@ internal static class Timings
         {
             "cold-md" or "warm-md" => true,
             "cycle-md" => args.Length == 8,
-            "cold-pdf" or "cycle-pdf" => args.Length == 7,
+            "cold-pdf" or "cycle-pdf" or "save-md" => args.Length == 7,
             _ => false
         });
 
@@ -27,16 +27,22 @@ internal static class Timings
 
     // Stop on a UTF-8 boundary. A short final line makes the byte count
     // exact and keeps the final marker searchable.
-    internal static byte[] Markdown()
+    internal static byte[] Markdown(int revision = 0)
     {
+        if (revision is < 0 or > 6) throw new ArgumentOutOfRangeException(nameof(revision));
         const int size = 100 * 1024;
         var result = new byte[size];
         var end = "\r\n\r\nCoast-100-END\r\n"u8;
-        int used = Encoding.UTF8.GetBytes("# 北岸海图 · Coastal notes\r\n\r\n", result);
+        int used = 0;
+        for (int n = 1; n <= 16 * revision / 6; n++)
+            used += Encoding.UTF8.GetBytes(FormattableString.Invariant($"前插段落 {n:D2} · New record\r\n\r\n"), result.AsSpan(used));
+        used += Encoding.UTF8.GetBytes("# 北岸海图 · Coastal notes\r\n\r\n", result.AsSpan(used));
         for (int i = 1; ; i++)
         {
             var marker = i.ToString("D4", CultureInfo.InvariantCulture);
             var heading = i % 12 == 1 ? $"## 观测区段 {marker}\r\n\r\n" : "";
+            if (revision > 0 && i == 301)
+                heading += FormattableString.Invariant($"Revision-{revision:D2} · ");
             var paragraph = heading + $"第 {marker} 站 ｜ At low tide the old quay opens to a stretch of sand. " +
                 "沿石堤向北，先经过白色灯塔，再回望岸边的小船。记录风向、时间和泊位，核对当天的测量结果。" +
                 $" Field note {marker} · Blue hour, cafe\u0301.\r\n\r\n";

@@ -19,14 +19,15 @@ internal sealed class ReaderPixels : IDisposable
     internal int[] Below { get; private set; } = [];
     internal double Gap { get; private set; }
 
-    internal ReaderPixels(nint window)
+    internal ReaderPixels(nint window, bool finder = false)
     {
         Window = Desktop.Area(window).Size;
         Dpi = Desktop.GetDpiForWindow(window);
         int Scale(int x) => (int)Math.Round(x * Dpi / 96d);
         int width = Math.Min(Window.Width - Scale(64), Scale(588));
-        _body = new Rectangle((Window.Width - width) / 2, Scale(78), width,
-            Math.Min(Window.Height - Scale(122), Scale(494)));
+        int top = finder ? 125 : 78; // Exclude the search field and blinking caret.
+        _body = new Rectangle((Window.Width - width) / 2, Scale(top), width,
+            Math.Min(Window.Height - Scale(top + 44), Scale(494)));
         _bitmap = new Bitmap(_body.Width, _body.Height, PixelFormat.Format32bppRgb);
         _graphics = Graphics.FromImage(_bitmap);
         _pixels = new int[_body.Width * _body.Height];
@@ -75,6 +76,38 @@ internal sealed class ReaderPixels : IDisposable
         if (!image.AsSpan().SequenceEqual(_pixels))
             throw new InvalidOperationException("Reference did not settle.");
         return image;
+    }
+
+    // Track the last change, not the first invalidation. The caller also
+    // checks the final revision in the external clipboard and saved frames.
+    internal (long Stable, int Changes) WatchSaves(nint window, int pid, int[] before, long saved)
+    {
+        int changes = 0;
+        long previous = saved, last = saved;
+        var frame = (int[])before.Clone();
+        while (true)
+        {
+            Read(window, pid);
+            long now = Stopwatch.GetTimestamp();
+            Gap = Math.Max(Gap, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+            previous = now;
+            if (!_pixels.AsSpan().SequenceEqual(frame))
+            {
+                _pixels.CopyTo(frame, 0);
+                last = now;
+                changes++;
+            }
+            var elapsed = Stopwatch.GetElapsedTime(saved, now);
+            if (elapsed.TotalSeconds >= 2 && Stopwatch.GetElapsedTime(last, now).TotalSeconds >= 1.5 &&
+                !before.AsSpan().SequenceEqual(frame))
+            {
+                RequireContent(frame);
+                return (last, changes);
+            }
+            if (elapsed.TotalSeconds > 8)
+                throw new TimeoutException("No stable revision visible near the original paragraph.");
+            Thread.Sleep(10);
+        }
     }
 
     private static void RequireContent(int[] image)

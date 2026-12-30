@@ -13,6 +13,7 @@ public sealed class BenchTests
     [InlineData("cold-pdf", true, false)]
     [InlineData("cycle-md", false, true)]
     [InlineData("cycle-pdf", true, false)]
+    [InlineData("save-md", true, false)]
     [InlineData("cycle", false, false)]
     public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
     {
@@ -33,6 +34,26 @@ public sealed class BenchTests
         Assert.Throws<ArgumentException>(() => Timings.Summary(values.Append(25)));
         foreach (var invalid in new[] { 0d, double.PositiveInfinity, -1d, double.NaN })
             Assert.Throws<ArgumentException>(() => Timings.Summary([.. values[..29], invalid]));
+    }
+
+    [Fact]
+    public void SaveBurstKeepsTheOriginalParagraphAndChangesItsVisibleNeighbor()
+    {
+        var utf8 = new UTF8Encoding(false, true);
+        var origin = utf8.GetString(Timings.Markdown());
+        var anchor = Assert.Single(origin.Split("\r\n\r\n"), s => s.Contains("Field note 0300"));
+        for (int i = 1; i <= 6; i++)
+        {
+            var bytes = Timings.Markdown(i);
+            Assert.Equal(102400, bytes.Length);
+            var text = utf8.GetString(bytes);
+            Assert.Equal(16 * i / 6, text.Split("前插段落 ").Length - 1);
+            Assert.Contains(anchor + "\r\n\r\n## 观测区段 0301\r\n\r\n" +
+                FormattableString.Invariant($"Revision-{i:D2} · 第 0301 站"), text);
+            Assert.Equal(2, text.Split("Field note 0300").Length);
+            Assert.EndsWith("Coast-100-END\r\n", text);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => Timings.Markdown(7));
     }
 
     [Fact]

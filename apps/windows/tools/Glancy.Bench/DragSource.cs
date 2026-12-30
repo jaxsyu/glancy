@@ -2,20 +2,27 @@ namespace Glancy.Bench;
 
 internal static partial class Desktop
 {
+    // A drag source is not entitled to foreground focus merely because it
+    // became visible. Keep the reader active until the real pointer press.
+    private sealed class SourceWindow : Form
+    {
+        protected override bool ShowWithoutActivation => true;
+    }
+
     // Exercise the external CF_HDROP path without automating Explorer or
     // exposing a directory. The entire stroke stays inside the test reader.
     internal static DragDropEffects DropFile(nint reader, int pid, string caption, string file,
-        DragDropEffects allowed)
+        DragDropEffects allowed, Action<string> log)
     {
         var size = new Size(920, 710);
         Check(reader, pid, caption, size);
         var box = Area(reader);
         var end = new Point(box.Left + 630, box.Top + 430);
         var bounds = new Rectangle(box.Left + 30, box.Top + 60, 360, 320);
-        using var source = new Form
+        using var source = new SourceWindow
         {
             Text = "Glancy.Bench",
-            ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None,
+            TopMost = true, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual, Bounds = bounds
         };
         var data = new DataObject();
@@ -27,10 +34,14 @@ internal static partial class Desktop
         source.Show();
         Application.DoEvents();
         nint handle = source.Handle;
-        Check(handle, own);
-        if (Area(handle) != bounds || !SafeTarget(end, reader))
+        var start = new Point(bounds.Left + 180, bounds.Top + 160);
+        log($"sourceVisible={Owned(handle, own)} readerForeground={GetForegroundWindow() == reader}");
+        Check(reader, pid, caption, size);
+        if (Area(handle) != bounds || !SafeTarget(start, handle) || !SafeTarget(end, reader))
             throw new InvalidOperationException("Drop target is not available.");
-        var (_, start) = Hover(handle, own, bounds.Size, new Point(180, 160));
+        Cursor.Position = start;
+        Thread.Sleep(110);
+        Application.DoEvents();
         source.QueryContinueDrag += (_, e) =>
         {
             var here = Cursor.Position;
@@ -45,13 +56,16 @@ internal static partial class Desktop
                 dropped = true;
         };
 
-        Check(handle, own);
-        Send(handle, own, [new Input { MouseFlags = 2 }], start);
+        Check(reader, pid, caption, size);
+        if (!SafeTarget(start, handle) || !SafeTarget(end, reader))
+            throw new InvalidOperationException("Drag source or reader obscured.");
+        Send(reader, pid, [new Input { MouseFlags = 2 }], start, handle);
         DragDropEffects result;
         try
         {
             Application.DoEvents();
             Held(start);
+            log($"pressed=True sourceForeground={GetForegroundWindow() == handle}");
             // OLE runs its own modal loop. An independent driver moves
             // the real pointer only while both test windows are verified.
             var drive = Task.Run(Drive);
@@ -64,6 +78,7 @@ internal static partial class Desktop
             }
         }
         finally { if (!driving) Release(); }
+        log($"ole={result} requested={allowed} dropped={dropped} cancelled={cancelled}");
         source.Close();
         Application.DoEvents();
         if (Volatile.Read(ref cancelled) || !Volatile.Read(ref ready) || !dropped)

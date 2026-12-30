@@ -74,7 +74,7 @@ internal static partial class Program
                 Verify(anchorFile, input);
                 Verify(file, current);
                 main.Check();
-                var result = Desktop.DropFile(anchor, pid, caption, file, allowed);
+                var result = Desktop.DropFile(anchor, pid, caption, file, allowed, log);
                 log($"offered={allowed} received={result}");
                 if (result != expected) throw new InvalidDataException("Unexpected file drop effect.");
                 Thread.Sleep(360);

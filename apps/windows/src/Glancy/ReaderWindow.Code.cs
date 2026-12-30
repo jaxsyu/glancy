@@ -4,6 +4,7 @@ using System.Windows.Documents;
 using System.Windows.Threading;
 using Glancy.Reading;
 using Glancy.View;
+using static Glancy.View.Ui;
 
 namespace Glancy;
 
@@ -18,11 +19,90 @@ public partial class ReaderWindow
     private CancellationTokenSource? _tokenizing;
     private DispatcherOperation? _fenceCheck;
 
+    private Canvas? _headerLayer;
+    private readonly Dictionary<int, CodeHeader> _codeHeaders = [];
+    private DispatcherOperation? _headerCheck;
+
+    private void QueueCodeHeaders()
+    {
+        if (_headerCheck != null || !Alive || (_bound?.HasCode != true && _codeHeaders.Count == 0)) return;
+        _headerCheck = Dispatcher.InvokeAsync(PlaceCodeHeaders, DispatcherPriority.Loaded);
+    }
+
+    private void PlaceCodeHeaders()
+    {
+        _headerCheck = null;
+        var view = _bound;
+        var model = _reading;
+        if (!Alive || view == null || model == null || !ReaderView.IsVisible || view.BlockRoots.Count == 0)
+        {
+            ClearCodeHeaders();
+            return;
+        }
+        if (!ReaderView.IsArrangeValid || ReaderView.Document != view.Document) return;
+        double height = ReaderView.ActualHeight;
+        int first = view.First + Math.Max(0, SelectionHit.BlockAt(view, 0) - 1);
+        int limit = Math.Min(view.Limit, view.First + SelectionHit.BlockAt(view, height) + 2);
+        var origin = ReaderView.TranslatePoint(default, ReaderHost);
+        foreach (var (i, header) in _codeHeaders)
+        {
+            if (i >= first && i < limit && ReferenceEquals(model.Blocks[i], header.Block) && Visible(i, out _))
+                continue;
+            if (header.IsKeyboardFocusWithin) FocusBody();
+            _headerLayer!.Children.Remove(header);
+            _codeHeaders.Remove(i);
+        }
+        for (int i = first; i < limit; ++i)
+        {
+            if (!Visible(i, out var box)) continue;
+            if (_headerLayer == null)
+            {
+                _headerLayer = new Canvas { ClipToBounds = true };
+                ReaderHost.Children.Add(_headerLayer);
+            }
+            if (!_codeHeaders.TryGetValue(i, out var header))
+            {
+                int index = i;
+                _codeHeaders[index] = header = new CodeHeader(model.Blocks[i], item => CopyCode(index, item));
+                _headerLayer.Children.Add(header);
+            }
+            box.Offset(origin.X, origin.Y);
+            header.Place(box);
+        }
+
+        bool Visible(int index, out Rect box)
+        {
+            box = HtmlPanels.CodeBox(view, index, ReaderView);
+            return !box.IsEmpty && box.Width >= 53 && box.Top + 32 > 0 && box.Top + 4 < height;
+        }
+    }
+
+    private void CopyCode(int index, CodeHeader header)
+    {
+        if (!Alive || _bound == null || _reading == null || !_bound.Contains(index) ||
+            !ReferenceEquals(_reading.Blocks[index], header.Block) ||
+            _codeHeaders.GetValueOrDefault(index) != header || _bound.RootAt(index).Tag is Disclosure) return;
+        if (Copy(header.Block.Literal ?? "")) header.Copied();
+        else ShowFeedback("复制失败，请重试。", "Could not copy. Try again.");
+    }
+
+    private void ClearCodeHeaders()
+    {
+        _headerCheck?.Abort();
+        _headerCheck = null;
+        _headerLayer?.Children.Clear();
+        _codeHeaders.Clear();
+    }
+
     private void HookFences()
     {
         SetResourceReference(SyntaxPalette, SyntaxPaint.Key);
         SetResourceReference(ChartPalette, DiagramPalette.Key);
-        ReaderView.IsVisibleChanged += (_, _) => { if (ReaderView.IsVisible) QueueFences(); };
+        ReaderView.IsVisibleChanged += (_, _) =>
+        {
+            if (ReaderView.IsVisible) QueueFences();
+            QueueCodeHeaders();
+        };
         Closed += (_, _) =>
         {
             EndFences();
@@ -32,6 +112,7 @@ public partial class ReaderWindow
 
     private void EndFences()
     {
+        ClearCodeHeaders();
         _fenceCheck?.Abort();
         _fenceCheck = null;
         _tokenizing?.Cancel();

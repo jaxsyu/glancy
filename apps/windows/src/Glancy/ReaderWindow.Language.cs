@@ -24,6 +24,7 @@ public partial class ReaderWindow
         FindLanguage();
         RefreshSummaryButtons();
         DiagramLanguage();
+        foreach (var header in _codeHeaders.Values) header.RefreshLanguage();
         if (_math != null)
             foreach (int index in _math.Modes.Keys) CurrentFormula(index)?.RefreshLanguage();
         static void Describe(Button button, string name, string? shortcut = null)

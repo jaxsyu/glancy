@@ -23,6 +23,7 @@ internal sealed class BoundReadingView
     internal bool HasWideTables { get; private set; }
     internal bool HasPanels { get; set; }
     internal bool HasFences { get; set; }
+    internal bool HasCode { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
     internal double InnerWidth(int index, double column)
@@ -263,6 +264,8 @@ internal static class ReadingDocumentView
             bound.SizedBlocks.Add((index, frame, 0));
             return frame;
         }
+        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode)
+            bound.HasPanels = bound.HasCode = true;
         var element = CreateBlock(block, index, images);
         if (element is System.Windows.Documents.Table) bound.HasFlowCells = true;
         Format(element, document, index, bound.Type, bound.AvailableWidth, images?.Folds);
@@ -437,19 +440,20 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    internal static Paragraph Code(ReadingBlock block, int index)
+    internal static Paragraph Code(ReadingBlock block, int index, bool embedded = false)
     {
+        bool frame = !embedded && block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode;
         var literal = block.Literal ?? string.Empty;
         var paragraph = new Paragraph
         {
             FontFamily = ReadingTheme.MonoFont,
-            Padding = new Thickness(16, 12, 20, 16),
+            Padding = frame ? new Thickness(17, 39, 17, 15) : new Thickness(16, 12, 20, 16),
             Margin = new Thickness(0),
             TextAlignment = TextAlignment.Left,
             Tag = new ReadingMark(index, 0, literal.Length, block.Kind, false),
         };
 
-        ReadingTheme.Soft.Apply(paragraph, TextElement.BackgroundProperty);
+        if (!frame) ReadingTheme.Soft.Apply(paragraph, TextElement.BackgroundProperty);
         ReadingTheme.Code.Apply(paragraph, TextElement.ForegroundProperty);
         var offset = 0;
         var lines = literal.Split('\n');

@@ -61,6 +61,22 @@ internal sealed class HtmlPanels : FrameworkElement
                 box.Radius, box.Radius);
         }
 
+        // Native paragraphs keep their original copy endpoints. Their
+        // rounded code background sits above any enclosing HTML box.
+        if (view.HasCode)
+        {
+            var paper = (Brush)FindResource(ReadingTheme.Soft.Key);
+            var rule = new Pen((Brush)FindResource(ReadingTheme.Rule.Key), 1);
+            for (int i = first; i < limit; ++i)
+            {
+                var box = CodeBox(view, i, _reader);
+                if (box.IsEmpty || box.Width < 2 || box.Height < 2) continue;
+                box.Offset(origin.X, origin.Y);
+                box.Inflate(-.5, -.5);
+                dc.DrawRoundedRectangle(paper, rule, box, 8, 8);
+            }
+        }
+
         double Edge(Block root, bool after)
         {
             if (root is BlockUIContainer { Child: FrameworkElement child } && child.IsArrangeValid && child.IsVisible &&
@@ -72,5 +88,27 @@ internal sealed class HtmlPanels : FrameworkElement
             if (rect.IsEmpty) return double.NaN;
             return origin.Y + (after ? rect.Bottom : rect.Top);
         }
+    }
+
+    internal static Rect CodeBox(BoundReadingView view, int index, FlowDocumentScrollViewer reader)
+    {
+        var root = view.RootAt(index);
+        if (root.Tag is not ReadingMark { Kind: ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode })
+            return Rect.Empty;
+        if (root is BlockUIContainer { Child: ScrollViewer host })
+            return host.IsArrangeValid && host.IsVisible && reader.IsAncestorOf(host)
+                ? new(host.TranslatePoint(default, reader), host.RenderSize) : Rect.Empty;
+        if (root is not Paragraph code || !code.ContentStart.HasValidLayout) return Rect.Empty;
+        var column = view.Document.ColumnWidth;
+        if (!double.IsFinite(column)) return Rect.Empty;
+        var first = code.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+        if (first.IsEmpty) return Rect.Empty;
+        double top = first.Top - code.Padding.Top;
+        // An unformatted suffix cannot require synchronous pagination.
+        var last = code.ContentEnd.HasValidLayout
+            ? code.ContentEnd.GetCharacterRect(LogicalDirection.Backward) : Rect.Empty;
+        double end = last.IsEmpty ? reader.ActualHeight + 48 : last.Bottom + code.Padding.Bottom;
+        double left = Math.Floor((reader.ActualWidth - column) * .5) + code.Margin.Left;
+        return new(left, top, view.InnerWidth(index, column), Math.Max(0, end - top));
     }
 }

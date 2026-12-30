@@ -27,6 +27,25 @@ public class ReaderLayoutTests
     });
 
     [Fact]
+    public void CodeHeaderDoesNotEnterReadingOrEmbeddedSource() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("```csharp\n\tvar x = 2;\n```");
+        var bound = ReadingDocumentView.Create(model, null);
+        Assert.True(bound.HasCode && bound.HasPanels);
+        var paragraph = Assert.IsType<Paragraph>(bound.RootAt(0));
+        Assert.Equal(new Thickness(17, 39, 17, 15), paragraph.Padding);
+        Assert.Equal("\tvar x = 2;", new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text);
+        Assert.Equal("\tvar x = 2;", ReadingRange.Entire(model).Text(model));
+        Assert.Equal("csharp", CodeHeader.Caption(model.Blocks[0].Language, "代码"));
+        Assert.Equal("Code", CodeHeader.Caption(null, "Code"));
+        Assert.Equal("csv", CodeHeader.Caption("csv\u202eexe", "Code"));
+        Assert.Equal(new string('x', 31), CodeHeader.Caption(new string('x', 31) + "📖", "Code"));
+        var embedded = ReadingDocumentView.Code(model.Blocks[0], 0, embedded: true);
+        Assert.Equal(12, embedded.Padding.Top);
+        Assert.Empty(TextSearch.Find(model, "csharp"));
+    });
+
+    [Fact]
     public void SmallPreferredWidthDoesNotAlterBreakpoint() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("# Title\n\nBody");

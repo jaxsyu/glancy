@@ -20,6 +20,7 @@ public partial class ReaderWindow
     private void RefreshPanels()
     {
         QueueFences();
+        QueueCodeHeaders();
         if (_panels == null && _bound?.HasPanels == true)
         {
             _panels = new HtmlPanels(ReaderView, () => _bound, () => _reading);

@@ -66,7 +66,7 @@ internal class SourcePanel : DockPanel
             Source = null;
             return;
         }
-        var paragraph = ReadingDocumentView.Code(Block, Index);
+        var paragraph = ReadingDocumentView.Code(Block, Index, embedded: true);
         _required = MeasureSource(paragraph);
         Source = ReadingDocumentView.OverflowViewer(paragraph, Math.Max(_required, _column));
         Children.Add(Source);

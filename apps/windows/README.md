@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 代码块采用圆角底板，块头显示语言和整段复制按钮。横移时按钮仍可用，只为屏幕内的块头创建控件。
+- Code blocks have a rounded background, a language label and a Copy button that stays in place during horizontal scrolling. Only visible headers create controls.
+
 - 按 Esc 回到正文时去掉包住整个视口的虚线框，图表和行内公式保留自身的键盘焦点标记。
 - Returning to the text with Esc no longer outlines the whole viewport. Charts and inline equations retain their own keyboard focus indicators.
 

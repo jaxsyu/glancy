@@ -1004,6 +1004,7 @@ public partial class ReaderWindow : Window
         TrackChapter();
         QueueImages();
         QueueFences();
+        QueueCodeHeaders();
         DiagOnScroll(e);
 #if GLANCY_LONG_READING
         if (Segmented)

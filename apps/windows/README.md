@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 焦点在图表上时，Ctrl+C 复制源码，Ctrl+加减和 Ctrl+0 操作本图。图表支持拖动、滚轮与可用的捏合手势，正文缩放独立。
+- With focus on a diagram, Ctrl+C copies its source and Ctrl+plus, minus or 0 zooms only that diagram. Drag, wheel and supported pinch gestures work independently of text zoom.
+
 - 图表按栏宽铺开，离屏且失焦后释放图形。改动其他段落时，未变的图表源码保留横向位置。
 - Diagrams fill the text column and release offscreen drawings once focus leaves. Unchanged source views keep their horizontal offset after edits elsewhere.
 

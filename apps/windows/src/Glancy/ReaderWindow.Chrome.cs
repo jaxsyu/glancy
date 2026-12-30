@@ -88,7 +88,12 @@ public partial class ReaderWindow
                 handled = true;
             }
             else if (ReaderView.IsVisible && ReaderHost.IsMouseOver)
-                handled = ScrollAcross(ReaderView.PointFromScreen(screen), (short)((long)wParam >> 16));
+            {
+                var point = ReaderView.PointFromScreen(screen);
+                int amount = (short)((long)wParam >> 16);
+                handled = (_diagrams != null && DiagramView.From(ReaderView.InputHitTest(point))?.Canvas.Across(amount) == true)
+                    || ScrollAcross(point, amount);
+            }
             return 0;
         }
         // Keep non-client maximize hit testing for the Windows snap menu.

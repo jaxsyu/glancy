@@ -727,6 +727,12 @@ public partial class ReaderWindow : Window
         if (!_hasDocument || _documentScroll == null || e.Handled || e.Delta == 0)
             return;
 
+        if (_diagrams != null && DiagramView.From(e.OriginalSource)?.Canvas.Wheel(e) == true)
+        {
+            UserIntervened();
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             e.Handled = true;
@@ -755,6 +761,12 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
+        if (_diagrams != null && DiagramView.From(e.OriginalSource) != null)
+        {
+            StopDrag();
+            UserIntervened();
+            return;
+        }
         var point = e.GetPosition(ReaderView);
         var clicked = ViewerAt(point, out var bar);
         var location = ReaderView.TranslatePoint(point, clicked);
@@ -809,6 +821,22 @@ public partial class ReaderWindow : Window
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.Left or Key.Right or Key.Tab) _contextPoint = null;
+        if (_diagrams != null && DiagramView.From(e.OriginalSource) is { } chart)
+        {
+            if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                chart.CopySource();
+                e.Handled = true;
+                return;
+            }
+            if (e.OriginalSource == chart.Canvas && Keyboard.Modifiers == ModifierKeys.None &&
+                chart.Canvas.Arrow(e.Key))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (e.Key is Key.Enter or Key.Space) return;
+        }
         if (e.OriginalSource is DisclosureButton && e.Key is Key.Enter or Key.Space) return;
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
             e.OriginalSource is Inline { Tag: ReadingMark { Link: { } link } })

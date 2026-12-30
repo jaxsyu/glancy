@@ -178,6 +178,13 @@ internal sealed class DiagramCanvas : FrameworkElement
         return true;
     }
 
+    internal bool Across(double delta)
+    {
+        if (Drawing == null || !_zoom.Move(new(-.52 * delta, 0))) return false;
+        InvalidateVisual();
+        return true;
+    }
+
     internal bool Arrow(Key key)
     {
         Vector delta = key switch

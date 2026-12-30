@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using static Glancy.View.Ui;
 
 namespace Glancy.View;
@@ -29,6 +30,25 @@ internal sealed class DiagramWindow : Window
         Content = _view;
         SetResourceReference(BackgroundProperty, "PaperBrush");
         appearance.Watch(this);
+        HwndSource? source = null;
+        var pinch = new ReaderPinch();
+        SourceInitialized += (_, _) =>
+        {
+            source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            source?.AddHook(Input);
+        };
+        Closed += (_, _) =>
+        {
+            if (source is { IsDisposed: false }) source.RemoveHook(Input);
+            source = null;
+        };
+        nint Input(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+        {
+            if (message == 0x0119) handled = pinch.Handle(lParam, _view);
+            if (message == 0x020E && _view.IsMouseOver)
+                handled = _view.Canvas.Across((short)((long)wParam >> 16));
+            return 0;
+        }
         PreviewKeyDown += KeyPress;
         PreviewMouseWheel += (_, e) => e.Handled = _view.Canvas.Wheel(e);
         Loaded += (_, _) => _view.Canvas.Focus();

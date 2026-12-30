@@ -21,6 +21,22 @@ internal sealed class DiagramView : Border
     private readonly bool _standalone;
     private bool _source;
 
+    internal static DiagramView? From(object? source)
+    {
+        for (var item = source as DependencyObject; item != null;)
+        {
+            if (item is DiagramView view) return view;
+            if (item is FlowDocumentScrollViewer) return null;
+            item = item switch
+            {
+                Visual visual => VisualTreeHelper.GetParent(visual),
+                FrameworkContentElement content => content.Parent,
+                _ => null
+            };
+        }
+        return null;
+    }
+
     internal DiagramView(DiagramZoom zoom, Action copy, Action extra, Action? toggle = null)
     {
         CopySource = copy;

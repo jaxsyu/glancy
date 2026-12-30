@@ -13,7 +13,7 @@ public partial class ReaderWindow
     private int _zoomWheel;
     private Size? _beforeSizing;
     private bool _sized;
-    private double _pinchScale;
+    private readonly ReaderPinch _pinch = new();
 
     internal void PreferenceFailure() => ShowFeedback("偏好暂时无法保存，原有设置已保留。");
 
@@ -51,7 +51,10 @@ public partial class ReaderWindow
         if (!_hasDocument || _composing || _fly != Fly.None ||
             DocumentZoom(e.Key, Keyboard.Modifiers, Keyboard.FocusedElement, Query) is not { } step)
             return false;
-        ChangeZoom(step);
+        if (_diagrams != null && DiagramView.From(Keyboard.FocusedElement)?.Canvas is { Drawing: not null } chart)
+            chart.Step(step);
+        else
+            ChangeZoom(step);
         return true;
     }
 
@@ -123,46 +126,17 @@ public partial class ReaderWindow
     private static bool Arranged(nint hwnd) => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) &&
         IsWindowArranged(hwnd);
 
-    private bool Pinch(nint handle)
-    {
-        var gesture = new Gesture { Size = Marshal.SizeOf<Gesture>() };
-        if (!_hasDocument || !GetGestureInfo(handle, ref gesture) || gesture.Id != 3 ||
-            !new Rect(ReaderHost.RenderSize).Contains(ReaderHost.PointFromScreen(new Point(gesture.X, gesture.Y))))
-            return false;
-        try
-        {
-            var distance = (uint)gesture.Arguments;
-            if (distance > 0)
-            {
-                if ((gesture.Flags & 1) != 0 || _pinchScale == 0)
-                    _pinchScale = (double)(PdfShown?.Pages.Percent ?? _textZoom) / distance;
-                else if (PdfShown != null)
-                    _pdfView!.Zoom(Pdf.PdfZoom.ManualScale(distance * _pinchScale / 100));
-                else
-                    ZoomTo((int)Math.Clamp(Math.Round(distance * _pinchScale), 65, 200));
-            }
-            if ((gesture.Flags & 4) != 0)
-                _pinchScale = 0;
-        }
-        finally { CloseGestureInfoHandle(handle); }
-        return true;
-    }
+    private bool Pinch(nint handle) => _hasDocument &&
+        _pinch.Handle(handle, ReaderHost, PdfShown?.Pages.Percent ?? _textZoom, ApplyPinch);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Gesture
+    private void ApplyPinch(double percent)
     {
-        public int Size, Flags, Id;
-        public nint Target;
-        public short X, Y;
-        public uint Instance, Sequence;
-        public ulong Arguments;
-        public uint Extra;
+        if (PdfShown != null)
+            _pdfView!.Zoom(Pdf.PdfZoom.ManualScale(percent / 100));
+        else
+            ZoomTo((int)Math.Clamp(Math.Round(percent), 65, 200));
     }
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool IsWindowArranged(nint hwnd);
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern bool GetGestureInfo(nint handle, ref Gesture gesture);
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern bool CloseGestureInfoHandle(nint handle);
 }

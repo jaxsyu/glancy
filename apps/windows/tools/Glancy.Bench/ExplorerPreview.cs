@@ -181,7 +181,9 @@ internal static partial class Desktop
             Thread.Sleep(1650);
             Guard(file);
             var child = Process.GetProcessById(page.Child);
-            if (!Same(child.MainModule?.FileName, preview) || !Owned(page.Window, page.Child))
+            // The handler releases its own process handle on a selection
+            // change. Hold ours now so the exit code remains observable.
+            if (child.SafeHandle.IsInvalid || !Same(child.MainModule?.FileName, preview) || !Owned(page.Window, page.Child))
             {
                 child.Dispose();
                 throw new InvalidDataException("Unexpected hosted preview process.");

@@ -136,7 +136,9 @@ internal static partial class Program
             catch
             {
                 log($"stopped pid={pid} stillRunning={!reader.HasExited}");
-                if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid)) Shot("failure");
+                if (mode == "depth-md")
+                    FailedMeasurement(window, reader, file, expected: expected);
+                else if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid)) Shot("failure");
                 throw;
             }
 
@@ -237,7 +239,13 @@ internal static partial class Program
                 return -1;
             }
 
-            void Shot(string name) => ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+            void Shot(string name)
+            {
+                ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+                if (mode == "depth-md" && name is "01-deep" or "02-narrow" or "03-back" or "05-before"
+                    or "07-reverse" or "08-refresh" or "09-auto" or "11-last" or "13-home")
+                    ObserveReader(pid, name, true);
+            }
         }
 
         private static void Verify(string file, byte[] expected)

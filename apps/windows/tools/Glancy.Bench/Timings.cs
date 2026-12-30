@@ -18,7 +18,7 @@ internal static class Timings
             "cold-md" or "warm-md" => true,
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
-            "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
+            "depth-md" or "retention-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
             "shell-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-upgrade",
             "positions-md" or "seed-md" or "seed-pdf" or "resume-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
@@ -26,6 +26,33 @@ internal static class Timings
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" or "arrivals-md" or "panels-md" => args.Length == 7,
             _ => false
         });
+
+    internal static bool ValidDepth(string metrics)
+    {
+        var fields = metrics.Split(' ');
+        double Read(string key)
+        {
+            var field = fields.FirstOrDefault(f => f.StartsWith(key, StringComparison.Ordinal));
+            return field != null && double.TryParse(field.AsSpan(key.Length), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double value) ? value : double.NaN;
+        }
+        var max = Read("globalMax=");
+        return max > 0 && Read("globalOffset=") / max is >= .65 and <= .75;
+    }
+
+    internal static bool ReleasedPair(string opened, string settled)
+    {
+        static bool Has(string reply, string required)
+        {
+            var fields = reply.Split(' ').ToHashSet(StringComparer.Ordinal);
+            return required.Split(' ').All(fields.Contains);
+        }
+        return Has(opened, "readers=3 watches=3 pdf=1 snapshots=1 closed=0") &&
+            Has(settled, "readers=1 watches=1 images=0 attachedJobs=0 imageJobs=0 bitmaps=0 heldBytes=0 " +
+                "pdf=0 snapshots=0 pdfWaiting=0 pdfWorker=False loading=0 tiles=0 tileBytes=0 layers=0 " +
+                "closed=2 collectedThrough=2 samples=2 readerAlive=0/2 modelAlive=0/1 queryAlive=0/2 " +
+                "flowAlive=0/1 bitmapAlive=0/1 displayAlive=0/1 bookAlive=0/1 recheckedThrough=2 survivingReaders=");
+    }
 
     internal static bool VisibleGlancyTask(string? name, int state)
     {
@@ -41,7 +68,7 @@ internal static class Timings
 
     internal static bool ValidReader(string mode, string name) =>
         mode is "startup-md" or "startup-pdf" ? name == "Glancy.Startup.exe" :
-        mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
+        mode is "trace-md" or "wheel-md" or "depth-md" or "retention-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
 
     internal static bool BenchCopy(string path, string output, bool installed = false)

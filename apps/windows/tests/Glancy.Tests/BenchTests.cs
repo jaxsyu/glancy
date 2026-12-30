@@ -15,6 +15,8 @@ public sealed class BenchTests
     [InlineData("cycle-md", false, true)]
     [InlineData("cancel-open-md", false, true)]
     [InlineData("cancel-update-md", false, true)]
+    [InlineData("depth-md", false, true)]
+    [InlineData("retention-md", false, true)]
     [InlineData("deep-md", false, true)]
     [InlineData("select-md", false, true)]
     [InlineData("trace-md", false, true)]
@@ -65,6 +67,44 @@ public sealed class BenchTests
         Assert.False(Timings.ValidArguments(args[1..]));
         Assert.False(Timings.ValidArguments(["test", .. args[1..]]));
         Assert.False(Timings.ValidArguments([.. args, "sample", "extra"]));
+    }
+
+    [Theory]
+    [InlineData("depth-md")]
+    [InlineData("retention-md")]
+    public void ResourceChecksRequireDiagnosticFullRun(string mode)
+    {
+        string[] args = ["--isolated-desktop", mode, "pilot", "app", "exe", "dll", "folder", "sample"];
+        Assert.False(Timings.ValidArguments(args));
+        Assert.True(Timings.ValidReader(mode, "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+    }
+
+    [Fact]
+    public void DiagnosticDepthRequiresGlobalValuesInRange()
+    {
+        Assert.True(Timings.ValidDepth("globalOffset=1428.0 globalMax=2040"));
+        Assert.False(Timings.ValidDepth("offset=1428 globalMax=2040"));
+        Assert.False(Timings.ValidDepth("globalOffset=0 globalMax=0"));
+        Assert.False(Timings.ValidDepth("globalOffset=1428 globalMax=1800"));
+        Assert.False(Timings.ValidDepth("globalOffset=NaN globalMax=2040"));
+    }
+
+    [Fact]
+    public void ResourceCheckRequiresTheWatchedPairAndAllWeakSamples()
+    {
+        const string opened = "ok readers=3 watches=3 images=1 pdf=1 snapshots=1 closed=0";
+        const string settled = "ok readers=1 watches=1 images=0 attachedJobs=0 imageJobs=0 bitmaps=0 heldBytes=0 " +
+            "pdf=0 snapshots=0 pdfWaiting=0 pdfWorker=False loading=0 tiles=0 tileBytes=0 layers=0 " +
+            "closed=2 collectedThrough=2 samples=2 readerAlive=0/2 modelAlive=0/1 queryAlive=0/2 " +
+            "flowAlive=0/1 displayAlive=0/1 bitmapAlive=0/1 bookAlive=0/1 recheckedThrough=2 survivingReaders=";
+        Assert.True(Timings.ReleasedPair(opened, settled));
+        Assert.False(Timings.ReleasedPair(settled, settled));
+        Assert.False(Timings.ReleasedPair(opened, settled.Replace("watches=1", "watches=10")));
+        Assert.False(Timings.ReleasedPair(opened, settled.Replace("bitmapAlive=0/1", "")));
+        Assert.False(Timings.ReleasedPair(opened, settled.Replace("bookAlive=0", "bookAlive=1")));
+        Assert.False(Timings.ReleasedPair(opened, settled + "pdf3"));
     }
 
     [Fact]

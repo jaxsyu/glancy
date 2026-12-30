@@ -72,17 +72,26 @@ public partial class App : Application
             return 1;
         }
 
-        var batch = LaunchBatch.Create(paths);
-        // Start decoding before WPF constructs the application and loads its
-        // resources. A secondary delivery never reaches this point.
-        var first = ReadingSession.PrepareFirst(batch);
-        var app = new App { _delivery = delivery, _launch = (batch, first) };
+        var app = CreatePrimary(delivery, LaunchBatch.Create(paths));
         try
         {
             app.InitializeComponent();
             return app.Run();
         }
         finally { app._launch?.Session?.Dispose(); }
+    }
+
+    // Keep the session rooted here only until App takes ownership. A
+    // secondary delivery never reaches this point.
+    private static App CreatePrimary(OpenDelivery delivery, LaunchBatch batch)
+    {
+        var first = ReadingSession.PrepareFirst(batch);
+        try { return new App { _delivery = delivery, _launch = (batch, first) }; }
+        catch
+        {
+            first?.Dispose();
+            throw;
+        }
     }
 #endif
 

@@ -71,13 +71,13 @@ internal static class DocumentPaths
     internal static string[] Ordered(IEnumerable<string> paths) =>
         paths.Where(path => !string.IsNullOrWhiteSpace(path)).Reverse().Distinct(Comparer).Reverse().ToArray();
 
-    internal static string Label(string path, IEnumerable<string> others)
+    internal static (string Window, string Header) Label(string path, IEnumerable<string> others)
     {
         var name = Path.GetFileName(path);
         var matching = others.Where(p => !Comparer.Equals(path, p) && Comparer.Equals(Path.GetFileName(p), name))
             .ToArray();
         if (matching.Length == 0)
-            return name;
+            return (name, name);
         var parent = Path.GetDirectoryName(path) ?? "";
         var separator = Path.DirectorySeparatorChar;
         var parts = parent.Split(separator, StringSplitOptions.RemoveEmptyEntries);
@@ -87,8 +87,13 @@ internal static class DocumentPaths
             if (!matching.Any(other =>
                 (separator + (Path.GetDirectoryName(other) ?? "").TrimEnd(separator))
                     .EndsWith(separator + suffix, StringComparison.OrdinalIgnoreCase)))
-                return $"{name} — {suffix}";
+                return WithFolder(suffix);
         }
-        return $"{name} — {parent}";
+        return WithFolder(parent);
+
+        // Keep the file first in the system switcher. In our own narrow
+        // title bar put the distinguishing part first and the extension last.
+        (string, string) WithFolder(string folder) =>
+            ($"{name} — {folder}", folder.TrimEnd(separator) + separator + name);
     }
 }

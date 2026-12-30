@@ -111,11 +111,16 @@ public partial class ReaderWindow : Window
         return RequestOpen(path, keepExistingOnFailure: _hasDocument, expected: expected);
     }
 
-    internal void SetCaption(string label)
+    internal void SetCaption((string Window, string Header) label)
     {
-        Title = label + " — Glancy";
         RefreshBack();
+        if (_headerLabel == label.Header) return;
+        _headerLabel = label.Header;
+        Title = label.Window + " — Glancy";
         AutomationProperties.SetName(this, Title);
+        DescribePath();
+        FileButton.ToolTip = new TextBlock { Text = _headerLabel, MaxWidth = 480, TextWrapping = TextWrapping.Wrap };
+        FitHeader();
     }
 
     internal void ReportFailures(IReadOnlyList<OpenProblem> failures, int count)
@@ -475,7 +480,7 @@ public partial class ReaderWindow : Window
         StopRestore();
         _position.Intervene();
         LoadingLabel.Visibility = Visibility.Collapsed;
-        _fileName = "";
+        _fileName = _headerLabel = "";
         FitHeader();
         UnhookDocumentScroll();
         _selectionOwner = null;

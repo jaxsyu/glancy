@@ -13,7 +13,7 @@ namespace Glancy;
 public partial class ReaderWindow
 {
     private readonly ReaderAppearance _appearance;
-    private string _fileName = string.Empty;
+    private string _fileName = string.Empty, _headerLabel = string.Empty;
     private WeakReference<IInputElement>? _beforeMenu;
 
     private bool _focusMode;
@@ -263,13 +263,11 @@ public partial class ReaderWindow
             HideFly();
         LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
         _fileName = name;
+        _headerLabel = "";
         UpdateHandler();
         if (_documentPath != null)
             Host.RestoreHandler(Files.Handoff.Pdf(_documentPath));
-        AutomationProperties.SetName(this, name + " — Glancy");
-        DescribePath();
-        FileButton.ToolTip = new TextBlock { Text = name, MaxWidth = 480, TextWrapping = TextWrapping.Wrap };
-        FitHeader();
+        // UpdateCaptions assigns both native and visible labels together.
     }
 
     private void OnBarSizeChanged(object sender, SizeChangedEventArgs e) => FitHeader();
@@ -319,7 +317,7 @@ public partial class ReaderWindow
         AppearanceButton.Width = square + 2;
         FindButton.Margin = width > 740 ? new Thickness(2, 0, 2, 0) : default;
         Tools.Margin = new Thickness(0, 0, width <= 415 ? 2 : width > 740 ? 20 : 9, 0);
-        if (!layout.Name || _fileName.Length == 0)
+        if (!layout.Name || _headerLabel.Length == 0)
             return;
         var dpi = VisualTreeHelper.GetDpi(TitleLabel).PixelsPerDip;
         var face = new Typeface(TitleLabel.FontFamily, TitleLabel.FontStyle,
@@ -334,7 +332,7 @@ public partial class ReaderWindow
         SystemButtons.Measure(space);
         var room = width - LeadingTools.DesiredSize.Width - Tools.DesiredSize.Width -
             SystemButtons.DesiredSize.Width - (layout.Arrow ? 19 : 0) - 20;
-        TitleLabel.Text = FileNameLabel.Fit(_fileName, Math.Floor(room), Measure);
+        TitleLabel.Text = FileNameLabel.Fit(_headerLabel, Math.Floor(room), Measure);
     }
 
     private void RememberMenuFocus(object sender, MouseButtonEventArgs e)

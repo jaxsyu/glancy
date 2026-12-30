@@ -43,8 +43,26 @@ public class DocumentPathsTests
     {
         var first = System.IO.Path.GetFullPath("winter/reports/方案.md");
         var other = System.IO.Path.GetFullPath("spring/reports/方案.MD");
-        Assert.Equal("方案.md", DocumentPaths.Label(first, [first]));
+        Assert.Equal("方案.md", DocumentPaths.Label(first, [first]).Window);
         Assert.Equal("方案.md — " + System.IO.Path.Combine("winter", "reports"),
-            DocumentPaths.Label(first, [first, other]));
+            DocumentPaths.Label(first, [first, other]).Window);
+        Assert.Equal("方案.md", DocumentPaths.Label(first, [first]).Header);
+        Assert.Equal(System.IO.Path.Combine("winter", "reports", "方案.md"),
+            DocumentPaths.Label(first, [first, other]).Header);
+        Assert.Equal(System.IO.Path.Combine("spring", "reports", "方案.MD"),
+            DocumentPaths.Label(other, [first, other]).Header);
+    }
+
+    [Fact]
+    public void NarrowIdenticalNamesRetainDifferentParentsAndTheExtension()
+    {
+        var a = System.IO.Path.GetFullPath("北岸/资料/阅读笔记第二季度.pdf");
+        var b = System.IO.Path.GetFullPath("南岸/资料/阅读笔记第二季度.pdf");
+        string Narrow(string path) => View.FileNameLabel.Fit(DocumentPaths.Label(path, [a, b]).Header,
+            10, value => value.Length);
+        Assert.StartsWith("北岸", Narrow(a));
+        Assert.StartsWith("南岸", Narrow(b));
+        Assert.EndsWith(".pdf", Narrow(a));
+        Assert.Equal("阅读笔记第二季度.pdf", DocumentPaths.Label(a, [a]).Header);
     }
 }

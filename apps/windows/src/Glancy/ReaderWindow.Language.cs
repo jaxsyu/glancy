@@ -69,7 +69,7 @@ public partial class ReaderWindow
         FeedbackText.Text = English && _englishFeedback != null ? _englishFeedback : InterfaceText.Message(_feedback, English);
 
     private void DescribePath() => AutomationProperties.SetName(FileButton,
-        _fileName + T("，查看文件路径", ", show file location"));
+        _headerLabel + T("，查看文件路径", ", show file location"));
 
     private void UpdateIssueLabels()
     {

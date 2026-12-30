@@ -16,6 +16,7 @@ internal static partial class Program
             Visit(false);
             if (full && mode is "language-md" or "fresh-md" or "handler-md") Visit(true);
             RemoveCopy(file);
+            if (mode == "handler-md") Directory.Delete(Path.GetDirectoryName(file)!);
 
             void Visit(bool reopen)
             {
@@ -197,6 +198,17 @@ internal static partial class Program
                         return;
                     }
 
+                    // The second process opens the moved copy directly.
+                    // Never repopulate the original path, even after failure:
+                    // the Shell could still be enumerating applications.
+                    Verify(file, input);
+                    var original = file;
+                    var folder = Directory.CreateDirectory(Path.Combine(root, "detached"));
+                    var moved = Path.Combine(folder.FullName, Path.GetFileName(file));
+                    File.Move(original, moved);
+                    file = moved;
+                    Verify(file, input);
+                    Thread.Sleep(1350);
                     main.Click("选择其他应用");
                     Thread.Sleep(600);
                     main.Save(root, "03-list");
@@ -209,30 +221,22 @@ internal static partial class Program
                     main.Key(Keys.F3);
                     main.RequireText("2 / 2");
                     Verify(file, input);
-                    var moved = Path.Combine(root, "moved.md");
-                    File.Move(file, moved);
-                    try
+                    main.Check();
+                    if (Path.Exists(original)) throw new IOException("The original path must remain empty.");
+                    main.Click(selected);
+                    const string rejected = "无法交给所选应用。请确认文件与应用仍可用。";
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    while (!main.Children(ControlType.Text).Any(t => t.Current.Name == rejected))
                     {
-                        Thread.Sleep(1350);
-                        Verify(moved, input);
-                        main.Check();
-                        if (Path.Exists(file)) throw new IOException("The original path must remain empty.");
-                        // Exercise the rejection path only. No valid file is
-                        // ever handed to a third-party program in this trial.
-                        main.Click(selected);
-                        main.RequireText("无法交给所选应用。请确认文件与应用仍可用。");
-                        main.RequireText("2 / 2");
-                        main.Named(selected, ControlType.Button);
-                        main.Save(root, "04-missing");
-                        log("cancelPreserved=True missingRejected=True hit=2/2");
+                        if (watch.ElapsedMilliseconds > 4500)
+                            throw new TimeoutException("Expected rejection of the moved document.");
+                        Thread.Sleep(100);
                     }
-                    finally
-                    {
-                        Verify(moved, input);
-                        File.Move(moved, file);
-                    }
-                    Thread.Sleep(850);
                     main.RequireText("2 / 2");
+                    if (!main.Named(selected, ControlType.Button).Current.IsEnabled || Path.Exists(original))
+                        throw new InvalidDataException("The handler did not return to its ready state.");
+                    main.Save(root, "04-missing");
+                    log("cancelPreserved=True missingRejected=True hit=2/2");
                 }
 
                 void ExpectAppearance(string name)

@@ -47,7 +47,15 @@ internal sealed class LayoutEditor : StackPanel
         }
         Children.Add(Pair(Label(font), Inset(Group(_faces), width), row));
         if (!compact) Children.Add(Divider(0));
-        Children.Add(Pair(Label(size), Inset(Row(_minus, _size, _plus), width), row));
+        var stepper = Inset(Row(_minus, _size, _plus), width);
+        if (!compact)
+        {
+            stepper.SetResourceReference(Border.BackgroundProperty, "SettingsTileBrush");
+            _size.SetResourceReference(Control.BackgroundProperty, "SettingsTileBrush");
+            _size.FontWeight = FontWeights.Normal;
+            _size.FontSize = 13;
+        }
+        Children.Add(Pair(Label(size), stepper, row));
         if (!compact) Children.Add(Divider(0));
         Children.Add(Pair(Label(spacing), Inset(Group(_spacing), width), row));
 
@@ -76,10 +84,12 @@ internal sealed class LayoutEditor : StackPanel
         else
         {
             Children.Add(Divider(0));
-            _measure.Width = 207;
+            _measure.Width = 220;
+            _width.SetResourceReference(Control.BackgroundProperty, "SettingsTileBrush");
             _measure.Margin = new Thickness(0, 0, 12, 0);
             _width.Height = 30;
-            _width.Width = 54;
+            _width.Width = 55;
+            _width.FontSize = 13;
             Children.Add(Pair(Label(column), Row(_measure, _width), row));
         }
         _inputError = Label("", 12, "FeedbackInkBrush");

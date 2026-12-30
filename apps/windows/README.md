@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 设置页签用键盘导航时才显示焦点轮廓，调整了阅读页数值控件和关于页的留白。
+- Settings tabs show focus outlines for keyboard navigation. Reading controls and About spacing have been refined.
+
 - 宽表与代码使用跟随主题的细圆角横滚条，悬停与拖动时增粗。
 - Tables and code use thin, rounded horizontal scrollbars that follow the reader theme and expand on hover or drag.
 

@@ -131,8 +131,8 @@ internal partial class SettingsWindow
         var editor = new LayoutEditor(_host, compact: false, narrow: _small);
         if (_reader.HasText)
         {
-            _preview = new HoldButton { Height = 29, HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 7, 0, 7) };
+            _preview = new HoldButton { Height = 32, MinWidth = 118, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 6, 0, 6) };
             var caption = T("按住看正文", "Hold to preview");
             AutomationProperties.SetName(_preview, caption);
             _preview.Content = Row(new Glyph("glance", 16) { Margin = new Thickness(0, 0, 6, 0) },

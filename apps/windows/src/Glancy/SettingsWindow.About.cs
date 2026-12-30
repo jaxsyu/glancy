@@ -30,7 +30,7 @@ internal partial class SettingsWindow
         };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         AutomationProperties.SetName(logo, "Glancy");
-        var brand = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32, 0, 0) };
+        var brand = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 35, 0, 0) };
         brand.Children.Add(logo);
         void Center(string text, double size, string brush, bool bold, Thickness margin)
         {
@@ -53,7 +53,7 @@ internal partial class SettingsWindow
         brand.Children.Add(check);
         PageBody.Children.Add(brand);
         var rule = Divider(0);
-        rule.Margin = new Thickness(0, 73, 0, 12);
+        rule.Margin = new Thickness(0, 80, 0, 14);
         PageBody.Children.Add(rule);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         void Add(string label, Action action, bool external = false)
@@ -62,7 +62,7 @@ internal partial class SettingsWindow
             if (external)
                 button.Content = Row(new Glyph("diagonal", 14) { Margin = new Thickness(0, 0, 5, 0) },
                     Label(label, 12.5, "AccentBrush"));
-            button.Margin = new Thickness(_small ? 3 : English ? 13 : 31, 0, _small ? 3 : English ? 13 : 31, 0);
+            button.Margin = new Thickness(_small ? 3 : English ? 13 : 40, 0, _small ? 3 : English ? 13 : 40, 0);
             actions.Children.Add(button);
         }
         Add(T("GitHub 项目", "GitHub project"), () => Visit(""), true);

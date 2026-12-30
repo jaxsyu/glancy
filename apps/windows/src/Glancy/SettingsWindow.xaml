@@ -14,8 +14,17 @@
                       CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
+        <Style x:Key="TabFocus" TargetType="Control">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Control">
+                        <Border CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource FocusBrush}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="SectionTab" TargetType="RadioButton">
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource TabFocus}"/>
             <Setter Property="Height" Value="36"/>
             <Setter Property="FontSize" Value="13.5"/>
             <Setter Property="Margin" Value="2,0"/>
@@ -40,9 +49,6 @@
                                 <Setter TargetName="PageTab" Property="Background" Value="{DynamicResource SettingsTileBrush}"/>
                                 <Setter TargetName="PageTab" Property="BorderBrush" Value="{DynamicResource SettingsEdgeBrush}"/>
                                 <Setter TargetName="Line" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="PageTab" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

@@ -76,6 +76,9 @@ public sealed class BenchTests
         string output = Path.Combine(family, "G12", "ui");
         string file = Path.Combine(family, "G9", "copy", "方案.md");
         Assert.True(Timings.BenchCopy(file, output));
+        Assert.True(Timings.BenchCopy(Path.Combine(family, "G15", "picker", Timings.PickerFile), output));
+        Assert.False(Timings.BenchCopy(Path.ChangeExtension(file, "MarkDown"), output));
+        Assert.False(Timings.BenchCopy(Path.Combine(family, "private", "picker", Timings.PickerFile), output));
         Assert.False(Timings.BenchCopy(file.Replace("G9", "user"), output));
         Assert.False(Timings.BenchCopy(file.Replace("bench", "other"), output));
         Assert.False(Timings.BenchCopy(Path.Combine(family, "G8", "..", "G9", "trial", "doc.md"), output));

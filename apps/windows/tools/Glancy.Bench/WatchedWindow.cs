@@ -58,7 +58,8 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             if (node.Current.AutomationId is "FileNameControlHost" or "1148") host = true;
             if (node.Current.NativeWindowHandle == dialog)
             {
-                if (host)
+                if (host && focused.Current.HasKeyboardFocus && !text.Current.IsReadOnly &&
+                    text.Current.Value == expected && focused.Current.HasKeyboardFocus)
                 {
                     Desktop.CheckPicker(dialog, owner, pid);
                     return;

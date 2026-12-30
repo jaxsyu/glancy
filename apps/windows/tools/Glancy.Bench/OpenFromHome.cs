@@ -8,7 +8,7 @@ internal static partial class Program
     {
         internal void OpenFromHome(bool full)
         {
-            const string name = "北岸 (Cafe\u0301) 方案.MarkDown";
+            const string name = Timings.PickerFile;
             var file = Path.Combine(root, name);
             using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
             NoOtherReaders();
@@ -36,9 +36,8 @@ internal static partial class Program
                 WatchedWindow.CheckFileName(dialog, window, pid, "");
                 Desktop.Type(dialog, pid, file);
                 Thread.Sleep(600);
-                WatchedWindow.CheckFileName(dialog, window, pid, file);
                 Verify(file, input);
-                Desktop.CheckPicker(dialog, window, pid);
+                WatchedWindow.CheckFileName(dialog, window, pid, file);
                 Desktop.Keys(dialog, pid, Keys.Enter);
                 if (WaitForWindow(reader, file, dialog, out _) != window || Desktop.Owned(dialog, pid))
                     throw new InvalidOperationException("The original empty window must accept the document.");

@@ -7,6 +7,7 @@ namespace Glancy.Bench;
 internal static class Timings
 {
     internal const int FullCount = 30;
+    internal const string PickerFile = "北岸 (Cafe\u0301) 方案.MarkDown";
 
     internal static bool ValidArguments(string[] args) =>
         args.Length is 7 or 8 && args[0] == "--isolated-desktop" && args[2] is "pilot" or "full" &&
@@ -32,7 +33,8 @@ internal static class Timings
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             !Path.IsPathFullyQualified(output) || Path.GetFullPath(output) != output ||
             !(path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
-              path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))) return false;
+              path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+              Path.GetFileName(path) == PickerFile)) return false;
         var family = Directory.GetParent(output)?.Parent;
         var run = Directory.GetParent(path);
         return family?.Parent != null && run?.Parent?.Parent is { } scope &&

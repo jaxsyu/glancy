@@ -27,6 +27,15 @@ internal static partial class Program
                 Thread.Sleep(1000);
                 pixels.PointAtDocument(window, pid);
                 _ = pixels.StableFrame(window, pid);
+                if (pixels.Window != new Size(920, 710) || pixels.Dpi != 96)
+                    throw new InvalidOperationException("Expected a 920 x 710 reader at 96 DPI.");
+                bool pinned = OutlineVisible();
+                log($"initialOutline={pinned}");
+                if (pinned)
+                {
+                    Shot("00-pinned");
+                    Outline(false);
+                }
                 Shot("00-top");
                 int top = ReaderPixels.ThumbTop(window, pid);
                 if (Math.Abs(top - 54) > 1) throw new InvalidOperationException("Start at the real top.");
@@ -83,7 +92,28 @@ internal static partial class Program
                         log($"copied={marker}");
                     }
                     Desktop.Keys(window, pid, Keys.Escape);
+                    Thread.Sleep(300);
+
+                    // Typing a heading number into a non-searchable outline
+                    // does not select it. Navigate to the last item explicitly.
+                    Outline(true);
+                    Desktop.Keys(window, pid, Keys.End);
+                    Thread.Sleep(450);
+                    Shot("10-browse");
+                    Desktop.Keys(window, pid, Keys.Enter);
+                    Thread.Sleep(850);
+                    _ = pixels.StableFrame(window, pid);
+                    Shot("11-last");
+                    Outline(false);
+                    Shot("12-unpinned");
+                    Desktop.Keys(window, pid, Keys.ControlKey, Keys.Home);
+                    Thread.Sleep(800);
+                    Shot("13-home");
+                    Desktop.Wheel(window, pid, -120);
+                    Thread.Sleep(750);
+                    Shot("14-down");
                 }
+                if (pinned) Outline(true);
                 Desktop.Close(window, reader);
                 Verify(file, expected);
                 Verify(picture, trail);
@@ -96,6 +126,36 @@ internal static partial class Program
                 log($"stopped pid={pid} stillRunning={!reader.HasExited}");
                 if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid)) Shot("failure");
                 throw;
+            }
+
+            bool OutlineVisible()
+            {
+                Desktop.Check(window, pid);
+                var box = Desktop.Area(window);
+                if (box.Size != pixels.Window || !Screen.FromHandle(window).WorkingArea.Contains(box))
+                    throw new InvalidOperationException("Reader must be fully visible at its original size.");
+                using var strip = new Bitmap(24, 1);
+                using (var g = Graphics.FromImage(strip))
+                    g.CopyFromScreen(box.Left + 17, box.Top + 14, 0, 0, strip.Size);
+                Desktop.Check(window, pid);
+                var color = strip.GetPixel(0, 0);
+                if (Enumerable.Range(1, 23).Any(x => strip.GetPixel(x, 0) != color))
+                    throw new InvalidOperationException("Ambiguous outline state.");
+                return (color.ToArgb() & 0xffffff) switch
+                {
+                    0xDFEDFA => true,
+                    0xFFFFFF => false,
+                    _ => throw new InvalidOperationException("Expected the standard light theme.")
+                };
+            }
+
+            void Outline(bool open)
+            {
+                Desktop.Keys(window, pid, Keys.ControlKey, Keys.B);
+                Thread.Sleep(750);
+                if (OutlineVisible() != open)
+                    throw new InvalidOperationException("The outline did not reach its expected state.");
+                _ = pixels.StableFrame(window, pid);
             }
 
             void Resize(int width, string name)

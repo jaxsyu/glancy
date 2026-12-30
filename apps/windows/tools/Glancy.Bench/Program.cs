@@ -28,14 +28,14 @@ internal static class Program
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
                 throw new InvalidOperationException("Interactive x64 desktop required.");
-            string exe = Path.GetFullPath(args[3]), root = Path.GetFullPath(args[6]);
+            string exe = FixedPath(args[3]), root = FixedPath(args[6]);
             using var host = File.OpenRead(exe);
             using var assembly = File.OpenRead(Path.ChangeExtension(exe, ".dll"));
             if (Path.GetFileName(exe) != "Glancy.exe" || !Matches(host, args[4]) || !Matches(assembly, args[5]))
                 throw new InvalidDataException("Verify the approved ordinary executable and assembly hashes.");
             if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
             NoOtherReaders();
-            var input = args.Length == 8 ? BaselineCopy(args[7]) :
+            var input = args.Length == 8 ? BaselineCopy(FixedPath(args[7])) :
                 args[1] == "cold-pdf" ? PdfSamples.Journal(50, true) : Timings.Markdown();
             Directory.CreateDirectory(root);
             using var log = new StreamWriter(Path.Combine(root, "trial.txt")) { AutoFlush = true };
@@ -52,6 +52,16 @@ internal static class Program
             Console.Error.WriteLine($"STOP {error.GetType().Name} {error.Message}");
             return 1;
         }
+    }
+
+    internal static string FixedPath(string input)
+    {
+        if (!Path.IsPathFullyQualified(input) || !char.IsAsciiLetter(input[0]) || input[1] != ':')
+            throw new ArgumentException("Use an absolute path on a local drive.");
+        var path = Path.GetFullPath(input);
+        if (new DriveInfo(path).DriveType != DriveType.Fixed)
+            throw new ArgumentException("Use a fixed local drive.");
+        return path;
     }
 
     private static bool Matches(Stream file, string hash) =>

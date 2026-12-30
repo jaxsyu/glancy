@@ -15,9 +15,8 @@ internal static class SlowImage
 
     internal static int Run(string output)
     {
-        string root = Path.GetFullPath(output);
-        if (Path.Exists(root) || !Path.IsPathFullyQualified(output) || root.StartsWith(@"\\") ||
-            new DriveInfo(root).DriveType != DriveType.Fixed)
+        string root = Program.FixedPath(output);
+        if (Path.Exists(root))
             throw new IOException("Provide a new local fixture directory.");
         Directory.CreateDirectory(root);
         string file = Path.Combine(root, "map.png");

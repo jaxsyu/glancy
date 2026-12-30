@@ -59,6 +59,9 @@ internal static partial class Desktop
             throw new InvalidOperationException($"Expected native non-client hit {hit}.");
     }
 
+    private static bool AdditionalInput() =>
+        new[] { 2, 4, 16, 17, 18, 91, 92 }.Any(k => GetAsyncKeyState(k) < 0);
+
     internal static void CancelCaption(nint window, int pid, string title, Rectangle box)
     {
         var start = new Point(box.Right - 69, box.Top + 26);
@@ -81,7 +84,7 @@ internal static partial class Desktop
         void CheckHold(Point point)
         {
             if (Frame(window, pid, title, false) != box || GetAsyncKeyState(1) >= 0 ||
-                Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window)
+                Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window || AdditionalInput())
                 throw new InvalidOperationException("Caption press interrupted.");
         }
     }
@@ -128,7 +131,7 @@ internal static partial class Desktop
             Check(window, pid);
             if (!Titled(window, title) || GetDpiForWindow(window) != 96 ||
                 Cursor.Position != expected || GetAsyncKeyState(1) >= 0 || IsZoomed(window) ||
-                new[] { 2, 4, 16, 17, 18, 91, 92 }.Any(k => GetAsyncKeyState(k) < 0))
+                AdditionalInput())
                 throw new InvalidOperationException("Frame drag interrupted.");
         }
     }

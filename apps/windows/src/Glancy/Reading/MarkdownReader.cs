@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Markdig;
 using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
@@ -172,65 +171,26 @@ internal static class MarkdownReader
 
     private static ReadingBlock ConvertTable(Table table)
     {
-        var readable = new StringBuilder();
-        var inlines = new List<InlineSpan>();
-        var rows = new List<TableRowContent>();
-        foreach (var rowBlock in table)
+        var content = new TableContent(RangeOf(table));
+        foreach (var row in table.OfType<TableRow>())
         {
-            if (rowBlock is not TableRow row)
+            content.Row(row.IsHeader, RangeOf(row));
+            int column = 0;
+            foreach (var cell in row.OfType<TableCell>())
             {
-                continue;
-            }
-
-            if (rows.Count > 0)
-            {
-                readable.Append('\n');
-                inlines.Add(new InlineSpan("\n", InlineStyle.None, RangeOf(row)));
-            }
-
-            var cells = new List<TableCellContent>(row.Count);
-            foreach (var cellBlock in row)
-            {
-                if (cellBlock is not TableCell cell)
-                {
-                    continue;
-                }
-
-                if (cells.Count > 0)
-                {
-                    readable.Append('\t');
-                    inlines.Add(new InlineSpan("\t", InlineStyle.None, RangeOf(cell)));
-                }
-
-                var start = readable.Length;
-                var first = inlines.Count;
-                var cellInlines = CollectCellInlines(cell);
-                var style = row.IsHeader ? InlineStyle.Strong : InlineStyle.None;
-                foreach (var span in cellInlines)
-                {
-                    readable.Append(span.Text);
-                    inlines.Add(span with { Style = span.Style | style });
-                }
-
-                var align = cells.Count >= table.ColumnDefinitions.Count ? CellAlignment.Auto :
-                    table.ColumnDefinitions[cells.Count].Alignment switch
+                var align = column >= table.ColumnDefinitions.Count ? CellAlignment.Auto :
+                    table.ColumnDefinitions[column].Alignment switch
                     {
                         TableColumnAlign.Left => CellAlignment.Left,
                         TableColumnAlign.Center => CellAlignment.Center,
                         TableColumnAlign.Right => CellAlignment.Right,
                         _ => CellAlignment.Auto,
                     };
-                cells.Add(new(start, readable.Length - start, first, inlines.Count - first, align));
+                content.Cell(CollectCellInlines(cell), align, separator: RangeOf(cell));
+                ++column;
             }
-            rows.Add(new(row.IsHeader, cells));
         }
-
-        return new ReadingBlock(
-            ReadingBlockKind.Table,
-            inlines,
-            RangeOf(table),
-            Literal: readable.ToString(),
-            Rows: rows);
+        return content.Build();
     }
 
     private static List<InlineSpan> CollectCellInlines(TableCell cell)

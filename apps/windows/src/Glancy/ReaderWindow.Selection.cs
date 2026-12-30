@@ -262,8 +262,8 @@ public partial class ReaderWindow
             // A pinned link defers focus so a click never exposes the
             // offscreen caret. A completed drag owns the next Ctrl+C,
             // including when it started with the find box focused.
-            if (_pinnedDrag && _joined is { IsEmpty: false } && !ReaderView.IsKeyboardFocusWithin)
-                ReaderView.Focus();
+            if (_pinnedDrag && _joined is { IsEmpty: false })
+                FocusSelection();
         }
         StopDrag();
     }
@@ -346,6 +346,14 @@ public partial class ReaderWindow
         StopDrag();
         UserIntervened();
         SetJoined(ReadingRange.Entire(_reading));
+        FocusSelection();
+    }
+
+    private void FocusSelection()
+    {
+        if (!ReaderView.IsKeyboardFocusWithin ||
+            _diagrams != null && DiagramView.From(Keyboard.FocusedElement) != null)
+            Keyboard.Focus(ReaderView);
     }
 
     private ReadingRange? SelectionRange()

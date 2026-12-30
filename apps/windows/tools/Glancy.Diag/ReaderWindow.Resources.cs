@@ -22,7 +22,7 @@ public partial class ReaderWindow
 
     private ClosingSample? _closingSample;
     private static readonly Queue<ClosingSample> ClosedSamples = new();
-    private static int _closedCount, _collectedThrough;
+    private static int _closedCount, _collectedThrough, _imageJobs;
 
     private void CaptureClosing(object? sender, CancelEventArgs args)
     {
@@ -32,7 +32,7 @@ public partial class ReaderWindow
         sample.Observe("flow", _bound?.Document);
         sample.Observe("display", PdfShown);
         sample.Observe("book", PdfShown?.Book);
-        foreach (var image in _pictures.Values.Take(16))
+        foreach (var image in _pictures.Values.Where(p => p.Frame != null).Take(16))
             sample.Observe("bitmap", image.Frame);
     }
 
@@ -67,7 +67,7 @@ public partial class ReaderWindow
         var weak = ClosedSamples.SelectMany(s => s.Objects).GroupBy(o => o.Kind)
             .Select(g => $"{g.Key}Alive={g.Count(o => o.Reference.IsAlive)}/{g.Count()}");
         return $"ok readers={readers.Length} watches={DocumentMonitor.DiagWatches}" +
-            $" images={images.Length} decoding={images.Count(p => p.Work != null)}" +
+            $" images={images.Length} attachedJobs={images.Count(p => p.Work != null)} imageJobs={Volatile.Read(ref _imageJobs)}" +
             $" bitmaps={images.Count(p => p.Frame != null)} heldBytes={images.Sum(p => (long)(p.Held?.Bytes.Length ?? 0))}" +
             $" pdf={pdf.Length} snapshots={PdfBook.DiagSnapshots} pdfWaiting={queue.Waiting} pdfWorker={queue.Running}" +
             $" loading={pdf.Count(p => p.DiagLoading)} tiles={pdf.Sum(p => p.DiagTiles)}" +

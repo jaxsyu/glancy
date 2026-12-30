@@ -267,6 +267,9 @@ public partial class ReaderWindow
             return;
         using var job = picture.Work = new();
         var token = job.Token;
+#if GLANCY_DIAG
+        Interlocked.Increment(ref _imageJobs);
+#endif
         try
         {
             var slots = remote ? RemoteReads : LocalReads;
@@ -340,6 +343,9 @@ public partial class ReaderWindow
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
+#if GLANCY_DIAG
+            Interlocked.Decrement(ref _imageJobs);
+#endif
             picture.Work = null;
             if (remote && CanReadAhead && !token.IsCancellationRequested) QueueImages();
             if (!token.IsCancellationRequested && picture.State == PictureState.Ready &&

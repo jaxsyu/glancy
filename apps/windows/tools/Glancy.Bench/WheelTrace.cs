@@ -12,6 +12,7 @@ internal static partial class Program
         internal void WheelTrace(bool full)
         {
             var file = Write(1);
+            var pointer = Cursor.Position;
             using var reader = Start(file, out _);
             int pid = reader.Id;
             var window = WaitForWindow(reader, file, 0, out _);
@@ -22,13 +23,17 @@ internal static partial class Program
                 var box = Desktop.Area(window);
                 Guard();
                 using var pixels = new ReaderPixels(window);
-                pixels.PointAtDocument(window, pid);
+                var center = new Point(box.Left + 460, box.Top + 355);
+                // A preceding timing run leaves the pointer at the same
+                // center. Setting even an unchanged position can post a move.
+                bool stationary = pointer == center && Cursor.Position == center;
+                if (!stationary) pixels.PointAtDocument(window, pid);
+                log($"centerUnchangedAtOpen={stationary} positionedByTrace={!stationary}");
                 Thread.Sleep(1400);
                 using var pipe = new NamedPipeClientStream(".", "glancy-w31-" + pid,
                     PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 pipe.Connect(2500);
                 using var replies = new StreamReader(pipe, Encoding.UTF8, false, 1024, true);
-                var center = new Point(box.Left + 460, box.Top + 355);
                 var before = Frame("01-initial", center);
                 var after = Roll("02-center", center, -120, before);
                 moved = !before.AsSpan().SequenceEqual(after);

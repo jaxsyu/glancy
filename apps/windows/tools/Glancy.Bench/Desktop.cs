@@ -7,7 +7,7 @@ namespace Glancy.Bench;
 
 // All input and capture stay outside the product. Fail closed on focus,
 // geometry or session changes. Never activate an unrelated window.
-internal static class Desktop
+internal static partial class Desktop
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { internal int Left, Top, Right, Bottom; }

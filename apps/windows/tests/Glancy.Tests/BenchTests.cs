@@ -34,6 +34,7 @@ public sealed class BenchTests
     [InlineData("find-md", false, true)]
     [InlineData("picker-md", false, true)]
     [InlineData("relocate-md", false, true)]
+    [InlineData("frame-md", false, true)]
     [InlineData("keyboard-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
@@ -61,6 +62,21 @@ public sealed class BenchTests
         args[1] = "relocate-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("relocate-md", "Glancy.Startup.exe"));
+        args[1] = "frame-md";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("frame-md", "Glancy.Diag.exe"));
+    }
+
+    [Fact]
+    public void MaximizedCaptureAllowsOnlyTheInvisibleSystemBorder()
+    {
+        var work = new System.Drawing.Rectangle(0, 0, 1024, 728);
+        Assert.True(Timings.MaximizedBounds(work, work));
+        Assert.True(Timings.MaximizedBounds(work, new(-8, -8, 1040, 744)));
+        Assert.False(Timings.MaximizedBounds(work, new(1, 0, 1024, 728)));
+        Assert.False(Timings.MaximizedBounds(work, new(0, 0, 1024, 727)));
+        Assert.False(Timings.MaximizedBounds(work, new(0, 0, 1024, 768)));
+        Assert.False(Timings.MaximizedBounds(work, new(-25, 0, 1049, 728)));
     }
 
     [Theory]

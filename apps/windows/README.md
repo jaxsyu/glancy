@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `frame-md full` 在隔离桌面以方案副本点击系统最大化与还原，左右留白各滚一格后返回，比对正文像素和正常窗边界。
+- `frame-md full` uses the system maximize and restore buttons on an isolated desktop, then checks both reading margins for equal single-notch travel, exact return and restored bounds.
+
 - 快速键入时先接收排队的按键，再定位最新词，避免在文中逐个跳向中间词。
 - Find lets queued input finish before navigating to a match, avoiding jumps to partial queries during fast typing.
 

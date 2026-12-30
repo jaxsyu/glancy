@@ -17,13 +17,18 @@ internal static class Timings
             "cold-md" or "warm-md" => true,
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
-            "handler-md" or "relocate-md" => args[2] == "full" && args.Length == 8,
+            "handler-md" or "relocate-md" or "frame-md" => args[2] == "full" && args.Length == 8,
             "positions-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "picker-md" or "keyboard-md" or "keyboard-pdf" or "fresh-md" or "language-md" or "hold-md" or "matches-md" or "tables-md" or "architecture-md" or "quotes-md" or "colors-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" => args.Length == 7,
             _ => false
         });
+
+    internal static bool MaximizedBounds(System.Drawing.Rectangle work, System.Drawing.Rectangle box) =>
+        work.Width is >= 960 and <= 4096 && work.Height is >= 600 and <= 2400 && box.Contains(work) &&
+        work.Left - box.Left <= 24 && work.Top - box.Top <= 24 &&
+        box.Right - work.Right <= 24 && box.Bottom - work.Bottom <= 24;
 
     internal static bool ValidReader(string mode, string name) =>
         mode is "startup-md" or "startup-pdf" ? name == "Glancy.Startup.exe" :

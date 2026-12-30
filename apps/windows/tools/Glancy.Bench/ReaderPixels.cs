@@ -58,6 +58,29 @@ internal sealed class ReaderPixels : IDisposable
         Desktop.Check(window, pid);
     }
 
+    internal static string Maximized(nint window, int pid, string title, string path)
+    {
+        var area = Desktop.Frame(window, pid, title, true);
+        using var frame = new Bitmap(area.Width, area.Height);
+        using (var g = Graphics.FromImage(frame))
+            g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        if (Desktop.Frame(window, pid, title, true) != area)
+            throw new InvalidOperationException("Maximized window changed during capture.");
+        using (var file = new FileStream(path, FileMode.CreateNew)) frame.Save(file, ImageFormat.Png);
+
+        // Match actual ink, excluding chrome, scrollbars and the pointer.
+        var bytes = new byte[480 * 420 * 4];
+        var region = new Rectangle(area.Width / 2 - 240, 114, 480, 420);
+        var data = frame.LockBits(region, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        try
+        {
+            for (int y = 0; y < region.Height; ++y)
+                Marshal.Copy(data.Scan0 + y * data.Stride, bytes, y * 1920, 1920);
+        }
+        finally { frame.UnlockBits(data); }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+
     internal static void Save(nint window, int pid, string path, nint owner = 0)
     {
         Desktop.Check(window, pid);

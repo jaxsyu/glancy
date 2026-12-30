@@ -122,10 +122,15 @@ internal static partial class Program
     {
         private static double Ms(long a, long b) => Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
 
-        private string Write(int index)
+        private string CopyPath(int index)
         {
             string ext = mode is "cold-pdf" or "cycle-pdf" ? "pdf" : "md";
-            var file = Path.Combine(root, $"海图 ({index:D2}).{ext}");
+            return Path.Combine(root, $"海图 ({index:D2}).{ext}");
+        }
+
+        private string Write(int index)
+        {
+            var file = CopyPath(index);
             using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             stream.Write(input);
             return file;
@@ -191,17 +196,26 @@ internal static partial class Program
             using var calibration = Start(first, out _);
             nint window = WaitForWindow(calibration, first, 0, out _);
             using var pixels = new ReaderPixels(window);
-            pixels.Calibrate(window, calibration.Id, root);
-            log($"control={pixels.Window.Width}x{pixels.Window.Height} dpi={pixels.Dpi} wheelLines={SystemInformation.MouseWheelScrollLines}");
-            if (warm)
+            log($"calibration pid={calibration.Id} sample={Path.GetFileName(first)}");
+            try
             {
-                // The new HWND and title can precede its DWM frame. Never
-                // leave identical pixels behind a window being timed.
-                Desktop.Wheel(window, calibration.Id, -120);
-                pixels.Await(window, calibration.Id, pixels.Below, "keep open");
-                ReaderPixels.Save(window, calibration.Id, Path.Combine(root, "anchor.png"));
+                pixels.Calibrate(window, calibration.Id, root);
+                log($"control={pixels.Window.Width}x{pixels.Window.Height} dpi={pixels.Dpi} wheelLines={SystemInformation.MouseWheelScrollLines}");
+                if (warm)
+                {
+                    // The new HWND and title can precede its DWM frame. Never
+                    // leave identical pixels behind a window being timed.
+                    Desktop.Wheel(window, calibration.Id, -120);
+                    pixels.Await(window, calibration.Id, pixels.Below, "keep open");
+                    ReaderPixels.Save(window, calibration.Id, Path.Combine(root, "anchor.png"));
+                }
             }
-            else Desktop.Close(window, calibration);
+            catch
+            {
+                FailedMeasurement(window, calibration, first);
+                throw;
+            }
+            if (!warm) Desktop.Close(window, calibration);
             var rows = new List<Sample>(count);
             log("n,visibleMs,captionMs,bodyMs,firstMs,reverseMs,peakPrivate,peakWS,idlePrivate,idleWS,handles,cpuMs,maxMessageMs,messageN,closeMs");
             for (int i = 1; i <= count; i++)
@@ -225,6 +239,33 @@ internal static partial class Program
                 var (p95, max) = Timings.Summary(values);
                 log($"{name} p95={p95:F2} max={max:F2}");
             }
+        }
+
+        // Preserve the first error even if the display or process changed.
+        // Never activate a window, cross to an unrelated process, or force exit.
+        private void FailedMeasurement(nint window, Process owner, string file, nint anchor = 0)
+        {
+            int pid = owner.Id;
+            log($"measurementFailure pid={pid} sample={Path.GetFileName(file)}");
+            try
+            {
+                if (!Active()) return;
+                ReaderPixels.Save(window, pid, Path.Combine(root, "failure.png"));
+                Verify(file, input);
+                if (!Active()) return;
+                Desktop.Close(window, owner, anchor);
+                log($"normalClose pid={pid} anchorKept={anchor != 0}");
+                if (anchor == 0) return;
+                var first = CopyPath(0);
+                Verify(first, input);
+                if (owner.HasExited || Desktop.Candidate(pid, 0, Path.GetFileName(first)) != anchor) return;
+                Desktop.Close(anchor, owner);
+                log($"anchorExit pid={pid} code={owner.ExitCode}");
+            }
+            catch (Exception error) { log($"failureHandling={error.GetType().Name}"); }
+
+            bool Active() => !owner.HasExited && string.Equals(owner.MainModule?.FileName, exe,
+                StringComparison.OrdinalIgnoreCase) && Desktop.Candidate(pid, anchor, Path.GetFileName(file)) == window;
         }
 
         private Sample MeasureOne(int index, ReaderPixels pixels, string file, Process? anchor, nint excluded)
@@ -253,8 +294,7 @@ internal static partial class Program
             }
             catch
             {
-                if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, owner.Id))
-                    ReaderPixels.Save(window, owner.Id, Path.Combine(root, "failure.png"));
+                FailedMeasurement(window, owner, file, excluded);
                 throw;
             }
             observation.Stop();

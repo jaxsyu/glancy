@@ -32,13 +32,19 @@ public sealed class HtmlBoundaryTests
     [InlineData("<![CDATA[ </details> ]]>")]
     [InlineData("<script>const close = '</details>';</script>")]
     [InlineData("<style>/* </details> */</style>")]
+    [InlineData("<style>/* </details> */</style  >")]
     public void OnlyStructuralEndTagsCanReleaseResources(string misleading)
     {
         var doc = MarkdownReader.Parse("<details><summary>摘要</summary>\n" + misleading +
-            "\n\n![secret](https://img.example.com/a) [local](unsafe.md)\n\n</details>");
+            "\n\n![secret](https://img.example.com/a) [local](unsafe.md)\n\n</details>\n\n## Outside\n\n[normal](outside.md)");
         Assert.Null(FirstPicture.Find(doc));
         Assert.DoesNotContain(doc.Blocks.SelectMany(b => b.Inlines),
             s => s.Link == "unsafe.md" || s.ImageUrl != null);
+        if (!misleading.StartsWith("<!-- dangling", StringComparison.Ordinal))
+        {
+            Assert.Equal("outside.md", doc.Blocks[^1].Inlines.Single().Link);
+            Assert.Equal(ReadingBlockKind.Heading, doc.Blocks[^2].Kind);
+        }
     }
 
     [Fact]

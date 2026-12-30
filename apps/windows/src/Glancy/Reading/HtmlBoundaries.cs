@@ -18,6 +18,21 @@ internal static class HtmlBoundaries
         for (int i = 0; i < blocks.Count; ++i)
         {
             var block = blocks[i];
+            if (opaqueEnd != null && block.Kind != ReadingBlockKind.Html)
+            {
+                // A blank line can make the Markdown parser emit the end of
+                // a comment as an ordinary paragraph. Interpret the source
+                // until it ends, then only accept actual inline HTML tokens.
+                var rest = source.AsSpan(block.Source.Start, block.Source.Length);
+                int cursor = AfterOpaque(rest, opaqueEnd);
+                if (cursor < 0) continue;
+                pairs[opaqueStart] = Math.Max(i, pairs.GetValueOrDefault(opaqueStart));
+                opaqueEnd = null;
+                foreach (var span in block.Inlines)
+                    if (span.Source.Start >= block.Source.Start + cursor && (span.Style & InlineStyle.Markup) != 0)
+                        CountTags(span.Text, i);
+                continue;
+            }
             if (block.Kind == ReadingBlockKind.Html)
             {
                 hasHtml = true;
@@ -64,15 +79,32 @@ internal static class HtmlBoundaries
         }
         return result;
 
+        static int AfterOpaque(ReadOnlySpan<char> text, string end)
+        {
+            int start = 0;
+            bool tag = end[0] == '<';
+            var prefix = tag ? end.AsSpan(0, end.Length - 1) : end.AsSpan();
+            while (start < text.Length)
+            {
+                var i = text[start..].IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+                if (i < 0) break;
+                start += i + prefix.Length;
+                if (!tag) return start;
+                while (start < text.Length && char.IsWhiteSpace(text[start])) start++;
+                if (start < text.Length && text[start] == '>') return start + 1;
+            }
+            return -1;
+        }
+
         void CountTags(string raw, int index)
         {
             for (int cursor = 0; cursor < raw.Length;)
             {
                 if (opaqueEnd != null)
                 {
-                    int at = raw.IndexOf(opaqueEnd, cursor, StringComparison.OrdinalIgnoreCase);
-                    if (at < 0) return;
-                    cursor = at + opaqueEnd.Length;
+                    int consumed = AfterOpaque(raw.AsSpan(cursor), opaqueEnd);
+                    if (consumed < 0) return;
+                    cursor += consumed;
                     pairs[opaqueStart] = Math.Max(index, pairs.GetValueOrDefault(opaqueStart));
                     opaqueEnd = null;
                     continue;

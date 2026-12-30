@@ -65,6 +65,14 @@ static void Check(string root, string restore)
         using var stream = File.OpenRead(entries[name]);
         using var binary = new PEReader(stream);
         Require(binary.PEHeaders.CoffHeader.Machine == Machine.Amd64, "Expected x64 " + name);
+        if (name == "Glancy.PreviewHandler.dll") VerifyHandler(binary);
+        else if (name != "Glancy.Render.exe")
+        {
+            // The SDK apphost has a fixed slot for the managed entry point.
+            var entry = Encoding.UTF8.GetBytes(Path.ChangeExtension(name, ".dll") + "\0");
+            Require(!binary.PEHeaders.IsDll && File.ReadAllBytes(entries[name]).AsSpan().IndexOf(entry) >= 0,
+                "Unexpected apphost binding for " + name);
+        }
     }
     Require(hashes["pdfium.dll"] == "f8cea576810eeec19bb58c26a9119759c50d9e418d6be39057e6b1437ef7f760", "Unexpected PDFium.");
     Require(hashes["webp.dll"] == "188acff0ce3df371cc665aceb5db12a76ab26c5bad717977a96e38c9bfeac141", "Unexpected WebP.");
@@ -132,6 +140,25 @@ static void Check(string root, string restore)
     }
     foreach (var name in entries.Keys) Require(allow.Contains(name), "Unexpected release file " + name);
     foreach (var name in allow.Order(StringComparer.Ordinal)) Console.Write(Row(name));
+}
+
+// IMAGE_EXPORT_DIRECTORY stores the number of names at byte 24 and
+// the address of the array of name RVAs at byte 32.
+static void VerifyHandler(PEReader binary)
+{
+    const string failure = "Missing preview COM server exports.";
+    var directory = binary.PEHeaders.PEHeader!.ExportTableDirectory;
+    Require(binary.PEHeaders.IsDll && directory.Size >= 40, failure);
+    var reader = binary.GetSectionData(directory.RelativeVirtualAddress).GetReader();
+    reader.Offset = 24;
+    Require(reader.ReadInt32() == 2, failure);
+    reader.Offset = 32;
+    var names = binary.GetSectionData(reader.ReadInt32()).GetReader();
+    foreach (var expected in new[] { "DllCanUnloadNow", "DllGetClassObject" })
+    {
+        var name = binary.GetSectionData(names.ReadInt32()).GetReader();
+        Require(name.ReadUTF8(expected.Length) == expected && name.ReadByte() == 0, failure);
+    }
 }
 
 static void Managed(string file, string name, string renderer, Dictionary<string, string> versions)

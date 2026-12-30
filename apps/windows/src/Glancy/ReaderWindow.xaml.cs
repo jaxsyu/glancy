@@ -36,11 +36,11 @@ public partial class ReaderWindow : Window
     private RestoreRequest? _pending;
     private DispatcherOperation? _check;
 
-    public ReaderWindow() : this(null, null) { }
+    public ReaderWindow() : this(new ReadingSession()) { }
 
-    internal ReaderWindow(string? initialPath, FileRevision? expected)
+    internal ReaderWindow(ReadingSession session)
     {
-        _session = new ReadingSession(initialPath, expected);
+        _session = session;
         if (_session.CurrentLoadId != 0)
             DiagOnOpeningStep(_session.CurrentLoadId, "read");
         _appearance = ((App)Application.Current).Appearance;

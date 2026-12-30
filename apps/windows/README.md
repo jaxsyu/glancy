@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 冷启动打开单个本地 Markdown 时，主进程在加载界面资源的同时读取正文。
+- When opening one local Markdown document, the primary process starts reading while the interface loads.
+
 - 横向查找会为表格两端的渐隐让出空间，近乎满栏的命中优先保全首尾。
 - Horizontal search leaves space for table fades and keeps both ends of a nearly full-width hit in view.
 

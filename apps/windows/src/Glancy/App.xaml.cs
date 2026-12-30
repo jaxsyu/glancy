@@ -14,6 +14,7 @@ public partial class App : Application
     private Rendering.RenderWorker? _renderer;
     internal Rendering.RenderWorker Renderer => _renderer ??= new();
     private long _requestOrder;
+    private (LaunchBatch Batch, ReadingSession? Session)? _launch;
     internal TaskbarHistory? Taskbar { get; private set; }
     internal event Action? PrivacyChanged;
     internal Preferences Preferences { get; private set; } = null!;
@@ -60,7 +61,7 @@ public partial class App : Application
         await Task.WhenAny(accepted.Task, operation.Task).Unwrap().ConfigureAwait(false);
     }
 
-    internal static int RunReader(OpenDelivery delivery, DeliveryStatus status)
+    internal static int RunReader(OpenDelivery delivery, DeliveryStatus status, string[] paths)
     {
         if (status != DeliveryStatus.Listening)
         {
@@ -71,15 +72,23 @@ public partial class App : Application
             return 1;
         }
 
-        var app = new App { _delivery = delivery };
-        app.InitializeComponent();
-        return app.Run();
+        var batch = LaunchBatch.Create(paths);
+        // Start decoding before WPF constructs the application and loads its
+        // resources. A secondary delivery never reaches this point.
+        var first = ReadingSession.PrepareFirst(batch);
+        var app = new App { _delivery = delivery, _launch = (batch, first) };
+        try
+        {
+            app.InitializeComponent();
+            return app.Run();
+        }
+        finally { app._launch?.Session?.Dispose(); }
     }
 #endif
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
-        var paths = DocumentPaths.Arguments(e.Args);
+        var batch = _launch?.Batch ?? LaunchBatch.Create(DocumentPaths.Arguments(e.Args));
 #if !GLANCY_DIAG && !GLANCY_ISOLATED
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
@@ -96,8 +105,9 @@ public partial class App : Application
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
-        var batch = LaunchBatch.Create(paths);
         OpenDocuments(batch.Paths, rejected: batch.Rejected);
+        _launch?.Session?.Dispose();
+        _launch = null;
 #if !GLANCY_DIAG
         _delivery!.Ready(AcceptDelivery);
 #endif
@@ -138,7 +148,13 @@ public partial class App : Application
 
     private ReaderWindow CreateReader(string? path = null, FileRevision? expected = null)
     {
-        var reader = new ReaderWindow(path, expected);
+        ReadingSession? session = null;
+        if (expected == null && _launch is { Batch.Paths: [var only], Session: { } first } && path == only)
+        {
+            session = first;
+        }
+        var reader = new ReaderWindow(session ?? new ReadingSession(path, expected));
+        if (session != null) _launch = null;
         if (path != null)
             reader.ShowLoading();
         reader.Closed += (_, _) => UpdateCaptions();

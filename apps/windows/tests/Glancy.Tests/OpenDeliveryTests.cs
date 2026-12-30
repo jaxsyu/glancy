@@ -2,12 +2,32 @@ using System.IO;
 using Xunit;
 using Glancy.Files;
 using Glancy.Pdf;
+using Glancy.Reading;
 
 namespace Glancy.Tests;
 
 [Collection(nameof(ProcessDeadlines))]
 public class OpenDeliveryTests
 {
+    [Fact]
+    public async Task PrimaryLaunchUsesTheSinglePreparedReadOnWindows()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.md");
+        try
+        {
+            File.WriteAllText(path, "清晨第一班车");
+            using var session = ReadingSession.PrepareFirst(LaunchBatch.Create(DocumentPaths.Arguments([path])));
+            Assert.NotNull(session);
+            var id = session.BeginLoad(path, null, out var initial);
+            Assert.NotNull(initial);
+            var result = await initial;
+            Assert.True(session.IsCurrent(id));
+            Assert.Equal(id, result.LoadId);
+            Assert.Equal("清晨第一班车", result.Document!.Document.SourceText);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void ProcessIdentityAloneCannotSubstituteForEitherEndpoint()
     {

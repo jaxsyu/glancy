@@ -14,10 +14,11 @@ internal static class ReaderLaunch
         var paths = DocumentPaths.Arguments(args);
         var status = delivery.Start(paths).GetAwaiter().GetResult();
         if (status == DeliveryStatus.Delivered) return 0;
-        return Show(delivery, status);
+        return Show(delivery, status, paths);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static int Show(OpenDelivery delivery, DeliveryStatus status) => App.RunReader(delivery, status);
+    private static int Show(OpenDelivery delivery, DeliveryStatus status, string[] paths) =>
+        App.RunReader(delivery, status, paths);
 }
 #endif

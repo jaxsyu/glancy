@@ -57,6 +57,19 @@ public sealed class ReadingSessionTests
     }
 
     [Fact]
+    public void ColdLaunchOnlyPreparesOneValidatedLocalMarkdownRequest()
+    {
+        var single = new LaunchBatch([@"C:\CON\example.md"], 0);
+        Assert.Null(ReadingSession.PrepareFirst(single));
+        Assert.Null(ReadingSession.PrepareFirst(new([], 0)));
+        Assert.Null(ReadingSession.PrepareFirst(new([@"\\share\reader\example.md"], 0)));
+        Assert.Null(ReadingSession.PrepareFirst(new(["example.md"], 0)));
+        Assert.Null(ReadingSession.PrepareFirst(new([@"C:\one.pdf"], 0)));
+        Assert.Null(ReadingSession.PrepareFirst(new([@"C:\one.md", @"C:\two.md"], 0)));
+        Assert.Null(ReadingSession.PrepareFirst(new([@"C:\one.md"], 1)));
+    }
+
+    [Fact]
     public async Task AnInitialMarkdownRequestIsClaimedOnlyOnce()
     {
         var path = WriteTemp("# 北窗\n\nInitial");

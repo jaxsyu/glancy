@@ -31,6 +31,12 @@ internal sealed class ReadingSession : IDisposable
 
     public ReadingSession() { }
 
+    // A primary launch with one local Markdown path has no window or
+    // duplicate to resolve first. Keep normal handle validation on the worker.
+    internal static ReadingSession? PrepareFirst(LaunchBatch batch) =>
+        batch is { Rejected: 0, Paths: [var path] } && LocalFile.ValidPath(path) &&
+            MarkdownPath.IsMarkdownFile(path) ? new(path, null) : null;
+
     // Only for a new window after path dispatch and deduplication. The view
     // still checks identity, version and the latest reading intent at commit.
     internal ReadingSession(string? initialPath, FileRevision? expected)

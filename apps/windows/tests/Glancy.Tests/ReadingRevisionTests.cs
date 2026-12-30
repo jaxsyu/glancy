@@ -46,6 +46,39 @@ public class ReadingRevisionTests
         Assert.True(fallback.Section);
         Assert.Null(fallback.Progress);
         Assert.Equal("下篇", fallback.Anchor!.BlockText);
+        Assert.Equal(24, fallback.Anchor.ViewportY);
+    }
+
+    [Fact]
+    public void RetiringAChecklistMatchDoesNotMoveItsEditedLineToTheTop()
+    {
+        const string text = """
+            前文提及维护成本。
+
+            还得核对维护成本的计费周期。
+
+            ### 核对清单
+
+            - [x] 确认开放区域及座位数。
+            - [x] 取得服务商的正式报价。
+            - [ ] 核对维护成本并填写三个月的合计金额。
+
+            ## 怎样判断试点有效
+            """;
+        var model = MarkdownReader.Parse(text);
+        var revised = MarkdownReader.Parse(text.Replace("核对维护成本并", "核对服务费用并"));
+        var original = TextSearch.Find(model, "维护成本")[2];
+        var at = original.Start;
+        var before = LocationMatcher.Capture(model, 1, at.Block, at.Offset, 224.25, 30.43);
+        var edits = new ReadingRevision(model, revised);
+        Assert.Null(edits.Selection(original));
+        var position = edits.Restore(before, 2, .7);
+        Assert.True(position.Approximate);
+        Assert.False(position.Section);
+        Assert.Null(position.Progress);
+        Assert.Equal(at.Block, position.Anchor!.BlockIndex);
+        Assert.Equal(at.Offset, position.Anchor.CharOffset);
+        Assert.Equal(before.ViewportY, position.Anchor.ViewportY);
     }
 
     [Fact]

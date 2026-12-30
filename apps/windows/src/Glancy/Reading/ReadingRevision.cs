@@ -221,9 +221,9 @@ internal sealed class ReadingRevision
             int block = old.BlockIndex;
             int exact = ExactBlock(block);
             if (exact >= 0)
-                return At(exact, old.CharOffset, false);
+                return At(exact, old.CharOffset, false, old.ViewportY);
             if (TableChange.Remap(_previous, _current, new(block, old.CharOffset), 1) is { } mapped)
-                return At(block, mapped, false);
+                return At(block, mapped, false, old.ViewportY);
             int edited = EditedBlock(block);
             if (edited >= 0)
             {
@@ -236,9 +236,11 @@ internal sealed class ReadingRevision
                 var match = b.AsSpan().IndexOf(sample, StringComparison.Ordinal);
                 if (sample.Length > 0 && match >= 0 &&
                     b.AsSpan(match + 1).IndexOf(sample, StringComparison.Ordinal) < 0)
-                    return At(edited, match + before, false);
+                    return At(edited, match + before, false, old.ViewportY);
+                // The word may be gone, but the paragraph between our
+                // two known neighbours still owns its place on screen.
                 if (_old.Length > 1 && b.Length != 0 && _old[block].Kind is not ReadingBlockKind.Heading)
-                    return At(edited, offset, true);
+                    return At(edited, offset, true, old.ViewportY);
             }
             if (_old[block].Section >= 0 && ExactBlock(_old[block].Section) is var section && section >= 0)
                 return At(section, 0, true) with { Section = true };
@@ -259,14 +261,14 @@ internal sealed class ReadingRevision
         }
         return new(null, true) { Progress = fraction };
 
-        RevisionTarget At(int block, int offset, bool approximate)
+        RevisionTarget At(int block, int offset, bool approximate, double viewportY = 24)
         {
             var text = _next[block].Text;
             int i = Math.Clamp(offset, 0, Math.Max(0, text.Length - 1));
             if (i > 0 && char.IsLowSurrogate(text[i]))
                 --i;
             return new(LocationMatcher.Capture(_current, version, block, i,
-                approximate ? 24 : old!.ViewportY, old?.LineHeight ?? double.NaN), approximate);
+                viewportY, old?.LineHeight ?? double.NaN), approximate);
         }
     }
 }

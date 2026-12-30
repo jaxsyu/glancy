@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 外部改稿替换了查找词、仍能辨认原段落时，保留正在读的行在窗口中的高度。旧命中不再可复制。
+- When an external edit replaces the search term in an identifiable paragraph, the reading line keeps its position and the retired match cannot be copied.
+
 - 宽表只在还可横滚的一侧淡出，提示被截断的列。固定首列时保留分隔线，高对比度下不淡化文字。
 - Wide tables fade at edges with more columns to reveal. A pinned column keeps its divider. High contrast keeps the text fully opaque.
 

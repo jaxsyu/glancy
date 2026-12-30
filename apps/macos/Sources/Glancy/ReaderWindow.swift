@@ -315,7 +315,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     private func setSearching(_ visible: Bool) {
         guard bar.searching != visible else { return }
         bar.searching = visible
-        if let pdf, let surface, bar.height(for: surface.bounds.width) != bar.frame.height {
+        if let pdf, let surface, surface.readingFocus || bar.height(for: surface.bounds.width) != bar.frame.height {
             pdf.preservePosition { layoutControls() }
         } else {
             layoutControls()
@@ -516,6 +516,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         root.sidebar?.refreshLanguage()
         root.divider?.refreshLanguage()
         preferencesPanel?.refreshLanguage()
+        root.focusExit?.refreshLanguage()
         locationPanel?.refreshLanguage()
         markdown?.refreshLanguage(images: session.images)
         pageHint?.removeFromSuperview()
@@ -621,6 +622,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         }
         opener = nil
         if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        surface?.focusExit?.detach()
         surface?.observe(nil)
         session.close()
         field.delegate = nil
@@ -636,6 +638,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(backToTop), #selector(showPreferences(_:)): return session.revision > 0
+        case #selector(toggleReadingFocus):
+            if surface?.readingFocus == true {
+                menuItem.title = L10n.text("focus.exit")
+                return true
+            }
+            menuItem.title = L10n.text("focus.enter")
+            return session.revision > 0 && !bar.searching
         case #selector(chooseImage): return session.canChooseImage
         case #selector(showOutline(_:)):
             let hidden = surface?.visibleSidebar == nil
@@ -754,18 +763,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         guard pdf != nil, page.isEnabled else { return }
         dismissPanel(restore: false)
         surface?.dismissOverlay()
+        showFocusPager(true)
         page.selectText(nil)
+    }
+
+    private func showFocusPager(_ visible: Bool) {
+        guard let surface, surface.readingFocus, surface.pageEntry != visible, let pdf else { return }
+        surface.pageEntry = visible
+        pdf.preservePosition { layoutControls() }
     }
 
     private func finishPage() {
         window?.makeFirstResponder(bar.searching && field.isEnabled ? field : pdf?.view)
+        showFocusPager(false)
         pageChanged()
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         // AppKit still owns the field editor during this notification.
         guard obj.object as? NSTextField === page else { return }
-        DispatchQueue.main.async { [weak self] in self?.pageChanged() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.page.currentEditor() == nil else { return }
+            self.showFocusPager(false)
+            self.pageChanged()
+        }
     }
 
     @objc private func pdfScaleChanged() {
@@ -939,6 +960,7 @@ extension ReaderWindow {
                 window.makeFirstResponder(banner.fold)
             } else if page.currentEditor() != nil { finishPage() }
             else if bar.searching { exitSearch() }
+            else if surface?.readingFocus == true { toggleReadingFocus() }
             else if focus !== body { window.makeFirstResponder(body) }
             else { return false }
             return true
@@ -949,7 +971,12 @@ extension ReaderWindow {
                 return true
             }
             let navigation = surface?.navigationOrder ?? []
-            var order = surface?.visibleSidebar?.floating == true ? navigation : bar.tabOrder + navigation + feedbackButtons + [body] + (markdown?.text.blockControls ?? [])
+            var toolbar = bar.tabOrder
+            if bar.isHidden, let exit = surface?.focusExit {
+                exit.reveal(for: 2.5)
+                toolbar = [exit.button]
+            }
+            var order = surface?.visibleSidebar?.floating == true ? navigation : toolbar + navigation + feedbackButtons + [body] + (markdown?.text.blockControls ?? [])
             order.removeAll { $0.isHiddenOrHasHiddenAncestor || ($0 as? NSControl)?.isEnabled == false }
             guard !order.isEmpty else { return false }
             let index = order.firstIndex { $0 === focus || ($0 as? NSTextField)?.currentEditor() === focus }

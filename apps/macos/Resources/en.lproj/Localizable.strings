@@ -153,6 +153,8 @@
 "locate.prompt" = "Choose the original file in its new location. Glancy will replace the current content only if it can read the file.";
 "locate.unreadable" = "Glancy couldn’t open the selected file.";
 
+"focus.enter" = "Focus Mode";
+"focus.exit" = "Exit Focus Mode";
 "location.close" = "Close Document Location";
 "location.copyName" = "Copy File Name";
 "location.copyPath" = "Copy Full Path";

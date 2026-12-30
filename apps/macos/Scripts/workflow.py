@@ -151,6 +151,21 @@ def exercise(d):
     panel("toggle")
     d.check("Location replaces Aa", not send("panel")["open"] and panel()["open"])
     panel("close")
+    before = send("sidebar")
+    selected = send("copy", "最安静的地方")["copy"]
+    focused = send("readingFocus", "menu")
+    d.check("Focus mode keeps selection", selected and focused["selection"] == selected and focused["active"]
+            and focused["hidden"] and focused["exit"] and not focused["sidebar"] and not focused["fullscreen"]
+            and focused["remembered"] == before["remembered"])
+    key("f")
+    searching = send("readingFocus")
+    d.check("Find reveals toolbar in focus mode", searching["searching"] and searching["active"] and not searching["hidden"])
+    key("esc")
+    d.check("Esc closes find before focus mode", send("readingFocus")["hidden"])
+    key("esc")
+    after = send("readingFocus")
+    d.check("Esc restores previous layout", not after["active"] and not after["hidden"]
+            and after["remembered"] == before["remembered"] and after["sidebar"] == before["open"])
     send("fullscreen", "toggle")
     time.sleep(1.2)
     d.check("Full screen location", send("fullscreen")["full"] and panel("toggle")["fits"])
@@ -206,6 +221,17 @@ def exercise(d):
     d.launch(name, foreground=True)
     send("size", "940x600")
     time.sleep(.3)
+    key("+")
+    enlarged = d.state(name)
+    focused = send("readingFocus", "menu")
+    current = d.state(name)
+    send("mousePanel", "exit")
+    restored = d.state(name)
+    d.check("Exit restores PDF toolbar and scale", focused["hidden"] and not send("readingFocus")["active"]
+            and enlarged["zoomMode"] == current["zoomMode"] == restored["zoomMode"] == "manual"
+            and enlarged["zoom"] == current["zoom"] == restored["zoom"]
+            and enlarged["page"] == current["page"] == restored["page"])
+    key("0")
     for command in ["name", "aa"]:
         opened = send("mousePanel", command)
         closed = send("mousePanel", command)

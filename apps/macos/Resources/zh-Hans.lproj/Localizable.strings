@@ -153,6 +153,8 @@
 "locate.prompt" = "选择移动后的原文件。只有在读取成功后，才会替换当前内容。";
 "locate.unreadable" = "无法打开所选文件。";
 
+"focus.enter" = "专注阅读";
+"focus.exit" = "退出专注阅读";
 "location.close" = "关闭文档位置";
 "location.copyName" = "复制文件名";
 "location.copyPath" = "复制完整路径";

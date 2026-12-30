@@ -54,6 +54,7 @@ extension AppDelegate {
         menu.addItem(withTitle: L10n.text("menu.outlineOrBookmarks"), action: #selector(ReaderWindow.showOutline(_:)), keyEquivalent: "O")
         menu.addItem(withTitle: L10n.text("menu.goToPage"), action: #selector(ReaderWindow.focusPage), keyEquivalent: "l")
         menu.addItem(withTitle: L10n.text("menu.readingPreferences"), action: #selector(ReaderWindow.showPreferences(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.text("focus.enter"), action: #selector(ReaderWindow.toggleReadingFocus), keyEquivalent: "")
         menu.addItem(withTitle: L10n.text("menu.backToTop"), action: #selector(ReaderWindow.backToTop), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: L10n.text("menu.zoomIn"), action: #selector(ReaderWindow.enlarge), keyEquivalent: "+")

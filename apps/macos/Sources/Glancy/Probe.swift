@@ -852,6 +852,25 @@ final class Probe {
                 result["key"] = window.isKeyWindow && NSApp.isActive
                 result["full"] = r.probeFullScreen
             }
+        case "readingFocus":
+            guard let surface = r.surface else { break }
+            if arg == "menu", let item = mainCommand(#selector(ReaderWindow.toggleReadingFocus)), let menu = item.menu {
+                menu.update()
+                if item.isEnabled { menu.performActionForItem(at: menu.index(of: item)) }
+            }
+            if arg == "exit" { surface.focusExit?.button.performClick(nil) }
+            if let exit = surface.focusExit { closedObjects.add(exit) }
+            surface.layoutSubtreeIfNeeded()
+            result["active"] = surface.readingFocus
+            result["hidden"] = r.bar.isHidden
+            result["exit"] = surface.focusExit?.button.isHiddenOrHasHiddenAncestor == false
+            result["sidebar"] = surface.visibleSidebar != nil
+            result["remembered"] = ReadingPreferences.sidebarOpen
+            result["fullscreen"] = r.window?.styleMask.contains(.fullScreen)
+            result["searching"] = r.bar.searching
+            if let text = md?.text {
+                result["selection"] = (text.string as NSString).substring(with: text.selectedRange())
+            }
         case "fullscreen":
             if let window = r.window {
                 if arg == "toggle" { window.toggleFullScreen(nil) }
@@ -1315,6 +1334,7 @@ final class Probe {
             case "copyPath": target = r.locationPanel?.copyPath
             case "name": target = r.bar.filename
             case "more": target = r.bar.more
+            case "exit": target = r.surface?.focusExit?.button
             default: target = r.bar.preferences
             }
             guard let window = r.window, let view = target else { break }

@@ -8,6 +8,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Added
 
+- Choose View → Focus Mode to hide the toolbar and sidebar in one window. Move the pointer to the top or press Esc to exit. Glancy keeps your selection, reading position and PDF zoom. macOS full screen stays independent.
+
 - Follow a local Markdown link such as `Report.pdf#page=42` straight to that PDF page. Glancy keeps the zoom level and your place in the source document.
 
 - Press Space in Finder to read Markdown with the reader’s typography, syntax colors, tables, collapsible details, diagrams and math. Long documents scroll well past the former preview limit. Quick Look stays offline and explains unavailable images in place, including when macOS grants access only to the document. Previewing opens no reading window and saves no history. PDFs keep their existing preview.

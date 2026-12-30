@@ -87,7 +87,31 @@ final class ReaderSurface: FileDropView {
     private var readout: NSTextField?
     private var hideReadout: DispatchWorkItem?
     private var waitingForDisplay = false
-    private var narrow: Bool { bounds.width < 680 }
+    private(set) var focusExit: FocusExit?
+    private var previousOverlay = false
+    var pageEntry = false
+    var readingFocus: Bool { focusExit != nil }
+    private var narrow: Bool { readingFocus || bounds.width < 680 }
+
+    // While focused, even a wide window uses a temporary outline.
+    // Never toggle the saved sidebar preference during this transition.
+    func toggleReadingFocus(reader: ReaderWindow) {
+        if let exit = focusExit {
+            exit.detach()
+            focusExit = nil
+            overlay = previousOverlay && narrow && bar.outline.isEnabled
+            pageEntry = false
+        } else {
+            previousOverlay = overlay
+            overlay = false
+            let exit = FocusExit(reader: reader)
+            focusExit = exit
+            addSubview(exit)
+            exit.reveal(for: 2.5)
+        }
+        needsLayout = true
+    }
+
     var sidebarWidth: CGFloat { min(preferredWidth, min(320, bounds.width - 486)) }
     var visibleSidebar: ReaderSidebar? { sidebar?.isHidden == false ? sidebar : nil }
     var navigationOrder: [NSView] {
@@ -266,9 +290,13 @@ final class ReaderSurface: FileDropView {
         super.layout()
         alignWindowButtons()
         let width = bounds.width
-        let height = bar.height(for: width)
+        let compact = readingFocus && !bar.searching && !pageEntry
+        let full = window?.styleMask.contains(.fullScreen) == true
+        let height = compact ? (full ? 0 : CGFloat(44)) : bar.height(for: width)
         let top = bounds.height - height
+        bar.isHidden = compact
         bar.frame = NSRect(x: 0, y: top, width: width, height: height)
+        focusExit?.position(in: self, hidden: !compact, fullScreen: full)
         bar.needsLayout = true
         let left = layoutSidebar(height: top)
         let space = banner?.place(left: left, right: width, top: top) ?? 0

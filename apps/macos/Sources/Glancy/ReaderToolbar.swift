@@ -230,8 +230,9 @@ final class ReaderToolbar: NSView {
     }
 
     func applyMaterial(reduceTransparency: Bool, increaseContrast: Bool) {
-        (window?.windowController as? ReaderWindow)?.activePanel?.updateMaterial(
-            reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        let owner = window?.windowController as? ReaderWindow
+        owner?.activePanel?.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        owner?.surface?.focusExit?.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
         for case let group as ReaderMaterial in subviews {
             group.updateMaterial(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
         }

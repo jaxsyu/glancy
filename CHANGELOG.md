@@ -8,9 +8,9 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Added
 
-- Open the **…** menu for grouped reading and app controls with icons and keyboard shortcuts. Go straight to Settings or About Glancy from any document. Narrow windows keep file and external app commands within reach. PDF windows show zoom and Fit Width instead of font size.
+- Open the **…** menu for grouped reading and app controls with icons and keyboard shortcuts. Go straight to Settings or About Glancy from any document. Narrow windows keep file and external app commands within reach. PDF windows include Zoom In, Zoom Out and Fit Width. A stationary pointer keeps the keyboard selection intact.
 
-- Choose View → Focus Mode to hide the toolbar and sidebar in one window. Move the pointer to the top or press Esc to exit. Glancy keeps your selection, reading position and PDF zoom. macOS full screen stays independent.
+- Choose View → Focus Mode to hide the toolbar and sidebar in one window. Move the pointer to the top to reveal the exit button, or press Esc. Glancy keeps your selection, reading position and PDF zoom. macOS full screen stays independent.
 
 - Follow a local Markdown link such as `Report.pdf#page=42` straight to that PDF page. Glancy keeps the zoom level and your place in the source document.
 
@@ -43,7 +43,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 - Open Aa to adjust Markdown typography, see this window’s temporary font size, zoom the current PDF or change the app’s appearance. You can open it during a search and return to the same insertion point. In narrow windows, use More or choose Reading Preferences from the View menu.
 - Glancy highlights all matches in the visible part of a Markdown document or on the current PDF page. The current match has a darker background and an underline. Dragging to select text takes priority. Changing the query or moving between matches preserves your selection. If only the count remains after a refresh, choose Next or Previous to continue from the current view.
 - The left sidebar shows the Markdown outline or PDF bookmarks and marks the current section as you read. In wide windows, you can resize the sidebar and Glancy can remember whether it was open. Narrow windows use a temporary overlay. Browsing the list leaves the document in place until you click an entry or press Return.
-- The title and reading controls share a single row. Windows can shrink to 360 pt. Find opens on demand and uses a separate row from PDF page controls in narrow windows. Aa opens reading preferences. More offers zoom and a shortcut to the top. Open With and Aa move into More when space is tight.
+- The title and reading controls share a single row. Windows can shrink to 360 pt. Find opens on demand and uses a separate row from PDF page controls in narrow windows. Aa opens reading preferences. More includes Focus Mode and Back to Top. Open With and Aa move into More when space is tight.
 - Use the keyboard to open the outline or bookmarks, enter a PDF page number, move between matches, copy text and close a window. With no text selected in the search field, ⌘C copies the current match from the document. Esc dismisses one layer at a time. When focus returns to the document, use the arrow keys or Page Up and Page Down to scroll.
 - Zoom the current window with ⌘+, ⌘− or a pinch gesture. Press ⌘0 to restore the shared Markdown font size or fit a PDF to the window width. Temporary Markdown font sizes apply to one window and expire when it closes.
 - The Text menu adjusts the Markdown font pairing, size, line spacing and reading width. Choices sync across windows and survive a restart. Restoring the defaults leaves reading records, appearance and PDF zoom alone.

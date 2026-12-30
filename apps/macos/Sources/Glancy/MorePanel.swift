@@ -41,7 +41,7 @@ final class MorePanel: ReaderPanel {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let tracking { removeTrackingArea(tracking) }
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
                                       owner: self, userInfo: nil)
             addTrackingArea(area)
             tracking = area
@@ -49,6 +49,7 @@ final class MorePanel: ReaderPanel {
 
         override func mouseEntered(with event: NSEvent) { panel?.hover(self) }
         override func mouseExited(with event: NSEvent) { panel?.leave(self) }
+        override func mouseMoved(with event: NSEvent) { panel?.hover(self) }
 
         var neededWidth: CGFloat {
             let name = (title as NSString).size(withAttributes: [.font: Self.label]).width
@@ -101,7 +102,10 @@ final class MorePanel: ReaderPanel {
     private var commands = NSMenu()
     private(set) var rows: [Row] = []
     private(set) weak var current: Row?
-    private var fromKeyboard = false
+    // AppKit sends enter/exit when a new tracking area appears under a
+    // stationary pointer, including when scrolling to a row via Home/End.
+    private var keyboardPoint: NSPoint?
+    private var fromKeyboard: Bool { keyboardPoint != nil }
     private var scrolls = false {
         didSet { if scrolls != oldValue { rows.forEach { $0.needsDisplay = true } } }
     }
@@ -178,7 +182,7 @@ final class MorePanel: ReaderPanel {
     private func select(_ row: Row?, keyboard: Bool) {
         current?.selected = false
         current = row
-        fromKeyboard = keyboard
+        keyboardPoint = keyboard ? NSEvent.mouseLocation : nil
         row?.selected = true
         if keyboard, let row {
             window?.makeFirstResponder(row)
@@ -187,7 +191,9 @@ final class MorePanel: ReaderPanel {
     }
 
     private func hover(_ row: Row) {
-        if row.isEnabled { select(row, keyboard: false) }
+        guard row.isEnabled, current !== row || fromKeyboard else { return }
+        if let keyboardPoint, keyboardPoint == NSEvent.mouseLocation { return }
+        select(row, keyboard: false)
     }
 
     private func leave(_ row: Row) {

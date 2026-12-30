@@ -1331,6 +1331,15 @@ final class Probe {
         case "morePanel":
             if arg == "toggle" { r.bar.more.performClick(nil) }
             if arg == "cancelPicker" { documentPicker?.cancel(nil) }
+            if arg == "stationary", let row = r.morePanel?.rows.last, let window = r.window {
+                let p = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+                if let event = NSEvent.enterExitEvent(with: .mouseEntered, location: p, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, trackingNumber: 1, userData: nil) {
+                    row.mouseEntered(with: event)
+                    result["entered"] = true
+                }
+            }
             if arg == "cancel" { result["cancelled"] = r.morePanel?.accessibilityPerformCancel() }
             if let index = Int(arg), let panel = r.morePanel, panel.rows.indices.contains(index) {
                 panel.rows[index].performClick(nil)

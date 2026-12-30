@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 最近文档同步到 Glancy 任务栏跳转列表，遵守系统隐私。单条移除只影响应用内列表及其自建分类。两处清空还会请求 Windows 清除 Glancy 的最近与常用项。保留固定项、系统全局历史、其他应用和阅读位置。
+- Sync recent documents to Glancy’s Jump List where Windows permits. Removing one affects only Glancy and its custom category. Both Clear actions also clear the app’s automatic destinations, keeping pins, global history, other apps and reading positions.
+
 - 短表格的文字在行内垂直居中，缩放时仍与表头、行线和选区对齐。
 - Center short table cells vertically so text stays aligned with borders and selections when zooming.
 

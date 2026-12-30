@@ -329,7 +329,7 @@ public partial class ReaderWindow
             var clear = ActionText(T("清空", "Clear"), () =>
             {
                 if (ConfirmClear(false))
-                    _ = UpdateRecents(recents.Edit(list => list with { Items = [] }));
+                    _ = UpdateRecents(recents.Edit(list => list.Clear()));
             });
             var heading = Label(T("最近文档", "Recent files"), 12, "MutedBrush", true);
             heading.Margin = new Thickness(10, 0, 0, 0);
@@ -375,6 +375,7 @@ public partial class ReaderWindow
 
     internal bool ConfirmClear(bool positions, Window? parent = null) =>
         MessageBox.Show(parent ?? this, positions ? T("清除所有阅读位置？不会移动当前页面。", "Clear all saved positions? Open pages will stay in place.") :
-            T("清空最近文档？原文件会保留。", "Clear recent documents? The files will be kept."),
+            T("清空 Glancy 和任务栏中本应用的最近文档？原文件、固定项和系统全局记录会保留。",
+                "Clear recents in Glancy and its Jump List? Files, pinned items and global history will stay."),
             "Glancy", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
 }

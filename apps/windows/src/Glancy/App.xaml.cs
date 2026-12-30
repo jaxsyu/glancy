@@ -14,6 +14,7 @@ public partial class App : Application
     private Rendering.RenderWorker? _renderer;
     internal Rendering.RenderWorker Renderer => _renderer ??= new();
     private long _requestOrder;
+    internal TaskbarHistory? Taskbar { get; private set; }
     internal event Action? PrivacyChanged;
     internal Preferences Preferences { get; private set; } = null!;
     internal Options Settings => Preferences.Current;
@@ -40,6 +41,7 @@ public partial class App : Application
 #if !GLANCY_DIAG
         Preferences?.Flush();
         Task.WaitAll(Recents.Pending, Positions.Pending);
+        Taskbar?.Flush();
         _delivery?.Dispose();
 #endif
         base.OnExit(e);
@@ -85,6 +87,9 @@ public partial class App : Application
     {
         var paths = DocumentPaths.Arguments(e.Args);
 #endif
+#if !GLANCY_DIAG && !GLANCY_LONG_READING
+        Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
+#endif
         Preferences = new Preferences();
         Preferences.Failed += NotifyPreferenceFailure;
         Images.Enable(Settings.RemoteImages);
@@ -121,8 +126,10 @@ public partial class App : Application
         if (!next.Valid() || (Settings == next && resetZoom == null))
             return;
         if (next.RemoteImages != Settings.RemoteImages) Images.Enable(next.RemoteImages);
+        var languageChanged = Settings.Language != next.Language;
         Preferences.Set(next);
         Ui.Language(next.Language);
+        if (languageChanged) Taskbar?.Refresh();
         Appearance.Choose(next.Theme);
         foreach (var reader in Readers.ToArray())
             reader.ApplyOptions(next, resetZoom == reader);

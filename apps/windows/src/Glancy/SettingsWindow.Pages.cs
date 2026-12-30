@@ -187,7 +187,8 @@ internal partial class SettingsWindow
             T("记录最近打开的文档", "Keep recent documents");
         var help = positions ? T("重新打开时回到上次读到的地方。关闭会清除记录。",
                 "Reopen where you left off. Turning this off clears saved positions.") :
-            T("关闭后停止新增。清除列表会保留阅读位置。", "Turning this off stops new entries. Clearing the list keeps saved positions.");
+            T("关闭后停止新增并隐藏任务栏列表。清除不影响固定项和阅读位置。",
+                "Turning this off stops new entries and hides the Jump List category. Clearing keeps pins and positions.");
         var recents = _host.Recents;
         var places = _host.Positions;
         var status = Description("");
@@ -208,12 +209,13 @@ internal partial class SettingsWindow
         {
             var count = positions ? places.Value.Items.Length : recents.Value.Items.Length;
             var fault = Fault();
+            var retryShell = !positions && _host.Taskbar is { Unavailable: true } && count == 0;
             var failed = fault != DataFault.None;
             var pending = positions ? places.Busy : recents.Busy;
             toggle.IsEnabled = !failed && !pending;
             toggle.IsChecked = positions ? places.Value.Enabled : recents.Value.Enabled;
-            action.IsEnabled = !pending && (failed || count > 0);
-            action.Content = failed ? T("重试", "Retry") : clear;
+            action.IsEnabled = !pending && (failed || retryShell || count > 0);
+            action.Content = failed || retryShell ? T("重试", "Retry") : clear;
             AutomationProperties.SetName(action, (string)action.Content);
             status.Text = fault switch
             {
@@ -223,6 +225,10 @@ internal partial class SettingsWindow
                 DataFault.Unavailable => T("本地存储不可用，已保留原记录。", "Storage unavailable. Existing data is preserved."),
                 _ when positions => count == 0 ? T("暂无保存的阅读位置", "No saved positions") :
                     T($"已保存 {count} 份文档的阅读位置", count == 1 ? "1 saved position" : $"{count} saved positions"),
+                _ when _host.Taskbar is { Unavailable: true } =>
+                    T("任务栏未更新。", "Jump List update failed."),
+                _ when _host.Taskbar is { Limited: true } =>
+                    T($"本地 {count} 份，任务栏受系统限制。", $"{count} local. Windows limits the Jump List."),
                 _ => count == 0 ? T("暂无最近文档", "No recent documents") :
                     T($"已记录 {count} 份文档", count == 1 ? "1 recent document" : $"{count} recent documents")
             };
@@ -254,9 +260,11 @@ internal partial class SettingsWindow
         {
             if (Fault() != DataFault.None)
                 Run(positions ? places.Retry() : recents.Retry());
+            else if (!positions && recents.Value.Items.Length == 0 && _host.Taskbar is { Unavailable: true } history)
+                history.Refresh();
             else if (_reader.ConfirmClear(positions, this))
                 Run(positions ? places.Edit(static v => v with { Items = [] }) :
-                    recents.Edit(static v => v with { Items = [] }));
+                    recents.Edit(static v => v.Clear()));
         }
     }
 

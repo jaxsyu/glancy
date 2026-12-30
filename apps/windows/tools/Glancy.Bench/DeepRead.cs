@@ -18,9 +18,10 @@ internal static partial class Program
             byte[] expected = input;
             using var reader = Start(file, out _);
             int pid = reader.Id;
+            log($"reader={Path.GetFileName(exe)} pid={pid}");
             var window = WaitForWindow(reader, file, 0, out _);
             using var pixels = new ReaderPixels(window);
-            log($"reader={Path.GetFileName(exe)} pid={pid} window={pixels.Window} dpi={pixels.Dpi}");
+            log($"window={pixels.Window} dpi={pixels.Dpi}");
             try
             {
                 Thread.Sleep(1000);
@@ -69,8 +70,8 @@ internal static partial class Program
 
                     Insert(1, "08-refresh", after);
                     Insert(2, "09-auto", after);
-                    // Only now navigate away. Verify both inserts made it
-                    // into the displayed revision, not just onto disk.
+                    // Only now navigate away. This confirms the final revision.
+                    // Use a separate Diag run for the two commit boundaries.
                     Desktop.Keys(window, pid, Keys.ControlKey, Keys.F);
                     Thread.Sleep(150);
                     foreach (int revision in new[] { 2, 1 })

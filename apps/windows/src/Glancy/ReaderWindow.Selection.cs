@@ -259,6 +259,11 @@ public partial class ReaderWindow
             e.Handled = true;
             if (DragEndAt(e.GetPosition(ReaderView)) is { } finish)
                 SetJoined(new(start, finish));
+            // A pinned link defers focus so a click never exposes the
+            // offscreen caret. A completed drag owns the next Ctrl+C,
+            // including when it started with the find box focused.
+            if (_pinnedDrag && _joined is { IsEmpty: false } && !ReaderView.IsKeyboardFocusWithin)
+                ReaderView.Focus();
         }
         StopDrag();
     }

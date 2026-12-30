@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从查找框转到固定列链接拖选时，松开后 Ctrl+C 复制这次手选的正文。
+- After dragging from a pinned link while Find has focus, Ctrl+C copies the selected document text.
+
 - 焦点在图表上时，Ctrl+C 复制源码，Ctrl+加减和 Ctrl+0 操作本图。图表支持拖动、滚轮与可用的捏合手势，正文缩放独立。
 - With focus on a diagram, Ctrl+C copies its source and Ctrl+plus, minus or 0 zooms only that diagram. Drag, wheel and supported pinch gestures work independently of text zoom.
 

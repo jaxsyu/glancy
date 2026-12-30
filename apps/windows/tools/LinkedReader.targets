@@ -11,6 +11,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)..\src\LongReading\*.cs" />
     <ApplicationDefinition Include="$(MSBuildThisFileDirectory)..\src\Glancy\App.xaml" Link="App.xaml" />
     <Page Include="$(MSBuildThisFileDirectory)..\src\Glancy\ReaderWindow.xaml" Link="ReaderWindow.xaml" />
+    <Page Include="$(MSBuildThisFileDirectory)..\src\Glancy\View\ReadingControls.xaml" Link="View\ReadingControls.xaml" />
     <Compile Include="$(MSBuildThisFileDirectory)..\src\Glancy\**\*.cs" Exclude="$(MSBuildThisFileDirectory)..\src\Glancy\obj\**\*;$(MSBuildThisFileDirectory)..\src\Glancy\bin\**\*" />
   </ItemGroup>
   <ItemGroup>

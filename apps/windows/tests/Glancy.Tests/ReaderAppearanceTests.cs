@@ -11,6 +11,17 @@ namespace Glancy.Tests;
 public sealed class ReaderAppearanceTests
 {
     [Fact]
+    public void SharedReaderControlsLoadWithoutStartingTheApplication() => StaTest.RunSta(() =>
+    {
+        var dictionary = (ResourceDictionary)Application.LoadComponent(
+            new Uri("/Glancy;component/View/ReadingControls.xaml", UriKind.Relative));
+        Assert.IsType<Style>(dictionary["QuietButton"]);
+        Assert.IsType<Style>(dictionary["ReadingBar"]);
+        Assert.IsType<Style>(dictionary["WideBar"]);
+        Assert.IsType<ControlTemplate>(dictionary["ReaderScroller"]);
+    });
+
+    [Fact]
     public void SourceMenuOpensWithASeparatorBetweenActions() => StaTest.RunSta(() =>
     {
         var style = new Style(typeof(MenuItem));

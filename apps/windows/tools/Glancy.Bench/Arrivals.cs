@@ -17,11 +17,13 @@ internal static partial class Program
             nint window = 0;
             int pid = 0, width = 920;
             bool closing = false;
+            long? blocked = null;
             try
             {
                 if (mode == "arrivals-md")
                 {
                     SlowImage.Hold(root, digest, log, Launch, DuringRead);
+                    blocked = null;
                     Thread.Sleep(1200);
                     Shot("05-loaded");
                     Thread.Sleep(1500);
@@ -56,6 +58,12 @@ internal static partial class Program
 
             WatchedWindow Main() => new(window, pid, name, new Size(width, 710));
 
+            void Deadline()
+            {
+                if (blocked is { } start && Stopwatch.GetElapsedTime(start).TotalSeconds >= 5)
+                    throw new TimeoutException("Actions did not finish within the five-second read.");
+            }
+
             void Launch()
             {
                 reader = Start(file, out _);
@@ -80,6 +88,7 @@ internal static partial class Program
             void Resize(int size)
             {
                 Main().Check();
+                Deadline();
                 Desktop.Resize(window, pid, width = size);
                 Thread.Sleep(480);
                 Main().Check();
@@ -88,20 +97,24 @@ internal static partial class Program
             void Find(string term)
             {
                 var main = Main();
+                Deadline();
                 main.Key(Keys.ControlKey, Keys.F);
                 main.RequireFocus("在文档中查找");
                 string lower = term.ToLowerInvariant();
+                Deadline();
                 Desktop.Type(window, pid, lower);
                 main.WaitForQuery(lower, 3000);
                 main.WaitForText("1 / 1", 4000);
-                CopyMatch(window, pid, term);
+                CopyMatch(window, pid, term, beforeCopy: Deadline);
                 log($"exactCopy={term}");
                 main.Save(root, "hit-" + term);
+                Deadline();
                 main.Key(Keys.Escape);
             }
 
             void DuringRead(long start)
             {
+                blocked = start;
                 Ready();
                 Shot("01-waiting");
                 Find("COAST-511");
@@ -111,15 +124,16 @@ internal static partial class Program
                 if (full)
                 {
                     var size = new Size(width, 710);
+                    Deadline();
                     var point = Desktop.Hover(window, pid, size, new Point(18, 380)).Pointer;
+                    Deadline();
                     Desktop.Wheel(window, pid, -40, point);
                     Thread.Sleep(320);
                 }
                 Shot("04-before");
                 var elapsed = Stopwatch.GetElapsedTime(start);
                 log($"beforeReleaseMs={elapsed.TotalMilliseconds:F2} scroll={full}");
-                if (elapsed.TotalSeconds >= 5)
-                    throw new TimeoutException("Actions did not finish within the five-second read.");
+                Deadline();
             }
 
             void TogglePanel(string term, string before, string after, string kind)

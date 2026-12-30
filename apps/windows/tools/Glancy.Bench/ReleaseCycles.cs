@@ -57,7 +57,7 @@ internal static partial class Program
             throw new InvalidDataException("Unexpected clipboard change without a current match.");
     }
 
-    private static void CopyMatch(nint window, int pid, string original, bool pdf = false)
+    private static void CopyMatch(nint window, int pid, string original, bool pdf = false, Action? beforeCopy = null)
     {
         // Require a fresh independent clipboard change for the real match.
         var sequence = GetClipboardSequenceNumber();
@@ -65,6 +65,7 @@ internal static partial class Program
         while (time.Elapsed.TotalSeconds < 15)
         {
             Thread.Sleep(160);
+            beforeCopy?.Invoke();
             Desktop.Keys(window, pid, Keys.ControlKey, Keys.C);
             for (int i = 0; i < (pdf ? 75 : 10); ++i)
             {

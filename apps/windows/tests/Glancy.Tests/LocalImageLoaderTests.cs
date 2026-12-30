@@ -10,6 +10,31 @@ namespace Glancy.Tests;
 public sealed class LocalImageLoaderTests
 {
     [Fact]
+    public void RemeasuringAnOverflowingImageCellKeepsTheViewerAndUpdatesItsFullWidth() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| Pic | Label |\n| --- | --- |\n| ![wide](wide.png) | " +
+            new string('x', 140) + " |");
+        ImageSite? picture = null;
+        var bound = ReadingDocumentView.Build(model, new(null, (span, mark) =>
+            picture = new ImageSite(span, mark, @"D:\text\readme.md", _ => { })));
+        bound.FitBlocks(300, null);
+        var host = Assert.IsType<ScrollViewer>(Assert.IsType<BlockUIContainer>(bound.RootAt(0)).Child);
+        var inner = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        var original = inner.Width;
+        var (_, text, _) = Assert.Single(bound.SizedBlocks);
+        Assert.NotNull(picture);
+        picture.SizeFor(300, 15, new(Files.RasterFormat.Png, 100, 500, 0, 0, 100, 500));
+        var width = TableLayout.For(text)!.Measure(text);
+        Assert.True(width < original && width > 300);
+        bound.SizedBlocks[0] = (0, text, width);
+        bound.FitBlocks(300, null);
+        Assert.Same(inner, host.Content);
+        Assert.Equal(width, inner.Width);
+        Assert.Equal(width, inner.Document.PageWidth);
+        Assert.Equal(width, inner.Document.ColumnWidth);
+    });
+
+    [Fact]
     public void RetryAndImageShareTheSameLogicalAltAndLink() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("[![湖畔](../lake.jpg \"照片\")](next.md)");
@@ -26,6 +51,13 @@ public sealed class LocalImageLoaderTests
         Assert.Equal("湖畔", ReadingPlain.BlockText(model.Blocks[0]));
         slot.Show(null, PictureState.Missing);
         var retry = Assert.IsType<Button>(slot.Children[0]);
+        slot.Measure(new System.Windows.Size(slot.Width, slot.Height));
+        slot.Arrange(new System.Windows.Rect(0, 0, slot.Width, slot.Height));
+        Assert.Same(slot, slot.InputHitTest(new(15, slot.Height / 2)));
+        Assert.True(retry.TranslatePoint(default, slot).X >= slot.Width - 24);
+        var inside = slot.InputHitTest(new(slot.Width - 12, slot.Height / 2));
+        Assert.NotNull(inside);
+        Assert.True(inside == retry || retry.IsAncestorOf((System.Windows.DependencyObject)inside));
         retry.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         Assert.Same(slot, retried);
         var pixels = System.Windows.Media.Imaging.BitmapSource.Create(2, 1, 96, 96,

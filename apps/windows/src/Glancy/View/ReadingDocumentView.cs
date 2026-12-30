@@ -91,6 +91,14 @@ internal sealed class BoundReadingView
             var table = TableLayout.For(paragraph);
             if (overflow == (old is BlockUIContainer))
             {
+                if (old is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } }
+                    && Math.Abs(inner.Width - width) > .01)
+                {
+                    // A changed picture or a new column plan can alter the
+                    // overflow extent without changing the container type.
+                    inner.Width = width;
+                    inner.Document.PageWidth = inner.Document.ColumnWidth = width;
+                }
                 table?.Arrange(paragraph, column);
                 continue;
             }

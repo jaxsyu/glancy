@@ -18,6 +18,7 @@ public partial class ReaderWindow
         internal readonly ImageAddress Address = address;
         internal readonly HashSet<ImageSite> Sites = [];
         internal RasterInfo? Info;
+        internal FileRevision? Revision;
         internal BitmapSource? Frame;
         internal PictureState State;
         internal CancellationTokenSource? Work;
@@ -209,6 +210,14 @@ public partial class ReaderWindow
                 }
                 else
                 {
+                    // Detail comparisons are meaningful within one edition only.
+                    if (picture.Revision != data.Revision || picture.Info != info)
+                    {
+                        picture.Frame = null;
+                        picture.Detail = 0;
+                        picture.State = PictureState.Waiting;
+                    }
+                    picture.Revision = data.Revision;
                     picture.Info = info;
                     // Reserve the actual rectangle before decoding. A later
                     // size/DPI change asks for a larger frame after this one.
@@ -279,14 +288,7 @@ public partial class ReaderWindow
             }
             if (resized)
             {
-                foreach (var index in tables)
-                {
-                    int n = _bound.SizedBlocks.FindIndex(row => row.Index == index);
-                    if (n < 0) continue;
-                    var row = _bound.SizedBlocks[n];
-                    if (TableLayout.For(row.Text) is { } table)
-                        _bound.SizedBlocks[n] = (index, row.Text, table.Measure(row.Text));
-                }
+                RemeasureTables(tables);
                 if (tables.Count != 0)
                     _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
                 if (anchor != null) RestoreCharacter(anchor);
@@ -300,11 +302,28 @@ public partial class ReaderWindow
     private double ImageEm(ImageSite site) =>
         site.Tag is ReadingMark { Kind: ReadingBlockKind.Table } ? _type.Size * .88 : _type.Size;
 
-    private void FitImages()
+    private void RemeasureTables(HashSet<int> tables)
     {
         if (_bound == null) return;
+        foreach (var index in tables)
+        {
+            int n = _bound.SizedBlocks.FindIndex(row => row.Index == index);
+            if (n < 0) continue;
+            var row = _bound.SizedBlocks[n];
+            if (TableLayout.For(row.Text) is { } table)
+                _bound.SizedBlocks[n] = (index, row.Text, table.Measure(row.Text));
+        }
+    }
+
+    private void FitImages()
+    {
+        if (_bound == null || _sites.Count == 0) return;
+        HashSet<int>? tables = null;
         foreach (var site in _nearby)
-            site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site));
+            if (site.SizeFor(_bound.Document.ColumnWidth, ImageEm(site)) &&
+                site.Tag is ReadingMark { Kind: ReadingBlockKind.Table })
+                (tables ??= []).Add(site.Block);
+        if (tables != null) RemeasureTables(tables);
         QueueImages();
     }
 }

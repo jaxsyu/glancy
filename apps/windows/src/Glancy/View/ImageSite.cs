@@ -101,16 +101,22 @@ internal sealed class ImageSite : Grid
         else
         {
             var action = status == PictureState.Permission ? T("选择原图…", "Choose original…") : T("重试", "Retry");
-            note.Text += "  ·  " + action;
+            // Keep the alt text and its link reachable when the file is
+            // missing. Only the trailing icon activates the retry action.
+            note.Margin = new Thickness(2, 0, 27, 0);
+            if (_span.Link != null) note.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
             var retry = new Button
             {
-                Content = note, Cursor = Cursors.Hand, ToolTip = ToolTip + "\n" + action, Tag = this,
-                Padding = new Thickness(3, 1, 3, 1), HorizontalContentAlignment = HorizontalAlignment.Center
+                Content = new Glyph(status == PictureState.Permission ? "folder" : "reset", 14),
+                Cursor = Cursors.Hand, ToolTip = action + "\n" + ToolTip, Tag = this,
+                Width = 23, Height = 22, HorizontalAlignment = HorizontalAlignment.Right,
+                Padding = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Center
             };
             retry.SetResourceReference(StyleProperty, "QuietButton");
             AutomationProperties.SetName(retry, action + " " + label);
             retry.Click += (_, _) => _retry(this);
             Children.Add(retry);
+            Children.Add(note);
         }
     }
 }

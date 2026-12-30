@@ -5,6 +5,23 @@ namespace Glancy.Tests;
 
 public sealed class PdfBookmarkTests
 {
+    [Fact]
+    public void RemembersExplicitChoiceAmongSamePageBookmarksUntilLeavingThatPage()
+    {
+        var edition = new object();
+        var index = new BookmarkPages([
+            new("Late", 0, new(edition, 8, null, null)),
+            new("No action", 0, null),
+            new("First", 0, new(edition, 1, null, null)),
+            new("Second", 1, new(edition, 1, null, 170))]);
+        Assert.Equal(-1, index.MoveTo(0));
+        Assert.Equal(2, index.MoveTo(1));
+        index.Choose(3);
+        Assert.Equal(3, index.MoveTo(1));
+        Assert.Equal(0, index.MoveTo(9));
+        Assert.Equal(2, index.MoveTo(1));
+    }
+
     [Theory]
     [InlineData(0, 60, 492)]
     [InlineData(90, 100, 60)]

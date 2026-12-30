@@ -142,6 +142,14 @@ internal sealed class PdfLayout
         Y = y <= 0 ? 0 : atEnd ? MaxY : Math.Clamp(Top(next) + (pivot - top) * Scale / oldScale - pivot, 0, MaxY);
     }
 
+    internal bool UnderFinder(int page, PdfRect hit, double finderWidth)
+    {
+        var sheet = Sheet(page);
+        double top = sheet.Top + hit.Top * Scale - Y;
+        return top < 54 && top + hit.Height * Scale > 0 &&
+            sheet.Left + hit.Right * Scale - X >= Width - finderWidth;
+    }
+
     internal void Reveal(int page, PdfRect hit)
     {
         if (page != Current) GoTo(page);

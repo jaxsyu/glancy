@@ -24,6 +24,30 @@ internal sealed record PdfTarget(object Edition, int Page, double? X, double? Y,
     double? Right = null, double? Bottom = null);
 internal sealed record PdfBookmark(string Title, int Depth, PdfTarget? Target);
 
+internal sealed class BookmarkPages(IReadOnlyList<PdfBookmark> bookmarks)
+{
+    private readonly (int Page, int Index)[] _pages = bookmarks
+        .Select((item, i) => (Page: item.Target?.Page ?? -1, Index: i))
+        .Where(pair => pair.Page >= 0).DistinctBy(pair => pair.Page).OrderBy(pair => pair.Page).ToArray();
+    private int _chosen = -1;
+
+    internal void Choose(int index) => _chosen = index;
+
+    internal int MoveTo(int page)
+    {
+        if (_chosen >= 0 && bookmarks[_chosen].Target?.Page == page) return _chosen;
+        _chosen = -1;
+        int lo = 0, hi = _pages.Length;
+        while (lo < hi)
+        {
+            int mid = (hi + lo) / 2;
+            if (_pages[mid].Page <= page) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo == 0 ? -1 : _pages[lo - 1].Index;
+    }
+}
+
 internal sealed partial class PdfBook
 {
     private readonly object _edition = new();

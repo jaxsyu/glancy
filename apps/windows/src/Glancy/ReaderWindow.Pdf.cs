@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -21,7 +22,10 @@ public partial class ReaderWindow
     private (int Load, int Page, LinkOrigin Origin)? _requestedPage;
     private int? LinkedPage(int load) => _requestedPage is { } r && r.Load == load && r.Origin.Current
         ? r.Page : null;
-    private long _pdfCopy;
+    private CancellationTokenSource? _pdfCopy;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     private void FocusBody()
     {
@@ -197,14 +201,19 @@ public partial class ReaderWindow
         _bound = null;
         if (!same) CloseFind(true);
         else CancelFind();
-        ++_pdfCopy;
+        _pdfCopy?.Cancel();
         if (_pdfView == null)
         {
+            Deactivated += (_, _) =>
+            {
+                _pdfCopy?.Cancel();
+                ++_bookmarkRequest;
+            };
             _pdfView = new PdfView { ZoomWheel = ZoomWheel };
             _pdfView.Moved = PdfMoved;
             _pdfView.SelectionChanged = () =>
             {
-                _pdfCopy++;
+                _pdfCopy?.Cancel();
                 UserIntervened();
             };
             _pdfView.LoadError = err => ShowFeedback(PdfIssueText(err.Issue));
@@ -240,7 +249,7 @@ public partial class ReaderWindow
     private void LeavePdf()
     {
         if (_pdfView == null) return;
-        ++_pdfCopy;
+        _pdfCopy?.Cancel();
         _pdfView.SetDisplay(null);
         _pdfScroll!.Visibility = Visibility.Collapsed;
         PdfLanguage();
@@ -258,21 +267,34 @@ public partial class ReaderWindow
         }
         DocumentBar.BorderThickness = new Thickness(0, 0, 0, shown.Pages.Y > .5 ? 1 : 0);
         PageStatus();
+        _chapterPages?.MoveTo(shown.Pages.Current);
+        AvoidPdfMatch();
         TrackChapter();
     }
 
     private async void CopyPdf(ReadingRange range, bool hit)
     {
         if (PdfShown is not { Book.CanCopy: true } shown || range.IsEmpty) return;
-        var job = ++_pdfCopy;
+        if (!IsActive) return;
+        _pdfCopy?.Cancel();
+        var sequence = GetClipboardSequenceNumber();
+        using var job = _pdfCopy = CancellationTokenSource.CreateLinkedTokenSource(shown.Lifetime);
         try
         {
-            var text = await shown.Book.SelectedText(range, shown.Lifetime);
-            if (!Alive || job != _pdfCopy || shown != PdfShown ||
+            var text = await shown.Book.SelectedText(range, job.Token);
+            if (!Alive || !IsActive || job.IsCancellationRequested || shown != PdfShown ||
+                sequence != GetClipboardSequenceNumber() ||
                 (hit ? CurrentHit != range : _pdfView!.Selection != range)) return;
             if (text == null || !Copy(text)) ShowFeedback("未能复制，请重试。");
         }
         catch (OperationCanceledException) { }
-        catch (PdfException) { if (shown == PdfShown) ShowFeedback("未能复制，请重试。"); }
+        catch (PdfException)
+        {
+            if (!job.IsCancellationRequested && shown == PdfShown) ShowFeedback("未能复制，请重试。");
+        }
+        finally
+        {
+            if (job == _pdfCopy) _pdfCopy = null;
+        }
     }
 }

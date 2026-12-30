@@ -77,6 +77,9 @@ public partial class ReaderWindow
 
     private void PageFocused(object sender, KeyboardFocusChangedEventArgs e)
     {
+        ++_bookmarkRequest;
+        _requestedPage = null;
+        StopFollowingHit();
         _returnToQuery = e.OldFocus == Query;
         PageInput.SelectAll();
     }

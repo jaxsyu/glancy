@@ -1,8 +1,11 @@
 # Glancy · Windows
 
-W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读打开本地 Markdown。W3.1 起同一 FlowDocument 连续选区，会话按内容版本恢复阅读位置，并挂载文档同目录本地 PNG。
+Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown 和 PDF。一文一窗，切换文档时保留原窗的选区和阅读位置。
 
 ## Windows 开发中 · Unreleased
+
+- PDF 长选区复制会在切换窗口或剪贴板已改变时让出。页码输入会阻止迟到的书签或查找打断操作，窄窗顶部的命中会避开查找栏。
+- Pending PDF copies yield to window or clipboard changes. Page editing cancels late jumps, selected bookmarks on the same page remain marked, and the search bar moves away from matches near the top.
 
 - 点击文档链接时先检查本地文件和版本，再跳到文内标题、打开或复用另一扇阅读窗。PDF 支持 `#page=42` 这类显式目标，返回来源可切回仍打开的原窗。网页显示实际地址，确认后才交给系统浏览器。
 - Follow local headings or open verified Markdown and PDF links in a separate or existing window. Explicit page links such as `#page=42` take precedence over saved positions. Back focuses the original window. Web links show the destination for confirmation.
@@ -129,7 +132,7 @@ dotnet test tests/Glancy.Tests/Glancy.Tests.csproj -c Release
 dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=false -p:PublishTrimmed=false -p:PublishSingleFile=false -p:PublishAot=false -o <仓库外的发布目录>
 ```
 
-无参数启动进入打开入口；传入一个 `.md` / `.markdown` 路径则直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不发起网络请求、不写回原件。图片只读取文档同目录、校验通过的本地 PNG；失败时保留替代文字。
+无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。图片暂只读取文档同目录、校验通过的本地 PNG，失败时保留替代文字。
 
 ### PDFium 依赖
 

@@ -7,7 +7,15 @@ namespace Glancy;
 
 public partial class ReaderWindow
 {
+    private (int Page, PdfRect Hit)? _revealedBox;
     private TextAccess? _pdfAccess;
+
+    private void AvoidPdfMatch()
+    {
+        if (!Finding || _revealedBox is not { } box || PdfShown is not { } display) return;
+        DockFinder(display.Pages.UnderFinder(box.Page, box.Hit, Finder.ActualWidth + 14));
+    }
+
     private CancellationTokenSource? _pdfReveal;
     private bool CanCopyPdf => PdfShown?.Book.CanCopy == true &&
         (!_pdfView!.Selection.IsEmpty || CurrentHit != null);
@@ -78,8 +86,10 @@ public partial class ReaderWindow
         using var reveal = _pdfReveal = new();
         try
         {
-            await _pdfView!.Reveal(hit, reveal.Token);
-            if (reveal.IsCancellationRequested || PdfShown != display) return;
+            var bounds = await _pdfView!.Reveal(hit, reveal.Token);
+            if (reveal.IsCancellationRequested || PdfShown != display || bounds == null) return;
+            _revealedBox = (hit.Start.Block, bounds.Value);
+            AvoidPdfMatch();
             ReadingAction();
             PositionMoved();
         }

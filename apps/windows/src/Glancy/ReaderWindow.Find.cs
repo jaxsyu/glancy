@@ -215,7 +215,7 @@ public partial class ReaderWindow
         _pdfAccess = null;
         if (PdfShown != null)
         {
-            ++_pdfCopy;
+            _pdfCopy?.Cancel();
             _pdfView!.SetFind([], -1);
         }
         StopFollowingHit();
@@ -229,6 +229,7 @@ public partial class ReaderWindow
     {
         _findMovement++;
         _pdfReveal?.Cancel();
+        _revealedBox = null;
         _firstIntent = false;
         _followingHit = false;
         if (_findPlacement != null && _pending == _findPlacement)
@@ -320,7 +321,7 @@ public partial class ReaderWindow
             return;
         if (PdfShown != null)
         {
-            ++_pdfCopy;
+            _pdfCopy?.Cancel();
             _pdfView!.SetFind(_marks.Matches, _marks.Current);
             RevealPdfHit(hit);
             return;

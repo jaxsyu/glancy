@@ -120,17 +120,18 @@ public sealed partial class PdfView : FrameworkElement, IScrollInfo
         Changed(true);
     }
 
-    internal async Task Reveal(ReadingRange match, CancellationToken token)
+    internal async Task<PdfRect?> Reveal(ReadingRange match, CancellationToken token)
     {
-        if (_display is not { } display) return;
+        if (_display is not { } display) return null;
         var page = match.Start.Block;
         long action = ++_action;
         var text = display.Text(page) ?? await display.Book.Text(page, true, token, PdfPriority.Visible);
-        if (action != _action || display != _display || token.IsCancellationRequested) return;
+        if (action != _action || display != _display || token.IsCancellationRequested) return null;
         var hit = PdfSelection.Lines(text, match.Start.Offset, match.End.Offset).FirstOrDefault();
-        if (!hit.Valid) return;
+        if (!hit.Valid) return null;
         display.Pages.Reveal(page, hit);
         Changed(false);
+        return hit;
     }
 
     internal void Pan(double x, double y)

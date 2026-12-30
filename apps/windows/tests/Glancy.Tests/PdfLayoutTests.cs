@@ -9,6 +9,19 @@ public sealed class PdfLayoutTests
     private static readonly PageSize[] Mixed = [new(560, 790), new(790, 560), new(612, 792)];
 
     [Fact]
+    public void UpperMatchAvoidsTheFloatingSearchBarEvenAtMinimumSize()
+    {
+        var pages = new PdfLayout(Mixed);
+        pages.Place(PdfLocation.Start(0, new(PageMode.Page)), 360, 272);
+        var hit = new PdfRect(40, 47, 130, 66);
+        pages.Reveal(0, hit);
+        Assert.True(pages.UnderFinder(0, hit, 350));
+        pages.Place(PdfLocation.Start(0, new(PageMode.Width)), 920, 658);
+        Assert.False(pages.UnderFinder(0, hit, 350));
+        Assert.True(pages.UnderFinder(0, new(460, 8, 510, 24), 350));
+    }
+
+    [Fact]
     public void WidthPageAndCustomRespectRotatedSizesAndTheOriginalLocation()
     {
         var pages = new PdfLayout(Mixed);

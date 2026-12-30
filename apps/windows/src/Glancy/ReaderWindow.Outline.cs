@@ -51,7 +51,7 @@ public partial class ReaderWindow
     private Task<OutlineIndex>? _indexTask;
     private CancellationTokenSource? _outlineLife;
     private IReadOnlyList<PdfBookmark> _bookmarks = [];
-    private (int Page, int Index)[] _chapterPages = [];
+    private BookmarkPages? _chapterPages;
     private long _bookmarkRequest;
     private bool Narrow => Surface.ActualWidth < 705;
 
@@ -100,7 +100,7 @@ public partial class ReaderWindow
         _outlineLife = null;
         _indexTask = null;
         _bookmarks = [];
-        _chapterPages = [];
+        _chapterPages = null;
         _bookmarkRequest++;
         _outline = null;
         _marked = null;
@@ -195,13 +195,12 @@ public partial class ReaderWindow
         _outlineLife = new();
         var token = _outlineLife.Token;
         IReadOnlyList<PdfBookmark> bookmarks = [];
-        (int Page, int Index)[] pages = [];
+        BookmarkPages? pages = null;
         _indexTask = Task.Run(async () =>
         {
             if (pdf == null) return OutlineIndex.Create(model!, token);
             bookmarks = await pdf.Book.Bookmarks(token);
-            pages = bookmarks.Select((item, i) => (Page: item.Target?.Page ?? -1, Index: i))
-                .Where(pair => pair.Page >= 0).OrderBy(pair => pair.Page).ToArray();
+            pages = new(bookmarks);
             return new OutlineIndex(bookmarks.Select((b, i) => new SectionTitle(b.Title, b.Depth + 1, i)), bookmarks.Count);
         }, token);
         try
@@ -233,16 +232,7 @@ public partial class ReaderWindow
     private int CurrentChapter()
     {
         if (PdfShown is { } pdf)
-        {
-            int lo = 0, hi = _chapterPages.Length;
-            while (lo < hi)
-            {
-                int mid = (hi + lo) / 2;
-                if (_chapterPages[mid].Page <= pdf.Pages.Current) lo = mid + 1;
-                else hi = mid;
-            }
-            return lo == 0 ? -1 : _chapterPages[lo - 1].Index;
-        }
+            return _chapterPages?.MoveTo(pdf.Pages.Current) ?? -1;
         if (_outline == null || _bound == null || _bound.BlockRoots.Count == 0 || !ReaderView.IsArrangeValid)
             return -1;
         var block = _bound.First + SelectionHit.BlockAt(_bound, 36);
@@ -407,6 +397,7 @@ public partial class ReaderWindow
             _browsing = _overlay = false;
             ArrangeOutline();
             FocusBody();
+            _chapterPages?.Choose(entry.Index);
             _pdfView!.Navigate(target.Page, point);
             return;
         }

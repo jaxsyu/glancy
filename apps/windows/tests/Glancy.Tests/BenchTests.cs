@@ -42,6 +42,8 @@ public sealed class BenchTests
     [InlineData("drop-md", false, true)]
     [InlineData("keyboard-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
+    [InlineData("compact-md", false, true)]
+    [InlineData("compact-pdf", false, true)]
     [InlineData("views-md", false, true)]
     [InlineData("fresh-md", false, true)]
     [InlineData("handler-md", false, true)]
@@ -73,6 +75,12 @@ public sealed class BenchTests
         args[1] = "drop-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
+        foreach (var mode in new[] { "compact-md", "compact-pdf" })
+        {
+            args[1] = mode;
+            Assert.False(Timings.ValidArguments(args));
+            Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+        }
         args[1] = "multi-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("multi-md", "Glancy.Diag.exe"));

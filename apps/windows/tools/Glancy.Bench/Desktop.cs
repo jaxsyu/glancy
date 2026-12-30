@@ -132,7 +132,7 @@ internal static partial class Desktop
     {
         Check(window, pid);
         var box = Area(window);
-        if (box.Height != 710 || width is not (360 or 460 or 580 or 920) || GetDpiForWindow(window) != 96 ||
+        if (box.Height != 710 || width is not (360 or 415 or 430 or 460 or 555 or 575 or 580 or 685 or 740 or 850 or 920) || GetDpiForWindow(window) != 96 ||
             !Screen.FromHandle(window).WorkingArea.Contains(new Rectangle(box.Location, new Size(width, 710))))
             throw new InvalidOperationException("Use a 96 DPI desktop with space for the complete reader.");
         if (!SetWindowPos(window, 0, 0, 0, width, 710, 0x16)) throw new Win32Exception();

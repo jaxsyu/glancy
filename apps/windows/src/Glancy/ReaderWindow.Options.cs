@@ -59,8 +59,12 @@ public partial class ReaderWindow
     // page editors keep their editing keys and composition undisturbed.
     internal static int? DocumentZoom(Key key, ModifierKeys modifiers, IInputElement? focus, TextBoxBase query)
     {
-        if (focus is TextBoxBase && focus != query ||
-            modifiers is not (ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift)))
+        return focus is TextBoxBase && focus != query ? null : ZoomShortcut(key, modifiers);
+    }
+
+    internal static int? ZoomShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers is not (ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift)))
             return null;
         return key switch
         {

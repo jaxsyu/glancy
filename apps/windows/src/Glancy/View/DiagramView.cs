@@ -81,6 +81,14 @@ internal sealed class DiagramView : Border
         button.ToolTip = text;
     }
 
+    internal void AllowCopy(bool allow) => _copy.IsEnabled = allow;
+
+    internal void Warn(string message)
+    {
+        _notice.Text = message;
+        _notice.Visibility = Visibility.Visible;
+    }
+
     internal void RefreshLanguage()
     {
         Describe(_less, T("缩小图表", "Zoom out of diagram"));

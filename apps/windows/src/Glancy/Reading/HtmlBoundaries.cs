@@ -7,7 +7,7 @@ internal static class HtmlBoundaries
     internal static bool Void(string name) => name is "br" or "hr" or "img" or "wbr" or "source"
         or "track" or "input" or "area" or "base" or "col" or "embed" or "link" or "meta" or "param";
 
-    internal static IReadOnlyList<ReadingBlock> Group(string source, List<ReadingBlock> blocks)
+    internal static IReadOnlyList<ReadingBlock> Group(string source, List<ReadingBlock> blocks, bool incompleteTail = false)
     {
         if (source.IndexOf('<') < 0) return blocks;
         Dictionary<string, Stack<int>> opened = new(StringComparer.Ordinal);
@@ -53,6 +53,12 @@ internal static class HtmlBoundaries
         // A damaged container cannot turn its remaining Markdown into
         // actionable controls. Resume at a new independent section.
         var incomplete = opened.Values.SelectMany(s => s).ToHashSet();
+        int limit = blocks.Count;
+        if (incompleteTail)
+        {
+            if (opaqueEnd != null) limit = opaqueStart;
+            if (incomplete.Count != 0) limit = Math.Min(limit, incomplete.Min());
+        }
         int next = blocks.Count;
         for (int i = blocks.Count - 1; i >= 0; --i)
         {
@@ -66,6 +72,7 @@ internal static class HtmlBoundaries
             int last = pairs.GetValueOrDefault(i, i);
             for (int j = i + 1; j <= last; j++)
                 last = Math.Max(last, pairs.GetValueOrDefault(j, j));
+            if (last >= limit) break;
             HtmlContent.Append(source, blocks, i, last, result);
             i = last;
         }

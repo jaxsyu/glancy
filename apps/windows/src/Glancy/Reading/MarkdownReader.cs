@@ -23,18 +23,35 @@ internal static class MarkdownReader
         return builder.Build();
     }
 
-    public static ReadingDocument Parse(string source)
+    public static ReadingDocument Parse(string source) => Parse(source, incompleteTail: false);
+
+    internal static ReadingDocument Parse(string source, bool incompleteTail)
     {
         var ast = Markdown.Parse(source, Pipeline);
         var blocks = new List<ReadingBlock>();
-        for (int i = 0; i < ast.Count; i++)
+        // A preview cap may intersect a list, quote, table or fence.
+        // Exclude the entire final top-level node before flattening it.
+        int limit = ast.Count - (incompleteTail ? 1 : 0);
+        for (int i = 0; i < limit; i++)
         {
             if (ast[i] is ParagraphBlock && FormulaMarkup.Display(source, ast, ref i) is { } formula)
+            {
+                if (i >= limit) break;
                 blocks.Add(formula);
+            }
             else
+            {
+                if (incompleteTail && ast[i] is ParagraphBlock p && !p.Span.IsEmpty)
+                {
+                    var line = source.AsSpan(p.Span.Start, p.Span.Length);
+                    int eol = line.IndexOfAny('\r', '\n');
+                    if (eol >= 0) line = line[..eol];
+                    if (line.TrimEnd() is "$$" or @"\[") break;
+                }
                 AddBlock(ast[i], blocks, quoteDepth: 0, listLevel: 0);
+            }
         }
-        return new ReadingDocument(source, HtmlBoundaries.Group(source, blocks));
+        return new ReadingDocument(source, HtmlBoundaries.Group(source, blocks, incompleteTail));
     }
 
     private static void CollectBlocks(

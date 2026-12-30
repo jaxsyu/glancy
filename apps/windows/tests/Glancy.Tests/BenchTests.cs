@@ -12,6 +12,7 @@ public sealed class BenchTests
     [InlineData("warm-md", true, true)]
     [InlineData("cold-pdf", true, false)]
     [InlineData("cycle-md", false, true)]
+    [InlineData("deep-md", false, true)]
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
     [InlineData("cycle", false, false)]
@@ -23,6 +24,31 @@ public sealed class BenchTests
         Assert.False(Timings.ValidArguments(args[1..]));
         Assert.False(Timings.ValidArguments(["test", .. args[1..]]));
         Assert.False(Timings.ValidArguments([.. args, "sample", "extra"]));
+    }
+
+    [Fact]
+    public void OnlyTheDeepReadingCheckAcceptsAnIndependentReader()
+    {
+        Assert.True(Timings.ValidReader("deep-md", "Glancy.LongRead.exe"));
+        Assert.True(Timings.ValidReader("deep-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("cycle-md", "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader("warm-md", "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader("deep-md", "Glancy.Diag.exe"));
+    }
+
+    [Fact]
+    public void BothDeepEditsAddSixteenDistinctParagraphsBeforeTheUntouchedBytes()
+    {
+        byte[] original = "原字 cafe\u0301 🌿\r\n\r\n相邻段落"u8.ToArray();
+        var first = Timings.Prepend(original, 1);
+        var second = Timings.Prepend(first, 2);
+        Assert.True(first.AsSpan().EndsWith(original));
+        Assert.True(second.AsSpan().EndsWith(first));
+        var rows = Encoding.UTF8.GetString(second).Split("\r\n\r\n");
+        Assert.Equal(34, rows.Length);
+        Assert.Equal(34, rows.Distinct().Count());
+        for (int i = 0; i < 32; i++)
+            Assert.StartsWith($"R31-INSERT-{2 - i / 16}-{i % 16 + 1:D2} ", rows[i]);
     }
 
     [Fact]

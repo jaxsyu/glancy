@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md pilot|full " +
-                    "<Glancy.exe> <exe SHA256> <Glancy.dll SHA256> <new output> [A0 mix-100k.md or required cycle-md sample.md]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md or required cycle-md/deep-md sample.md]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -29,14 +29,14 @@ internal static partial class Program
             string exe = FixedPath(args[3]), root = FixedPath(args[6]);
             using var host = File.OpenRead(exe);
             using var assembly = File.OpenRead(Path.ChangeExtension(exe, ".dll"));
-            if (Path.GetFileName(exe) != "Glancy.exe" || !Matches(host, args[4]) || !Matches(assembly, args[5]))
-                throw new InvalidDataException("Verify the approved ordinary executable and assembly hashes.");
+            if (!Timings.ValidReader(args[1], Path.GetFileName(exe)) || !Matches(host, args[4]) || !Matches(assembly, args[5]))
+                throw new InvalidDataException("Verify the approved reader executable and assembly hashes.");
             if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
             NoOtherReaders();
             byte[]? trail = null;
             var input = args[1] switch
             {
-                "cycle-md" => ReadLong(FixedPath(args[7]), out trail),
+                "cycle-md" or "deep-md" => ReadLong(FixedPath(args[7]), out trail),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" => PdfSamples.Journal(50, true),
                 _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
@@ -47,7 +47,9 @@ internal static partial class Program
             Log($"mode={args[1]} run={args[2]} os={Environment.OSVersion.Version} exe={args[4]} dll={args[5]}");
             Log($"bytes={input.Length} sha256={Convert.ToHexString(SHA256.HashData(input))} utc={DateTime.UtcNow:O}");
             var series = new Series(exe, root, args[1], input, Log);
-            if (args[1] is "cycle-md" or "cycle-pdf")
+            if (args[1] == "deep-md")
+                series.DeepRead(trail!, args[2] == "full");
+            else if (args[1] is "cycle-md" or "cycle-pdf")
                 series.Cycle(args[2] == "full" ? 20 : 2, trail);
             else if (args[1] == "save-md")
                 series.Saves(args[2] == "full");
@@ -84,11 +86,11 @@ internal static partial class Program
         return data;
     }
 
-    private static void NoOtherReaders(Process? anchor = null)
+    private static void NoOtherReaders(Process? anchor = null, string name = "Glancy")
     {
         using var current = Process.GetCurrentProcess();
         bool found = false, unexpected = false;
-        foreach (var p in Process.GetProcessesByName("Glancy"))
+        foreach (var p in Process.GetProcessesByName(name))
         {
             using (p)
             {

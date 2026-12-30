@@ -1,0 +1,140 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+
+namespace Glancy.Bench;
+
+internal static partial class Program
+{
+    // One real scrollbar gesture. Do not search for a convenient anchor or
+    // move to another document between the depth, reflow and revision checks.
+    private sealed partial class Series
+    {
+        internal void DeepRead(byte[] trail, bool full)
+        {
+            NoOtherReaders(name: "Glancy.LongRead");
+            var picture = Path.Combine(root, "trail.png");
+            using (var writer = new FileStream(picture, FileMode.CreateNew)) writer.Write(trail);
+            var file = Write(1);
+            byte[] expected = input;
+            using var reader = Start(file, out _);
+            int pid = reader.Id;
+            var window = WaitForWindow(reader, file, 0, out _);
+            using var pixels = new ReaderPixels(window);
+            log($"reader={Path.GetFileName(exe)} pid={pid} window={pixels.Window} dpi={pixels.Dpi}");
+            try
+            {
+                Thread.Sleep(1000);
+                pixels.PointAtDocument(window, pid);
+                _ = pixels.StableFrame(window, pid);
+                Shot("00-top");
+                int top = ReaderPixels.ThumbTop(window, pid);
+                if (Math.Abs(top - 54) > 1) throw new InvalidOperationException("Start at the real top.");
+                Desktop.DragToSeventyPercent(window, pid);
+                Thread.Sleep(1600);
+                pixels.PointAtDocument(window, pid);
+                var original = pixels.StableFrame(window, pid);
+                Shot("01-deep");
+                int actual = ReaderPixels.ThumbTop(window, pid);
+                double ratio = (actual - top) / 643d;
+                log($"thumbTop={top} thumbDeep={actual} visibleTrackRatio={ratio:F5}");
+                if (ratio is < .65 or > .75)
+                    throw new InvalidOperationException("Not at the required depth. Keep the failed frames.");
+
+                Resize(580, "02-narrow");
+                Resize(920, "03-back");
+                log($"sameInteriorAfterReflow={original.AsSpan().SequenceEqual(pixels.StableFrame(window, pid))}");
+                log($"thumbAfterReflow={ReaderPixels.ThumbTop(window, pid)}");
+                if (full)
+                {
+                    pixels.PointAtDocument(window, pid);
+                    for (int i = 1; i <= 200; ++i)
+                    {
+                        Desktop.Wheel(window, pid, -120);
+                        Thread.Sleep(60);
+                        if (i % 50 == 0) Shot($"04-forward-{i:D3}");
+                    }
+                    Thread.Sleep(700);
+                    var before = pixels.StableFrame(window, pid);
+                    Shot("05-before");
+                    Resize(580, "06-narrow");
+                    Desktop.Resize(window, pid, 920);
+                    pixels.PointAtDocument(window, pid);
+                    long sent = Stopwatch.GetTimestamp();
+                    Desktop.Wheel(window, pid, 120);
+                    pixels.ObserveMovement(window, pid, before, sent, log);
+                    var after = pixels.StableFrame(window, pid);
+                    Shot("07-reverse");
+                    if (after.AsSpan().SequenceEqual(before))
+                        throw new InvalidOperationException("No retained displacement after reversing.");
+
+                    Insert(1, "08-refresh", after);
+                    Insert(2, "09-auto", after);
+                    // Only now navigate away. Verify both inserts made it
+                    // into the displayed revision, not just onto disk.
+                    Desktop.Keys(window, pid, Keys.ControlKey, Keys.F);
+                    Thread.Sleep(150);
+                    foreach (int revision in new[] { 2, 1 })
+                    {
+                        var marker = $"R31-INSERT-{revision}-16";
+                        Desktop.Keys(window, pid, Keys.ControlKey, Keys.A);
+                        Desktop.Type(window, pid, marker.ToLowerInvariant());
+                        CopyMatch(window, pid, marker);
+                        log($"copied={marker}");
+                    }
+                    Desktop.Keys(window, pid, Keys.Escape);
+                }
+                Desktop.Close(window, reader);
+                Verify(file, expected);
+                Verify(picture, trail);
+                File.Delete(file);
+                File.Delete(picture);
+                log("exit=0 inspect the same visible character and neighbours in every frame");
+            }
+            catch
+            {
+                log($"stopped pid={pid} stillRunning={!reader.HasExited}");
+                if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid)) Shot("failure");
+                throw;
+            }
+
+            void Resize(int width, string name)
+            {
+                Desktop.Resize(window, pid, width);
+                Thread.Sleep(800);
+                using var changed = new ReaderPixels(window);
+                if (changed.Window.Width != width)
+                    throw new InvalidOperationException("The requested width did not take effect.");
+                _ = changed.StableFrame(window, pid);
+                Shot(name);
+            }
+
+            void Insert(int revision, string name, int[] before)
+            {
+                Desktop.Check(window, pid);
+                Verify(file, expected);
+                expected = Timings.Prepend(expected, revision);
+                var temp = Path.Combine(root, $"replace-{revision}.tmp");
+                using (var stream = new FileStream(temp, FileMode.CreateNew)) stream.Write(expected);
+                File.Replace(temp, file, null);
+                var time = Stopwatch.StartNew();
+                if (revision == 1) Desktop.Keys(window, pid, Keys.F5);
+                Thread.Sleep(450);
+                Shot(name + "-early");
+                Thread.Sleep(1950);
+                var body = pixels.StableFrame(window, pid);
+                Shot(name);
+                log($"revision={revision} ms={time.Elapsed.TotalMilliseconds:F1} sha256={Convert.ToHexString(SHA256.HashData(expected))} " +
+                    $"sameInterior={before.AsSpan().SequenceEqual(body)}");
+            }
+
+            void Shot(string name) => ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+        }
+
+        private static void Verify(string file, byte[] expected)
+        {
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 ||
+                !File.ReadAllBytes(file).AsSpan().SequenceEqual(expected))
+                throw new InvalidDataException("The generated copy changed unexpectedly.");
+        }
+    }
+}

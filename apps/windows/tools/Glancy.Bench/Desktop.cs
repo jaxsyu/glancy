@@ -16,6 +16,8 @@ internal static class Desktop
     private struct Input
     {
         [FieldOffset(0)] internal uint Type;
+        [FieldOffset(8)] internal int X;
+        [FieldOffset(12)] internal int Y;
         [FieldOffset(8)] internal ushort Key;
         [FieldOffset(10)] internal ushort Scan;
         [FieldOffset(12)] internal uint KeyFlags;
@@ -75,6 +77,43 @@ internal static class Desktop
             if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Mouse button or modifier held.");
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
             throw new Win32Exception();
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
+
+    internal static void Resize(nint window, int pid, int width)
+    {
+        Check(window, pid);
+        var box = Area(window);
+        if (box.Height != 710 || width is not (580 or 920) || GetDpiForWindow(window) != 96 ||
+            !Screen.FromHandle(window).WorkingArea.Contains(new Rectangle(box.Location, new Size(width, 710))))
+            throw new InvalidOperationException("Use a 96 DPI desktop with space for the complete reader.");
+        if (!SetWindowPos(window, 0, 0, 0, width, 710, 0x16)) throw new Win32Exception();
+        Check(window, pid);
+    }
+
+    internal static void DragToSeventyPercent(nint window, int pid)
+    {
+        Check(window, pid);
+        var box = Area(window);
+        if (Screen.PrimaryScreen is not { } screen || !screen.WorkingArea.Contains(box) ||
+            box.Size != new Size(920, 710) || GetDpiForWindow(window) != 96)
+            throw new InvalidOperationException("Use a visible 920 x 710 window on the primary 96 DPI desktop.");
+        var start = new Point(box.Right - 9, box.Top + 58);
+        Cursor.Position = start;
+        Thread.Sleep(100);
+        if (Cursor.Position != start || GetAncestor(WindowFromPoint(start), 2) != window || Area(window) != box)
+            throw new InvalidOperationException("Cannot reach the thumb.");
+        // Keep the press, motion and release together. Moving from 58 to 508
+        // traverses 450 of the bar's 643 available pixels at 96 DPI.
+        static int Absolute(int value, int size) => (int)((value + .5) * 65536 / size);
+        Send(window, pid, [
+            new Input { MouseFlags = 2 },
+            new Input { MouseFlags = 0x8001, X = Absolute(box.Right - 9, screen.Bounds.Width),
+                Y = Absolute(box.Top + 508, screen.Bounds.Height) },
+            new Input { MouseFlags = 4 }
+        ]);
     }
 
     internal static void Wheel(nint window, int pid, int delta)

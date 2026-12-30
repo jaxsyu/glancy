@@ -66,6 +66,48 @@ internal sealed class ReaderPixels : IDisposable
         full.Save(path, ImageFormat.Png);
     }
 
+    internal static int ThumbTop(nint window, int pid)
+    {
+        Desktop.Check(window, pid);
+        var box = Desktop.Area(window);
+        if (box.Height != 710 || Desktop.GetDpiForWindow(window) != 96)
+            throw new InvalidOperationException("Unexpected scrollbar geometry.");
+        using var strip = new Bitmap(1, 651);
+        using (var g = Graphics.FromImage(strip))
+            g.CopyFromScreen(box.Right - 9, box.Top + 54, 0, 0, strip.Size);
+        Desktop.Check(window, pid);
+        var rows = Enumerable.Range(0, strip.Height).Where(y => strip.GetPixel(0, y).R < 241).ToArray();
+        if (rows.Length is < 6 or > 9 || rows[^1] - rows[0] + 1 != rows.Length)
+            throw new InvalidOperationException("Expected one visible long-document thumb on light paper.");
+        return rows[0] + 54;
+    }
+
+    internal void ObserveMovement(nint window, int pid, int[] initial, long start, Action<string> log)
+    {
+        var previous = initial;
+        var changed = new int[_pixels.Length];
+        double first = -1, elapsed;
+        int transitions = 0;
+        do
+        {
+            Read(window, pid);
+            elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (!_pixels.AsSpan().SequenceEqual(previous))
+            {
+                if (first < 0) first = elapsed;
+                RequireContent(_pixels);
+                _pixels.CopyTo(changed, 0);
+                previous = changed;
+                var digest = System.Security.Cryptography.SHA256.HashData(MemoryMarshal.AsBytes(previous.AsSpan()));
+                log($"frame={++transitions} ms={elapsed:F2} backToStart={initial.AsSpan().SequenceEqual(previous)} " +
+                    $"interiorSha256={Convert.ToHexString(digest)}");
+            }
+            if (first < 0 && elapsed > 3000) throw new TimeoutException("No visible response.");
+            Thread.Sleep(10);
+        } while (first < 0 || elapsed - first < 1600);
+        log($"firstChangeMs={first:F2} observedMs={elapsed - first:F2} transitions={transitions}");
+    }
+
     internal int[] StableFrame(nint window, int pid)
     {
         Read(window, pid);

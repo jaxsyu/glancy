@@ -12,10 +12,22 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
-            "cycle-md" => args.Length == 8,
+            "cycle-md" or "deep-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" => args.Length == 7,
             _ => false
         });
+
+    internal static bool ValidReader(string mode, string name) =>
+        name == "Glancy.exe" || mode == "deep-md" && name == "Glancy.LongRead.exe";
+
+    internal static byte[] Prepend(byte[] previous, int revision)
+    {
+        if (revision is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(revision));
+        var start = new StringBuilder();
+        for (int i = 1; i <= 16; i++)
+            start.Append(CultureInfo.InvariantCulture, $"R31-INSERT-{revision}-{i:D2} 北岸夜读新增记录，正文原样保留。\r\n\r\n");
+        return [.. Encoding.UTF8.GetBytes(start.ToString()), .. previous];
+    }
 
     internal static (double P95, double Max) Summary(IEnumerable<double> values)
     {

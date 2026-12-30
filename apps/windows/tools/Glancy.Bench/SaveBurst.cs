@@ -48,7 +48,7 @@ internal static partial class Program
                     if (i > 0) Thread.Sleep(55);
                     Desktop.Check(window, pid);
                     var next = revisions[i];
-                    Verify(previous);
+                    Verify(file, previous);
                     var writing = replace ? file + ".next" : file;
                     using (var stream = new FileStream(writing, replace ? FileMode.CreateNew : FileMode.Open,
                         FileAccess.Write, FileShare.Read | FileShare.Delete))
@@ -86,7 +86,7 @@ internal static partial class Program
                 CopyMatch(window, pid, "Revision-06");
                 log($"{operation} original=Field note 0300 extended=Field note 0300 · current=Revision-06");
                 Desktop.Close(window, owner);
-                Verify(previous);
+                Verify(file, previous);
                 if (duration > 1000) return false;
                 File.Delete(file);
                 return true;
@@ -101,13 +101,6 @@ internal static partial class Program
 
             void Capture(string name) =>
                 ReaderPixels.Save(window, pid, Path.Combine(root, $"{operation}-{name}.png"));
-
-            void Verify(byte[] expected)
-            {
-                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 ||
-                    !File.ReadAllBytes(file).AsSpan().SequenceEqual(expected))
-                    throw new InvalidDataException("The generated copy changed unexpectedly.");
-            }
         }
     }
 }

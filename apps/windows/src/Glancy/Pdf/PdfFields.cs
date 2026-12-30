@@ -164,6 +164,7 @@ internal sealed partial class PdfStructure
                 ink = ink.Union(new(x + m.Ink.Left * fontSize, baseline + m.Ink.Top * fontSize,
                     x + m.Ink.Right * fontSize, baseline + m.Ink.Bottom * fontSize));
             double end = x + m.Advance * fontSize;
+            if (x < clip.Left || end > clip.Right || end <= x) throw Forms();
             glyphs[i] = new(i, 1, new(x, Math.Max(clip.Top, baseline - ascent), end,
                 Math.Min(clip.Bottom, baseline + descent)));
             x = end;

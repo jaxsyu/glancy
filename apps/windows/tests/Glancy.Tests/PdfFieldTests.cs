@@ -51,6 +51,7 @@ public sealed class PdfFieldTests
         foreach (var data in new[]
         {
             Simple("6400", placement: "/P 2 0 R"),
+            Simple("6400      ", supplied: true, appearance: "0 g 155 11 Td (6400      ) Tj"),
             Simple("6400", supplied: true, appearance: "0 g 3 11 Td (6400) Tj /X1 Do"),
             Simple("6400", supplied: true, appearance: "0 g 195 11 Td (6400) Tj")
         })

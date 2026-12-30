@@ -24,6 +24,12 @@ internal enum InlineStyle
     Code = 4,
     Strikethrough = 8,
     Markup = 16,
+    Underline = 32,
+    Sub = 64,
+    Sup = 128,
+    Small = 256,
+    Key = 512,
+    Mark = 1024,
 }
 
 internal readonly record struct SourceRange(int Start, int End)
@@ -39,12 +45,13 @@ internal sealed record InlineSpan(
     string? Link = null,
     string? Title = null,
     int? Width = null,
-    int? Height = null);
+    int? Height = null,
+    HtmlInk? Html = null);
 
 internal enum CellAlignment { Auto, Left, Center, Right }
 
 internal readonly record struct TableCellContent(int Offset, int Length, int FirstSpan, int SpanCount,
-    CellAlignment Alignment);
+    CellAlignment Alignment, int? Background = null);
 
 internal sealed record TableRowContent(bool Header, IReadOnlyList<TableCellContent> Cells);
 
@@ -59,7 +66,8 @@ internal sealed record ReadingBlock(
     int ListLevel = 0,
     string? ListPrefix = null,
     bool Continuation = false,
-    IReadOnlyList<TableRowContent>? Rows = null);
+    IReadOnlyList<TableRowContent>? Rows = null,
+    HtmlBlockInfo? Html = null);
 
 internal sealed record ReadingDocument(
     string SourceText,

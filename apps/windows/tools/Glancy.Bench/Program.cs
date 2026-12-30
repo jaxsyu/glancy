@@ -142,7 +142,7 @@ internal static partial class Program
             return Process.Start(info) ?? throw new InvalidOperationException("Unable to deliver file.");
         }
 
-        private static nint WaitForWindow(Process owner, string file, nint excluded, out long visible, Observer? observer = null)
+        private nint WaitForWindow(Process owner, string file, nint excluded, out long visible, Observer? observer = null)
         {
             long t = Stopwatch.GetTimestamp();
             visible = 0;
@@ -168,8 +168,10 @@ internal static partial class Program
             var main = owner.MainWindowHandle;
             bool visibleMain = main != 0 && main != excluded && Desktop.Owned(main, owner.Id);
             bool titled = visibleMain && Desktop.Titled(main, Path.GetFileName(file));
-            throw new TimeoutException("No foreground window titled for the requested sample. " +
-                $"pid={owner.Id} foregroundSeen={visible != 0} mainVisible={visibleMain} mainTitled={titled}");
+            var message = "No foreground window titled for the requested sample. " +
+                $"pid={owner.Id} foregroundSeen={visible != 0} mainVisible={visibleMain} mainTitled={titled}";
+            log($"windowTimeout {message}");
+            throw new TimeoutException(message);
         }
 
         internal void Measure(int count)

@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Documents;
 using Glancy.Reading;
 using Glancy.View;
@@ -111,6 +114,42 @@ public class ReaderLayoutTests
             Assert.Equal(width <= 600 ? 26 : 32, bound.Document.PagePadding.Top);
             Assert.Equal(17 * (width <= 600 ? 1.655 : 1.79), bound.RootAt(0).FontSize, 4);
         }
+    });
+
+    [Fact]
+    public void TaskMarkersScaleTogetherWithoutReplacingCopiedTextOrEnablingEdits() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("- [x] Done\n- [ ] Review\n- ☑ Literal");
+        var view = ReadingDocumentView.Create(model, null);
+        foreach (double em in new[] { 17d, 16d, 25.5 })
+        {
+            view.ApplyType(model, ReadingType.Default with { Size = em }, 580);
+            for (int i = 0; i < 2; i++)
+            {
+                var paragraph = Assert.IsType<Paragraph>(view.RootAt(i));
+                var inline = Assert.IsType<InlineUIContainer>(InlineMap.Of(paragraph).At(0));
+                var marker = Assert.IsType<TaskMarker>(inline.Child);
+                Assert.Equal(15 * em / 17, marker.Height, 4);
+                Assert.InRange(marker.Width, 18 * em / 17, em * 1.65);
+                Assert.Equal(1.65 * em, paragraph.Margin.Left, 4);
+                Assert.Equal(-paragraph.Margin.Left, paragraph.TextIndent, 4);
+                Assert.False(marker.Focusable);
+                Assert.False(marker.IsEnabled);
+                var peer = UIElementAutomationPeer.CreatePeerForElement(marker);
+                Assert.NotNull(peer);
+                Assert.Equal(AutomationControlType.CheckBox, peer.GetAutomationControlType());
+                Assert.NotEmpty(peer.GetName());
+                var state = Assert.IsAssignableFrom<IToggleProvider>(peer.GetPattern(PatternInterface.Toggle));
+                Assert.Equal(i == 0 ? ToggleState.On : ToggleState.Off, state.ToggleState);
+                Assert.Throws<ElementNotEnabledException>(state.Toggle);
+                var tail = Assert.IsType<Run>(InlineMap.Of(paragraph).At(1));
+                Assert.Equal(i == 0 ? "☑ Done" : "☐ Review", SelectionCopy.FromSelection(
+                    model, new TextRange(inline.ContentStart, tail.ContentEnd)));
+                Assert.Equal(i == 0 ? "☑" : "☐", SelectionCopy.FromSelection(
+                    model, new TextRange(inline.ContentStart, inline.ContentEnd)));
+            }
+        }
+        Assert.IsType<Run>(InlineMap.Of(view.RootAt(2)).At(0));
     });
 
     [Fact]

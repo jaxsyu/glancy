@@ -338,10 +338,17 @@ internal static class ReadingDocumentView
                 gap = 1.04 * paragraph.FontSize;
                 break;
             case ReadingBlockKind.ListItem:
-                var prefix = new FormattedText(block.ListPrefix ?? "", CultureInfo.CurrentUICulture,
+                double Advance(string text) => new FormattedText(text, CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight, new Typeface(type.Family, FontStyles.Normal,
                         FontWeights.Normal, FontStretches.Normal), em, Brushes.Black, 1)
                     .WidthIncludingTrailingWhitespace;
+                var prefix = IsTask(block) ? 1.65 * em : Advance(block.ListPrefix ?? "");
+                if (((Paragraph)paragraph).Inlines.FirstInline is InlineUIContainer { Child: TaskMarker marker })
+                {
+                    // Markdig leaves the separating space in the next literal.
+                    var space = block.Inlines.Count > 1 && block.Inlines[1].Text.StartsWith(' ') ? Advance(" ") : 0;
+                    marker.Resize(em, prefix - space);
+                }
                 indent = em * 1.45 * Math.Max(0, block.ListLevel - 1) + Math.Max(prefix, em * 1.45);
                 ((Paragraph)paragraph).TextIndent = block.Continuation ? 0 : -prefix;
                 if (previous?.Kind == ReadingBlockKind.ListItem)
@@ -637,6 +644,9 @@ internal static class ReadingDocumentView
         return rule;
     }
 
+    private static bool IsTask(ReadingBlock block) =>
+        block.Kind == ReadingBlockKind.ListItem && block.ListPrefix is "☑ " or "☐ ";
+
     private static void AddInlines(Paragraph paragraph, ReadingBlock block, int index, InlineResources? images)
     {
         if (block.Html?.Summary is { } group && images?.Summary is { } summary)
@@ -651,6 +661,16 @@ internal static class ReadingDocumentView
         var offset = 0;
         foreach (var span in block.Inlines)
         {
+            if (offset == 0 && !block.Continuation && IsTask(block) && span.Text is "☑" or "☐")
+            {
+                var mark = new ReadingMark(index, 0, 1, block.Kind, true);
+                paragraph.Inlines.Add(new InlineUIContainer(new TaskMarker(span.Text == "☑", mark))
+                {
+                    BaselineAlignment = BaselineAlignment.Center, Tag = mark,
+                });
+                offset++;
+                continue;
+            }
             var inline = CreateInline(span, index, offset, block.Kind, images);
             paragraph.Inlines.Add(inline);
             if (images?.Equation != null && inline is Run run && FormulaMarkup.Source(span) is { } source)

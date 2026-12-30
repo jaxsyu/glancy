@@ -166,7 +166,7 @@ internal sealed class TableLayout
                         width += new FormattedText(run.Text, CultureInfo.CurrentUICulture,
                             FlowDirection.LeftToRight, face, run.FontSize, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
                     }
-                    else if (inline is InlineUIContainer { Child: FrameworkElement image, Tag: ReadingMark { IsImage: true } })
+                    else if (inline is InlineUIContainer { Child: FrameworkElement image, Tag: ReadingMark { IsAttachment: true } })
                     {
                         image.MaxWidth = 9 * em;
                         image.MaxHeight = 1.65 * em;

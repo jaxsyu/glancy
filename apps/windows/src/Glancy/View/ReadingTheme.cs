@@ -56,6 +56,7 @@ internal static class ReadingTheme
     public static readonly Ink Body = new("BodyBrush", 0x292C32, 0xDEDFE2, 0x40372E);
     public static readonly Ink Heading = new("HeadingBrush", 0x181B21, 0xF5F5F6, 0x31291F);
     public static readonly Ink Secondary = new("QuoteBrush", 0x555E6C, 0xB0B8C5, 0x6F604E);
+    public static readonly Ink TaskOutline = new("TaskOutlineBrush", 0x7B818A, 0x9199A3, 0x867760);
     public static readonly Ink QuoteBar = new("QuoteBarBrush", 0xBBC9D8, 0x535E6A, 0xCFC0A4);
     public static readonly Ink Soft = new("SoftBrush", 0xF4F6F8, 0x2B2E33, 0xF3ECDD);
     public static readonly Ink Code = new("CodeBrush", 0x315C91, 0xA2C7F0, 0x975226);
@@ -73,6 +74,7 @@ internal static class ReadingTheme
         Add(Body);
         Add(Heading);
         Add(Secondary);
+        Add(TaskOutline);
         Add(QuoteBar);
         Add(Soft, background: true);
         Add(Code);

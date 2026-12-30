@@ -20,7 +20,7 @@ internal sealed class InlineMap
         foreach (var inline in TableLayout.Content(paragraph))
         {
             if (inline is Run or InlineUIContainer && inline.Tag is ReadingMark { Length: > 0 } mark &&
-                (inline is Run || mark.IsImage))
+                (inline is Run || mark.IsAttachment))
             {
                 if (_rowStarts != null && inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } }
                     && row != last)

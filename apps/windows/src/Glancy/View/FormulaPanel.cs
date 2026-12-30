@@ -128,7 +128,7 @@ internal sealed class FormulaPanel : SourcePanel
         {
             if (_canvas == null)
             {
-                _glyph = new(Tex, ((ReadingMark)Tag) with { IsImage = true }, false)
+                _glyph = new(Tex, ((ReadingMark)Tag) with { IsAttachment = true }, false)
                 {
                     HorizontalAlignment = HorizontalAlignment.Center
                 };

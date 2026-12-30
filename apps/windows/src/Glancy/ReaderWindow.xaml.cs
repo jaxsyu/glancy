@@ -1287,7 +1287,7 @@ public partial class ReaderWindow : Window
         }
         Rect rect;
         if (root is Paragraph or Table && InlineMap.Of(root).At(anchor.CharOffset)
-            is InlineUIContainer { Child: FrameworkElement item, Tag: ReadingMark { IsImage: true } mark }
+            is InlineUIContainer { Child: FrameworkElement item, Tag: ReadingMark { IsAttachment: true } mark }
             && mark.BlockIndex == anchor.BlockIndex)
         {
             // An attachment occupies one layout box regardless of the

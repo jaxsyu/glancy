@@ -136,7 +136,7 @@ internal sealed class TextMarks : FrameworkElement
                 var line = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
                 if (line.IsEmpty)
                     continue;
-                if (line.Top > local.Bottom && !mark.IsImage)
+                if (line.Top > local.Bottom && !mark.IsAttachment)
                 {
                     if (paragraph is not Table) break;
                     continue;
@@ -176,7 +176,7 @@ internal sealed class TextMarks : FrameworkElement
                 {
                     if (to <= from)
                         return;
-                    if (inline is InlineUIContainer { Child: FrameworkElement image } && mark.IsImage && image.IsVisible)
+                    if (inline is InlineUIContainer { Child: FrameworkElement image } && mark.IsAttachment && image.IsVisible)
                         Fill(new Rect(image.TranslatePoint(default, this), image.RenderSize));
                     else if (inline is Run text)
                     {
@@ -295,7 +295,7 @@ internal sealed class TextMarks : FrameworkElement
             if (!inline.ContentStart.HasValidLayout) break;
             var first = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             if (first.IsEmpty) continue;
-            if (text is not Table && first.Top > source.Y && !mark.IsImage) break;
+            if (text is not Table && first.Top > source.Y && !mark.IsAttachment) break;
             if (mark.Link == null) continue;
             if (inline is Run run && LineBoxes(run, 0, mark.Length, source.Y, source.Y + 1)
                 .Any(box => box.Contains(source))) return mark;

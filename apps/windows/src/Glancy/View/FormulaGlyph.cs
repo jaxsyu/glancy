@@ -121,7 +121,7 @@ internal sealed class InlineEquation(Run literal, string source)
         {
             if (Attachment == null)
             {
-                var tag = Mark with { IsImage = true };
+                var tag = Mark with { IsAttachment = true };
                 Attachment = new(new FormulaGlyph(Source, tag, true)) { Tag = tag, BaselineAlignment = BaselineAlignment.Baseline };
             }
             Size = em;

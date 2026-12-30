@@ -14,8 +14,8 @@ internal static class SelectionHit
         if (!viewer.IsArrangeValid || viewer.Document == null)
             return null;
         var hit = viewer.InputHitTest(point);
-        if (hit is FrameworkElement { Tag: ReadingMark { IsImage: true } image } item)
-            return ImageEdge(image, viewer.TranslatePoint(point, item).X, item.ActualWidth);
+        if (hit is FrameworkElement { Tag: ReadingMark { IsAttachment: true } image } item)
+            return AttachmentEdge(image, viewer.TranslatePoint(point, item).X, item.ActualWidth);
         if (hit is TextElement { Tag: ReadingMark { Kind: ReadingBlockKind.Table, Length: 0 } blank })
             return new(blank.BlockIndex, blank.Offset);
         var run = hit as Run;
@@ -55,7 +55,7 @@ internal static class SelectionHit
         return best.Point;
     }
 
-    private static ReadingPoint ImageEdge(ReadingMark image, double x, double width) =>
+    private static ReadingPoint AttachmentEdge(ReadingMark image, double x, double width) =>
         new(image.BlockIndex, image.Offset + (x < width * .5 ? 0 : image.Length));
 
     private static Insertion Edge(Inline inline, Point point, Rect first)
@@ -63,9 +63,9 @@ internal static class SelectionHit
         if (first.IsEmpty || inline.Tag is not ReadingMark mark) return Insertion.None;
         if (inline is Run run && mark.Length > 0) return InRun(run, point, true);
         double x = first.X;
-        if (inline is InlineUIContainer { Child: FrameworkElement picture } && mark.IsImage)
+        if (inline is InlineUIContainer { Child: FrameworkElement picture } && mark.IsAttachment)
         {
-            var edge = ImageEdge(mark, point.X - x, picture.ActualWidth);
+            var edge = AttachmentEdge(mark, point.X - x, picture.ActualWidth);
             if (edge.Offset > mark.Offset) x += picture.ActualWidth;
             mark = mark with { Offset = edge.Offset };
         }
@@ -158,7 +158,7 @@ internal static class SelectionHit
                 continue;
             var first = block.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             var last = block.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
-            if (!first.IsEmpty && !last.IsEmpty && (block is BlockUIContainer || marker.IsImage))
+            if (!first.IsEmpty && !last.IsEmpty && (block is BlockUIContainer || marker.IsAttachment))
             {
                 var before = point.Y < (first.Top + last.Bottom) / 2;
                 var edge = new Insertion(new ReadingPoint(marker.BlockIndex, before ? 0 : marker.Length),

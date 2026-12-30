@@ -42,6 +42,7 @@ internal static partial class Program
             Key(Keys.ControlKey, Keys.A);
             Shot("05-all");
             CheckCopy("all", null);
+            Shot("05-after-copy");
             Key(Keys.Escape);
             Shot("06-cleared");
             CheckCopy("empty", "");
@@ -58,7 +59,37 @@ internal static partial class Program
             Shot("08-page-up");
             thumb = ReaderPixels.ThumbTop(window, pid);
             Bottom("09-bottom", thumb);
+
+            // Check saved frames only after the timed gestures. Exact clipboard
+            // bytes alone cannot reveal a runaway scroll or a stale highlight.
+            using var reference = new Bitmap(Path.Combine(root, "00-top.png"));
+            CheckTop("03-reset", false);
+            CheckTop("05-all", true);
+            CheckTop("05-after-copy", true);
+            CheckTop("06-cleared", false);
             return passed;
+
+            void CheckTop(string step, bool selected)
+            {
+                using var image = new Bitmap(Path.Combine(root, step + ".png"));
+                int ink = 0, aligned = 0, blue = 0;
+                for (int y = 88; y < 125; ++y)
+                for (int x = 104; x < 420; ++x)
+                {
+                    if (reference.GetPixel(x, y).R >= 100) continue;
+                    ++ink;
+                    if (image.GetPixel(x, y).R < 144) ++aligned;
+                }
+                for (int y = 396; y < 417; ++y)
+                for (int x = 108; x < 174; ++x)
+                {
+                    var color = image.GetPixel(x, y);
+                    if (color.R < 224 && color.B > 234 && color.B - color.R > 24) ++blue;
+                }
+                bool match = ink > 1500 && aligned >= .93 * ink && (selected ? blue > 500 : blue < 25);
+                log($"frame={step} heading={aligned}/{ink} blue={blue} selected={selected} match={match}");
+                passed &= match;
+            }
 
             void Drag(string step, Point origin, Point through, int notches, Point end)
             {
@@ -149,8 +180,8 @@ internal static partial class Program
                 if (trace == null || replies == null) return;
                 Guard();
                 using var limit = new CancellationTokenSource(1800);
-                trace.WriteAsync("selection\n"u8.ToArray(), limit.Token).GetAwaiter().GetResult();
-                var state = replies.ReadLineAsync(limit.Token).GetAwaiter().GetResult();
+                trace.WriteAsync("selection\n"u8.ToArray(), limit.Token).AsTask().GetAwaiter().GetResult();
+                var state = replies.ReadLineAsync(limit.Token).AsTask().GetAwaiter().GetResult();
                 Guard();
                 if (state == null || !state.StartsWith("ok t=", StringComparison.Ordinal) || state.Length > 480)
                     throw new InvalidDataException("Invalid selection trace.");

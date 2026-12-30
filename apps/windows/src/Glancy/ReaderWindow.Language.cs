@@ -53,7 +53,6 @@ public partial class ReaderWindow
         AutomationProperties.SetName(ReaderView, T("Markdown 正文", "Markdown document"));
         PdfLanguage();
         DropHint.Text = T("将 Markdown 或 PDF 文件拖到这里", "Drop a Markdown or PDF file here");
-        LoadingLabel.Text = T("正在打开…", "Opening…");
         CancelLoad.Content = T("取消", "Cancel");
         RetryButton.Content = T("重试", "Retry");
         EmptyAction.Content = T("查看空版", "Show empty version");
@@ -75,9 +74,10 @@ public partial class ReaderWindow
 
     private void UpdateIssueLabels()
     {
-        AlertLabel.Text = CancelLoad.Visibility == Visibility.Visible
-            ? (_hasDocument ? T("正在更新…", "Updating…") : T("正在打开…", "Opening…"))
-            : (_hasDocument ? T("旧版", "Previous version") : T("未能打开", "Could not open"));
+        LoadingLabel.Text = _hasDocument
+            ? T("正在更新文档，当前显示上次读取的内容。", "Updating the document. The previous version is still visible.")
+            : T("正在打开…", "Opening…");
+        AlertLabel.Text = _hasDocument ? T("旧版", "Previous version") : T("未能打开", "Could not open");
         ReopenButton.Content = _hasDocument ? T("重新定位…", "Locate…") : T("另选文件…", "Choose file…");
         IssueText.Text = InterfaceText.Message(_loadIssue, English);
     }

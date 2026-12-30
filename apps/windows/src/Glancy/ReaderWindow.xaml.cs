@@ -500,7 +500,7 @@ public partial class ReaderWindow : Window
         _documentPath = null;
         StopRestore();
         _position.Intervene();
-        LoadingLabel.Visibility = Visibility.Collapsed;
+        _closeOnFirstCancel = false;
         _fileName = _headerLabel = "";
         FitHeader();
         EndImages();

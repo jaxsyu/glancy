@@ -13,6 +13,7 @@ public sealed class BenchTests
     [InlineData("warm-md", true, true)]
     [InlineData("cold-pdf", true, false)]
     [InlineData("cycle-md", false, true)]
+    [InlineData("cancel-launch-md", false, true)]
     [InlineData("cancel-open-md", false, true)]
     [InlineData("cancel-update-md", false, true)]
     [InlineData("depth-md", false, true)]
@@ -126,7 +127,7 @@ public sealed class BenchTests
         args[1] = "drop-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
-        foreach (var mode in new[] { "compact-md", "compact-pdf", "cancel-open-md", "cancel-update-md" })
+        foreach (var mode in new[] { "compact-md", "compact-pdf", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
         {
             args[1] = mode;
             Assert.False(Timings.ValidArguments(args));

@@ -352,7 +352,7 @@ public partial class ReaderWindow
             "target" => DiagAnchor("target", _diagTarget),
             "map" => DiagMap(),
             "selection" => DiagSelection(),
-            "feedback" => "ok text=" + Escape(UpdateBar.IsVisible ? IssueText.Text : FeedbackText.Text)
+            "feedback" => "ok text=" + Escape(LoadingLabel.IsVisible ? LoadingLabel.Text : UpdateBar.IsVisible ? IssueText.Text : FeedbackText.Text)
                 + " visible=" + (FeedbackBar.IsVisible || UpdateBar.IsVisible),
             "spot" => parts.Length == 2 ? DiagSpot(parts[1]) : "err",
             "char" => parts.Length == 2 ? DiagChar(parts[1]) : "err",

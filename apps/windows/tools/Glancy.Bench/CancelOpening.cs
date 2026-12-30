@@ -15,6 +15,7 @@ internal static partial class Program
             var slow = new byte[checked(input.Length * 6)];
             for (int i = 0; i < 6; ++i) input.CopyTo(slow, i * input.Length);
             bool update = mode == "cancel-update-md";
+            bool launch = mode == "cancel-launch-md";
             var file = Path.Combine(root, SlowImage.DocumentName);
             var current = update ? Timings.Boundary(1) : slow;
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(current);
@@ -44,12 +45,37 @@ internal static partial class Program
                     File.Replace(staging, file, null);
                     current = slow;
                 }
+                if (!launch && !update)
+                {
+                    NoOtherReaders();
+                    process = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })
+                        ?? throw new InvalidOperationException("Could not open the home window.");
+                    pid = process.Id;
+                    window = WaitForWindow(process, caption, 0, out _);
+                    Thread.Sleep(900);
+                    var empty = new WatchedWindow(window, pid, caption, new(510, 368));
+                    empty.Check();
+                    if (Desktop.Title(window) != caption ||
+                        !string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Unexpected home window.");
+                    empty.Save(root, "01-home");
+                }
                 Verify(file, slow);
-                SlowImage.HoldDocument(root, digest, log, update ? null : Launch, DuringRead);
+                SlowImage.HoldDocument(root, digest, log, update ? null : Deliver, DuringRead);
                 var main = Main();
                 var reader = process!;
                 var observer = observation!;
                 Thread.Sleep(3500);
+                if (launch)
+                {
+                    if (!reader.HasExited || reader.ExitCode != 0 || Desktop.Owned(window, pid))
+                        throw new InvalidOperationException("The file-only reader did not exit normally.");
+                    NoOtherReaders();
+                    Verify(file, current);
+                    File.Delete(file);
+                    log("exit=0 loadingWindowClosed=True stableAfter3500=True");
+                    return;
+                }
                 CheckResult();
                 main.Save(root, "04-settled");
                 observer.Stop();
@@ -107,9 +133,21 @@ internal static partial class Program
                 log($"loading pid={pid}");
             }
 
+            void Deliver()
+            {
+                if (launch) { Launch(); return; }
+                using var sender = Start(file, out start, process!, window);
+                if (!sender.WaitForExit(3000) || sender.ExitCode != 0)
+                    throw new InvalidOperationException("Home delivery failed.");
+                log($"home pid={pid} senderExit=0");
+            }
+
             void Ready()
             {
-                window = WaitForWindow(process!, caption, 0, out _);
+                var next = WaitForWindow(process!, caption, 0, out _);
+                if (window != 0 && next != window)
+                    throw new InvalidOperationException("The empty window was not reused.");
+                window = next;
                 Guard();
             }
 
@@ -128,13 +166,21 @@ internal static partial class Program
                 }
                 log($"observedCancelMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
                 main.Save(root, "02-pending");
+                var label = main.Named(update ? "正在更新文档，当前显示上次读取的内容。" : "正在打开…", ControlType.Text);
+                if (label.Current.IsOffscreen || label.Current.BoundingRectangle.IsEmpty ||
+                    main.Children(ControlType.Button).Any(b => b.Current.Name == "查看文件状态" && !b.Current.IsOffscreen))
+                    throw new InvalidOperationException("Expected a single readable status and no secondary alert.");
                 Guard();
                 if (!CanCancel() || Stopwatch.GetElapsedTime(blocked).TotalSeconds >= 4)
                     throw new InvalidOperationException("Cancel no longer available within the delay.");
                 cpu = process!.TotalProcessorTime;
-                main.ClickPending("取消", "CancelLoad");
-                CheckResult();
-                main.Save(root, "03-cancelled");
+                if (launch) observation.Stop();
+                main.ClickPending("取消", "CancelLoad", launch);
+                if (!launch)
+                {
+                    CheckResult();
+                    main.Save(root, "03-cancelled");
+                }
                 var elapsed = Stopwatch.GetElapsedTime(blocked).TotalMilliseconds;
                 log($"cancelledDuringReadMs={elapsed:F1}");
                 if (elapsed >= 5000) throw new TimeoutException("Cancel did not finish before release.");

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 慢开只显示一处进度和取消。取消从文件新建的加载窗会关闭该窗，原有空窗可继续选文件。取消更新会保留旧版并恢复查找或正文焦点。
+- A slow open shows one status with Cancel. Cancelling closes a new loading window or returns to the existing empty window. Cancelling a refresh keeps the previous version and returns focus to search or the document.
+
 - 引用只在竖线一侧缩进，右边缘与正文对齐。窄窗能多容纳一到两个字，减少单字和句号另起一行。
 - Indent quotes on the rule side only. The shared right edge leaves more room for the final word and punctuation in a narrow window.
 
@@ -254,7 +257,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 慢开取消
 
-仅在上述默认布局的中文隔离桌面，用关窗循环相同的 `cycle-md full` 命令分别把模式换成 `cancel-open-md`、`cancel-update-md`，每次指定新目录。保留最后的原始 `sample.md` 参数。工具在新目录中串接 6 份已核验的正文用于首开或自动刷新，只在这个新建的 `slow.md` 副本上复用下节的机会锁，延迟首个读请求 5 秒。观察延迟显示的取消按钮，要求完成点击和回看时仍未解除延迟。释放后再等 3.5 秒复核空窗或旧版。更新组会用系统剪贴板核对旧版命中。若设备太快而未见取消，保留结果，不能计为已验证。CPU 从点按前起算，含输入和观测开销。
+仅在上述默认布局的中文隔离桌面，用关窗循环相同的 `cycle-md full` 命令分别把模式换成 `cancel-launch-md`、`cancel-open-md`、`cancel-update-md`，每次指定新目录。保留最后的原始 `sample.md` 参数。工具在新目录中串接 6 份已核验的正文用于首开或自动刷新，只在这个新建的 `slow.md` 副本上复用下节的机会锁，延迟首个读请求 5 秒。观察延迟显示的取消按钮，要求完成点击和回看时仍未解除延迟。单一进度文字须可见。释放后再等 3.5 秒，分别复核文件专用窗正常退出、原有空窗仍可用、更新前的旧版仍在。更新组会用系统剪贴板核对旧版命中。若设备太快而未见取消，保留结果，不能计为已验证。CPU 从点按前起算，含输入和观测开销。
 
 ### 可控的本地慢图
 

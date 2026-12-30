@@ -163,9 +163,6 @@
                                Text="将 Markdown 或 PDF 文件拖到这里" Foreground="{DynamicResource MutedBrush}"/>
                 </StackPanel>
             </Grid>
-            <TextBlock x:Name="LoadingLabel" Visibility="Collapsed" Text="正在打开…"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       FontSize="14" Foreground="{DynamicResource MutedBrush}"/>
             <Grid x:Name="ReaderHost" PreviewMouseWheel="OnUserScrollInput" SizeChanged="OnReaderHostSizeChanged">
                 <FlowDocumentScrollViewer x:Name="ReaderView" IsInactiveSelectionHighlightEnabled="True"
                                           Template="{StaticResource ReaderSurface}"
@@ -319,14 +316,21 @@
                 HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,6,14,14" Padding="4"
                 BorderBrush="{DynamicResource RuleBrush}" BorderThickness="1" CornerRadius="8" MaxWidth="420">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="AlertToggle" Style="{StaticResource QuietButton}" Padding="8,0" Tag="details"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LoadingLabel" Margin="8,2,6,2" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{DynamicResource InkBrush}"/>
+                    <Button x:Name="AlertToggle" HorizontalAlignment="Left" Style="{StaticResource QuietButton}" Padding="8,0" Tag="details"
                             Click="UpdateAction" AutomationProperties.Name="查看文件状态">
                         <TextBlock x:Name="AlertLabel" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
                     </Button>
-                    <Button x:Name="CancelLoad" Style="{StaticResource QuietButton}" Padding="8,0"
+                    <Button x:Name="CancelLoad" Grid.Column="1" Style="{StaticResource QuietButton}" Padding="8,0"
                             Tag="cancel" Click="UpdateAction" Content="取消"/>
-                </StackPanel>
+                </Grid>
                 <StackPanel x:Name="AlertDetails" Margin="7,0,7,4">
                     <TextBlock x:Name="IssueText" TextWrapping="Wrap" FontSize="13" MaxWidth="295"
                                AutomationProperties.LiveSetting="Polite" Margin="2,0,2,6"/>

@@ -345,8 +345,9 @@ public partial class ReaderWindow
             ShowFeedback("请拖入本地文档。");
     }
 
-    internal void ShowLoading()
+    internal void ShowLoading(bool createdForFile = false)
     {
+        _closeOnFirstCancel |= createdForFile;
         if (OpenSurface.Visibility == Visibility.Visible && WindowState == WindowState.Normal)
         {
             var area = WindowPlacement.WorkArea(this);
@@ -361,14 +362,13 @@ public partial class ReaderWindow
             Height = bounds.Height;
         }
         OpenSurface.Visibility = Visibility.Collapsed;
-        LoadingLabel.Visibility = Visibility.Visible;
     }
 
     private void ShowDocumentHeader(string name)
     {
         if (name != _fileName)
             HideFly();
-        LoadingLabel.Visibility = OpenSurface.Visibility = Visibility.Collapsed;
+        OpenSurface.Visibility = Visibility.Collapsed;
         _fileName = name;
         _headerLabel = "";
         UpdateHandler();

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Glancy.Files;
@@ -17,6 +18,7 @@ public partial class ReaderWindow
     private long _watchEpoch;
     private string? _loadingPath, _retryPath;
     private bool _changedWhileLoading;
+    private bool _closeOnFirstCancel;
 
     private void HookUpdates()
     {
@@ -39,10 +41,8 @@ public partial class ReaderWindow
             _openingTimer.Stop();
             if (_loadingPath == null)
                 return;
-            AlertToggle.IsEnabled = false;
             AlertDetails.Visibility = Visibility.Collapsed;
-            CancelLoad.Visibility = UpdateBar.Visibility = Visibility.Visible;
-            UpdateIssueLabels();
+            ShowStatus(pending: true);
         };
         Activated += (_, _) => _ = RecheckOnActivation();
         Closed += (_, _) =>
@@ -152,19 +152,31 @@ public partial class ReaderWindow
         _changedWhileLoading = false;
     }
 
+    private void ShowStatus(bool pending)
+    {
+        var center = pending && !_hasDocument;
+        UpdateBar.HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        UpdateBar.VerticalAlignment = center ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+        AlertToggle.Visibility = pending ? Visibility.Collapsed : Visibility.Visible;
+        LoadingLabel.Visibility = CancelLoad.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        UpdateIssueLabels();
+        UpdateBar.Visibility = Visibility.Visible;
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(pending ? LoadingLabel : IssueText)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
     private void ShowLoadIssue(string path, string message, bool empty)
     {
         _retryPath = path;
         _loadIssue = message;
         ExternalRetry.Visibility = !_hasDocument && Files.Handoff.Document(path)
             ? Visibility.Visible : Visibility.Collapsed;
-        AlertToggle.IsEnabled = true;
-        CancelLoad.Visibility = Visibility.Collapsed;
         EmptyAction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        UpdateIssueLabels();
-        FeedbackText.Text = IssueText.Text;
         HideFeedback();
-        AlertDetails.Visibility = UpdateBar.Visibility = Visibility.Visible;
+        AlertDetails.Visibility = Visibility.Visible;
+        ShowStatus(pending: false);
+        FeedbackText.Text = IssueText.Text;
     }
 
     private void UpdateAction(object sender, RoutedEventArgs e)
@@ -177,8 +189,17 @@ public partial class ReaderWindow
                 _session.BeginLoad();
                 _registration = null;
                 FinishOpening();
-                if (!_hasDocument)
+                if (!_hasDocument && _closeOnFirstCancel)
+                    Close();
+                else if (!_hasDocument)
+                {
                     ShowOpenSurface();
+                    StartButton.Focus();
+                }
+                else if (Finding && Query.IsVisible)
+                    Query.Focus();
+                else
+                    FocusBody();
                 break;
             case "details":
                 AlertDetails.Visibility = AlertDetails.IsVisible ? Visibility.Collapsed : Visibility.Visible;

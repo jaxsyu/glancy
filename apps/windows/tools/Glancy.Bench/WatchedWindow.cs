@@ -232,7 +232,7 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
     }
 
     // A delayed action can disappear while the pointer is moving.
-    internal void ClickPending(string label, string id)
+    internal void ClickPending(string label, string id, bool closes = false)
     {
         Point Locate()
         {
@@ -246,7 +246,9 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             if (Locate() != point) throw new InvalidOperationException("Pending action moved.");
         });
         Thread.Sleep(440);
-        Check();
+        if (!closes) Check();
+        else if (Desktop.Owned(handle, pid))
+            throw new InvalidOperationException("The loading window is still visible.");
     }
 
     internal void TabDuringPress(string label, Action held, Action afterTab)

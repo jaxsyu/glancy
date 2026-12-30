@@ -181,7 +181,7 @@ public partial class App : Application
         var reader = new ReaderWindow(session ?? new ReadingSession(path, expected));
         if (session != null) _launch = null;
         if (path != null)
-            reader.ShowLoading();
+            reader.ShowLoading(createdForFile: true);
         reader.Closed += (_, _) => UpdateCaptions();
         TraceStartup("show");
         reader.Show();

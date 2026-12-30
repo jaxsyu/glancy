@@ -301,6 +301,8 @@ public partial class ReaderWindow
             "version=" + _position.Version,
             "user=" + _position.UserSequence,
             "linkState=" + _linkState,
+            "chartViews=" + (_diagrams?.Keys.Count(key => CurrentPanel(key)?.Drawing != null) ?? 0),
+            "chartCache=" + (_diagramCache?.Count ?? 0),
             "commitSource=" + _commitSource,
             "captureMs=" + _captureMs,
             "captureHit=" + _captureHit,

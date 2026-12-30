@@ -76,6 +76,8 @@ public partial class ReaderWindow
             }
         };
         panel.Loaded += (_, _) => QueueFences();
+        panel.IsKeyboardFocusWithinChanged += (_, e) => { if (e.NewValue is false) QueueFences(); };
+        panel.IsMouseCaptureWithinChanged += (_, e) => { if (e.NewValue is false) QueueFences(); };
         return panel;
     }
 
@@ -218,7 +220,8 @@ public partial class ReaderWindow
         for (int i = top - 1; i >= first; --i) Visit(i);
         if (_shownDiagrams != null)
             foreach (var old in _shownDiagrams)
-                if (near?.Contains(old) != true) old.Release();
+                if (near?.Contains(old) != true && CurrentPanel(old.Index) == old && !old.TryRelease())
+                    (near ??= []).Add(old);
         _shownDiagrams = near;
 
         void Visit(int index)

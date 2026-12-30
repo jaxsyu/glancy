@@ -43,7 +43,7 @@ public partial class ReaderWindow
     private void QueueFences()
     {
         if (_fenceCheck != null || _bound == null ||
-            (!_bound.HasFences && _diagramWindows is not { Count: > 0 }) || !Alive) return;
+            (!_bound.HasFences && _shownDiagrams == null && _diagramWindows is not { Count: > 0 }) || !Alive) return;
         _fenceCheck = Dispatcher.InvokeAsync(VisitFences, DispatcherPriority.Background);
     }
 

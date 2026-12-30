@@ -195,18 +195,23 @@ public sealed class SelectionCopyTests
         var host = SourcePanel.Horizontal(bound.RootAt(1));
         var viewer = Assert.IsType<FlowDocumentScrollViewer>(host!.Content);
         bound.FitBlocks(120, null);
+        Assert.Equal(120, panel.Width);
         Assert.True(viewer.Width > 120);
         var code = viewer.Document.Blocks.FirstBlock!;
         var a = SelectionCopy.PointerAt(code, source.IndexOf("北岸"))!;
         var b = a.GetPositionAtOffset(2)!;
         Assert.Equal("北岸", SelectionCopy.FromSelection(model, new TextRange(a, b)));
         bound.FitBlocks(704, null);
+        Assert.Equal(704, panel.Width);
+        Assert.Same(host, SourcePanel.Horizontal(bound.RootAt(1)));
         Assert.Equal(704, viewer.Width);
         Assert.Equal(source, SelectionCopy.FromSelection(model, new TextRange(code.ContentStart, code.ContentEnd)));
         Assert.Equal(before, SelectionCopy.FromSelection(model, range));
         panel.UseSource(false);
         Assert.Equal(before, SelectionCopy.FromSelection(model, range));
         Assert.Null(panel.Source);
+        panel.UseSource(true);
+        Assert.NotSame(host, SourcePanel.Horizontal(bound.RootAt(1)));
     });
 
     [Fact]

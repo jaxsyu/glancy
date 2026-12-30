@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 图表按栏宽铺开，离屏且失焦后释放图形。改动其他段落时，未变的图表源码保留横向位置。
+- Diagrams fill the text column and release offscreen drawings once focus leaves. Unchanged source views keep their horizontal offset after edits elsewhere.
+
 - 系统高对比度下，图表按实际窗口底色选择系列颜色，文字和连线使用系统前景色。
 - High-contrast diagrams use the system foreground for labels and connectors, and choose series colors for the actual window background.
 

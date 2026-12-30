@@ -58,7 +58,7 @@ public partial class ReaderWindow
         List<(int, double)>? offsets = null;
         foreach (var (index, _, _) in _bound.SizedBlocks)
         {
-            if (_bound.RootAt(index) is BlockUIContainer { Child: ScrollViewer { HorizontalOffset: > 0 } host } &&
+            if (SourcePanel.Horizontal(_bound.RootAt(index)) is { HorizontalOffset: > 0 } host &&
                 changes.ExactBlock(index) is var target && target >= 0)
                 (offsets ??= []).Add((target, host.HorizontalOffset));
         }
@@ -77,7 +77,7 @@ public partial class ReaderWindow
                 return;
             foreach (var (index, left) in offsets)
             {
-                if (!_bound.Contains(index) || _bound.RootAt(index) is not BlockUIContainer { Child: ScrollViewer host })
+                if (!_bound.Contains(index) || SourcePanel.Horizontal(_bound.RootAt(index)) is not { } host)
                     continue;
                 if (!Place())
                 {
@@ -90,7 +90,7 @@ public partial class ReaderWindow
                 {
                     if (!Alive || _position.Version != version || _findMovement != movement ||
                         _bound == null || !_bound.Contains(index) ||
-                        _bound.RootAt(index) is not BlockUIContainer parent || parent.Child != host)
+                        SourcePanel.Horizontal(_bound.RootAt(index)) != host)
                         return true;
                     if (ClientOf(host) is not { } view || !host.IsArrangeValid || view.ViewportWidth < 1)
                         return false;

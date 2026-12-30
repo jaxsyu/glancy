@@ -33,8 +33,8 @@ internal class SourcePanel : DockPanel
 
     internal void Fit(double column, double em)
     {
-        if (column > 0 && double.IsFinite(column) && column != _column)
-            _column = column;
+        if (column > 0 && double.IsFinite(column) && column != Width)
+            Width = _column = column;
         if (_size != em)
         {
             _size = em;

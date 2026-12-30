@@ -52,11 +52,15 @@ internal sealed class DiagramPanel : SourcePanel
         Tools.Show(drawing, code, label, T("Mermaid 图表", "Mermaid diagram"));
     }
 
-    internal void Release()
+    // The source editor persists with its selection and horizontal offset.
+    // A focused chart remains scheduled until the focus or capture leaves.
+    internal bool TryRelease()
     {
-        if (Tools == null || Source != null || Tools.IsKeyboardFocusWithin || Tools.IsMouseCaptureWithin) return;
+        if (Tools == null || Source != null) return true;
+        if (Tools.IsKeyboardFocusWithin || Tools.IsMouseCaptureWithin) return false;
         Children.Remove(Tools);
         Tools = null;
+        return true;
     }
 
     private static string Message(DiagramFailure error) => error switch

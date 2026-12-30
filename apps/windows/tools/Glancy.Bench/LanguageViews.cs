@@ -112,8 +112,7 @@ internal static partial class Program
 
                 void Back()
                 {
-                    panel!.Key(Keys.Escape);
-                    main.Check();
+                    main.ReturnFrom(panel!, log);
                     panel = null;
                 }
 

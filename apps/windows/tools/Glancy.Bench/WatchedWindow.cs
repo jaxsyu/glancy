@@ -90,6 +90,33 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         return offset;
     }
 
+    // Observe a transition without activating either window or dispatching
+    // further input. A different foreground window ends the observation.
+    internal void ReturnFrom(WatchedWindow settings, Action<string> log)
+    {
+        settings.Check();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Desktop.Keys(settings.Handle, pid, Keys.Escape);
+        bool gap = false;
+        while (timer.ElapsedMilliseconds < 2500)
+        {
+            var foreground = Desktop.GetForegroundWindow();
+            if (foreground == handle && !Desktop.Owned(settings.Handle, pid))
+            {
+                Check();
+                log($"returnedMs={timer.ElapsedMilliseconds} gap={gap}");
+                Thread.Sleep(360);
+                Check();
+                return;
+            }
+            if (foreground == 0) gap = true;
+            else if (foreground != settings.Handle && foreground != handle)
+                throw new InvalidOperationException("A different window became active after Escape.");
+            Thread.Sleep(12);
+        }
+        throw new TimeoutException("Settings did not return to the original reader.");
+    }
+
     internal void Key(params Keys[] keys)
     {
         Check();

@@ -15,6 +15,7 @@ internal static class Timings
             "cold-md" or "warm-md" => true,
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
+            "positions-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "language-md" or "hold-md" or "matches-md" or "tables-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" => args.Length == 7,

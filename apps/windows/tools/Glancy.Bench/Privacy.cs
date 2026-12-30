@@ -30,27 +30,48 @@ internal static partial class Program
                 int count = history.Count;
                 known = true;
                 main.Save(root, "01-local");
-                main.Click("从最近文档移除 " + Path.GetFileName(file));
-                if (!history.Remove(file) || !history.SetEquals(SyntheticHistory()))
-                    throw new InvalidOperationException("The menu did not remove only the selected sample.");
-                log("removedOne=True");
-                main.Save(root, "02-removed");
-                main.Key(Keys.Escape);
-                Settings();
-                panel!.RequireText($"已记录 {count - 1} 份文档");
-                panel.RequireText("暂无保存的阅读位置");
-                panel.RequireToggle(recent, true);
-                panel.RequireToggle(positions, false);
-                panel.RequireToggle(remote, false);
-                panel.Save(root, "03-privacy");
-                panel.Click(clear);
-                panel.RequireFocus("取消");
-                panel.Save(root, "04-cancel");
-                panel.Key(Keys.Escape);
-                panel.RequireFocus(clear);
-                panel.RequireText($"已记录 {count - 1} 份文档");
-                log("cancelReturned=True");
-                if (full) Exercise(count);
+                if (mode == "positions-md")
+                {
+                    // Isolated continuation after positions have been cleared.
+                    // Never touch a pre-existing saved position in this mode.
+                    main.Key(Keys.Escape);
+                    Settings();
+                    var current = panel!;
+                    current.RequireText($"已记录 {count} 份文档");
+                    current.RequireText("暂无保存的阅读位置");
+                    current.RequireToggle(recent, true);
+                    current.RequireToggle(positions, true);
+                    current.RequireToggle(remote, false);
+                    current.Save(root, "02-empty");
+                    Back();
+                    SavePosition();
+                    panel!.Save(root, "05-remembered");
+                    ClearAndDisable($"已记录 {count} 份文档");
+                }
+                else
+                {
+                    main.Click("从最近文档移除 " + Path.GetFileName(file));
+                    if (!history.Remove(file) || !history.SetEquals(SyntheticHistory()))
+                        throw new InvalidOperationException("The menu did not remove only the selected sample.");
+                    log("removedOne=True");
+                    main.Save(root, "02-removed");
+                    main.Key(Keys.Escape);
+                    Settings();
+                    panel!.RequireText($"已记录 {count - 1} 份文档");
+                    panel.RequireText("暂无保存的阅读位置");
+                    panel.RequireToggle(recent, true);
+                    panel.RequireToggle(positions, false);
+                    panel.RequireToggle(remote, false);
+                    panel.Save(root, "03-privacy");
+                    panel.Click(clear);
+                    panel.RequireFocus("取消");
+                    panel.Save(root, "04-cancel");
+                    panel.Key(Keys.Escape);
+                    panel.RequireFocus(clear);
+                    panel.RequireText($"已记录 {count - 1} 份文档");
+                    log("cancelReturned=True");
+                    if (full) Exercise(count);
+                }
                 Back();
                 main.Check();
             }
@@ -98,7 +119,8 @@ internal static partial class Program
                 var paths = buttons.Where(s => Path.IsPathFullyQualified(s)).ToArray();
                 if (paths.Length is < 1 or > 10 || paths.Length != buttons.Count(s =>
                     s.StartsWith("从最近文档移除 ", StringComparison.Ordinal)) ||
-                    !known && (paths.Length < 2 || !paths.Contains(file, StringComparer.OrdinalIgnoreCase)) ||
+                    !known && (mode != "positions-md" && paths.Length < 2 ||
+                               !paths.Contains(file, StringComparer.OrdinalIgnoreCase)) ||
                     paths.Any(path => !Timings.BenchCopy(path, root) ||
                         !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "trial.txt"))))
                     throw new InvalidOperationException("Require a disposable profile of known Bench files only.");
@@ -119,8 +141,8 @@ internal static partial class Program
 
             void Back()
             {
-                panel!.Key(Keys.Escape);
-                main.Check();
+                log("closeSettings");
+                main.ReturnFrom(panel!, log);
                 panel = null;
             }
 
@@ -205,6 +227,12 @@ internal static partial class Program
                 controls.Save(root, "11-cleared");
                 controls.Click(recent, ControlType.CheckBox);
                 controls.RequireToggle(recent, true);
+                ClearAndDisable("暂无最近文档");
+            }
+
+            void ClearAndDisable(string recentStatus)
+            {
+                var controls = panel!;
                 controls.Click("清除阅读位置…");
                 controls.Save(root, "12-positions");
                 using (PreventReplace("positions.bin"))
@@ -217,7 +245,11 @@ internal static partial class Program
                 controls.RequireText("暂无保存的阅读位置");
                 controls.RequireToggle(positions, true);
                 controls.Save(root, "14-positions-retried");
-                log("clearRecent=True positionsKept=True retryPositions=True");
+                controls.RequireText(recentStatus);
+                if (mode == "privacy-md")
+                    log("clearRecent=True positionsKept=True retryPositions=True");
+                else
+                    log("retryPositions=True retainedRecents=True");
                 Back();
                 SavePosition();
                 controls = panel!;
@@ -232,13 +264,14 @@ internal static partial class Program
                 controls.RequireToggle(recent, true);
                 controls.RequireToggle(remote, false);
                 controls.RequireText("暂无保存的阅读位置");
-                controls.RequireText("暂无最近文档");
+                controls.RequireText(recentStatus);
                 controls.Save(root, "16-finish");
                 log("disabledAndCleared=True remoteOff=True recentOn=True");
             }
 
             void SavePosition()
             {
+                log("positionMove");
                 main.Key(Keys.PageDown);
                 Thread.Sleep(920);
                 Settings();

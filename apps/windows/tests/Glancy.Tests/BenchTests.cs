@@ -24,6 +24,7 @@ public sealed class BenchTests
     [InlineData("matches-md", false, true)]
     [InlineData("marks-md", true, false)]
     [InlineData("privacy-md", false, false)]
+    [InlineData("positions-md", false, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
@@ -62,6 +63,11 @@ public sealed class BenchTests
         string[] args = ["--isolated-desktop", "privacy-md", "full", "app", "exe", "dll", "folder"];
         Assert.True(Timings.ValidArguments([.. args, "--synthetic-history"]));
         Assert.False(Timings.ValidReader("privacy-md", "Glancy.Diag.exe"));
+        args[1] = "positions-md";
+        Assert.True(Timings.ValidArguments([.. args, "--synthetic-history"]));
+        Assert.False(Timings.ValidReader("positions-md", "Glancy.Startup.exe"));
+        args[2] = "pilot";
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-history"]));
         string family = Path.Combine(Path.GetTempPath(), "bench");
         string output = Path.Combine(family, "G12", "ui");
         string file = Path.Combine(family, "G9", "copy", "方案.md");

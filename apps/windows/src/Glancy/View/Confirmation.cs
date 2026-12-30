@@ -102,10 +102,19 @@ internal sealed class Confirmation : Grid
         accept.Click += (_, _) => Finish(true);
         _finish = Finish;
         owner.Closed += Closed;
+        // The ScrollViewer creates its visual children during layout.
+        // Until Loaded, Cancel cannot take keyboard focus.
+        cancel.Loaded += FocusCancel;
+        owner.Activated += FocusCancel;
         Children.Add(shade);
         body.IsEnabled = false;
-        cancel.Focus();
         return result.Task;
+
+        void FocusCancel(object? sender, EventArgs args)
+        {
+            if (_finish == Finish && owner.IsActive && cancel.IsLoaded && !shade.IsKeyboardFocusWithin)
+                cancel.Focus();
+        }
 
         void Closed(object? sender, EventArgs args) => Finish(false);
 
@@ -114,6 +123,8 @@ internal sealed class Confirmation : Grid
             if (_finish != Finish) return;
             _finish = null;
             owner.Closed -= Closed;
+            owner.Activated -= FocusCancel;
+            cancel.Loaded -= FocusCancel;
             Children.Remove(shade);
             body.ClearValue(IsEnabledProperty);
             if (owner.IsActive && owner.IsVisible &&

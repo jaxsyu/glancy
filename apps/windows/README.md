@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 确认清除记录或打开链接时，等按钮实际显示后把键盘焦点放到「取消」。切回窗口时仍可用 Tab 选择操作。
+- Confirmation prompts focus Cancel when the buttons appear. Returning to the window keeps the choices reachable with Tab.
+
 - 同一行里有多处查找命中时，核对原文和首尾位置后复用实际字距，减少滚动时逐字查询排版的开销。
 - Dense search matches reuse verified character positions on the same line to reduce layout work during scrolling.
 

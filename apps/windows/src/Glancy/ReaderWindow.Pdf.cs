@@ -70,7 +70,6 @@ public partial class ReaderWindow
                 var epoch = Volatile.Read(ref _watchEpoch);
                 var data = await Task.Run(() => Utf8DocumentReader.ReadSnapshot(path, token, expected), token);
                 token.ThrowIfCancellationRequested();
-                DiagOnOpeningStep(loadId, "bytes");
                 if (data.Status != DocumentReadStatus.Read)
                 {
                     error = data.Status == DocumentReadStatus.Empty ? "这份文件是空的。" :
@@ -80,6 +79,7 @@ public partial class ReaderWindow
                         same && data.Status is DocumentReadStatus.Missing or DocumentReadStatus.Empty) continue;
                     break;
                 }
+                DiagOnOpeningStep(loadId, "bytes");
                 PdfDisplay? incoming = null;
                 try
                 {

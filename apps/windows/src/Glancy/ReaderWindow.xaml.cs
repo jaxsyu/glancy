@@ -254,9 +254,9 @@ public partial class ReaderWindow : Window
                 if (!_session.IsCurrent(loadId))
                     return;
 
-                DiagOnOpeningStep(loadId, "model");
                 if (result.Document is { } candidate)
                 {
+                    DiagOnOpeningStep(loadId, "model");
                     if (!samePath)
                         saved = await SavedLocation(path, candidate.Document, _position.Version + 1, token);
                     // Let pending input and its arrange pass reach the old document.

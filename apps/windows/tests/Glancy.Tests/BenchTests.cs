@@ -184,6 +184,17 @@ public sealed class BenchTests
     }
 
     [Fact]
+    public void FullWheelTraceCanUseTheExactGeneratedReleaseFixture()
+    {
+        string[] args = ["--isolated-desktop", "wheel-md", "full", "app", "exe", "dll", "folder", "--coastal"];
+        Assert.True(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader(args[1], "Glancy.exe"));
+        Assert.True(Timings.ValidReader(args[1], "Glancy.Diag.exe"));
+        Assert.Equal("3C9ABFFDCA60B0D1B9DD0E59A1C2B4CCB91127AF155DBC8CCC6DD934AEA813C9",
+            Convert.ToHexString(SHA256.HashData(Timings.Markdown())));
+    }
+
+    [Fact]
     public void GeneratedTimelineChoiceIsExplicitAndIsolated()
     {
         string[] args = ["--isolated-desktop", "startup-md", "pilot", "exe", "hash", "hash", "out", "--coastal"];

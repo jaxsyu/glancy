@@ -11,7 +11,8 @@ internal static class Timings
 
     internal static bool ValidArguments(string[] args) =>
         args.Length is 7 or 8 && args[0] == "--isolated-desktop" && args[2] is "pilot" or "full" &&
-        (args.Length < 8 || args[7] != "--coastal" || args[1] == "startup-md") &&
+        (args.Length < 8 || args[7] != "--coastal" || args[1] == "startup-md" ||
+            (args[1] == "wheel-md" && args[2] == "full")) &&
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,

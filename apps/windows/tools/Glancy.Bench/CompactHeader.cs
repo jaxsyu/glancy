@@ -124,11 +124,15 @@ internal static partial class Program
                 Thread.Sleep(260);
                 header.Key(Keys.Enter);
                 Thread.Sleep(400);
+                header.RequireFocusElsewhere(page);
                 CheckPage(number);
             }
 
             void CheckPage(string expected)
             {
+                var body = Main().Named($"PDF 正文，第 {expected} 页，共 44 页", ControlType.Document);
+                if (body.Current.IsOffscreen || body.Current.BoundingRectangle.IsEmpty)
+                    throw new InvalidDataException("The requested page is not in view.");
                 var field = Main().Named(page, ControlType.Edit);
                 var r = field.Current.BoundingRectangle;
                 if (r.IsEmpty || field.Current.IsOffscreen || r.Width < 26 ||

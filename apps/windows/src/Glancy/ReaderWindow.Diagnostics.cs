@@ -60,9 +60,60 @@ public partial class ReaderWindow
     private static int _nextDiagnosticWindow;
     private CancellationTokenSource? _diagCts;
 
+    // Observe a wheel at the native boundary and at both ends of the
+    // routed preview. Never retain an input element or its text.
+    private int _nativeWheel, _previewWheel, _hostWheel, _moves, _shifts;
+    private bool _overHost, _wheelHandled;
+    private short _nativeDelta;
+    private string _overType = "-";
+    private double _firstOffset, _lastOffset;
+
+    private void ObserveWheel()
+    {
+        if (PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
+        {
+            source.AddHook(WatchMouse);
+            Closed += (_, _) => source.RemoveHook(WatchMouse);
+        }
+        AddHandler(Mouse.PreviewMouseWheelEvent, new MouseWheelEventHandler((_, e) =>
+        {
+            _previewWheel++;
+            _overHost = ReaderHost.IsMouseOver;
+            _overType = e.OriginalSource?.GetType().Name ?? "-";
+        }), true);
+        ReaderHost.AddHandler(Mouse.PreviewMouseWheelEvent, new MouseWheelEventHandler((_, e) =>
+        {
+            _hostWheel++;
+            _wheelHandled = e.Handled;
+        }), true);
+
+        nint WatchMouse(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+        {
+            if (message == 0x0200) _moves++;
+            if (message == 0x020a)
+            {
+                _nativeWheel++;
+                _nativeDelta = (short)((long)wParam >> 16);
+                _shifts = 0;
+                _firstOffset = _lastOffset = double.NaN;
+                _overHost = _wheelHandled = false;
+                _overType = "-";
+            }
+            return 0;
+        }
+    }
+
+    private string WheelReport()
+    {
+        var client = _documentScroll == null ? null : ClientOf(_documentScroll);
+        return FormattableString.Invariant(
+            $"ok native={_nativeWheel} delta={_nativeDelta} moves={_moves} window={_previewWheel} host={_hostWheel} hit={_overType} over={_overHost} handled={_wheelHandled} shifts={_shifts} first={_firstOffset:F2} last={_lastOffset:F2} offset={client?.VerticalOffset:F2} height={client?.ViewportHeight:F2} extent={client?.ExtentHeight:F2} pending={_pending?.Destination} segmented={Segmented}");
+    }
+
     internal void StartDiagnostics(bool segmented)
     {
         _forceSegments = segmented;
+        ObserveWheel();
         if (Environment.GetCommandLineArgs().Contains("--retention", StringComparer.Ordinal))
             Closing += CaptureClosing;
         // Attribute actual routed commands, even when multiple loads occur
@@ -167,6 +218,11 @@ public partial class ReaderWindow
 
     partial void DiagOnScroll(ScrollChangedEventArgs change)
     {
+        if (_nativeWheel != 0 && change.VerticalChange != 0)
+        {
+            if (_shifts++ == 0) _firstOffset = change.VerticalOffset;
+            _lastOffset = change.VerticalOffset;
+        }
         if (_pending is not null && change.VerticalChange != 0 && _trace.ShiftMs < 0)
         {
             _trace.ShiftMs = _diagClock.ElapsedMilliseconds;
@@ -285,6 +341,7 @@ public partial class ReaderWindow
         return cmd switch
         {
             "ping" => "ok",
+            "wheel" => WheelReport(),
             "metrics" => DiagMetrics(),
             "resources" => DiagResources(),
             "opening" => "ok " + string.Join(' ', _openingSteps.Select(p => $"{p.Key}={p.Value}")),

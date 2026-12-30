@@ -20,7 +20,7 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|boundary-md|deep-md|select-md|trace-md|find-md|views-md pilot|full " +
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|boundary-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
                     "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md 方案.md]");
                 return 2;
             }
@@ -51,7 +51,9 @@ internal static partial class Program
             try
             {
                 var series = new Series(exe, root, args[1], input, Log);
-                if (args[1] == "boundary-md")
+                if (args[1] == "wheel-md")
+                    series.WheelTrace(args[2] == "full");
+                else if (args[1] == "boundary-md")
                     series.CrossLayoutBoundary(args[2] == "full");
                 else if (args[1] == "views-md")
                     series.Views(args[2] == "full");
@@ -152,7 +154,7 @@ internal static partial class Program
             if (anchor != null) Desktop.Check(excluded, anchor.Id);
             var info = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { file } };
             start = Stopwatch.GetTimestamp();
-            if (mode == "trace-md")
+            if (mode is "trace-md" or "wheel-md")
             {
                 NoOtherReaders(name: "Glancy.Diag");
                 info.ArgumentList.Add("--segmented");
@@ -208,7 +210,7 @@ internal static partial class Program
                 {
                     // The new HWND and title can precede its DWM frame. Never
                     // leave identical pixels behind a window being timed.
-                    Desktop.Wheel(window, calibration.Id, -120);
+                    Desktop.Wheel(window, calibration.Id, -120, pixels.Center);
                     pixels.Await(window, calibration.Id, pixels.Below, "keep open");
                     ReaderPixels.Save(window, calibration.Id, Path.Combine(root, "anchor.png"));
                 }
@@ -286,10 +288,10 @@ internal static partial class Program
                 pixels.PointAtDocument(window, owner.Id);
                 body = pixels.Await(window, owner.Id, pixels.Top, "open");
                 down = Stopwatch.GetTimestamp();
-                Desktop.Wheel(window, owner.Id, -120);
+                Desktop.Wheel(window, owner.Id, -120, pixels.Center);
                 first = pixels.Await(window, owner.Id, pixels.Below, "wheel");
                 back = Stopwatch.GetTimestamp();
-                Desktop.Wheel(window, owner.Id, 120);
+                Desktop.Wheel(window, owner.Id, 120, pixels.Center);
                 reverse = pixels.Await(window, owner.Id, pixels.Top, "reverse");
                 Thread.Sleep(680);
                 pixels.Await(window, owner.Id, pixels.Top, "settled");

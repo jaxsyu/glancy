@@ -33,13 +33,16 @@ internal sealed class ReaderPixels : IDisposable
         _pixels = new int[_body.Width * _body.Height];
     }
 
+    internal Point Center { get; private set; }
+
     internal void PointAtDocument(nint window, int pid)
     {
         Desktop.Check(window, pid);
         var area = Desktop.Area(window);
         if (area.Size != Window || Desktop.GetDpiForWindow(window) != Dpi)
             throw new InvalidOperationException("Geometry or scale changed during the series.");
-        Cursor.Position = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+        Center = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+        Cursor.Position = Center;
     }
 
     private void Read(nint window, int pid)
@@ -174,13 +177,13 @@ internal sealed class ReaderPixels : IDisposable
         Thread.Sleep(1400);
         Save(window, pid, Path.Combine(output, "reference.png"));
         Top = StableFrame(window, pid);
-        Desktop.Wheel(window, pid, -120);
+        Desktop.Wheel(window, pid, -120, Center);
         Thread.Sleep(660);
         Save(window, pid, Path.Combine(output, "reference-down.png"));
         Read(window, pid);
         Below = (int[])_pixels.Clone();
         if (Top.AsSpan().SequenceEqual(Below)) throw new InvalidOperationException("No scroll on calibration.");
-        Desktop.Wheel(window, pid, 120);
+        Desktop.Wheel(window, pid, 120, Center);
         Await(window, pid, Top, "return");
         Gap = 0;
     }
@@ -195,7 +198,7 @@ internal sealed class ReaderPixels : IDisposable
             Gap = Math.Max(Gap, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
             if (_pixels.AsSpan().SequenceEqual(expected)) return now;
             if (Stopwatch.GetElapsedTime(began, now).TotalSeconds > 8)
-                throw new TimeoutException("No matching frame at " + phase);
+                throw new TimeoutException($"No matching frame at {phase}. Last frame top={_pixels.AsSpan().SequenceEqual(Top)} below={_pixels.AsSpan().SequenceEqual(Below)}.");
             previous = now;
             Thread.Yield();
         }

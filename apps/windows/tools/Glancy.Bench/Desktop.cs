@@ -232,9 +232,12 @@ internal static class Desktop
         }
     }
 
-    internal static void Wheel(nint window, int pid, int delta)
+    internal static void Wheel(nint window, int pid, int delta, Point? expected = null)
     {
-        if (GetAncestor(WindowFromPoint(Cursor.Position), 2) != window)
+        var point = Cursor.Position;
+        if (expected.HasValue && point != expected.Value)
+            throw new InvalidOperationException($"Pointer moved by {point.X - expected.Value.X},{point.Y - expected.Value.Y} before wheel.");
+        if (GetAncestor(WindowFromPoint(point), 2) != window)
             throw new InvalidOperationException("Pointer is outside the reading window.");
         Send(window, pid, [new Input { Delta = delta, MouseFlags = 0x0800 }]);
     }

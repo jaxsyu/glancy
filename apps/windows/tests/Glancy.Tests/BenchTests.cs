@@ -15,6 +15,7 @@ public sealed class BenchTests
     [InlineData("deep-md", false, true)]
     [InlineData("select-md", false, true)]
     [InlineData("trace-md", false, true)]
+    [InlineData("wheel-md", false, true)]
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
     [InlineData("boundary-md", true, false)]
@@ -51,6 +52,9 @@ public sealed class BenchTests
         Assert.True(Timings.ValidReader("deep-md", "Glancy.LongRead.exe"));
         Assert.True(Timings.ValidReader("deep-md", "Glancy.exe"));
         Assert.True(Timings.ValidReader("select-md", "Glancy.LongRead.exe"));
+        Assert.True(Timings.ValidReader("wheel-md", "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader("wheel-md", "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader("wheel-md", "Glancy.exe"));
         Assert.True(Timings.ValidReader("trace-md", "Glancy.Diag.exe"));
         Assert.False(Timings.ValidReader("trace-md", "Glancy.LongRead.exe"));
         Assert.False(Timings.ValidReader("trace-md", "Glancy.exe"));

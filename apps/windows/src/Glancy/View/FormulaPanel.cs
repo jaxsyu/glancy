@@ -56,6 +56,9 @@ internal sealed class FormulaPanel : SourcePanel
         return null;
     }
 
+    internal bool IsTool(object? source) => _tools != null && source is Visual visual &&
+        (visual == _tools || _tools.IsAncestorOf(visual));
+
     private void UpdateTools()
     {
         if (_tools == null) return;

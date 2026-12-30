@@ -709,6 +709,8 @@ public partial class ReaderWindow : Window
         var viewer = ViewerAt(point, out var bar);
         var host = bar is { Orientation: Orientation.Horizontal, TemplatedParent: ScrollViewer trackOwner }
             ? trackOwner : viewer.Parent as ScrollViewer;
+        if (host == null && _math != null)
+            host = FormulaPanel.From(ReaderView.InputHitTest(point))?.ScrollSurface;
         if (host == null || ClientOf(host) is not { } client || client.ExtentWidth <= client.ViewportWidth)
             return false;
         StopFollowingHit();
@@ -761,6 +763,8 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
+        if (_math != null && e.ChangedButton == MouseButton.Left &&
+            FormulaPanel.From(e.OriginalSource)?.IsTool(e.OriginalSource) == true) return;
         if (_diagrams != null && DiagramView.From(e.OriginalSource) != null)
         {
             StopDrag();
@@ -821,6 +825,7 @@ public partial class ReaderWindow : Window
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.Left or Key.Right or Key.Tab) _contextPoint = null;
+        if (_math != null && EquationKeyDown(e)) return;
         if (_diagrams != null && DiagramView.From(e.OriginalSource) is { } chart)
         {
             if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
@@ -1003,6 +1008,7 @@ public partial class ReaderWindow : Window
 #endif
         if (e.VerticalChange != 0)
         {
+            CloseEquation();
             PositionMoved();
             // Accessibility scroll providers can bypass input previews.
             var stableRange = e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0

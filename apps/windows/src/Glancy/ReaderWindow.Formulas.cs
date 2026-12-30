@@ -34,6 +34,7 @@ public partial class ReaderWindow
 
     private void BeginFormulas(ReadingRevision? revision)
     {
+        CloseEquation();
         var prior = _math;
         prior?.Pending?.Cancel();
         _math = null;

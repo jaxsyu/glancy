@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 右键或用键盘查看和复制行内公式源码。块级公式可原位切换，长式独立横滚。专用复制只去掉定界符或围栏，保留内部空白。
+- Use the context menu or keyboard to inspect inline math. Display equations switch in place and scroll horizontally within their block. Copy source removes only delimiters or fences and preserves whitespace.
+
 - 数学公式在视口附近离线排版。支持行内、独立、两类 math 围栏，分数、积分、矩阵、分段和中文混排。查找原文会临时显示源码，手动查看源码的选择随同一公式保留。
 - Nearby equations are typeset offline, including inline and display expressions, math fences, fractions, integrals, matrices, cases and Chinese text. Find reveals the original source temporarily. Manual source choices persist for unchanged equations.
 

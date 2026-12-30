@@ -129,6 +129,8 @@ public partial class ReaderWindow
             !ReaderView.IsVisible || !ReaderView.IsArrangeValid) return null;
         if (keyboard)
         {
+            if (Keyboard.FocusedElement is FormulaGlyph { Tag: ReadingMark math }) return new(math.BlockIndex, math.Offset);
+            if (_math != null && FormulaPanel.From(Keyboard.FocusedElement) is { } formula) return new(formula.Index, 0);
             if (Keyboard.FocusedElement is DisclosureButton summary) return new(summary.Group.Summary, 0);
             if (Keyboard.FocusedElement is Inline { Tag: ReadingMark mark }) return new(mark.BlockIndex, mark.Offset);
             if (SelectionRange()?.Visible(_reading, _resources?.Folds) is { IsEmpty: false } selection)
@@ -151,6 +153,22 @@ public partial class ReaderWindow
         if (_reading is not { } model || ContentPoint(keyboard) is not { } at ||
             (uint)at.Block >= (uint)model.Blocks.Count) return;
         var block = model.Blocks[at.Block];
+        if (CurrentFormula(at.Block) is { } formula)
+        {
+            menu.Items.Add(new Separator());
+            if (!formula.State.Failed)
+                Add(formula.State.ShowCode ? T("查看公式", "Show formula") : T("查看源码", "Show source"),
+                    () => SwitchFormula(formula));
+            Add(T("复制源码", "Copy source"), () => CopyText(formula.Tex));
+            return;
+        }
+        if (EquationAt(at) is { } equation)
+        {
+            menu.Items.Add(new Separator());
+            Add(T("查看源码", "Show source"), () => ShowEquation(equation));
+            Add(T("复制源码", "Copy source"), () => CopyText(equation.Source));
+            return;
+        }
         bool code = block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode;
         var range = HtmlContent.Original(block, at.Offset);
         if (!code && range == null) return;
@@ -188,7 +206,14 @@ public partial class ReaderWindow
         };
         Host.Appearance.Watch(dialog);
         dialog.SetResourceReference(BackgroundProperty, "PaperBrush");
-        var content = new DockPanel { Margin = new Thickness(16) };
+        dialog.Content = SourceContent(source, title, null);
+        dialog.ShowDialog();
+    }
+
+    private static DockPanel SourceContent(string source, string title, Action? dismiss)
+    {
+        bool compact = dismiss != null;
+        var content = new DockPanel { Margin = new Thickness(compact ? 12 : 16) };
         var text = new TextBox
         {
             Text = source, FontFamily = ReadingTheme.MonoFont, FontSize = 14,
@@ -198,10 +223,24 @@ public partial class ReaderWindow
         };
         AutomationProperties.SetName(text, title);
         text.SetResourceReference(ForegroundProperty, "BodyBrush");
-        var copy = Ui.Button(T("复制全部", "Copy all"), T("复制全部", "Copy all"));
+        var label = compact ? T("复制源码", "Copy source") : T("复制全部", "Copy all");
+        var copy = Ui.Button(label, label);
         copy.Click += (_, _) => copy.Content = Copy(source) ? T("已复制", "Copied") : T("重试复制", "Retry copy");
         var close = Ui.Button(T("关闭", "Close"), T("关闭", "Close"));
-        close.IsCancel = true;
+        close.IsCancel = !compact;
+        if (compact)
+        {
+            text.MinHeight = 32;
+            text.MaxHeight = 210;
+            text.TextWrapping = TextWrapping.Wrap;
+            close.Click += (_, _) => dismiss!();
+            content.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape) return;
+                e.Handled = true;
+                dismiss!();
+            };
+        }
         close.Width = copy.Width = 104;
         var actions = Row(copy, close);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
@@ -209,9 +248,8 @@ public partial class ReaderWindow
         DockPanel.SetDock(actions, Dock.Bottom);
         content.Children.Add(actions);
         content.Children.Add(text);
-        dialog.Content = content;
-        dialog.Loaded += (_, _) => text.Focus();
-        dialog.ShowDialog();
+        content.Loaded += (_, _) => text.Focus();
+        return content;
     }
 
     private void ClickSummary(Disclosure group)

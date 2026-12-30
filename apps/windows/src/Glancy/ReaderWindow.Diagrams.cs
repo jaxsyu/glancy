@@ -209,13 +209,11 @@ public partial class ReaderWindow
         else RequestCapture();
         QueueFindReveal();
         QueueImages();
-#if GLANCY_LONG_READING
         if (Segmented)
         {
             _segments.Measure = true;
             WatchSegmentFrame();
         }
-#endif
     }
 
     // One outstanding request per window. Prioritize open charts, then

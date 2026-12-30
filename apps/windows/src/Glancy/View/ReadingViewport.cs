@@ -49,7 +49,6 @@ internal sealed class ReadingViewport
 
     public Point Screen(Point point) => _viewport.PointToScreen(point);
 
-#if GLANCY_LONG_READING
     // Block edges (including short rules and overflow objects) are suitable
     // for distance measurements, but do not establish a character hit.
     public bool TryBlockTop(Block block, out double top)
@@ -73,7 +72,6 @@ internal sealed class ReadingViewport
         }
         return double.IsFinite(top);
     }
-#endif
 
     public void MoveTo(double offset)
     {

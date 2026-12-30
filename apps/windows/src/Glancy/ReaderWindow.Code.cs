@@ -86,10 +86,8 @@ public partial class ReaderWindow
         OnUserKeyInput(sender, e);
         if (!e.Handled && e.Key is Key.Home or Key.End && Viewport() is { } view)
         {
-#if GLANCY_LONG_READING
             if (Segmented) NavigateEdge(e.Key == Key.End);
             else
-#endif
                 view.MoveTo(e.Key == Key.Home ? 0 : view.Maximum);
             e.Handled = true;
         }

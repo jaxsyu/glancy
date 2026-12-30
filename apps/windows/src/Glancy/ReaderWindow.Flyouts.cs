@@ -251,13 +251,11 @@ public partial class ReaderWindow
         }
         UserIntervened();
         ReadingAction();
-#if GLANCY_LONG_READING
         if (Segmented)
         {
             NavigateEdge(false);
             return;
         }
-#endif
         _documentScroll?.ScrollToTop();
     }
 

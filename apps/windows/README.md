@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 长文打开时只排版阅读位置附近的连续内容。查找、目录、滚动条和复制仍覆盖全文，短文保留原来的原生视图。
+- Long Markdown files lay out a continuous range around the reading position. Search, outline, scrollbar and copying still span the complete document. Short files keep their native full view.
+
 - 阅读偏好中，浅色和跟随系统色块的选中边框不再被面板裁切。
 - The outer theme swatches now show their full selection outlines in reading preferences.
 
@@ -502,7 +505,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 连续保存与前插
 
-**长文深处的连续验证**。在隔离账户主屏使用 96 DPI、明亮、默认排版、920×710、阅读位置关闭。工具通过浅色目录按钮的实际底色确认状态。若目录已经固定，先用 Ctrl+B 关闭并在成功收尾时恢复。运行 `& $tool --isolated-desktop deep-md full $exe $exeSha256 $dllSha256 $newFolder $sample`。样本与下文 cycle-md 相同。只有本组另接受独立的 Glancy.LongRead.exe 与同目录 DLL 的配套指纹。记录程序名并分列结果。仅使用外部系统输入、真实调窗、完整窗口原图和剪贴板。pilot 在约七成处的 920→580→920 后停止，full 再滚动 200 格、缩窄放宽并立即反滚，随后在同一副本开头连续两次各插 16 段，第一次发 F5，第二次只靠监听。最后才允许查找两批新增文字，覆盖隔离剪贴板。随后按 Ctrl+B 和 End 浏览至最后一节，回车跳转。检查 10–14 的正文和当前章节高亮，关闭目录、回顶再下滚。
+**长文深处的连续验证**。在隔离账户主屏使用 96 DPI、明亮、默认排版、920×710、阅读位置关闭。工具通过浅色目录按钮的实际底色确认状态。若目录已经固定，先用 Ctrl+B 关闭并在成功收尾时恢复。运行 `& $tool --isolated-desktop deep-md full $exe $exeSha256 $dllSha256 $newFolder $sample`。样本与下文 cycle-md 相同。本组与 select-md 另接受独立的 Glancy.LongRead.exe 与同目录 DLL 的配套指纹。记录程序名并分列结果。仅使用外部系统输入、真实调窗、完整窗口原图和剪贴板。pilot 在约七成处的 920→580→920 后停止，full 再滚动 200 格、缩窄放宽并立即反滚，随后在同一副本开头连续两次各插 16 段，第一次发 F5，第二次只靠监听。最后才允许查找两批新增文字，覆盖隔离剪贴板。随后按 Ctrl+B 和 End 浏览至最后一节，回车跳转。检查 10–14 的正文和当前章节高亮，关闭目录、回顶再下滚。
 
 以 54–697 的可见滑块行程估计深度。离开 65%–75% 即停止。最终剪贴板只能证明末版包含两批文字。请用 Diag 另测全局距离、挂载范围和回收，并在两次插入前后分别核对 `loadSource`、`version` 与 `commitSource`，确保 F5 和自动更新各展示过对应版本。必须人工对比 01–03 同一原字、相邻文字及实测行距，核对 05–07 的反向位移、首次画面变化后至少 1.5 秒的逐帧变化记录及 07–09 的两次定位。日志中的内区像素相同或退出码 0 均不代替验收。出现错误时保留证据与仍在运行的测试窗口，按日志 PID 核实后关闭。
 
@@ -536,9 +539,9 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 | survey-50.pdf | 50 页文字与每页独立 RGB 图片，首屏可见 Site-001 | 10,445,869 | `1471B2EDA03459D3EA49B8F42DE3A6D0493C93A5C46B42E6607863A265B9037B` |
 | survey-500.pdf | 500 页逐页查找、跳转与关窗释放，末页唯一 Site-500 | 1,220,030 | `7016169EEC91C22CDE5B688EFBB5A7A6224E6C081A0951DF02891ECCBE62B837` |
 
-### W3.1 长文阅读（独立验证中）
+### W3.1 长文阅读
 
-普通版仍使用原生全文视图。独立候选 `dotnet build tools/Glancy.LongRead -c Release` 使用真实阅读窗和相同的打开入口。达到 192 块，或达到 96 块且至少 65,536 个 UTF-16 单元时使用局部视图。保存导致文档跨过边界时自动切换。候选不编入诊断协议、测量代码或命令行开关，只在隔离账户中运行。下述观测命令仅限 Diag。
+普通版首次打开和换版都会按本次文档判断。达到 192 块，或达到 96 块且至少 65,536 个 UTF-16 单元时使用局部视图。小文档直接排版全文。`dotnet build tools/Glancy.LongRead -c Release` 使用同一策略，单独命名并停用任务栏集成。两者均不编入诊断协议、测量代码或分段开关。验证只在隔离账户中运行。下述观测命令仅限 Diag。
 
 在 `apps/windows` 下使用已有的 .NET 10 Windows Desktop SDK 和依赖缓存。对同目录含 `trail.png` 的本地样本副本运行。
 

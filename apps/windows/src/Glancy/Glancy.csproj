@@ -22,6 +22,7 @@
     <PackageReference Include="Markdig" Version="1.8.0" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\LongReading\*.cs" />
     <InternalsVisibleTo Include="Glancy.Tests" />
     <InternalsVisibleTo Include="Glancy.Preview" />
   </ItemGroup>

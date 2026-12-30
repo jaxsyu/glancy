@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
-    <DefineConstants>$(DefineConstants);GLANCY_LONG_READING</DefineConstants>
+    <DefineConstants>$(DefineConstants);GLANCY_ISOLATED</DefineConstants>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <AssemblyName>Glancy.LongRead</AssemblyName>
     <RootNamespace>Glancy</RootNamespace>

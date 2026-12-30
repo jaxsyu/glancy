@@ -13,7 +13,6 @@ public partial class ReaderWindow
 
     private void RestoreProgress(double fraction)
     {
-#if GLANCY_LONG_READING
         if (Segmented && _bound != null && _reading?.Blocks.Count > 0)
         {
             var heights = _segments.Heights;
@@ -24,7 +23,6 @@ public partial class ReaderWindow
             _segments.Target = target;
             _segments.TargetY = 0;
         }
-#endif
         Schedule(new RestoreRequest(_position, Destination.Progress) { Fraction = fraction });
     }
 
@@ -32,10 +30,8 @@ public partial class ReaderWindow
     {
         if (_pending is { Destination: Destination.Progress } job && job.IsCurrent(_position))
             return job.Fraction;
-#if GLANCY_LONG_READING
         if (Segmented && _globalBar is { Maximum: > 0 } bar)
             return bar.Value / bar.Maximum;
-#endif
         return Viewport() is { Maximum: > 0 } view ? view.Offset / view.Maximum : 0;
     }
 

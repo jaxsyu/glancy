@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
-    <DefineConstants>$(DefineConstants);GLANCY_LONG_READING;GLANCY_DIAG</DefineConstants>
+    <DefineConstants>$(DefineConstants);GLANCY_DIAG</DefineConstants>
     <AssemblyName>Glancy.Diag</AssemblyName>
     <RootNamespace>Glancy</RootNamespace>
     <EnableDefaultItems>false</EnableDefaultItems>

@@ -48,6 +48,25 @@ public sealed class SegmentTests
     public void SmallDocumentsKeepNativeFlow(int blocks, int characters, bool expected) =>
         Assert.Equal(expected, SegmentRange.BenefitsFromWindow(blocks, characters));
 
+    [Fact]
+    public void ReopeningOnBothSidesOfTheThresholdUsesTheCurrentTextOnly()
+    {
+        var section = string.Concat(Enumerable.Range(0, 191).Select(i => $"Block {i}\n\n"));
+        Assert.Null(SegmentHeights.Prepare(MarkdownReader.Parse(section), default));
+        var next = MarkdownReader.Parse(section + "Last");
+        var index = Assert.IsType<SegmentHeights>(SegmentHeights.Prepare(next, default));
+        index.SetWidth(704);
+        var bottom = SegmentRange.Around(index, next.Blocks.Count, 191, 710);
+        Assert.True(bottom.Contains(191));
+        Assert.False(bottom.Contains(0));
+        Assert.Equal(next.Blocks.Count, bottom.Limit);
+        Assert.InRange(bottom.Count, 1, SegmentRange.SideLimit + 1);
+        Assert.Null(SegmentHeights.Prepare(MarkdownReader.Parse(section), default));
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        Assert.Throws<OperationCanceledException>(() => SegmentHeights.Prepare(next, stopped.Token));
+    }
+
     private static SegmentHeights Heights(int count)
     {
         var blocks = Enumerable.Range(0, count).Select(i => new ReadingBlock(

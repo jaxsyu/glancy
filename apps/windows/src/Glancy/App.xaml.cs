@@ -87,7 +87,7 @@ public partial class App : Application
     {
         var paths = DocumentPaths.Arguments(e.Args);
 #endif
-#if !GLANCY_DIAG && !GLANCY_LONG_READING
+#if !GLANCY_DIAG && !GLANCY_ISOLATED
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
         Preferences = new Preferences();

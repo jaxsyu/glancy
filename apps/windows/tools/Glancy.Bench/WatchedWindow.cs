@@ -41,6 +41,41 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException("Expected keyboard focus on " + label);
     }
 
+    internal void ObserveLanguageMenu(string expected, Action<string> log)
+    {
+        // WPF can expose a non-activating menu through a separate HWND.
+        // Report the focused provider and menu peers separately. Never log
+        // arbitrary control values, titles or any information from another app.
+        Check();
+        try
+        {
+            Report("global", AutomationElement.FocusedElement);
+            var menu = Desktop.PopupAt(handle, pid, new Point(468, 260));
+            var popup = AutomationElement.FromHandle(menu);
+            if (popup.Current.ProcessId != pid) return;
+            foreach (AutomationElement item in popup.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)))
+                Report("menu", item);
+        }
+        catch (Exception error) { log($"menuObservation={error.GetType().Name}"); }
+        Check();
+
+        void Report(string source, AutomationElement element)
+        {
+            var node = element.Current;
+            if (node.ProcessId != pid) { log($"{source} differentPid"); return; }
+            var name = node.Name switch
+            {
+                "English" or "简体中文" or "跟随系统" or "System default" or
+                    "语言 简体中文" or "Language English" => node.Name,
+                "" => "(empty)",
+                _ => "(other)"
+            };
+            log($"{source} type={node.ControlType.ProgrammaticName} focused={node.HasKeyboardFocus} " +
+                $"enabled={node.IsEnabled} expected={name == expected} name={name}");
+        }
+    }
+
     internal void RequireToggle(string label, bool enabled)
     {
         var item = Named(label, ControlType.CheckBox);

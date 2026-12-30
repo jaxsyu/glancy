@@ -46,6 +46,19 @@ internal static class Desktop
         return pid == process && IsWindowVisible(window) && !IsIconic(window);
     }
 
+    internal static nint PopupAt(nint owner, int pid, Point offset)
+    {
+        Check(owner, pid);
+        var area = Area(owner);
+        var point = new Point(area.Left + offset.X, area.Top + offset.Y);
+        if (!area.Contains(point)) throw new InvalidDataException("Popup point outside owner.");
+        var target = GetAncestor(WindowFromPoint(point), 2);
+        if (target == owner || !Owned(target, pid))
+            throw new InvalidOperationException("No separate menu at the expected position.");
+        Check(owner, pid);
+        return target;
+    }
+
     internal static nint Candidate(int pid, nint excluded, string file)
     {
         nint window = GetForegroundWindow();

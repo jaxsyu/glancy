@@ -124,6 +124,7 @@ internal static partial class Program
                     panel.Key(toEnglish ? Keys.End : Keys.Home);
                     if (!toEnglish) panel.Key(Keys.Down);
                     panel.Save(root, toEnglish ? "00-select-en" : "08-select-zh");
+                    panel.ObserveLanguageMenu(toEnglish ? "English" : "简体中文", log);
                     panel.RequireFocus(toEnglish ? "English" : "简体中文");
                     panel.Key(Keys.Enter);
                     panel = SettingsPanel(panel.Handle, toEnglish);

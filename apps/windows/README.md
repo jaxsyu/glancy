@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 语言切换试验对比前台窗口和同一进程菜单的辅助功能焦点，名称只记固定语言选项。按 Enter 前仍须验证焦点。
+- The language trial compares foreground focus with the same process’s menu items, recording only known language labels. It still requires verified focus before Enter.
+
 - 隔离桌面 `keyboard-md` / `keyboard-pdf` 使用原样方案、报告的副本，检查目录或书签的键盘浏览、页码、中文查找、外读复制与关窗。`full` 增加环绕、缩放、翻页和专注，保留原图。输入 Unicode 不计入输入法组词验证。
 - `keyboard-md` and `keyboard-pdf` check outline navigation, page entry, Chinese find, clipboard output and close on verified sample copies. `full` adds wraparound, zoom, paging and focus mode. Unicode keystrokes do not exercise IME composition.
 

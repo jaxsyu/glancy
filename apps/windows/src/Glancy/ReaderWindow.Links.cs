@@ -139,7 +139,7 @@ public partial class ReaderWindow
             ShowFeedback(ReadingSession.ReadError(status, OpenVersion).Feedback);
             return;
         }
-        var target = Host.OpenDocuments([link.Target], this, recentGeneration: generation);
+        var target = Host.OpenDocuments([link.Target], this, recentGeneration: generation, expected: stamp);
         if (target == null || !target.Alive || !target.Owns(link.Target)) return;
         target.AcceptLink(link, origin, stamp);
     }
@@ -152,7 +152,7 @@ public partial class ReaderWindow
         var visit = ++_linkVisit;
         bool visible = DocumentPaths.Comparer.Equals(link.Target, _documentPath);
         if (visible && _revision != stamp && _loadingPath == null)
-            _ = RequestOpen(link.Target, true);
+            _ = RequestOpen(link.Target, true, automatic: true, expected: stamp);
         bool ready = visible && _revision == stamp;
         if (!ready && !DocumentPaths.Comparer.Equals(_loadingPath, link.Target)) return;
         _origin = origin;

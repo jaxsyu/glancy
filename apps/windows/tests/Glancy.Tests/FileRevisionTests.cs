@@ -27,6 +27,11 @@ public class FileRevisionTests
             Assert.Equal(old.Revision.Value.Size, next.Revision.Value.Size);
             Assert.Equal(old.Revision.Value.WriteTime, next.Revision.Value.WriteTime);
             Assert.NotEqual(old.Revision.Value.FileId, next.Revision.Value.FileId);
+            var stale = Utf8DocumentReader.ReadSnapshot(path, expected: old.Revision);
+            Assert.Equal(DocumentReadStatus.Changed, stale.Status);
+            Assert.Empty(stale.Bytes);
+            Assert.Null(Reading.ReadingSession.LoadMarkdown(path, 1, default, expected: old.Revision).Document);
+            Assert.Equal("new", Utf8DocumentReader.ReadText(path, expected: next.Revision).Text);
             File.Delete(path);
             Assert.Equal(DocumentReadStatus.Missing, Utf8DocumentReader.ReadText(path).Status);
         }

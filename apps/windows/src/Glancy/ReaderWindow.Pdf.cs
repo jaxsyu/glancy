@@ -47,7 +47,8 @@ public partial class ReaderWindow
         _ => "无法确认这份 PDF 可以安全显示，请用其他应用打开。"
     };
 
-    private async Task LoadPdf(string path, int loadId, CancellationToken token, bool keep, bool automatic)
+    private async Task LoadPdf(string path, int loadId, CancellationToken token, bool keep, bool automatic,
+        FileRevision? expected)
     {
         bool same = DocumentPaths.Comparer.Equals(path, _documentPath);
         var original = same ? PdfShown : null;
@@ -67,12 +68,13 @@ public partial class ReaderWindow
             {
                 if (attempt > 0) await Task.Delay(70 << (attempt - 1), token);
                 var epoch = Volatile.Read(ref _watchEpoch);
-                var data = await Task.Run(() => Utf8DocumentReader.ReadSnapshot(path, token), token);
+                var data = await Task.Run(() => Utf8DocumentReader.ReadSnapshot(path, token, expected), token);
                 token.ThrowIfCancellationRequested();
                 if (data.Status != DocumentReadStatus.Read)
                 {
                     error = data.Status == DocumentReadStatus.Empty ? "这份文件是空的。" :
                         ReadingSession.ReadError(data.Status, loadId).Feedback;
+                    if (expected.HasValue) break;
                     if (data.Status == DocumentReadStatus.Changed ||
                         same && data.Status is DocumentReadStatus.Missing or DocumentReadStatus.Empty) continue;
                     break;

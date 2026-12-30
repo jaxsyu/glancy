@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 如果链接所指的文件在点击后被替换，打开前会停止并提示重试，避免加载错误版本中的资源。
+- Opening a link stops before reading a file replaced after the click, so the replacement cannot start loading resources.
+
 - PDF 长选区复制会在切换窗口或剪贴板已改变时让出。页码输入会阻止迟到的书签或查找打断操作，窄窗顶部的命中会避开查找栏。
 - Pending PDF copies yield to window or clipboard changes. Page editing cancels late jumps, selected bookmarks on the same page remain marked, and the search bar moves away from matches near the top.
 

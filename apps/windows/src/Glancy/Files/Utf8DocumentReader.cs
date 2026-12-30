@@ -32,13 +32,15 @@ internal static class Utf8DocumentReader
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    public static DocumentBytes ReadSnapshot(string path, CancellationToken token = default)
+    public static DocumentBytes ReadSnapshot(string path, CancellationToken token = default,
+        FileRevision? expected = null)
     {
         token.ThrowIfCancellationRequested();
         try
         {
             if (!OperatingSystem.IsWindows())
             {
+                if (expected.HasValue) return new(DocumentReadStatus.Changed, [], false);
                 using var local = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 return ReadSnapshot(local, token);
             }
@@ -46,6 +48,8 @@ internal static class Utf8DocumentReader
             if (handle == null)
                 return new DocumentBytes(status, [], false);
             var revision = LocalFile.Revision(handle);
+            if (expected.HasValue && revision != expected.Value)
+                return new(DocumentReadStatus.Changed, [], false);
             using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
             var snapshot = ReadSnapshot(stream, token);
             if (revision != LocalFile.Revision(handle))
@@ -152,8 +156,8 @@ internal static class Utf8DocumentReader
         }
     }
 
-    public static DocumentText ReadText(string path, CancellationToken token = default) =>
-        Decode(ReadSnapshot(path, token));
+    public static DocumentText ReadText(string path, CancellationToken token = default,
+        FileRevision? expected = null) => Decode(ReadSnapshot(path, token, expected));
 
     private static bool HasUtf8Bom(byte[] bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;

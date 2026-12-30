@@ -148,7 +148,7 @@ public partial class App : Application
     }
 
     internal ReaderWindow? OpenDocuments(IEnumerable<string> sources, ReaderWindow? source = null,
-        bool relocate = false, int rejected = 0, long? recentGeneration = null)
+        bool relocate = false, int rejected = 0, long? recentGeneration = null, FileRevision? expected = null)
     {
         var paths = DocumentPaths.Ordered(sources.Select(DocumentPaths.Absolute));
         var generation = recentGeneration ?? Recents.Generation;
@@ -185,7 +185,7 @@ public partial class App : Application
             reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
                 ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(true);
             reader.RequestRecent(path, ++_requestOrder, generation);
-            var task = reader.OpenFromPath(path);
+            var task = reader.OpenFromPath(path, expected);
             pending.Add((reader, task, reader.OpenVersion));
             last = reader;
         }

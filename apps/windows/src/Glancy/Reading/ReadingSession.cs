@@ -89,7 +89,8 @@ internal sealed class ReadingSession : IDisposable
         }
     }
 
-    public static LoadResult LoadMarkdown(string path, int loadId, CancellationToken token, ReadingDocument? previous = null)
+    public static LoadResult LoadMarkdown(string path, int loadId, CancellationToken token, ReadingDocument? previous = null,
+        FileRevision? expected = null)
     {
         token.ThrowIfCancellationRequested();
         if (!MarkdownPath.IsMarkdownFile(path))
@@ -102,7 +103,7 @@ internal sealed class ReadingSession : IDisposable
             return Fail(loadId, "不能打开网络共享上的文件。");
         }
 
-        var decoded = Utf8DocumentReader.ReadText(path, token);
+        var decoded = Utf8DocumentReader.ReadText(path, token, expected);
         token.ThrowIfCancellationRequested();
         if (previous != null && decoded.Status is DocumentReadStatus.Read or DocumentReadStatus.Empty
             && previous.SourceText == decoded.Text)

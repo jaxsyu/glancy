@@ -103,10 +103,10 @@ public partial class ReaderWindow : Window
     internal OpenProblem? OpenFailure => !_hasDocument && _retryPath != null ?
         new(MarkdownPath.DisplayName(_retryPath), _loadIssue) : null;
 
-    internal Task OpenFromPath(string path)
+    internal Task OpenFromPath(string path, FileRevision? expected = null)
     {
         DiagOnOpen("path");
-        return RequestOpen(path, keepExistingOnFailure: _hasDocument);
+        return RequestOpen(path, keepExistingOnFailure: _hasDocument, expected: expected);
     }
 
     internal void SetCaption(string label)
@@ -165,7 +165,8 @@ public partial class ReaderWindow : Window
         _ = RequestOpen(_documentPath, keepExistingOnFailure: true);
     }
 
-    private Task RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false)
+    private Task RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false,
+        FileRevision? expected = null)
     {
         int loadId;
         CancellationToken token;
@@ -189,8 +190,8 @@ public partial class ReaderWindow : Window
         _requestedPage = null;
         _linkIdentity = null;
         var operation = Opening = Files.Handoff.Pdf(path)
-            ? LoadPdf(path, loadId, token, keepExistingOnFailure, automatic)
-            : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
+            ? LoadPdf(path, loadId, token, keepExistingOnFailure, automatic, expected)
+            : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty, expected);
         _ = ReleaseOpening(operation);
         return operation;
     }
@@ -206,7 +207,7 @@ public partial class ReaderWindow : Window
     }
 
     private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure,
-        bool automatic, bool acceptEmpty)
+        bool automatic, bool acceptEmpty, FileRevision? expected)
     {
         var samePath = string.Equals(_documentPath, path, StringComparison.OrdinalIgnoreCase);
         var previous = samePath ? _reading : null;
@@ -226,7 +227,7 @@ public partial class ReaderWindow : Window
             {
                 var prepared = await Task.Run(() =>
                 {
-                    var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null);
+                    var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null, expected);
                     var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
                     var revision = !unchanged && previous != null
                         ? new ReadingRevision(previous, load.Document!.Document, token) : null;
@@ -265,7 +266,7 @@ public partial class ReaderWindow : Window
                     if (!valid || samePath && epoch != Volatile.Read(ref _watchEpoch))
                         result = ReadingSession.Changed(loadId);
                 }
-                if (attempt >= 3 || !(result.Status == DocumentReadStatus.Changed ||
+                if (expected.HasValue || attempt >= 3 || !(result.Status == DocumentReadStatus.Changed ||
                     samePath && result.Status == DocumentReadStatus.Missing ||
                     protectEmpty && result.Status == DocumentReadStatus.Empty))
                     break;

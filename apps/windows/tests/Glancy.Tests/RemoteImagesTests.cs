@@ -2,7 +2,10 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Glancy.Files;
 using Xunit;
@@ -26,6 +29,7 @@ public sealed class RemoteImagesTests
         public ConcurrentQueue<string> Lookups { get; } = new();
         public ConcurrentQueue<ImageRoute> Attempts { get; } = new();
         public Uri? Proxy { get; init; }
+        public Func<ImageRoute, ImageAccess, HttpMessageHandler>? Handler { get; init; }
         public IPAddress[] Self { get; init; } = [IPAddress.Loopback];
         public Func<string, CancellationToken, Task<IPAddress[]>> Dns { get; init; } =
             (_, _) => Task.FromResult(new[] { Public });
@@ -43,6 +47,7 @@ public sealed class RemoteImagesTests
         public HttpMessageHandler Transport(ImageRoute route, ImageAccess access)
         {
             Attempts.Enqueue(route);
+            if (Handler != null) return Handler(route, access);
             return Proxy?.IsLoopback == true ? new ImageNetwork().Transport(route, access) : new Reply(Send);
         }
     }
@@ -234,6 +239,96 @@ public sealed class RemoteImagesTests
         }
     }
 
+    private static async Task<List<string>> Headers(Stream stream, CancellationToken token)
+    {
+        using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+        var headers = new List<string>();
+        while (await reader.ReadLineAsync(token) is { Length: > 0 } line) headers.Add(line);
+        Assert.DoesNotContain(headers, line => line.Contains("uthorization") || line.Contains("Cookie") ||
+            line.Contains("Referer") || line.Contains("traceparent") || line.Contains("#local"));
+        return headers;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealTlsReturnsImageOnlyWhileEnabledAndKeepsOriginIdentity(bool tunnel)
+    {
+        // Only this handler trusts the ephemeral certificate. No machine
+        // proxy, DNS, certificate store or external service is used.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = limit.Token;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start(1);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var source = $"https://img.example.com:{port}/coast.png?k=q#local";
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=img.example.com", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("img.example.com");
+        request.CertificateExtensions.Add(names.Build());
+        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2),
+            DateTimeOffset.UtcNow.AddMinutes(5));
+        var wire = new Network
+        {
+            Proxy = tunnel ? new Uri($"http://127.0.0.1:{port}/") : null,
+            Handler = (route, access) =>
+            {
+                Assert.Equal("img.example.com", route.Origin.Host);
+                Assert.Equal(port, route.Origin.Port);
+                Assert.Equal(Public, Assert.Single(route.Destinations));
+                Assert.Equal(tunnel ? IPAddress.Loopback : Public, Assert.Single(route.Peers));
+                var local = route with { Peers = [IPAddress.Loopback] };
+                var handler = Assert.IsType<SocketsHttpHandler>(new ImageNetwork().Transport(local, access));
+                Assert.Null(handler.SslOptions.RemoteCertificateValidationCallback);
+                var policy = handler.SslOptions.CertificateChainPolicy!;
+                Assert.True(policy.DisableCertificateDownloads);
+                policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                policy.CustomTrustStore.Add(cert);
+                return handler;
+            }
+        };
+        var client = new RemoteImages(wire);
+        var image = LocalImageTests.Pixel();
+        Assert.Equal(DocumentReadStatus.NotLocal, (await client.Fetch(source, token)).Status);
+        Assert.Empty(wire.Lookups);
+        Assert.Empty(wire.Attempts);
+        for (int cycle = 1; cycle <= 2; cycle++)
+        {
+            client.Enable(true);
+            var job = client.Fetch(source, token);
+            using var peer = await listener.AcceptTcpClientAsync(token);
+            using var raw = peer.GetStream();
+            if (tunnel)
+            {
+                var connect = await Headers(raw, token);
+                Assert.Equal($"CONNECT 8.8.8.8:{port} HTTP/1.1", connect[0]);
+                Assert.Contains($"Host: 8.8.8.8:{port}", connect);
+                Assert.DoesNotContain(connect, h => h.Contains("img.example") || h.Contains("coast.png"));
+                await raw.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), token);
+            }
+            using var ssl = new SslStream(raw);
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert }, token);
+            Assert.Equal("img.example.com", ssl.TargetHostName);
+            var get = await Headers(ssl, token);
+            Assert.Equal("GET /coast.png?k=q HTTP/1.1", get[0]);
+            Assert.Contains($"Host: img.example.com:{port}", get);
+            Assert.Contains("Cache-Control: no-store", get);
+            var ok = $"HTTP/1.1 200 OK\r\nContent-Length: {image.Length}\r\nContent-Type: image/png\r\n" +
+                "Set-Cookie: token=test\r\nConnection: close\r\n\r\n";
+            await ssl.WriteAsync(Encoding.ASCII.GetBytes(ok), token);
+            await ssl.WriteAsync(image, token);
+            var result = await job;
+            Assert.Equal(DocumentReadStatus.Read, result.Status);
+            Assert.Equal(image, result.Bytes);
+            client.Enable(false);
+            Assert.Equal(DocumentReadStatus.NotLocal, (await client.Fetch(source, token)).Status);
+            Assert.Equal(Enumerable.Repeat("img.example.com.", cycle), wire.Lookups);
+            Assert.Equal(cycle, wire.Attempts.Count);
+            Assert.False(listener.Pending());
+        }
+    }
+
     [Fact]
     public async Task RealHttpStackSendsOnlyNumericConnectAndRefusesProxyAuthentication()
     {
@@ -249,9 +344,7 @@ public sealed class RemoteImagesTests
         var job = client.Fetch(First, limit.Token);
         using var peer = await listener.AcceptTcpClientAsync(limit.Token);
         using var stream = peer.GetStream();
-        using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
-        var headers = new List<string>();
-        while (await reader.ReadLineAsync(limit.Token) is { Length: > 0 } line) headers.Add(line);
+        var headers = await Headers(stream, limit.Token);
         Assert.Equal("CONNECT 8.8.8.8:443 HTTP/1.1", headers[0]);
         Assert.Contains("Host: 8.8.8.8:443", headers);
         Assert.DoesNotContain(headers, h => h.Contains("img.example") || h.Contains("a.png") ||

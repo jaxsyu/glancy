@@ -55,10 +55,12 @@ internal sealed class ReaderPixels : IDisposable
         Desktop.Check(window, pid);
     }
 
-    internal static void Save(nint window, int pid, string path)
+    internal static void Save(nint window, int pid, string path, nint owner = 0)
     {
         Desktop.Check(window, pid);
-        var box = Desktop.Area(window);
+        if (owner != 0 && !Desktop.Owned(owner, pid))
+            throw new InvalidOperationException("The preview document is unavailable.");
+        var box = Desktop.Area(owner == 0 ? window : owner);
         using var full = new Bitmap(box.Width, box.Height);
         using (var g = Graphics.FromImage(full))
             g.CopyFromScreen(box.Location, Point.Empty, box.Size);

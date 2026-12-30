@@ -17,6 +17,7 @@ public sealed class BenchTests
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
     [InlineData("find-md", false, true)]
+    [InlineData("views-md", false, true)]
     [InlineData("cycle", false, false)]
     public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
     {
@@ -37,6 +38,7 @@ public sealed class BenchTests
         Assert.False(Timings.ValidReader("select-md", "Glancy.Diag.exe"));
         Assert.False(Timings.ValidReader("cycle-md", "Glancy.LongRead.exe"));
         Assert.False(Timings.ValidReader("warm-md", "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader("views-md", "Glancy.LongRead.exe"));
         Assert.False(Timings.ValidReader("deep-md", "Glancy.Diag.exe"));
     }
 

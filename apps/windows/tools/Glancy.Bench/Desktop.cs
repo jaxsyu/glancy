@@ -98,21 +98,45 @@ internal static class Desktop
         Check(window, pid);
     }
 
-    // Only the 580 DIP Markdown toolbar at the reference scale. Verify the
-    // hit window again after moving the pointer and before pressing a button.
-    internal static void ClickFind(nint window, int pid)
+    internal static void ClickFind(nint window, int pid) =>
+        Press(window, pid, new Size(580, 710), new Point(381, 26));
+
+    // Logical points are used only at 96 DPI on an isolated desktop.
+    // Check the native hit window at the new location before pressing.
+    internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null)
     {
         Check(window, pid);
         var box = Area(window);
-        if (box.Size != new Size(580, 710) || GetDpiForWindow(window) != 96 ||
-            !Screen.FromHandle(window).WorkingArea.Contains(box))
-            throw new InvalidOperationException("Unexpected find button geometry.");
-        var point = new Point(box.Left + 381, box.Top + 26);
+        if (box.Size != size || !new Rectangle(Point.Empty, size).Contains(offset) ||
+            GetDpiForWindow(window) != 96 || !Screen.FromHandle(window).WorkingArea.Contains(box))
+            throw new InvalidOperationException("Unexpected button geometry.");
+        var point = new Point(box.Left + offset.X, box.Top + offset.Y);
         Cursor.Position = point;
-        Thread.Sleep(100);
+        Thread.Sleep(105);
         if (Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window || Area(window) != box)
-            throw new InvalidOperationException("Find button is not reachable.");
-        Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
+            throw new InvalidOperationException("Button is not reachable.");
+        if (held == null)
+        {
+            Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
+            return;
+        }
+        Send(window, pid, [new Input { MouseFlags = 2 }]);
+        try
+        {
+            Thread.Sleep(400);
+            Check(window, pid);
+            if (Cursor.Position != point || Area(window) != box || GetAsyncKeyState(1) >= 0)
+                throw new InvalidOperationException("Preview interrupted.");
+            held();
+        }
+        finally { Release(); }
+    }
+
+    private static void Release()
+    {
+        if (GetAsyncKeyState(1) < 0 &&
+            SendInput(1, [new Input { MouseFlags = 4 }], Marshal.SizeOf<Input>()) != 1)
+            throw new Win32Exception();
     }
 
     internal static void DragToSeventyPercent(nint window, int pid) =>
@@ -194,12 +218,7 @@ internal static class Desktop
             capture("end");
             Held(end);
         }
-        finally
-        {
-            if (GetAsyncKeyState(1) < 0 &&
-                SendInput(1, [new Input { MouseFlags = 4 }], Marshal.SizeOf<Input>()) != 1)
-                throw new Win32Exception();
-        }
+        finally { Release(); }
         Thread.Sleep(180);
         Check(window, pid);
 

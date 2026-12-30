@@ -1,0 +1,179 @@
+using System.Diagnostics;
+
+namespace Glancy.Bench;
+
+internal static partial class Program
+{
+    private sealed partial class Series
+    {
+        internal void Views(bool full)
+        {
+            NoOtherReaders();
+            using (var empty = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })
+                ?? throw new InvalidOperationException("Cannot open the reader."))
+            {
+                log($"emptyPid={empty.Id}");
+                var start = WaitForWindow(empty, "Glancy", 0, out _);
+                Thread.Sleep(750);
+                Check(start, empty.Id, "Glancy", new Size(510, 368));
+                ReaderPixels.Save(start, empty.Id, Path.Combine(root, "01-empty.png"));
+                Desktop.Close(start, empty);
+                log("emptyExit=0");
+            }
+
+            var file = Path.Combine(root, "方案.md");
+            using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
+            using var reader = Start(file, out _);
+            int pid = reader.Id;
+            log($"reader={Path.GetFileName(exe)} pid={pid}");
+            var window = WaitForWindow(reader, file, 0, out _);
+            var size = new Size(920, 710);
+            var settings = new Size(612, 532);
+            Thread.Sleep(1100);
+            Guard();
+            using var pixels = new ReaderPixels(window);
+            pixels.PointAtDocument(window, pid);
+            _ = pixels.StableFrame(window, pid);
+            log($"paper={size} dpi={pixels.Dpi}");
+            Shot("02-light-920");
+            Click(671, 26);
+            Shot("04-aa");
+            Click(623, 124);
+            Key(Keys.Escape);
+            Resize(580);
+            Shot("03-dark-580");
+            Resize(920);
+            Click(671, 26);
+            Click(483, 125);
+            Key(Keys.Escape);
+            Click(745, 26);
+            Shot("05-more");
+            Key(Keys.Escape);
+            Key(Keys.ControlKey, Keys.Oemcomma);
+            var panel = WaitForWindow(reader, "Glancy", window, out _);
+            Panel("06-general");
+            Tab("07-reading");
+            Tab("08-privacy");
+            Tab("09-about");
+            if (full)
+            {
+                PanelGuard();
+                Desktop.Press(panel, pid, settings, new Point(267, 33));
+                Thread.Sleep(400);
+                PanelGuard();
+                Desktop.Press(panel, pid, settings, new Point(306, 340), () =>
+                {
+                    PanelGuard();
+                    if (!Desktop.Titled(window, Path.GetFileName(file)) ||
+                        Desktop.Area(window).Size != size || !Screen.FromHandle(window).WorkingArea.Contains(Desktop.Area(window)))
+                        throw new InvalidOperationException("Missing preview target.");
+                    ReaderPixels.Save(panel, pid, Path.Combine(root, "10-preview.png"), window);
+                });
+                Panel("11-released");
+            }
+            PanelGuard();
+            Desktop.Keys(panel, pid, Keys.Escape);
+            Thread.Sleep(550);
+            Guard();
+            bool copied = true;
+            if (full)
+            {
+                Click(86, 26);
+                Shot("12-path");
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.B);
+                Shot("13-outline");
+                Key(Keys.ControlKey, Keys.B);
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("14-before");
+                Desktop.Select(window, pid, new Point(279, 154), new Point(336, 154), 0,
+                    new Point(431, 154), Guard, _ => { });
+                Shot("15-selected");
+                Click(671, 26);
+                Click(552, 125);
+                Shot("16-adjusted");
+                Guard();
+                var sequence = GetClipboardSequenceNumber();
+                Key(Keys.ControlKey, Keys.C);
+                var fresh = GetClipboardSequenceNumber() != sequence;
+                Guard();
+                copied = fresh && Clipboard.GetText() == "借阅台前排着七个人";
+                log($"copy=first changed={fresh} exact={copied}");
+                Guard();
+                Desktop.Press(window, pid, size, new Point(685, 416), () => Shot("17-original"));
+                Shot("18-restored");
+                Key(Keys.Escape);
+                Shot("19-warm");
+                Key(Keys.PageDown);
+                Shot("20-page-down");
+                Key(Keys.ControlKey, Keys.Home);
+                Click(671, 26);
+                Click(481, 125);
+                Key(Keys.Escape);
+                Shot("21-finish");
+            }
+            Guard();
+            Desktop.Close(window, reader);
+            Verify(file, input);
+            File.Delete(file);
+            log("readerExit=0 sampleUnchanged=True");
+            if (!copied) throw new InvalidDataException("Check the first copy after changing theme.");
+
+            static void Check(nint target, int process, string caption, Size expected)
+            {
+                Desktop.Check(target, process);
+                var box = Desktop.Area(target);
+                if (box.Size != expected || !Desktop.Titled(target, caption) || Desktop.GetDpiForWindow(target) != 96 ||
+                    !Screen.FromHandle(target).WorkingArea.Contains(box))
+                    throw new InvalidOperationException("Check the visible reader and reference layout.");
+            }
+
+            void Guard() => Check(window, pid, Path.GetFileName(file), size);
+
+            void PanelGuard() => Check(panel, pid, "Glancy", settings);
+
+            void Panel(string name)
+            {
+                Thread.Sleep(450);
+                PanelGuard();
+                ReaderPixels.Save(panel, pid, Path.Combine(root, name + ".png"));
+            }
+
+            void Tab(string name)
+            {
+                PanelGuard();
+                Desktop.Keys(panel, pid, Keys.Right);
+                Panel(name);
+            }
+
+            void Shot(string name)
+            {
+                Guard();
+                ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+            }
+
+            void Click(int x, int y)
+            {
+                Guard();
+                Desktop.Press(window, pid, size, new Point(x, y));
+                Thread.Sleep(360);
+                Guard();
+            }
+
+            void Key(params Keys[] keys)
+            {
+                Guard();
+                Desktop.Keys(window, pid, keys);
+                Thread.Sleep(430);
+            }
+
+            void Resize(int width)
+            {
+                Guard();
+                Desktop.Resize(window, pid, width);
+                size = new Size(width, 710);
+                Thread.Sleep(700);
+            }
+        }
+    }
+}

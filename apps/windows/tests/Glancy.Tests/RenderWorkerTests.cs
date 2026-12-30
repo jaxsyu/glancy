@@ -1,4 +1,6 @@
+using System.IO;
 using System.Text;
+using Glancy.View;
 using Glancy.Reading;
 using Glancy.Rendering;
 using Xunit;
@@ -74,6 +76,54 @@ public sealed class RenderWorkerTests
         Assert.Contains("阅读", svg);
         Assert.Contains("查找", svg);
         Assert.DoesNotContain("example.invalid", svg);
+    }
+
+    [Fact]
+    public async Task DrawsTheFullReferenceSetWithNativeVectors()
+    {
+        string[] labels = ["标记 Dirty", "File System", "第一行 🌙", "最多三次", "首次读取成功", "支持 A & B",
+            "jump()", "List<String>", "CARD", "reader_id", "定稿", "cherry-pick:测试", "40%", "2100.5",
+            "随身", "开源社区", "03-07", "01-05", "交流读后感", "夜游鸭川", "5.5", "-4", "净增量",
+            "打开协调", "原路径变化", "语法树"];
+        using var worker = new RenderWorker();
+        var kinds = new HashSet<string>();
+        int i = 0;
+        foreach (var file in new[] { "Mermaid 综合测试.md", "Glancy_架构设计.md" })
+        {
+            var model = MarkdownReader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, file)));
+            var blocks = model.Blocks.Where(DiagramSvg.IsDiagram).ToArray();
+            Assert.Equal(i == 0 ? 23 : 3, blocks.Length);
+            foreach (var block in blocks)
+            {
+                var bytes = await worker.Submit(null, block.Literal!, CancellationToken.None);
+                var reply = DiagramReply.Read(bytes);
+                Assert.True(reply.Drawing != null, $"{file} #{i + 1} {reply.Error}");
+                var svg = reply.Drawing;
+                kinds.Add(svg.Kind);
+                Assert.Contains(labels[i], svg.Root.Value);
+                foreach (var theme in new[] { new DiagramPalette(false, false), new DiagramPalette(true, true) })
+                {
+                    var drawing = DiagramDrawing.Create(svg, theme);
+                    Assert.True(drawing.Vector.IsFrozen);
+                    Assert.True(drawing.Vector.Bounds.Width > 10 && drawing.Vector.Bounds.Height > 10);
+                    Assert.True(drawing.Size.Width > 0 && drawing.Size.Height > 0);
+                    Assert.InRange(drawing.Vector.Bounds.Left, -60, drawing.Size.Width);
+                    Assert.InRange(drawing.Vector.Bounds.Right, 0, drawing.Size.Width + 60);
+                }
+                i++;
+            }
+        }
+        Assert.Equal(labels.Length, i);
+        Assert.Equal(11, kinds.Count);
+    }
+
+    [Fact]
+    public void AppliesSvgRotationsBeforeOuterTranslation()
+    {
+        var transform = DiagramDrawing.Transform("translate(120,40) rotate(90)");
+        var transformed = transform.Transform(new System.Windows.Point(4, 3));
+        Assert.Equal(117, transformed.X, 6);
+        Assert.Equal(44, transformed.Y, 6);
     }
 
     [Fact]

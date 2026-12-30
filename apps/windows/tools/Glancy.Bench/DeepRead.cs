@@ -29,6 +29,7 @@ internal static partial class Program
                 _ = pixels.StableFrame(window, pid);
                 if (pixels.Window != new Size(920, 710) || pixels.Dpi != 96)
                     throw new InvalidOperationException("Expected a 920 x 710 reader at 96 DPI.");
+                bool aligned = true;
                 bool pinned = OutlineVisible();
                 log($"initialOutline={pinned}");
                 if (pinned)
@@ -114,15 +115,23 @@ internal static partial class Program
                     Shot("11-last");
                     Outline(false);
                     Shot("12-unpinned");
+                    Resize(580, "12a-narrow");
+                    Resize(920, "12b-restored");
+                    int entered = HeadingTop("11-last", 248);
+                    int unpinned = HeadingTop("12-unpinned", 108);
+                    int restored = HeadingTop("12b-restored", 108);
+                    log($"lastHeadingY={entered} unpinnedY={unpinned} restoredY={restored}");
                     Desktop.Keys(window, pid, Keys.ControlKey, Keys.Home);
                     Thread.Sleep(800);
                     Shot("13-home");
                     Desktop.Wheel(window, pid, -120);
                     Thread.Sleep(750);
                     Shot("14-down");
+                    aligned = entered is >= 76 and <= 91 && Math.Abs(entered - unpinned) <= 1 && Math.Abs(entered - restored) <= 1;
                 }
                 if (pinned) Outline(true);
                 Complete();
+                if (!aligned) throw new InvalidDataException("The last chapter moved after closing the outline or reflow.");
             }
             catch
             {
@@ -204,6 +213,28 @@ internal static partial class Program
                 Shot(name);
                 log($"revision={revision} ms={time.Elapsed.TotalMilliseconds:F1} sha256={Convert.ToHexString(SHA256.HashData(expected))} " +
                     $"sameInterior={before.AsSpan().SequenceEqual(body)}");
+            }
+
+            // At 17/704 and 96 DPI the heading occupies about 22 rows
+            // with 700 dark pixels. Body lines have fewer than 19 rows.
+            int HeadingTop(string name, int x)
+            {
+                using var frame = new Bitmap(Path.Combine(root, name + ".png"));
+                int start = 0, ink = 0;
+                for (int y = 60; y < 160; ++y)
+                {
+                    int row = 0;
+                    for (int dx = 0; dx < 100; ++dx)
+                        if (frame.GetPixel(x + dx, y).R < 156) row++;
+                    if (row != 0)
+                    {
+                        if (ink == 0) start = y;
+                        ink += row;
+                    }
+                    else if (ink >= 550 && y - start >= 19) return start;
+                    else ink = 0;
+                }
+                return -1;
             }
 
             void Shot(string name) => ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -158,7 +159,20 @@ internal static partial class Program
                 }
                 Thread.Sleep(300);
                 Shot("08-away");
-                Thread.Sleep(1600);
+                var away = pixels.StableFrame(window, pid);
+                var watch = Stopwatch.StartNew();
+                double previous = 0, gap = 0;
+                int frames = 0;
+                do
+                {
+                    Thread.Sleep(10);
+                    pixels.RequireUnchanged(window, pid, away);
+                    var now = watch.Elapsed.TotalMilliseconds;
+                    gap = Math.Max(gap, now - previous);
+                    previous = now;
+                    ++frames;
+                } while (previous < 1600);
+                log($"awayFrames={frames} observedMs={previous:F2} maxGapMs={gap:F2}");
                 Shot("09-still-away");
                 Key(Keys.Escape);
                 Desktop.Resize(window, pid, width = 920);

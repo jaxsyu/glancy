@@ -185,6 +185,7 @@ public partial class ReaderWindow
                 if (Finding) CloseFind();
                 else OpenFind(false);
                 break;
+            case "back": ReturnToSource(); break;
             case "outline": ToggleOutline(); break;
             case "external": External(false); break;
             case "choose": External(true); break;
@@ -281,6 +282,7 @@ public partial class ReaderWindow
         FileArrow.Visibility = Show(layout.Arrow);
         Handoff.Visibility = Show(layout.External);
         FindButton.Visibility = Show(layout.Find);
+        BackButton.Visibility = Show(_hasDocument && SourceWindow != null && (!pdf || width > 430));
         OutlineButton.Visibility = Show(layout.Outline);
         AppearanceButton.Visibility = Show(!pdf && layout.Scale);
         if ((!layout.Scale && ScaleButton.IsKeyboardFocused) || (!layout.Outline && OutlineButton.IsKeyboardFocused) ||

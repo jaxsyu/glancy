@@ -75,6 +75,9 @@ public partial class ReaderWindow
             return;
         _dragStart = DragPoint(clicked, e.GetPosition(ReaderView));
         _dragSource = clicked;
+        var point = e.GetPosition(ReaderView);
+        if (LinkHit(point) is { Link: not null } link)
+            _linkPress = (link, point);
     }
 
     private void ExtendDrag(object sender, MouseEventArgs e)
@@ -87,6 +90,7 @@ public partial class ReaderWindow
         if (_dragStart is not { } start || _reading == null || _bound == null)
             return;
         var point = e.GetPosition(ReaderView);
+        if (_linkPress != null && !StillClick(point)) _linkPress = null;
         var viewer = ViewerAt(point, out var bar);
         var outside = point.Y < 0 || point.Y >= ReaderView.ActualHeight;
         if (!_joining)
@@ -161,6 +165,10 @@ public partial class ReaderWindow
     {
         if (e.ChangedButton != MouseButton.Left)
             return;
+        var point = e.GetPosition(ReaderView);
+        if (!_joining && _linkPress is { } press && StillClick(point) &&
+            Keyboard.Modifiers == ModifierKeys.None && ReferenceEquals(LinkHit(point), press.Mark))
+            QueueLink(press.Mark.Link!, mouse: true);
         if (_joining && _dragStart is { } start)
         {
             e.Handled = true;
@@ -175,6 +183,7 @@ public partial class ReaderWindow
         _selectionScroll.Stop();
         _dragSource = null;
         _dragStart = null;
+        _linkPress = null;
         _joining = false;
         if (Mouse.Captured == ReaderHost)
             ReaderHost.ReleaseMouseCapture();

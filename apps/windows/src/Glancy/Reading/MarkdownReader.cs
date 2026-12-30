@@ -292,7 +292,7 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(entity.Transcoded.ToString(), style, RangeOf(entity)));
                 break;
             case AutolinkInline autolink:
-                spans.Add(new InlineSpan(autolink.Url, style, RangeOf(autolink)));
+                spans.Add(new InlineSpan(autolink.Url, style, RangeOf(autolink), Link: autolink.Url));
                 break;
             case TaskList task:
                 spans.Add(new InlineSpan(task.Checked ? "☑" : "☐", style, RangeOf(task)));
@@ -312,6 +312,7 @@ internal static class MarkdownReader
                 spans.Add(new InlineSpan(alt, style, RangeOf(link), ImageUrl: link.Url));
                 break;
             case LinkInline link:
+                int start = spans.Count;
                 var hadChild = false;
                 var child = link.FirstChild;
                 while (child is not null)
@@ -326,6 +327,8 @@ internal static class MarkdownReader
                     spans.Add(new InlineSpan(link.Url ?? string.Empty, style, RangeOf(link)));
                 }
 
+                for (var i = start; i < spans.Count; i++)
+                    spans[i] = spans[i] with { Link = link.Url };
                 break;
             case EmphasisInline emphasis:
                 var nextStyle = style | EmphasisStyle(emphasis);

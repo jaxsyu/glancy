@@ -129,7 +129,7 @@ public partial class App : Application
         return reader;
     }
 
-    private static void BringForward(ReaderWindow reader)
+    internal static void BringForward(ReaderWindow reader)
     {
         if (reader.WindowState == WindowState.Minimized)
             SystemCommands.RestoreWindow(reader);
@@ -148,9 +148,10 @@ public partial class App : Application
     }
 
     internal ReaderWindow? OpenDocuments(IEnumerable<string> sources, ReaderWindow? source = null,
-        bool relocate = false, int rejected = 0)
+        bool relocate = false, int rejected = 0, long? recentGeneration = null)
     {
         var paths = DocumentPaths.Ordered(sources.Select(DocumentPaths.Absolute));
+        var generation = recentGeneration ?? Recents.Generation;
         if (paths.Length == 0 && rejected == 0)
         {
             var home = Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
@@ -169,9 +170,9 @@ public partial class App : Application
             if (reader != null)
             {
                 if (DocumentPaths.Comparer.Equals(reader.PathInView, path))
-                    KeepRecent(path, ++_requestOrder, Recents.Generation);
+                    KeepRecent(path, ++_requestOrder, generation);
                 else
-                    reader.RequestRecent(path, ++_requestOrder, Recents.Generation);
+                    reader.RequestRecent(path, ++_requestOrder, generation);
                 pending.Add((reader, reader.Opening, reader.OpenVersion));
                 last = reader;
                 continue;
@@ -183,7 +184,7 @@ public partial class App : Application
             }
             reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
                 ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(true);
-            reader.RequestRecent(path, ++_requestOrder, Recents.Generation);
+            reader.RequestRecent(path, ++_requestOrder, generation);
             var task = reader.OpenFromPath(path);
             pending.Add((reader, task, reader.OpenVersion));
             last = reader;

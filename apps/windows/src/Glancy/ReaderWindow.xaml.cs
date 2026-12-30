@@ -112,6 +112,7 @@ public partial class ReaderWindow : Window
     internal void SetCaption(string label)
     {
         Title = label + " — Glancy";
+        RefreshBack();
         AutomationProperties.SetName(this, Title);
     }
 
@@ -186,6 +187,7 @@ public partial class ReaderWindow : Window
 
         BeginOpening(path);
         _requestedPage = null;
+        _linkIdentity = null;
         var operation = Opening = Files.Handoff.Pdf(path)
             ? LoadPdf(path, loadId, token, keepExistingOnFailure, automatic)
             : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
@@ -255,6 +257,11 @@ public partial class ReaderWindow : Window
                     var valid = await Task.Run(() => DocumentMonitor.Matches(path, candidate.Revision), token);
                     if (!_session.IsCurrent(loadId))
                         return;
+                    if (IdentityChanged(loadId, candidate.Revision))
+                    {
+                        result = ReadingSession.Changed(loadId);
+                        break;
+                    }
                     if (!valid || samePath && epoch != Volatile.Read(ref _watchEpoch))
                         result = ReadingSession.Changed(loadId);
                 }
@@ -761,6 +768,13 @@ public partial class ReaderWindow : Window
 
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
+            e.OriginalSource is Inline { Tag: ReadingMark { Link: { } link } })
+        {
+            e.Handled = true;
+            QueueLink(link, mouse: false);
+            return;
+        }
         if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
         {
             SelectWhole();

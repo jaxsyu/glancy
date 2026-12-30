@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 点击文档链接时先检查本地文件和版本，再跳到文内标题、打开或复用另一扇阅读窗。PDF 支持 `#page=42` 这类显式目标，返回来源可切回仍打开的原窗。网页显示实际地址，确认后才交给系统浏览器。
+- Follow local headings or open verified Markdown and PDF links in a separate or existing window. Explicit page links such as `#page=42` take precedence over saved positions. Back focuses the original window. Web links show the destination for confirmation.
+
 - Windows 阅读窗口已接入 PDF 连续翻页、Ctrl+G、书签、适宽与适页、文本层查找和复制。保存新版本时先准备目标页，失败保留旧版。受限或无法安全显示的内容会提示原因。
 - The Windows reader now offers continuous PDF scrolling, Ctrl+G, bookmarks, fit modes, text search and copying. Reloads prepare the destination page before replacing the visible edition. Unsupported or restricted content shows a reason.
 

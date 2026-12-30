@@ -172,6 +172,8 @@ public partial class ReaderWindow
         var menu = new StackPanel();
         menu.Children.Add(MenuAction("folder", T("打开文件…", "Open file…"), "Ctrl + O",
             () => ShowOpenMenu(MoreButton), false));
+        if (SourceWindow != null && !BackButton.IsVisible)
+            menu.Children.Add(Forward(BackButton, "back", T("返回来源", "Back to source"), ""));
         if (!FileButton.IsVisible)
             menu.Children.Add(MenuAction("doc", T("文件位置", "File location"), "", () => FilePanel(MoreButton), false));
         if (!Handoff.IsVisible)

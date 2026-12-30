@@ -18,7 +18,9 @@ public partial class ReaderWindow
     private PdfView? _pdfView;
     private ScrollViewer? _pdfScroll;
     private PdfDisplay? PdfShown => _pdfView?.Display;
-    private (int Load, int Page)? _requestedPage;
+    private (int Load, int Page, LinkOrigin Origin)? _requestedPage;
+    private int? LinkedPage(int load) => _requestedPage is { } r && r.Load == load && r.Origin.Current
+        ? r.Page : null;
     private long _pdfCopy;
 
     private void FocusBody()
@@ -78,6 +80,15 @@ public partial class ReaderWindow
                     {
                         if (!_session.IsCurrent(loadId)) return;
                         if (epoch != Volatile.Read(ref _watchEpoch)) continue;
+                        if (IdentityChanged(loadId, data.Revision)) break;
+                        if (LinkedPage(loadId) is { } page)
+                        {
+                            _requestedPage = null;
+                            if (page > original.Pages.Count)
+                                LinkRangeError(original.Pages.Count);
+                            else
+                                _pdfView!.Navigate(page - 1);
+                        }
                         FinishOpening();
                         StartMonitoring(path, data.Revision);
                         return;
@@ -85,7 +96,7 @@ public partial class ReaderWindow
                     incoming = await PdfDisplay.Open(data.Bytes, token);
                     while (_session.IsCurrent(loadId))
                     {
-                        var request = _requestedPage is { } r && r.Load == loadId ? r.Page : (int?)null;
+                        var request = LinkedPage(loadId);
                         var historyCurrent = generation == records.Generation;
                         var at = original?.Pages.Capture() ?? (historyCurrent ? initial :
                             PdfLocation.Start(0, new(Host.Settings.FitPage ? PageMode.Page : PageMode.Width)));
@@ -103,7 +114,8 @@ public partial class ReaderWindow
                             break;
                         }
                         if (!_session.IsCurrent(loadId)) return;
-                        if (request != (_requestedPage is { } next && next.Load == loadId ? next.Page : (int?)null) ||
+                        if (IdentityChanged(loadId, data.Revision)) break;
+                        if (request != LinkedPage(loadId) ||
                             original != null && original.Pages.Capture() != at || viewport != PdfViewport() ||
                             VisualTreeHelper.GetDpi(this).DpiScaleX != dpi) continue;
                         if (!same && historyCurrent && generation != records.Generation)
@@ -115,8 +127,14 @@ public partial class ReaderWindow
                         incoming = null;
                         StartMonitoring(path, data.Revision);
                         if (!same) RegisterShown(path);
-                        if (request.HasValue && !validPage)
-                            PageRangeError(count);
+                        if (validPage)
+                        {
+                            ReadingAction();
+                            PositionMoved();
+                            HideFeedback();
+                        }
+                        else if (request.HasValue)
+                            LinkRangeError(count);
                         else if (!validPage && at.Page >= count)
                             ShowFeedback("页数已减少，已到最后一页。", "Fewer pages now. Moved to the last page.");
                         else HideFeedback();
@@ -233,6 +251,7 @@ public partial class ReaderWindow
         if (PdfShown is not { } shown) return;
         if (user)
         {
+            _requestedPage = null;
             UserIntervened();
             ReadingAction();
             PositionMoved();

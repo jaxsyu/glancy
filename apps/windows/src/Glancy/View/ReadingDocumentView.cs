@@ -486,12 +486,25 @@ internal static class ReadingDocumentView
     {
         if (!string.IsNullOrEmpty(span.ImageUrl))
             return CreateImageInline(span, index, offset, kind, images);
-        var mark = new ReadingMark(index, offset, span.Text.Length, kind, false);
+        var mark = new ReadingMark(index, offset, span.Text.Length, kind, false, span.Link);
         if (span.Text == "\n")
             return new LineBreak { Tag = mark };
         var run = new Run(span.Text) { Tag = mark };
         ApplyStyle(run, span.Style);
-        return run;
+        return DecorateLink(run, span.Link);
+    }
+
+    private static Inline DecorateLink(Inline value, string? link)
+    {
+        // Preserve one WPF text container and native drag selection, including
+        // links with multiple marked-up runs and links inside tables.
+        if (string.IsNullOrEmpty(link)) return value;
+        value.Cursor = Cursors.Hand;
+        value.ForceCursor = true;
+        value.Focusable = true;
+        value.ToolTip = link;
+        if (value is Run text) ReadingTheme.Link.Apply(text, TextElement.ForegroundProperty);
+        return value;
     }
 
     private static Inline CreateImageInline(
@@ -501,7 +514,7 @@ internal static class ReadingDocumentView
         ReadingBlockKind kind,
         IReadOnlyDictionary<string, BitmapSource>? images)
     {
-        var mark = new ReadingMark(index, offset, span.Text.Length, kind, true);
+        var mark = new ReadingMark(index, offset, span.Text.Length, kind, true, span.Link);
         var alt = new Run(span.Text)
         {
             FontSize = 14,
@@ -511,7 +524,7 @@ internal static class ReadingDocumentView
         if (images is null || span.ImageUrl is null || !images.TryGetValue(span.ImageUrl, out var bitmap))
         {
             ReadingTheme.Secondary.Apply(alt, TextElement.ForegroundProperty);
-            return alt;
+            return DecorateLink(alt, span.Link);
         }
 
         var image = new Image
@@ -530,7 +543,8 @@ internal static class ReadingDocumentView
             BaselineAlignment = BaselineAlignment.Bottom,
             Tag = mark,
         };
-        return container;
+        if (span.Link != null) image.Cursor = Cursors.Hand;
+        return DecorateLink(container, span.Link);
     }
 
     private static void ApplyStyle(Run run, InlineStyle style)

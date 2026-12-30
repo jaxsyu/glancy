@@ -16,6 +16,8 @@
     <_ZigSuffix Condition="'$(_Zig)' == 'aarch64-macos'">tar.xz</_ZigSuffix>
     <_ZigHash Condition="'$(_Zig)' == 'x86_64-windows'">b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e</_ZigHash>
     <_ZigHash Condition="'$(_Zig)' == 'aarch64-macos'">75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d</_ZigHash>
+    <_ZigBinaryHash Condition="'$(_Zig)' == 'x86_64-windows'">8d6f248cdb0fc2ecd5e17c5282ef3f8a4b614beac12e6d27d12462cde59fe56b</_ZigBinaryHash>
+    <_ZigBinaryHash Condition="'$(_Zig)' == 'aarch64-macos'">bb6397b497438ce9e9d0d668fbfb42e777082f2b0af87ab06dec5ec928e19df5</_ZigBinaryHash>
     <_ZigPack>zig-$(_Zig)-0.17.1.$(_ZigSuffix)</_ZigPack>
   </PropertyGroup>
 
@@ -64,6 +66,7 @@
 
   <Target Name="IncludeRenderWorker" DependsOnTargets="ExtractQuickJS" BeforeTargets="AssignTargetPaths"
           Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(_ZigExe)" Algorithm="SHA256" Hash="$(_ZigBinaryHash)" />
     <!-- Re-link to a fresh file, even if an old executable looks newer.
          Zig caches by compilation inputs. Do not bless cached output bytes. -->
     <PropertyGroup>

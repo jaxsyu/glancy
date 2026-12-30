@@ -14,7 +14,11 @@
                   DestinationFolder="$(_WebpRoot)" DestinationFileName="webp.nupkg" Retries="2" />
     <VerifyFileHash File="$(_WebpPackage)" Algorithm="SHA256"
                     Hash="4fb8ff5f5aba32de9d6c72e615e90841d44605c02d63bec36a03810e70c56ac1" />
-    <Unzip SourceFiles="$(_WebpPackage)" DestinationFolder="$(_WebpRoot)" Include="$(_WebpAsset)" />
+    <!-- MSBuild Unzip may match no ZIP entries for a slash-delimited
+         Include on Windows. Extract the verified package once in the
+         build cache. Only the explicitly hashed x64 DLL is published. -->
+    <Unzip Condition="!Exists('$(_WebpRoot)/$(_WebpAsset)')"
+           SourceFiles="$(_WebpPackage)" DestinationFolder="$(_WebpRoot)" />
     <VerifyFileHash File="$(_WebpRoot)/$(_WebpAsset)" Hash="$(_WebpHash)" Algorithm="SHA256" />
     <ItemGroup>
       <Content Include="$(_WebpRoot)/$(_WebpAsset)" Link="webp.dll"

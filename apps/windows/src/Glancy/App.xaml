@@ -416,6 +416,24 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <ControlTemplate x:Key="PdfScroller" TargetType="ScrollViewer">
+            <Grid Background="{DynamicResource AsideBrush}">
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Content="{TemplateBinding Content}"
+                    ContentTemplate="{TemplateBinding ContentTemplate}" CanContentScroll="True"/>
+                <ScrollBar x:Name="PART_HorizontalScrollBar" Style="{StaticResource WideBar}"
+                    VerticalAlignment="Bottom" Orientation="Horizontal" Margin="6,0,18,1"
+                    Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                    Minimum="0" Maximum="{TemplateBinding ScrollableWidth}"
+                    ViewportSize="{TemplateBinding ViewportWidth}"
+                    Value="{Binding HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+                <ScrollBar x:Name="PART_VerticalScrollBar" Style="{StaticResource ReadingBar}"
+                    HorizontalAlignment="Right" Orientation="Vertical" Margin="0,2,5,5"
+                    Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                    Minimum="0" Maximum="{TemplateBinding ScrollableHeight}"
+                    ViewportSize="{TemplateBinding ViewportHeight}"
+                    Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+            </Grid>
+        </ControlTemplate>
         <ControlTemplate x:Key="ReaderScroller" TargetType="ScrollViewer">
             <Grid Background="Transparent">
                 <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" MaxWidth="760"

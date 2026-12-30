@@ -1,0 +1,67 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Glancy.Pdf;
+using Glancy.Reading;
+using Glancy.View;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class PdfDisplayTests
+{
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    public async Task FieldInkAtVisibleScaleIsInsideTheValidatedRectangle(bool blue, int scale)
+    {
+        await using var display = await PdfDisplay.Open(PdfSamples.Simple("6400", supplied: blue), default);
+        var target = PdfLocation.Start(0, PdfZoom.ManualScale(scale));
+        int width = 612 * scale + 38, height = 792 * scale + 38;
+        await display.Prepare(target, new Size(width, height), 1, default);
+        var text = Assert.IsType<PdfText>(display.Text(0));
+        Assert.EndsWith("6400", text.Value);
+        var pixels = new byte[width * height * 4];
+        StaTest.RunSta(() =>
+        {
+            var visual = new DrawingVisual();
+            using (var canvas = visual.RenderOpen()) display.Draw(canvas, 0, display.Pages.Sheet(0));
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            bitmap.CopyPixels(pixels, width * 4, 0);
+        });
+        int ink = 0, first = width;
+        for (int y = 19 + 260 * scale; y < 19 + 312 * scale; ++y)
+        for (int x = 19 + 40 * scale; x < 19 + 300 * scale; ++x)
+        {
+            int offset = (y * width + x) * 4;
+            if (pixels[offset + 2] > 160) continue;
+            Assert.InRange(x, 19 + 60 * scale, 19 + 260 * scale);
+            Assert.InRange(y, 19 + 272 * scale, 19 + 302 * scale);
+            if (blue) Assert.True(pixels[offset] > pixels[offset + 2]);
+            first = Math.Min(first, x);
+            ink++;
+        }
+        int left = 19 + scale * (blue ? 144 : 62);
+        Assert.InRange(first, left - 1, left + 3 * scale);
+        Assert.True(ink > 15);
+    }
+
+    [Fact]
+    public async Task CancelledReplacementKeepsPreviousDisplayAndItsTextAlive()
+    {
+        await using var original = await PdfDisplay.Open(PdfSamples.Booklet(false), default);
+        var size = new Size(920, 658);
+        var where = PdfLocation.Start(1, new(PageMode.Width));
+        await original.Prepare(where, size, 1, default);
+        var prior = original.Text(1);
+        Assert.NotNull(prior);
+        await using var incoming = await PdfDisplay.Open(PdfSamples.Booklet(true), default);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            incoming.Prepare(where, size, 1, new CancellationToken(true)));
+        Assert.Null(incoming.Text(1));
+        Assert.Same(prior, original.Text(1));
+        Assert.Equal(1, original.Pages.Current);
+    }
+}

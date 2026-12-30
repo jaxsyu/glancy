@@ -36,6 +36,7 @@ internal static partial class Program
                             main.Named("更多", ControlType.Button);
                             Settings(false);
                             panel!.Named("语言 简体中文", ControlType.Button);
+                            ExpectAppearance("外观 浅色");
                             panel.Key(Keys.Right);
                             panel.Key(Keys.Right);
                             panel.RequireToggle("自动加载远程图片", false);
@@ -141,10 +142,7 @@ internal static partial class Program
                     main.Save(root, "01-first-en");
                     Settings(true);
                     panel!.Named("Language System default", ControlType.Button);
-                    var system = panel.Named("Appearance System", ControlType.RadioButton);
-                    if (system.GetCurrentPattern(SelectionItemPattern.Pattern) is not SelectionItemPattern selected ||
-                        !selected.Current.IsSelected)
-                        throw new InvalidDataException("Expected system appearance.");
+                    ExpectAppearance("Appearance System");
                     panel.Save(root, "02-defaults");
                     panel.Key(Keys.Right);
                     panel.Key(Keys.Right);
@@ -159,6 +157,7 @@ internal static partial class Program
                     panel.RequireToggle(remote, false);
                     panel.Click("Settings General", ControlType.RadioButton);
                     panel.Click("Appearance Light", ControlType.RadioButton);
+                    ExpectAppearance("Appearance Light");
                     panel.Click("Language System default");
                     panel.Key(Keys.Home);
                     panel.Key(Keys.Down);
@@ -173,6 +172,14 @@ internal static partial class Program
                     Back();
                     main.Named("更多", ControlType.Button);
                     log("chinese=True lightChosen=True remoteOff=True");
+                }
+
+                void ExpectAppearance(string name)
+                {
+                    var radio = panel!.Named(name, ControlType.RadioButton);
+                    if (radio.GetCurrentPattern(SelectionItemPattern.Pattern) is not SelectionItemPattern selected ||
+                        !selected.Current.IsSelected)
+                        throw new InvalidDataException("Expected selected appearance: " + name);
                 }
 
                 void Switch(bool toEnglish)

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 关闭窗口时主动解除正文排版和选择控件的关联，避免少量仍存活的窗口对象继续保留长文与图片。
+- Closing a reader detaches its text layout and selection controls so a lingering window reference does not retain the full document and its pictures.
+
 - 阅读器声明支持 Windows 长路径。在本机已启用相应策略时，支持长路径的系统接口可以直接使用该能力。资源管理器和外部应用仍可能限制路径长度，Glancy 不改系统策略。
 - The reader opts into long paths on Windows where the system policy allows them. Explorer and external apps may still limit path lengths. Glancy leaves system policy unchanged.
 

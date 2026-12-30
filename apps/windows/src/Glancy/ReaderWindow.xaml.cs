@@ -68,14 +68,12 @@ public partial class ReaderWindow : Window
             StopRestore();
             _feedbackTimer.Stop();
             _captureTimer.Stop();
-            UnhookDocumentScroll();
             ClearOutline();
             _session.Dispose();
             CloseFind(reset: true);
             LeavePdf();
-#if GLANCY_LONG_READING
-            CloseSegments();
-#endif
+            _position.Intervene();
+            DetachText();
             DiagOnClosed();
         };
         ReaderView.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnDragStarted), true);
@@ -463,23 +461,35 @@ public partial class ReaderWindow : Window
     partial void DiagOnRestore(string stage, ReadingAnchor? anchor, double y = double.NaN, double sent = double.NaN);
     partial void DiagOnMatch(string kind, string reason);
 
-    private void ShowOpenSurface()
+    // Closing a reader must retire its document even if WPF still holds
+    // a control, for example while moving keyboard focus to another window.
+    private void DetachText()
     {
-        LeavePdf();
+        UnhookDocumentScroll();
+        _bound = null;
+        _reading = null;
+        _selectionOwner = null;
+        _joined = null;
+        _contextPoint = null;
 #if GLANCY_LONG_READING
         ResetSegments();
 #endif
+        ReaderView.Document = null;
+        ReaderView.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowOpenSurface()
+    {
+        LeavePdf();
         StopDrag();
         CancelProjection();
-        _joined = null;
+        DetachText();
         ReaderView.SelectionOpacity = .36;
         _marks.InvalidateVisual();
         StopMonitoring();
         _hasDocument = false;
-        _bound = null;
         EndFences();
         BeginDiagrams();
-        _reading = null;
         ResetOutline(false);
         CloseFind(reset: true);
         _documentPath = null;
@@ -488,10 +498,6 @@ public partial class ReaderWindow : Window
         LoadingLabel.Visibility = Visibility.Collapsed;
         _fileName = _headerLabel = "";
         FitHeader();
-        UnhookDocumentScroll();
-        _selectionOwner = null;
-        ReaderView.Document = null;
-        ReaderView.Visibility = Visibility.Collapsed;
         EndImages();
         OpenSurface.Visibility = Visibility.Visible;
     }

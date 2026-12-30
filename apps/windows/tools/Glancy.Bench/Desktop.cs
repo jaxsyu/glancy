@@ -147,7 +147,7 @@ internal static class Desktop
     // Only the test reader at the reference scale accepts these text
     // coordinates. Release our own press even if a capture fails.
     internal static void Select(nint window, int pid, Point start, Point through,
-        int notches, Point end, Action<string> capture)
+        int notches, Point end, Action guard, Action<string> capture)
     {
         Check(window, pid);
         var box = Area(window);
@@ -170,25 +170,29 @@ internal static class Desktop
         }
 
         Move(start);
+        guard();
         Send(window, pid, [new Input { MouseFlags = 2 }]);
         try
         {
             Thread.Sleep(90);
+            Held(start);
             Move(through);
-            Held();
+            Held(through);
             capture("held");
             for (int i = 0; i < Math.Abs(notches); ++i)
             {
-                Held();
+                Held(through);
                 if (GetAncestor(WindowFromPoint(Cursor.Position), 2) != window)
                     throw new InvalidOperationException("No longer over the document.");
                 Input[] wheel = [new Input { MouseFlags = 0x0800, Delta = Math.Sign(notches) * 120 }];
                 if (SendInput(1, wheel, Marshal.SizeOf<Input>()) != 1) throw new Win32Exception();
                 Thread.Sleep(145);
             }
+            Held(through);
             Move(end);
-            Held();
+            Held(end);
             capture("end");
+            Held(end);
         }
         finally
         {
@@ -199,10 +203,11 @@ internal static class Desktop
         Thread.Sleep(180);
         Check(window, pid);
 
-        void Held()
+        void Held(Point point)
         {
-            Check(window, pid);
-            if (box != Area(window) || GetAsyncKeyState(1) >= 0 ||
+            guard();
+            if (Cursor.Position != new Point(box.Left + point.X, box.Top + point.Y) ||
+                box != Area(window) || GetAsyncKeyState(1) >= 0 ||
                 new[] { 2, 4, 16, 17, 18, 91, 92 }.Any(key => GetAsyncKeyState(key) < 0))
                 throw new InvalidOperationException("Drag interrupted.");
         }

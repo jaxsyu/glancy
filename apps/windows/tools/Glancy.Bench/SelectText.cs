@@ -10,10 +10,12 @@ internal static partial class Program
     {
         // These are screen coordinates for the verified W3.1 seed in the
         // standard 17/704 light layout. No calls into the reader's model.
-        private bool SelectAndReadEnd(nint window, int pid, ReaderPixels pixels, bool full)
+        private bool SelectAndReadEnd(nint window, int pid, string name, ReaderPixels pixels, bool full)
         {
             const string mixed = "中文开始 Alpha e\u0301 🌿\nif (ok) {\n\treturn 42;\n}\n" +
                 "项目\t状态\nNB-2049\t已读\n山间小路\nBeta 中文结束";
+            var frame = Desktop.Area(window);
+            Guard();
             var from = new Point(110, 407);
             var to = new Point(218, 319);
             bool passed = true;
@@ -54,20 +56,22 @@ internal static partial class Program
             void Drag(string step, Point origin, Point through, int notches, Point end)
             {
                 log($"drag={step} start={origin} through={through} wheel={notches} end={end}");
-                Desktop.Select(window, pid, origin, through, notches, end, where => Shot(step + "-" + where));
+                Guard();
+                Desktop.Select(window, pid, origin, through, notches, end, Guard, where => Shot(step + "-" + where));
                 Shot(step + "-released");
             }
 
             void Key(params Keys[] keys)
             {
+                Guard();
                 Desktop.Keys(window, pid, keys);
                 Thread.Sleep(185);
-                Desktop.Check(window, pid);
+                Guard();
             }
 
             void CheckCopy(string step, string? expected)
             {
-                Desktop.Check(window, pid);
+                Guard();
                 const string sentinel = "Glancy.W31.empty";
                 if (expected == "") Clipboard.SetText(sentinel);
                 var previous = GetClipboardSequenceNumber();
@@ -75,7 +79,7 @@ internal static partial class Program
                 var watch = Stopwatch.StartNew();
                 while (GetClipboardSequenceNumber() == previous && watch.ElapsedMilliseconds < 1500)
                     Thread.Sleep(15);
-                Desktop.Check(window, pid);
+                Guard();
                 bool changed = GetClipboardSequenceNumber() != previous;
                 if (!changed && expected != "")
                 {
@@ -101,6 +105,7 @@ internal static partial class Program
 
             void Bottom(string name, int top)
             {
+                Guard();
                 Desktop.DragToEnd(window, pid, top);
                 var started = Stopwatch.GetTimestamp();
                 Thread.Sleep(120);
@@ -116,7 +121,20 @@ internal static partial class Program
                 passed &= Math.Abs(bottom - 697) <= 1;
             }
 
-            void Shot(string name) => ReaderPixels.Save(window, pid, Path.Combine(root, name + ".png"));
+            void Guard()
+            {
+                Desktop.Check(window, pid);
+                if (!Desktop.Titled(window, name) || frame.Size != pixels.Window || frame != Desktop.Area(window) ||
+                    Desktop.GetDpiForWindow(window) != pixels.Dpi ||
+                    !Screen.FromHandle(window).WorkingArea.Contains(frame))
+                    throw new InvalidOperationException("The target document or desktop geometry changed.");
+            }
+
+            void Shot(string step)
+            {
+                Guard();
+                ReaderPixels.Save(window, pid, Path.Combine(root, step + ".png"));
+            }
         }
     }
 }

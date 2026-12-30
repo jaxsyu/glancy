@@ -41,7 +41,7 @@ internal static partial class Program
                 if (Math.Abs(top - 54) > 1) throw new InvalidOperationException("Start at the real top.");
                 if (mode == "select-md")
                 {
-                    var match = SelectAndReadEnd(window, pid, pixels, full);
+                    var match = SelectAndReadEnd(window, pid, Path.GetFileName(file), pixels, full);
                     if (pinned) log("outline left closed for single-column calibration");
                     Complete();
                     if (!match) throw new InvalidDataException("Check clipboard and selection results.");
@@ -133,6 +133,11 @@ internal static partial class Program
 
             void Complete()
             {
+                Desktop.Check(window, pid);
+                if (!Desktop.Titled(window, Path.GetFileName(file)) || Desktop.Area(window).Size != pixels.Window ||
+                    Desktop.GetDpiForWindow(window) != pixels.Dpi ||
+                    !Screen.FromHandle(window).WorkingArea.Contains(Desktop.Area(window)))
+                    throw new InvalidOperationException("Reader changed before closing.");
                 Desktop.Close(window, reader);
                 Verify(file, expected);
                 Verify(picture, trail);

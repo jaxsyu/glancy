@@ -1,0 +1,298 @@
+#include "Bridge.h"
+#include <objbase.h>
+#include <ocidl.h>
+#include <commctrl.h>
+#include <propsys.h>
+#include <shobjidl.h>
+
+// Native apartment server for the system's low-integrity Prevhost.
+// Do not load the CLR, parsers or application resources in the surrogate.
+static HINSTANCE module;
+static LONG locks;
+constexpr CLSID PreviewClass = { 0xd2c35586, 0x06c9, 0x4119, { 0xb3, 0x75, 0xd9, 0x0f, 0x59, 0x13, 0x87, 0x18 } };
+constexpr UINT ReadMessage = WM_APP + 420;
+constexpr UINT_PTR WatchChild = 1;
+
+struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, IOleWindow, IPreviewHandlerVisuals {
+    LONG refs = 1;
+    IUnknown* site = nullptr;
+    IStream* stream = nullptr;
+    HWND parent = nullptr, frame = nullptr;
+    RECT rect{};
+    HANDLE section = nullptr;
+    Header* data = nullptr;
+    COLORREF background = CLR_INVALID, foreground = CLR_INVALID;
+    Reader reader;
+    bool reading = false;
+    ULONG generation = 0;
+
+    static void* operator new(size_t size) noexcept { return CoTaskMemAlloc(size); }
+    static void operator delete(void* p) noexcept { CoTaskMemFree(p); }
+    Preview() { InterlockedIncrement(&locks); }
+    ~Preview() {
+        Unload();
+        if (site) site->Release();
+        InterlockedDecrement(&locks);
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (id == IID_IUnknown || id == IID_IPreviewHandler) *out = static_cast<IPreviewHandler*>(this);
+        else if (id == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (id == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
+        else if (id == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
+        else if (id == IID_IPreviewHandlerVisuals) *out = static_cast<IPreviewHandlerVisuals*>(this);
+        else return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG remaining = InterlockedDecrement(&refs);
+        if (!remaining) delete this;
+        return remaining;
+    }
+
+    HRESULT STDMETHODCALLTYPE SetSite(IUnknown* value) override {
+        if (value) value->AddRef();
+        auto old = site;
+        site = value;
+        if (old) old->Release();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSite(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        return site ? site->QueryInterface(id, out) : E_FAIL;
+    }
+    HRESULT STDMETHODCALLTYPE GetWindow(HWND* result) override {
+        if (!result) return E_POINTER;
+        *result = frame ? frame : parent;
+        return *result ? S_OK : E_FAIL;
+    }
+    HRESULT STDMETHODCALLTYPE ContextSensitiveHelp(BOOL) override { return E_NOTIMPL; }
+
+    HRESULT STDMETHODCALLTYPE Initialize(IStream* input, DWORD) override {
+        if (!input) return E_POINTER;
+        if (stream || frame) return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+        input->AddRef();
+        stream = input;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE SetWindow(HWND window, const RECT* area) override {
+        if (!area || !IsWindow(window)) return E_INVALIDARG;
+        if (frame && window != parent) {
+            SetLastError(0);
+            if (!SetParent(frame, window) && GetLastError()) return E_FAIL;
+        }
+        parent = window;
+        return SetRect(area);
+    }
+    HRESULT STDMETHODCALLTYPE SetRect(const RECT* area) override {
+        if (!area || area->right < area->left || area->bottom < area->top ||
+            (int64_t)area->right - area->left > 100000 || (int64_t)area->bottom - area->top > 100000)
+            return E_INVALIDARG;
+        rect = *area;
+        if (frame) MoveWindow(frame, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetFocus() override {
+        if (!frame) return E_FAIL;
+        if (HWND child = reader.Child(frame)) PostMessageW(child, FocusMessage, 0, 0);
+        else ::SetFocus(frame);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE QueryFocus(HWND* result) override {
+        if (!result) return E_POINTER;
+        *result = GetFocus();
+        return *result ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE TranslateAccelerator(MSG* message) override {
+        if (!message) return E_POINTER;
+        auto key = message->wParam;
+        if (frame && message->message == WM_KEYDOWN && key >= VK_PRIOR && key <= VK_DOWN) {
+            if (HWND child = reader.Child(frame))
+                return PostMessageW(child, WM_KEYDOWN, key, message->lParam) ? S_OK : S_FALSE;
+        }
+        IPreviewHandlerFrame* target = nullptr;
+        if (FAILED(GetSite(IID_IPreviewHandlerFrame, (void**)&target))) return S_FALSE;
+        HRESULT result = target->TranslateAccelerator(message);
+        target->Release();
+        return result;
+    }
+
+    void Theme() {
+        if (data) {
+            data->background = background;
+            data->foreground = foreground;
+        }
+        if (frame) if (HWND child = reader.Child(frame))
+            PostMessageW(child, ThemeMessage, background, foreground);
+    }
+    HRESULT STDMETHODCALLTYPE SetBackgroundColor(COLORREF color) override {
+        background = color;
+        Theme();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetTextColor(COLORREF color) override {
+        foreground = color;
+        Theme();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetFont(const LOGFONTW*) override { return E_NOTIMPL; }
+
+    void ReleaseInput() {
+        if (data) UnmapViewOfFile(data);
+        if (section) CloseHandle(section);
+        data = nullptr;
+        section = nullptr;
+        auto old = stream;
+        stream = nullptr;
+        if (old) old->Release();
+    }
+    HRESULT STDMETHODCALLTYPE Unload() override {
+        ++generation;
+        reader.Stop();
+        if (frame) {
+            HWND old = frame;
+            frame = nullptr;
+            RemoveWindowSubclass(old, Messages, 1);
+            RemovePropW(old, FrameProperty);
+            DestroyWindow(old);
+        }
+        ReleaseInput();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE DoPreview() override {
+        if (!stream || frame || !IsWindow(parent)) return E_UNEXPECTED;
+        constexpr DWORD size = sizeof(Header) + MaxBytes;
+        section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
+        data = section ? (Header*)MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, size) : nullptr;
+        if (!data) { ReleaseInput(); return E_OUTOFMEMORY; }
+        frame = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | SS_CENTER | SS_CENTERIMAGE,
+            rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, parent, nullptr, module, nullptr);
+        if (!frame || !SetPropW(frame, FrameProperty, (HANDLE)(uintptr_t)GetCurrentProcessId()) ||
+            !SetWindowSubclass(frame, Messages, 1, (DWORD_PTR)this)) {
+            Unload();
+            return E_FAIL;
+        }
+        *data = { 0x31504C47, 0, (uint64_t)frame, GetCurrentProcessId(), background, foreground, 0 };
+        ShowWindow(frame, SW_SHOWNOACTIVATE);
+        if (!PostMessageW(frame, ReadMessage, ++generation, 0)) { Unload(); return E_FAIL; }
+        return S_OK;
+    }
+
+    void Failed() {
+        reader.Stop();
+        if (frame) {
+            KillTimer(frame, WatchChild);
+            SetWindowTextW(frame, PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE
+                ? L"无法预览该文档。" : L"Preview unavailable.");
+        }
+    }
+
+    // One bounded read per dispatch. Stream calls can pump a second
+    // activation, so never hand COM a pointer into releasable shared memory.
+    void ReadNext(ULONG request) {
+        if (request != generation || reading || !stream || !data || !frame) return;
+        BYTE chunk[64 * 1024];
+        ULONG length = 0, amount = MaxBytes - data->length;
+        if (amount > sizeof(chunk)) amount = sizeof(chunk);
+        auto current = stream;
+        reading = true;
+        current->AddRef();
+        HRESULT status = current->Read(chunk, amount, &length);
+        current->Release();
+        reading = false;
+        if (request != generation || !data || current != stream || !frame) {
+            if (stream && data && frame) PostMessageW(frame, ReadMessage, generation, 0);
+            return;
+        }
+        if (SUCCEEDED(status) && length <= amount) {
+            CopyMemory((BYTE*)(data + 1) + data->length, chunk, length);
+            data->length += length;
+            if (status == S_OK && length > 0 && data->length < MaxBytes) {
+                if (PostMessageW(frame, ReadMessage, request, 0)) return;
+            } else if (reader.Start(module, section)) {
+                SetTimer(frame, WatchChild, 400, nullptr);
+                ReleaseInput();
+                return;
+            }
+        }
+        Failed();
+        ReleaseInput();
+    }
+
+    static LRESULT CALLBACK Messages(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR ref) {
+        auto view = (Preview*)ref;
+        if (msg == ReadMessage) {
+            view->AddRef();
+            view->ReadNext((ULONG)w);
+            view->Release();
+            return 0;
+        }
+        if (msg == WM_NCDESTROY) {
+            RemoveWindowSubclass(window, Messages, id);
+            RemovePropW(window, FrameProperty);
+            view->frame = nullptr;
+            ++view->generation;
+            view->reader.Stop();
+            view->ReleaseInput();
+        } else if (msg == WM_SIZE) {
+            if (HWND child = view->reader.Child(window))
+                SetWindowPos(child, nullptr, 0, 0, LOWORD(l), HIWORD(l),
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        } else if (msg == WM_TIMER && w == WatchChild) {
+            if (view->reader.process && WaitForSingleObject(view->reader.process, 0) == WAIT_OBJECT_0)
+                view->Failed();
+            return 0;
+        }
+        return DefSubclassProc(window, msg, w, l);
+    }
+};
+
+struct Factory final : IClassFactory {
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (id != IID_IUnknown && id != IID_IClassFactory) return E_NOINTERFACE;
+        *out = static_cast<IClassFactory*>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { InterlockedIncrement(&locks); return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { InterlockedDecrement(&locks); return 1; }
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = nullptr;
+        if (outer) return CLASS_E_NOAGGREGATION;
+        auto preview = new Preview();
+        if (!preview) return E_OUTOFMEMORY;
+        HRESULT result = preview->QueryInterface(id, out);
+        preview->Release();
+        return result;
+    }
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL hold) override {
+        if (hold) AddRef(); else Release();
+        return S_OK;
+    }
+};
+static Factory factory;
+
+extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) module = instance;
+    return TRUE;
+}
+
+STDAPI DllGetClassObject(REFCLSID clsid, REFIID id, void** out) {
+    if (!out) return E_POINTER;
+    *out = nullptr;
+    if (clsid != PreviewClass) return CLASS_E_CLASSNOTAVAILABLE;
+    return factory.QueryInterface(id, out);
+}
+
+STDAPI DllCanUnloadNow() {
+    return InterlockedCompareExchange(&locks, 0, 0) == 0 ? S_OK : S_FALSE;
+}

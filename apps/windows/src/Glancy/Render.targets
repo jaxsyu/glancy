@@ -126,4 +126,25 @@
   <Target Name="CheckRenderPublish" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
     <VerifyFileHash File="$(PublishDir)Glancy.Render.exe" Hash="$(_RenderDigest)" Algorithm="SHA256" />
   </Target>
+
+  <!-- Explicitly requested by Glancy.Preview only. Reuse the verified
+       toolchain without bringing the CLR into Explorer or Prevhost. -->
+  <Target Name="BuildPreviewBridge" DependsOnTargets="PrepareRenderInputs" Returns="@(_Bridge)">
+    <VerifyFileHash File="$(_ZigExe)" Algorithm="SHA256" Hash="$(_ZigBinaryHash)" />
+    <PropertyGroup>
+      <_PreviewSrc>$(MSBuildThisFileDirectory)..\Glancy.Preview\Native</_PreviewSrc>
+      <_FreshDll>$(_RenderDir)\bridge\Glancy.PreviewHandler.dll</_FreshDll>
+      <_BridgeDll>$(_RenderDir)\Glancy.PreviewHandler.dll</_BridgeDll>
+    </PropertyGroup>
+    <MakeDir Directories="$(_RenderDir)\bridge" />
+    <Exec WorkingDirectory="$(_PreviewSrc)"
+          EnvironmentVariables="ZIG_GLOBAL_CACHE_DIR=$(_RenderDir)\global;ZIG_LOCAL_CACHE_DIR=$(_RenderDir)\local;SOURCE_DATE_EPOCH=0"
+          Command="&quot;$(_ZigExe)&quot; cc -target x86_64-windows-gnu -std=c++20 -O2 -DNDEBUG -fno-exceptions -fno-rtti -nostdlib++ -fno-ident -fstack-protector-strong -Werror -Wall -Wextra -s -shared Handler.cpp Reader.cpp Handler.def -lole32 -luuid -lcomctl32 -luser32 -lgdi32 -o &quot;$(_FreshDll)&quot;" />
+    <Move SourceFiles="$(_FreshDll)" DestinationFiles="$(_BridgeDll)" />
+    <ItemGroup><_Bridge Include="$(_BridgeDll)" /></ItemGroup>
+    <OnError ExecuteTargets="CleanFailedBridge" />
+  </Target>
+  <Target Name="CleanFailedBridge" Condition="'$(_FreshDll)' != ''">
+    <Delete Files="$(_FreshDll)" />
+  </Target>
 </Project>

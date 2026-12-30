@@ -4,506 +4,34 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
-- 修复点击最大化可能多出一个系统按钮且窗口没有变化的问题。沿用 Windows 贴靠命中，按下和松开由顶栏同一个按钮处理。
-- Fixed a maximize click that could draw an extra system button without resizing the reader. The title button handles the press and release while preserving the native snap hit target.
-
-- 按 Ctrl+F 或返回查找框时，收起已弹出的顶栏提示，避免盖住输入或计数。
-- Dismiss an existing toolbar hint when the find box appears so it cannot obscure the query or count.
-
-- `size-md full` 仅限 96 DPI 的专用测试账户。真实拖动正常窗边框，双向核对两种文档新窗尺寸及松手后立即退出重开，最后用拖动恢复 920 × 710。中断时保留实况，核实尺寸后再继续依赖固定窗口的试验。
-- `size-md full` requires a dedicated 96-DPI test account. Native drags check shared Markdown and PDF sizing and immediate quit/relaunch, ending at 920 × 710. After interruption keep the evidence and verify bounds before further fixed-layout trials.
-
-- `frame-md full` 在隔离桌面以方案副本点击系统最大化与还原，左右留白各滚一格后返回，比对正文像素和正常窗边界。
-- `frame-md full` uses the system maximize and restore buttons on an isolated desktop, then checks both reading margins for equal single-notch travel, exact return and restored bounds.
-
-- 快速键入时先接收排队的按键，再定位最新词，避免在文中逐个跳向中间词。
-- Find lets queued input finish before navigating to a match, avoiding jumps to partial queries during fast typing.
-
-- 键盘返回查找时阻止停留在工具栏的指针弹出遮挡提示。主动悬停的按钮提示避开上方查找框。
-- A parked pointer no longer triggers a toolbar hint on keyboard return to Find. Hover hints leave room for the search field.
-
-- 引用竖线按整行留出上下圆角，嵌套无序列表改用空心圆，保留原有复制文本和查找位置。
-- Quote bars span full lines with inset rounded ends. Nested unordered items use hollow bullets and keep their copy text and search offsets.
-
-- `relocate-md full` 在隔离目录移走方案副本，验证旧版可找可复制，使用系统重新定位对话框后依次重建旧路径、原子替换新路径，确认只跟随新文件并撤销旧命中。
-- `relocate-md full` moves a test copy, verifies find and copy on the previous version, then uses the native location picker. Recreating the old path and replacing the new one check watcher ownership and stale hit removal.
-
-- 重复图标复用已冻结的矢量轮廓，每个按钮保留独立描边和 24 DIP 光学框，切换最大化或复制状态时只换轮廓。
-- Repeated symbols share frozen vector geometry. Each button retains its own stroke and 24 DIP optical bounds, including when toggling maximize or copy state.
-
-- 隔离桌面初始剪贴板序号为零时，先在查找框键入并全选复制独立标记，外读核对成功再输入实际查找词。工具不直接写剪贴板。
-- When the isolated clipboard starts at zero, the trial first types, selects and copies a distinct token in the find field and verifies the external read. The harness never writes the clipboard directly.
-
-- 仅供初始两项均未指定的可丢弃中文隔离账户使用 `handler-md full`。设置中单独选 Notepad、取消切换，移走方案副本后验证交接被拒且命中保留，再重开核对并清除。
-- Use `handler-md full` only on a disposable Chinese desktop with both handlers unset. It checks Notepad selection for Markdown, cancellation, rejection after moving the copy, the current match, persistence and clearing.
-
-- 同一则 Markdown 或 HTML 引用的 3 DIP 圆头竖线贯穿段间留白，相邻独立引用之间断开。阅读与预览共用可见区域绘制，不合并原生段落。
-- Markdown and HTML quotes share one rounded 3 DIP bar across paragraphs. Separate quotes keep a gap. Reading and preview draw visible bars while preserving native selection boundaries.
-
-- 语言菜单的键盘验证要求同一进程弹出窗内仅目标项持有键盘焦点。另核对前台窗口、焦点冲突、回车后的按钮名称与重开状态。
-- The language trial requires a single focused item in the same process’s popup. It also checks the foreground owner, conflicting focus, activation and state on reopen.
-
-- 键盘、文件对话框和排版样本在复制命中前用 Ctrl+Insert 核对查找框无选区，再全选查询做阳性对照，两次复制分别核对系统剪贴板序号及内容。
-- Keyboard, picker and layout trials check for an empty find selection with Ctrl+Insert before copying a match. A selected query must then produce another independent clipboard change with the typed text.
-
-- `quotes-md` 和 `colors-md` 分别使用《引用与分隔线》《HTML 颜色》的原样副本。检查回顶、折叠命中、恢复与外部复制，`full` 补 16/630、580 和 360 深色与复位。
-- `quotes-md` and `colors-md` exercise the original quotation and HTML color samples, including return to top, disclosure search, restoration and clipboard checks. `full` adds 16/630, dark narrow windows and reset.
-
-- 独立启动计时支持普通冷开和热开所用的可复现 100 KiB 中英样本。保留旧样本的路径和摘要校验，两个系列分别分析。
-- The isolated startup timeline can use the same reproducible 100 KiB bilingual sample as regular cold and warm opens. The original file-based baseline remains separately verified and reported.
-
-- `fresh-md` 仅用于全新可丢弃的英文测试账户和无外图的原样《方案》。先核验系统语言与外观、最近文档开、位置关、远图开，再用真实控件改为浅色、简体中文和关闭远图。`full` 立即重开核验。
-- Use `fresh-md` only on a new disposable English profile with the verified offline plan. It checks the initial language, theme and privacy choices before selecting Light, Simplified Chinese and remote images off via the UI. `full` verifies the changes after reopening.
-
-- 外部打开菜单和设置会过滤名称或程序标识中带隐藏方向控制符的处理程序，防止误认交接目标。正常多语应用名不受影响。
-- The Open With menu and preferences exclude apps with hidden directional controls in their names or identifiers. Ordinary multilingual names remain available.
-
-- 独立启动计时版细分 HWND、首轮外框与正文测量、排列和落点恢复。首个渲染回调后停止记时，仍以外部可读帧和滚动确认实际打开。
-- The isolated startup build times native window creation, first shell and document layout, and position restoration. Collection ends on the first rendering callback after commit. The external readable frame and scrolling checks still determine opening time.
-
-- `picker-md` 在隔离桌面从空窗按 Ctrl+O，仅向归属、标题、文件名输入框和焦点全部核实的系统对话框输入自制副本路径。`full` 先验证取消。保留阅读窗口原图，不截图系统目录。
-- `picker-md` uses Ctrl+O from Home on the isolated desktop. It checks dialog ownership, title, focused file name field and exact input before submitting a sample path. `full` first tests Cancel. Only the reader is captured.
-
-- 键盘查找先检查输入框无选字，再核对独立剪贴板和命中计数。报告第 42 页同时核对唯一的维护成本和两笔 3,200。
-- Keyboard find now checks the query has no selected text before reading the clipboard. Page 42 exercises the unique maintenance label and both occurrences of 3,200.
-
-- 语言切换试验对比前台窗口和同一进程菜单的辅助功能焦点，名称只记固定语言选项。按 Enter 前仍须验证焦点。
-- The language trial compares foreground focus with the same process’s menu items, recording only known language labels. It still requires verified focus before Enter.
-
-- 隔离桌面 `keyboard-md` / `keyboard-pdf` 使用原样方案、报告的副本，检查目录或书签的键盘浏览、页码、中文查找、外读复制与关窗。`full` 增加环绕、缩放、翻页和专注，保留原图。输入 Unicode 不计入输入法组词验证。
-- `keyboard-md` and `keyboard-pdf` check outline navigation, page entry, Chinese find, clipboard output and close on verified sample copies. `full` adds wraparound, zoom, paging and focus mode. Unicode keystrokes do not exercise IME composition.
-
-- 用 Tab 移到 Aa 的「恢复默认排版」时，完整显示按钮顶边的焦点框。
-- In the Aa panel, the Reset layout button now shows the full focus outline when tabbing to it.
-
-- 语言、打开方式和右键菜单支持 Home 和 End，直接聚焦第一个或最后一个可用选项。
-- In the language, app and context menus, Home and End move focus to the first and last available items.
-
-- 启动时直接使用偏好中的主题，只有显示打开文件界面时才加载红山茶图标。
-- Startup uses the saved theme directly and loads the camellia on the open screen only when that screen appears.
-
-- 启动时并行读取本机偏好和加载窗口资源。打开文档前仍先确认远程图片开关，损坏的偏好继续默认关闭远图。
-- Glancy reads local preferences while loading window resources. It still checks the remote image setting before displaying a document and keeps remote images off when preferences are damaged.
-
-- 在 Aa 或阅读设置中按住预览，再用 Tab 移到其他控件，画面会立即恢复，不必等到松开鼠标。
-- Tabbing away from a preview in Aa or Reading settings now restores the view immediately, even with the mouse button held.
-
-- 确认清除记录或打开链接时，等按钮实际显示后把键盘焦点放到「取消」。切回窗口时仍可用 Tab 选择操作。
-- Confirmation prompts focus Cancel when the buttons appear. Returning to the window keeps the choices reachable with Tab.
-
-- 同一行里有多处查找命中时，核对原文和首尾位置后复用实际字距，减少滚动时逐字查询排版的开销。
-- Dense search matches reuse verified character positions on the same line to reduce layout work during scrolling.
-
-- 带删除线、下划线或上下标的命中只描边，搜索时仍能看出原文的标注。
-- Outlined matches preserve strike-throughs, underlines and raised or lowered text.
-
-- Markdown 查找在彩色单元格和深色主题下沿用原字形，命中文字与底色分开绘制。选区覆盖时保留当前项底线。
-- Markdown search keeps the original glyph positions and paints contrasting text on each match, including coloured cells and dark mode. The current underline remains visible through selections.
-
-- 超宽表格超出 256 列时，坏图说明只撑开当前行，保留其他行的正常间距。
-- In tables wider than 256 columns, missing-image messages expand just the row they belong to.
-
-- 图片等待区按版心和声明尺寸预留空间。文件缺失或网络图片关闭时，原位置分行显示图名与原因，表格不再把说明裁成缩略图大小。
-- Image placeholders reserve space for the column and declared dimensions. Missing and disabled images show a separate description and reason, including inside tables.
-
-- 冷启动打开单个本地 Markdown 时，主进程在加载界面资源的同时读取正文。
-- When opening one local Markdown document, the primary process starts reading while the interface loads.
-
-- 横向查找会为表格两端的渐隐让出空间，近乎满栏的命中优先保全首尾。
-- Horizontal search leaves space for table fades and keeps both ends of a nearly full-width hit in view.
-
-- 任务清单的完成与未完成方框同大、随字号缩放，读屏可辨状态，原文与复制内容保持不变。
-- Task boxes now share one size at each zoom level and expose completion to screen readers while preserving copied text.
-
-- 外部改稿替换了查找词、仍能辨认原段落时，保留正在读的行在窗口中的高度。旧命中不再可复制。
-- When an external edit replaces the search term in an identifiable paragraph, the reading line keeps its position and the retired match cannot be copied.
-
-- 宽表只在还可横滚的一侧淡出，提示被截断的列。固定首列时保留分隔线，高对比度下不淡化文字。
-- Wide tables fade at edges with more columns to reveal. A pinned column keeps its divider. High contrast keeps the text fully opaque.
-
-- 新窗口在创建界面时并行读取所请求的 Markdown。提交正文前仍检查文件身份、换版和取消状态。
-- New windows read the requested Markdown while the interface is being created. They still check file identity, revisions and cancellation before displaying the text.
-
-- 向已运行的阅读器再投递文档时，发送进程会先完成交接。只有实际接收窗口的一端加载应用外观和阅读组件。
-- A second launch can hand off documents before starting the WPF application. The process that owns the windows loads the reader and its appearance.
-
-- 长文打开时只排版阅读位置附近的连续内容。查找、目录、滚动条和复制仍覆盖全文，短文保留原来的原生视图。
-- Long Markdown files lay out a continuous range around the reading position. Search, outline, scrollbar and copying still span the complete document. Short files keep their native full view.
-
-- 阅读偏好中，浅色和跟随系统色块的选中边框不再被面板裁切。
-- The outer theme swatches now show their full selection outlines in reading preferences.
-
-- 正文中的原生拖选也能用 Esc 取消，光标回到正文后可在同一段中重新选择。
-- Escape clears native text selections, so another drag can select a smaller passage within the previous range.
-
-- 全选长文时不再把光标放到屏外临时排版的末端。复制仍包含完整正文。
-- Selecting all in a long document no longer sends the caret to the temporary layout boundary. Copy still includes the complete text.
-
-- 不同实例保存偏好时只合并各自改动。退出或重试保存阅读宽度时，会保留其他实例已经关闭的远程图片设置。
-- Saving or retrying layout changes preserves the remote image choice saved by another instance, including on exit.
-
-- 设置窗口会就地显示偏好读写问题。自动加载远图的更改立即开始保存，写入失败可直接重试。读取失败时保留原文件并说明更改仅在本次使用时有效。
-- Settings now shows preference errors where you made the change. Remote image choices start saving immediately. Retry a failed write directly, or keep working for this session if the previous file can’t be read.
-
-- 已有偏好缺少版本、远图开关或存在重复字段时，保留文件并暂停自动加载远程图片，避免意外联网。全新安装的默认选项不变。
-- Glancy keeps incomplete or ambiguous preferences intact and pauses remote images when a stored version or image choice is missing or a setting repeats. New installations keep the usual default.
-
-- 关闭窗口时主动解除正文排版和选择控件的关联，避免少量仍存活的窗口对象继续保留长文与图片。
-- Closing a reader detaches its text layout and selection controls so a lingering window reference does not retain the full document and its pictures.
-
-- 阅读器声明支持 Windows 长路径。在本机已启用相应策略时，支持长路径的系统接口可以直接使用该能力。资源管理器和外部应用仍可能限制路径长度，Glancy 不改系统策略。
-- The reader opts into long paths on Windows where the system policy allows them. Explorer and external apps may still limit path lengths. Glancy leaves system policy unchanged.
-
-- 窄窗目录打开时，再点“查找”会回到原查询。关闭设置时，先前控件已不可见的 PDF 窗口也可以立即用键盘翻页。
-- Choosing Find while a narrow outline is open returns to the existing query. When the previous control is no longer visible, dismissing settings returns keyboard navigation to the PDF.
-
-- 按 F11 进入专注后会短暂提示退出键。指针移动或键盘聚焦时，右上角的退出按钮会显现。高对比度下保持清晰。
-- Entering focus mode briefly shows the exit shortcut. The exit button brightens with pointer movement or keyboard focus and stays clear in high contrast.
-
-- 打开标题栏浮层或窄窗目录时，查找框暂时让开。关闭浮层后保留原查询、插入点和选区。进入专注会收起临时目录，宽窗目录偏好保持不变。
-- The Find bar steps aside for toolbar panels and the compact outline. Dismissing them preserves the query, caret and selection. Focus mode dismisses the temporary outline without changing the wide-window preference.
-
-- 目录跟随阅读位置滚动时，只标记最新章节，避免跳转后上一节仍显示蓝色标记。
-- When the outline scrolls to follow a jump, only the current section keeps the blue marker.
-
-- 辅助技术可识别确认对话框及其问题标题。
-- Confirmation dialogs expose their question and dialog role to assistive technology.
-
-- 清除确认期间若其他窗口更新了记录，保留新内容并提示重新确认。
-- If another window updates the records during confirmation, Glancy preserves the changes and asks you to confirm again.
-
-- 隐私、链接与附件确认在发起窗口内跟随语言和主题。取消优先获焦，清除位置和关闭记忆分别说明后果，外部目标可选中复制。
-- Privacy, link and attachment prompts follow the window language and appearance. Cancel receives focus first. Clearing and disabling positions have distinct explanations. Destinations are selectable.
-
-- 图片较慢且占位覆盖当前阅读行时，优先从图下可见正文找回位置，减少回填时的跳动。
-- When a slow image occupies the reading line, the reader can hold the visible text below it in place as the picture loads.
-
-- 打开两份同名文档时，顶栏和读屏会补充足以区分它们的文件夹名。窄窗优先保留路径中的区别和扩展名。关掉另一份后恢复为文件名。
-- When two documents have the same name, the title bar and screen reader include the distinguishing folders. Narrow windows give priority to the distinguishing text and extension. Closing the other copy restores the plain file name.
-
-- 长文独立候选从文首或文末查找及跳转时，若目标靠近已排版范围边缘，先补足上下文，避免同一句停在不同高度。
-- In the long-reading candidate, searches and heading jumps now prepare enough text around a target near the edge of the rendered range to keep its position consistent from either direction.
-
-- 在代码复制按钮、公式或折叠按钮上使用 Shift+F10，菜单现在贴近焦点显示。
-- Shift+F10 now opens the menu beside the focused code copy button, formula or disclosure control.
-
-- 预览启动期间切换明暗时，已创建的文字、背景和表格也同步跟随宿主。
-- Markdown preview refreshes the existing text, paper and tables if its host changes colors during launch.
-
-- 当前用户安装器提供开始菜单和打开方式，默认不接管文件关联。可选 Markdown 预览避开已有处理程序，卸载保留用户偏好与阅读记录。
-- The per-user installer adds a Start menu shortcut and Open With entries. It preserves default apps, existing preview handlers and reading data on removal.
-
-- 提供独立的 Markdown 预览组件，复用阅读排版、表格、折叠与数学公式。支持深浅色和滚动，长文提示预览范围，图片保留说明。
-- A separate Markdown preview reuses reader typography, tables, disclosures and math. It supports scrolling and light or dark themes, labels partial previews and shows image alternatives.
-
-- 宽代码横滚时沿用独立阅读区的主题底色，放宽窗口恢复正文后仍保留圆角。
-- Wide code now follows theme changes in its own scrolling area and keeps its rounded frame after widening.
-
-- 同时从应用和任务栏移除不同文档时保留两次选择。其他安装持有的旧记录不能重新发布到任务栏。
-- Keep both removals when Glancy and Windows drop different entries at once. A second installation can no longer republish a stale list.
-
-- 关闭最近文档或清空后立刻打开新稿，也会先核对 Windows 清空旧分类的结果。
-- When hiding recents or opening a new document just after a clear, check that Windows removed the previous category.
-
-- 最近文档同步到 Glancy 任务栏跳转列表，遵守系统隐私。单条移除只影响应用内列表及其自建分类。两处清空还会请求 Windows 清除 Glancy 的最近与常用项。保留固定项、系统全局历史、其他应用和阅读位置。
-- Sync recent documents to Glancy’s Jump List where Windows permits. Removing one affects only Glancy and its custom category. Both Clear actions also clear the app’s automatic destinations, keeping pins, global history, other apps and reading positions.
-
-- 短表格的文字在行内垂直居中，缩放时仍与表头、行线和选区对齐。
-- Center short table cells vertically so text stays aligned with borders and selections when zooming.
-
-- 交接时核对两端实际持有的匿名内存、账户、会话及安装路径。退出期间等待原进程保存完记录，仅在请求发出前重选。
-- Handoffs validate both private sections, accounts, sessions and installation paths. A relaunch waits for a retiring reader to finish saving and never resends an issued batch.
-
-- 从宽代码复制按钮按 Home / End 可直达长文首尾，保留先前的局部选择。
-- Home and End on the code copy button navigate the full document even after a selection in wide code.
-
-- 普通版多次启动通过当前账号、当前会话的临时共享内存交接本地路径。每批独立确认并限时，关闭后释放，不需要诊断管道或磁盘中转文件。
-- Repeat launches pass local paths in temporary shared memory scoped to this user and session. Each batch expires and has its own acknowledgment. No diagnostic channel or staging file is needed.
-
-- 长文滚动条在抵达代码、图表和公式之前，按实际标题栏和预留高度估算位置。
-- Long documents account for code headers and reserved diagram and equation heights before those blocks enter the viewport.
-
-- 调整宽窗或展开目录时，代码栏跟随居中文字列。复制按钮上可翻页，菜单键指向当前代码块。
-- Code headers track the centered column on wide-window and outline changes. Page keys work on Copy, and the menu key targets that block.
-
-- 代码块采用圆角底板，块头显示语言和整段复制按钮。横移时按钮仍可用，只为屏幕内的块头创建控件。
-- Code blocks have a rounded background, a language label and a Copy button that stays in place during horizontal scrolling. Only visible headers create controls.
-
-- 按 Esc 回到正文时去掉包住整个视口的虚线框，图表和行内公式保留自身的键盘焦点标记。
-- Returning to the text with Esc no longer outlines the whole viewport. Charts and inline equations retain their own keyboard focus indicators.
-
-- 从源码切回图表后直接 Ctrl+C 复制所选片段。聚焦画布或使用图表复制按钮可取整段源码。
-- Ctrl+C immediately after switching back to a diagram copies the selected excerpt. Focus the canvas or use its Copy button for the full source.
-
-- 跨段选区覆盖图表和公式，切回图形保留源码选文。右键点行内公式两侧均可复制对应源码。
-- Cross-block selections include rendered diagrams and math. Source selections survive a change of view, and either side of an inline formula offers its source menu.
-
-- 宽公式滚出屏幕、切换源码或更新其他段落后，回到原有横向位置。
-- Wide equations keep their horizontal position when scrolled out of view, switched to source and back, or left unchanged during a reload.
-
-- 长段只为近屏公式准备图形，过宽的行内式保留原文。放宽或调小字号后再检查能否排入。
-- Long paragraphs prepare nearby equations only. Oversize inline formulas stay literal until a wider column or smaller font can fit them.
-
-- 公式保留跨段和长属性的 HTML 边界，封闭内容里的图片、链接继续保持原文。多矩阵共享行数、格数限制。
-- Math preserves HTML boundaries across paragraphs and long attributes. Images and links in unsupported wrappers remain inert. Matrix limits apply across the entire expression.
-
-- 右键或用键盘查看和复制行内公式源码。块级公式可原位切换，长式独立横滚。专用复制只去掉定界符或围栏，保留内部空白。
-- Use the context menu or keyboard to inspect inline math. Display equations switch in place and scroll horizontally within their block. Copy source removes only delimiters or fences and preserves whitespace.
-
-- 数学公式在视口附近离线排版。支持行内、独立、两类 math 围栏，分数、积分、矩阵、分段和中文混排。查找原文会临时显示源码，手动查看源码的选择随同一公式保留。
-- Nearby equations are typeset offline, including inline and display expressions, math fences, fractions, integrals, matrices, cases and Chinese text. Find reveals the original source temporarily. Manual source choices persist for unchanged equations.
-
-- 识别行内与独立公式并保留原始定界符、换行和缩进，供查找和普通复制使用。价格、代码和链接继续按原文阅读。
-- Inline and display formulas retain their delimiters, line breaks and indentation for search and ordinary copy. Prices, code and links keep their original meaning.
-
-- 从图表切回正文全选或拖选后，复制跟随选区。
-- Selecting the document after using a chart returns copy focus to the text.
-
-- 从查找框转到固定列链接拖选时，松开后 Ctrl+C 复制这次手选的正文。
-- After dragging from a pinned link while Find has focus, Ctrl+C copies the selected document text.
-
-- 焦点在图表上时，Ctrl+C 复制源码，Ctrl+加减和 Ctrl+0 操作本图。图表支持拖动、滚轮与可用的捏合手势，正文缩放独立。
-- With focus on a diagram, Ctrl+C copies its source and Ctrl+plus, minus or 0 zooms only that diagram. Drag, wheel and supported pinch gestures work independently of text zoom.
-
-- 图表按栏宽铺开，离屏且失焦后释放图形。改动其他段落时，未变的图表源码保留横向位置。
-- Diagrams fill the text column and release offscreen drawings once focus leaves. Unchanged source views keep their horizontal offset after edits elsewhere.
-
-- 系统高对比度下，图表按实际窗口底色选择系列颜色，文字和连线使用系统前景色。
-- High-contrast diagrams use the system foreground for labels and connectors, and choose series colors for the actual window background.
-
-- 宽表横滚后，按下和松开鼠标都按固定首列的原文字形判断链接，仍可跨列拖选。
-- Link presses and releases on a pinned column use the original glyphs after horizontal scrolling. Dragging still selects across columns.
-
-- 查找滚动时将原先的手选范围随正文一起绘制，防止旧选区盖在别处。等宽代码补充系统表情和符号字体。
-- Finding text keeps the manual selection on its original characters as the page scrolls. Monospace code can fall back to system emoji and symbol fonts.
-
-- 标记为 mermaid 的围栏在靠近视口时离线绘成 WPF 矢量图。可查看源码、复制、独立缩放和平移，或在单独窗口全屏阅读。查找临时显示源码。改稿后只跟随能确认身份的原图。
-- Fences marked mermaid render offline as WPF vectors near the viewport. Switch to source, copy, pan, zoom or open a separate full-screen window. Search reveals source temporarily. Diagram windows follow only unambiguous revisions.
-
-- 连续空首列的长表只检查可见行和邻行，减小横滚后移动鼠标和查找标记的开销。
-- Long tables with blank leading cells restrict pointer checks and highlighting to visible and adjacent rows.
-
-- 在重排和定位完成时重绘查找标记，避免折叠内容附近只有计数，看不到当前命中。
-- Refresh search highlights after layout and navigation so the current result stays visible near expandable content.
-
-- 横滚宽表时，固定首列保留原始表头和内容。点击链接按固定后的文字区域判断，列内留白不会触发跳转。
-- The pinned column keeps its original header and content while scrolling. Link targets follow the pinned text and exclude cell padding.
-
-- 代码块移出着色缓存或着色失败时恢复当前主题的源码色，防止长文换色后残留旧配色。
-- Code falls back to the current theme when highlighting fails or leaves the cache, so long documents do not retain stale colors.
-
-- 代码围栏先显示完整源码，靠近视口时离线着色。支持 30 组语言和别名，XML 使用自己的语法。切换主题复用字符范围，未标记、未知、超限或渲染失败时保留原文。
-- Fenced code is readable immediately and gets offline highlighting near the viewport. Thirty language groups include aliases and a separate XML grammar. Theme changes reuse the same ranges. Untagged, unknown, oversized or failed blocks remain plain text.
-
-- HTML 圆角容器和表格固定列在首轮文字排版后绘制，无需先改变窗口大小。
-- Draw HTML panels and pinned columns after the initial text layout without waiting for a resize.
-
-- 从查找框打开应用选择或阅读偏好后返回原焦点。点击折叠标题后可直接按空格或回车，正文支持 Shift+F10 和菜单键操作当前内容。
-- Restore focus after choosing an app or inspecting reading preferences. A clicked disclosure label accepts Space and Enter. Shift+F10 and the Menu key target the current reading position.
-
-- 修复右键查看 HTML 或复制代码时，菜单分隔线误用菜单项样式导致的闪退。
-- Fixed a crash on opening the HTML or code context menu. Its separators now retain their native style.
-
-- 跳出宽表时清除固定首列。固定区不会显示被遮挡链接的地址，键盘菜单也跟随点击位置。
-- Leaving a wide table clears its pinned strip. Links behind the strip no longer show misleading hints and the keyboard menu follows the visible cell.
-
-- 超宽表可用空间至少 480 DIP、首列不超过三分之一时，横滚保留首列。查找、选区、链接和图片重试按固定后的实际位置响应。
-- Horizontal scrolling keeps the first column visible when at least 480 DIP is available and the column fits in one third of that width. Find, selection, links and image retry use the displayed positions.
-
-- 拖选经过图片时，图片左右分别对应替代文字的开头和结尾，空单元格也有自己的选区边界。
-- Dragging across a picture uses its two sides as the edges of its alternate text. Empty cells retain their own selection boundaries.
-
-- 极宽表在最大字号下也会优先折行，轻微移动指针仍能点开表内链接。
-- Extremely wide tables wrap at the largest type size. Minor pointer movement no longer cancels a table link click.
-
-- 多行 Markdown 与 HTML 单元格按内容分配列宽，长说明和路径在格内换行。日期与短编号优先保留一行。复制保留原有制表符与显式换行。
-- Multiline Markdown and HTML tables allocate space by content, wrap paths and descriptions inside native cells and keep short dates and IDs together. Copy retains tabs and explicit breaks.
-
-- 主动移开查找后，键盘打开的代码和 HTML 菜单使用当前正文插入点，避免复制先前命中处的源码。
-- After leaving a search result, keyboard code and HTML actions use the current reading caret to avoid copying the earlier match.
-
-- 右键或按 Shift+F10 可查看和复制原始 HTML，保留未解码的实体、属性和原换行。代码块另可整段复制。
-- Right-click or press Shift+F10 to inspect and copy original HTML, including entities, attributes and line endings. Code blocks also offer a full-block copy action.
-
-- 详情和容器里的图片、表格与预格式段按内侧实际可用宽度排版，收起时保留末端留白。
-- Images, tables and preformatted text fit the space inside panels and details, with trailing padding preserved when collapsed.
-
-- 向上跨屏拖选时，原生选区跟随移动中的指针，避免滚动位置被拖动起点拉回。
-- When dragging up across the viewport, the native selection follows the moving end so the original anchor does not pull the page back.
-
-- 大段折叠正文共用一个不可见占位，减少长文滚动的控件数量。拖动滚动条时，折叠引起的距离变化会等到松手再应用。
-- A collapsed run of paragraphs uses one invisible placeholder. Scroll distances stay fixed while the scrollbar is being dragged.
-
-- HTML 的原生行内排版支持强调、高亮、上下标、键名及对齐。带颜色的段落、容器和表格会随主题调整明暗与对比度。
-- Native HTML formatting supports emphasis, highlighting, super- and subscripts, key labels and alignment. Colored paragraphs, panels and table cells adapt to theme and contrast changes.
-
-- 长文收起详情后滚动条跳过隐藏正文，下一章节仍可到达。
-- The long document scrollbar skips collapsed details and keeps the following section within reach.
-
-- 收起详情后，隐藏的选区不会进入复制与查找框。只改摘要再保存时，仍在查看的命中可继续展开。
-- Collapsed selections no longer supply text to Copy or Find. A followed match can reopen its details after a change to the summary.
-
-- 手动收起详情后，即使重新开启远图或刷新了正文，隐藏的首图也不会预载。
-- Once you collapse details, the first image inside stays out of prefetch when remote images are re-enabled or the document reloads.
-
-- 点 HTML 摘要或用空格、回车展开详情，读屏可获知展开状态。查找时临时显示命中所在的内容，退出查找保留手动选择，普通复制跳过收起部分。
-- Click an HTML summary or use Space or Enter to toggle details. Screen readers can query its state. Search opens hidden matches temporarily, respects manual choices and excludes collapsed text from normal copy.
-
-- 嵌套代码示例与超长标签中的图片和链接保持惰性，即使中间隔有空行。
-- Links and images stay inactive inside nested code examples and oversized tags, including across blank lines.
-
-- 可读的 HTML 文字、标题、图文、预格式段和表格参与查找与复制。容器内标题保留在正文，目录只列外部标题。损坏或含主动内容的片段按原样显示，不激活其中的图片和链接。
-- Search and copy readable HTML text, headings, illustrations, preformatted sections and tables. Nested headings stay in the body. Broken or active fragments appear as source with their links and images disabled.
-
-- 确认期间普通处理程序被替换时终止交接。位图附件需能读取首帧像素。
-- Handoff stops if the confirmed desktop program changes. Bitmap attachments must have a readable first frame.
-
-- 点击相对附件链接后，确认具体应用和原路径才会交接已核验的文本、配置、源码、位图、plist 和简单 RTF。网页、Office、复杂 RTF、疑似含公式的表格、体积超限或无可核验应用时只可确认后在资源管理器选中。脚本、快捷方式与未知格式不交接。
-- Activated relative attachment links ask before opening verified text, configuration, source, raster images, property lists or simple RTF in a named app. Markup, Office files, complex RTF, possible spreadsheet formulas, oversized files and missing verified apps offer selection in Explorer only. Scripts, shortcuts and unknown types are refused.
-
-- 跨空行的注释与原始文本闭合后，后续章节、链接仍能正常使用。
-- Headings and links after multiline comments and raw text remain available.
-
-- 查找框内也能用 Ctrl+0 恢复 PDF 适宽，取消跳页回到当前查找框。微调宽窗 PDF 顶栏间距。
-- Ctrl+0 also restores fit width from Find. Esc from page editing returns to the open search field. Adjusted PDF toolbar spacing in wide windows.
-
-- 注释、CDATA 和原始文本中的结束标签不再提前暴露隐藏图片。首图预读预算用尽时不再发起预读。
-- End tags inside comments, CDATA and raw text no longer expose hidden pictures. Speculative downloads stop when their storage budget is full.
-
-- 先识别跨空行的 HTML 容器，再处理其中的链接和图片，避免折叠或不安全的内容提前访问网络。
-- HTML wrappers are identified across blank lines before their links or pictures can cause activity, including inside collapsed and unsafe content.
-
-- 远程图片默认开启，可在「设置 → 隐私」跨窗口关闭。图片提供方可能获知 IP 地址和访问时间。视口附近优先，空闲时可提前读取第一张合规正文图片。
-- Remote pictures load by default. Turn them off in Settings → Privacy for every window. Hosts may learn your IP address and access time. Pictures near the viewport take priority. The first eligible body picture may load in advance.
-
-- 表格内图片载入或调整字号后重新计算横向范围。同名图片替换后再次请求大图时，尺寸与内容一起更新。图片缺失时保留足够点击空间，替代文字仍能打开原链接，右侧图标可单独重试。
-- Image cells now update the horizontal scroll range after loading and text-size changes. A new version of a picture updates its dimensions and pixels together on reload. A missing linked picture reserves space for clickable alt text, with a separate retry control.
-
-- 空选区右键菜单也跟随界面语言，支持菜单键及 Shift+F10。切走窗口会结束按住预览，切回后可继续原来的查找。
-- The context menu follows the app language even without a selection. Use the menu key or Shift+F10. Switching windows ends a held preview and lets you resume an active search when you return.
-
-- 本地图片在正文显示后按需载入。支持 PNG、JPEG、WebP 和 GIF 静态首帧。同图复用，可按当前窗口及屏幕分辨率补清晰度。找不到原图时可在原处重试。
-- Local PNG, JPEG, WebP and GIF pictures load near the reading position after text appears. Glancy shares first frames, increases detail for larger views or displays, and lets you retry missing images in place.
-
-- 如果链接所指的文件在点击后被替换，打开前会停止并提示重试，避免加载错误版本中的资源。
-- Opening a link stops before reading a file replaced after the click, so the replacement cannot start loading resources.
-
-- PDF 长选区复制会在切换窗口或剪贴板已改变时让出。页码输入会阻止迟到的书签或查找打断操作，窄窗顶部的命中会避开查找栏。
-- Pending PDF copies yield to window or clipboard changes. Page editing cancels late jumps, selected bookmarks on the same page remain marked, and the search bar moves away from matches near the top.
-
-- 点击文档链接时先检查本地文件和版本，再跳到文内标题、打开或复用另一扇阅读窗。PDF 支持 `#page=42` 这类显式目标，返回来源可切回仍打开的原窗。网页显示实际地址，确认后才交给系统浏览器。
-- Follow local headings or open verified Markdown and PDF links in a separate or existing window. Explicit page links such as `#page=42` take precedence over saved positions. Back focuses the original window. Web links show the destination for confirmation.
-
-- Windows 阅读窗口已接入 PDF 连续翻页、Ctrl+G、书签、适宽与适页、文本层查找和复制。保存新版本时先准备目标页，失败保留旧版。受限或无法安全显示的内容会提示原因。
-- The Windows reader now offers continuous PDF scrolling, Ctrl+G, bookmarks, fit modes, text search and copying. Reloads prepare the destination page before replacing the visible edition. Unsupported or restricted content shows a reason.
-
-- 安装目录保留 PDFium 和第三方组件的完整离线声明，可从关于页查看位置。
-- The About page identifies the installation folder containing the complete offline PDFium and third-party notices.
-
-- 设置页签用键盘导航时才显示焦点轮廓，调整了阅读页数值控件和关于页的留白。
-- Settings tabs show focus outlines for keyboard navigation. Reading controls and About spacing have been refined.
-
-- 宽表与代码使用跟随主题的细圆角横滚条，悬停与拖动时增粗。
-- Tables and code use thin, rounded horizontal scrollbars that follow the reader theme and expand on hover or drag.
-
-- 修复连续跨块拖选或打开复制菜单时，宽代码与表格可能意外横滚到起点的问题。
-- Keep wide code and tables at their horizontal position when replacing a cross-block selection or opening its copy menu.
-
-- 横滚超长单行代码时，仅为可见范围准备密集英文查找标记。
-- Very long left-to-right code lines restrict dense search highlights to the horizontal viewport.
-
-- 原章节消失后按新版可滚动高度恢复阅读比例，即使整份新版只有一个长段落也能回到相近进度。
-- When a section disappears, progress follows the new scrollable height, even when the replacement is a single long paragraph.
-
-- 给段落新增标题后，唯一可确认的命中会保留。较晚排版的宽表也会在尺寸就绪时恢复原有横移位置。
-- A unique match can survive a new heading. Wide tables that finish layout later can restore their horizontal position when ready.
-
-- 删除整个章节后，避免把它的选区或横移位置误套到其他章节的同文段落或表格。
-- Deleting a section no longer transfers its selection or horizontal position to identical content in another section.
-
-- 查找图片替代文字会定位到图片本身。文首命中若被浮层挡住，查找栏会移到下方。
-- Finding alternate text brings the image into view. Find moves to the bottom when it would cover a match at the start of the document.
-
-- 查找高亮按可见行绘制。手选部分优先显示选区，同时保留当前命中的下划线。
-- Find highlights follow visible lines. A manual selection takes precedence while the current match keeps its underline.
-
-- 原命中消失后，从当前视口继续前后查找。优先保留完整原段，输入法组词时不接管确认和取消键。
-- When a match disappears, continue from the current view. Prefer the intact original passage. Leave Enter and Escape to the input method while composing.
-
-- 外部保存后优先回到原字和未变的表格单元格。未改内容保留选区和横移位置，原段找不到时回到原章节或相近进度并提示。
-- After a save, return to the same character or unchanged table cell. Preserve selections and horizontal offsets on unchanged content. If the passage disappears, show a brief notice and return to its section or nearby progress.
-
-- Ctrl+F 可用短选文查找全文，F3 或 Enter 前往下一处，配合 Shift 返回上一处。保留原文大小写，当前命中可复制。保存后只保留能确认的当前项，宽表自动揭示命中列。
-- Use Ctrl+F to search the entire document with a short selection. F3 or Enter advances, Shift reverses. Copy a match in its original case. Saves retain only recognizable matches. Wide tables reveal the matching column.
-
-- 正文区域也可直接接收拖入的文件，拒绝仅允许移动的投递。宽窗工具间距稍作调整。鼠标打开菜单后可按 Tab 或方向键开始键盘浏览。
-- Drop a file directly on the reading surface. Move-only drops are rejected. Wide windows have more space between tools. Press Tab or an arrow to enter a menu opened with the mouse.
-
-- 保存改稿后，键盘浏览继续跟随同一目录项。专注时 Ctrl+B 可直接显示目录。
-- Keep the keyboard browsing position in the outline after a save. Ctrl+B also opens the outline in focus mode.
-
-- 从横滚代码或表格的行尾留白向前拖选也能跨块连续复制。
-- Dragging backwards from the trailing space of a code or table row now extends the selection across blocks.
-
-- 按 Ctrl+B 浏览文档目录。方向键浏览和折叠章节，回车跳转，定位按钮可找回当前章节。宽窗可拖动调宽，窄窗临时浮层保留原来的展开偏好。
-- Press Ctrl+B to browse headings. Use arrows to explore or fold sections and Enter to jump. Locate returns to the current heading. Drag to resize the outline in wide windows. A narrow window uses a temporary overlay.
-
-- 可在工具栏选择本机应用打开文档。交接前重新核对版本，成功后按格式和选择顺序记住应用，在设置中可更改或清除。不会修改 Windows 默认关联。
-- Choose a local application in the toolbar. Glancy checks the document version before handoff and remembers successful choices in request order for each format. Change or clear them in Settings without modifying Windows defaults.
-
-- 首次启动跟随系统语言，简体中文以外默认使用英语。切换语言会即时更新窗口、字号提示、状态、错误和无障碍名称，保留文档原文及阅读现场。
-- The interface follows the system on first launch, using English when Simplified Chinese is unavailable. Language changes update windows, size feedback, status messages, errors and accessible names while retaining document text and position.
-
-- 新增独立设置窗和通用、阅读、隐私、关于四页。可按住查看正在阅读的文档，清理本机记录或在写入失败后重试。切换页签不会重置清理进度。关于页提供离线许可、真实版本及由用户确认的更新页面入口。
-- A single Settings window includes General, Reading, Privacy and About. Hold to preview the current document, manage local records and retry failed writes. Switching tabs preserves pending operations. About includes offline licenses, build information and a confirmation before opening the releases page.
-
-- 跨宽表、代码和正文的选区按实际行高亮，选择与复制共用位置，横向滚动后仍可辨认。
-- Selections across tables, code and paragraphs highlight the same text that is copied, including after horizontal scrolling.
-
-- 跨块拖选到宽代码行末留白时保留这一行，空行也可作为端点，宽块内翻页也会滚动正文。
-- A drag ending in a wide code line’s trailing space keeps that line. Blank lines are valid endpoints. Page keys scroll the document even inside a wide block.
-
-- 移除最后一项不再触发文件选择，退出数值编辑后可继续按 Esc 关闭 Aa。回到开头也会更新已开启的阅读记忆。
-- Removing the last entry keeps the picker closed. Esc leaves a clean field and closes Aa. Returning to the top updates saved positions when enabled.
-
-- 点击文件名可选择原名和目录，分别复制名称与完整路径。打开菜单支持最近文件和单条移除。Aa 可输入字号、调整行距和列宽，按住预览进入面板前的排版和主题。
-- Click the title to select the name or folder and copy the name or full path. The Open menu includes recent documents and per-item removal. Aa adjusts type, spacing and column width, with a press-and-hold preview of the original layout and theme.
-
-- 最近文档按主动打开顺序保留最多十项，重新读取不改变顺序。阅读位置默认关闭，开启后只在主动阅读时记录，重开会按原字和邻文恢复。两类数据分别使用 Windows 当前账户保护，无法读取旧记录时暂停写入。
-- Up to ten recent documents follow the order of explicit open requests, unaffected by refresh. Optional reading positions follow active navigation and restore the original text using its context. Each list uses separate Windows current-user protection and suspends writes if its previous data is unreadable.
-
-- 表格按实际文字分配列宽，保留列对齐、表头底色、行间分隔和独立横滚。复制仍以制表符分列，显式换行保留在单元格内。
-- Tables size their columns from measured text and retain alignment, shaded headers, row separators and local scrolling. Copies keep tabs between cells and explicit line breaks within them.
-
-- 修正部分目录无法启动自动更新的问题，保留对离线占位和重解析路径的保护。
-- Corrected an incompatible directory-open option that could prevent watching for saves. Offline placeholders and reparse points remain excluded.
-
-- 阅读窗口共用外观和上次手动拖边后的常规尺寸。最大化、移动、贴靠和换屏不改变该尺寸。Ctrl 与加减号、Ctrl+滚轮或支持的捏合手势只缩放当前窗口的正文，Ctrl+0 回到偏好字号。
-- Reader windows share appearance and the last size chosen by dragging a normal window’s edge. Moving, snapping, maximizing or switching displays keeps that size. Ctrl with plus or minus, Ctrl+wheel and supported pinch gestures zoom the active reader only. Ctrl+0 restores the preferred size.
-
-- 在同一账户、登录会话和权限级别再次启动同一程序时，已开的路径会回到原窗口。传递内容仅限文件路径。诊断版与普通版相互隔离。
-- Launching the same executable under the same account, session and elevation returns to an existing reader for each open path. Only paths are forwarded. Diagnostic sessions remain separate.
-
-- 命令行、Ctrl+O 和拖放可一次打开多份 Markdown。每份文档有独立窗口。同路径聚焦在读窗口，同名文档在任务栏显示目录，批量失败单独汇总。
-- Open several Markdown files from the command line, Ctrl+O or a drop. The reader reuses windows by path, distinguishes identical file names by folder in the taskbar, and lists failed items separately.
-
-- 从文首缩放窗口时保持首段顶距。引用右侧留白，灰阶文字减少彩边。
-- Resizing at the start keeps the opening margin. Quotes have a right inset and grayscale text reduces color fringes.
-
-- 外部保存后自动更新，重新激活时复核文件。新版读取失败或暂时写空会保留旧内容，可重试、取消等待或主动查看空版。
-- The reader follows saves and replacements, and rechecks on activation. A failed or empty update leaves the current document readable. Retry, cancel a pending load or explicitly open an empty revision.
-- 仅从已下载的本地普通文件读取快照。拒绝共享、映射网络卷、设备、特殊流和重解析路径。读取期间允许保存和替换，核对文件身份以免提交过期内容。
-- Local snapshots reject shares, mapped network drives, devices, alternate data streams, reparse points and offline placeholders. Files remain replaceable while reading. Snapshots are checked against the file identity.
-- Markdown 正文按阅读区宽度居中。默认系统字体 17 DIP、行高 1.79、最大栏宽 704 DIP。浅色、暖白、深色和系统模式同时覆盖正文与主滚动条。两侧留白和横滚块上的普通滚轮都用于上下阅读。
-- Markdown uses a centered column up to 704 DIP wide, 17 DIP system text and 1.79 line spacing. The vertical scrollbar follows the reading theme. Scroll from either margin or over wide blocks without moving the pointer back to the text.
-- 窄栏保持窗口对应的标题比例，列表续段与正文对齐，任务列表只显示只读勾选框。
-- A narrow column keeps the heading scale of the reading area. List continuations align with their text and tasks use a single read-only checkbox.
-- 正文、横向滚动的表格和代码之间可双向连续拖选。复制按可读文字保留缩进、制表符和图片替代文字。拖至窗口外继续选择，Esc 可中止。长文排版中只选至已显示的行。
-- Drag across text, scrolling tables and code in either direction. Copies preserve indentation, tabs and image descriptions. Drag past the window edge to keep selecting or press Esc to stop. Dragging while a long document is being laid out only selects as far as the displayed lines.
-- 空窗和任务栏使用红山茶。文档窗口将文件名、常用操作与系统按钮合为一行，缩窄后保留 Aa。按 F11 专注阅读，Esc 退出，Ctrl+W 关闭。支持一次拖入多份文档，连续小幅滚动和横滚块的水平滚轮。
-- A red camellia marks the launcher and taskbar. The caption keeps reading controls on one line, including Aa in narrow windows. Press F11 to focus, Esc to return and Ctrl+W to close. Drop one or more documents to open them. Precision wheel movements accumulate and horizontal wheels scroll wide blocks.
-- 空窗打开文档时，阅读窗会留在当前显示器的可用区域，支持非整数倍显示缩放。滚动条与窗口缩放边缘分开。
-- Opening a document from the launcher keeps the reader within the current display’s work area, including at fractional display scales. The scrollbar clears the resize border.
+### 阅读与文件
+
+- 从资源管理器、命令行、拖放、最近文档或 Ctrl+O 打开本地文档。批量打开时，有效文档可以继续阅读，失败项单独汇总。再次打开同一路径会回到在读窗口。同名文档会标明区别，点标题可复制文件名或完整路径。工具栏可分别记住 Markdown 和 PDF 的外部应用，Windows 默认关联保持不变。
+- 单行顶栏可随窗口收纳操作。按 Ctrl+B 浏览目录或书签，Ctrl+F 查找，F3 或 Shift+F3 前后定位。按 F11 专注阅读，Esc 逐层返回。正文两侧留白可以滚动。手动调整正常阅读窗的大小会影响下一扇窗口。修复最大化按钮的点击位置和查找框被顶栏提示遮挡的问题。
+- Aa 支持字体、字号、行距和精确列宽，默认 17 DIP、标准行距、最大宽度 704 DIP。支持浅色、暖白、深色和跟随系统。按住可对比调整前的效果，切换窗口会自动结束预览。Ctrl+滚轮只缩放当前窗，Ctrl+0 恢复排版或 PDF 适宽。
+- 长文按可见范围排版，支持从正文连续拖选到代码、表格和图片。复制保留缩进、分列制表符和图片替代文字。查找可定位到折叠内容、宽表末列和图表源码。快速输入优先处理新字符。手动滚离命中后，正文不会被自动拉回。
+- Markdown 支持只读任务框、引用、语法高亮、受限 HTML、数学公式和 Mermaid 图表。长代码和宽表单独横滚，列宽允许时固定首列。离线图表可独立打开、缩放、平移和查看源码。无法安全展示时保留原文。
+- PDF 支持书签、Ctrl+G 跳页、适宽、适页、手动缩放和文字层复制。扫描件无 OCR，文档权限可以限制查找和复制。支持静态表单外观和高亮显示，不运行文档动作，不提供表单填写或批注编辑。
+- 保存、替换或重建文档时，Glancy 会尝试恢复正在阅读的段落或页码。F5 可手动重读。刷新失败保留旧版，移走文件后可重新定位。原命中消失后只显示剩余数量，直到再次定位。
+
+### 设置与隐私
+
+- 按 Ctrl+逗号打开设置，切换简体中文和 English，调整默认阅读样式。「按住看正文」可暂时查看正在阅读的 Markdown 文档。最近文档默认开启，最多十项，可单条移除。阅读位置默认关闭。两类记录由当前 Windows 账户保护，分别管理。清空最近文档时也请求清理 Glancy 在 Windows 中的最近与常用项目，保留固定项、全局历史和阅读位置。
+- 本地图片按需加载。远程图片默认开启，图片提供方可能获知 IP 和访问时间。在「设置 → 隐私」关闭后会取消所有窗口的远图请求。已有偏好损坏或缺少关键字段时暂停自动加载远图。
+- 当前用户安装器提供开始菜单、打开方式和可选的资源管理器 Markdown 预览。预览使用系统提供的只读流，长文显示有界范围，图片仅显示替代文字，不联网、不写阅读记录。PDF 预览沿用系统处理程序。
+
+### Changes in English
+
+- Open local Markdown and PDF files from Explorer, the command line, drag and drop, recent documents or Ctrl+O. A failed file in a batch leaves the others readable. An open path returns to its window. Select the title to copy the name or full path. Choose an external app per format without changing Windows defaults.
+- The title bar adapts to narrow windows. Use Ctrl+B for the outline or bookmarks, Ctrl+F to search, F3 or Shift+F3 to move between matches, F11 to focus and Esc to return. Scroll from either page margin. New document windows share the last manually adjusted normal size. Fixed maximize hit testing and lingering hints over Find.
+- Aa controls typeface, size, spacing and column width. Start at 17 DIP and up to 704 DIP. Choose Light, Warm, Dark or System and hold to compare settings. Ctrl+wheel zooms only this window. Ctrl+0 restores text size or fits a PDF to width.
+- Long documents lay out nearby blocks. Drag across text, code, tables and images to copy indentation, tabs and alternative text. Find reaches folded content, wide cells and diagram source. New input supersedes queued searches and manual scrolling takes priority.
+- Markdown supports read-only tasks, quotes, syntax highlighting, restricted HTML, math and offline Mermaid diagrams. Wide blocks scroll independently. Tables keep the first column visible when space allows. Open a diagram separately to pan, zoom or inspect its source. Unsupported content can fall back to source text.
+- PDFs support bookmarks, Ctrl+G, page and width fitting, custom zoom and text-layer selection. Copy permissions apply. Form appearances and highlights are static. The reader offers no OCR, active document actions, form editing or annotations.
+- Glancy tracks local saves and replacements. Press F5 to reload. Failed refreshes keep the prior version readable. Locate a moved file to resume tracking it. When the active match disappears, Find reports only the remaining count until you navigate again.
+- Press Ctrl+comma for settings, switch between English and Simplified Chinese, and hold to preview the current Markdown document. Recent documents are on by default and limited to ten. Reading positions are opt-in. Manage the two lists separately under your Windows account. Clearing recents also asks Windows to clear recent and frequent items for Glancy, preserving pins, global history and positions.
+- Remote images are on by default and may reveal your IP address and access time to image providers. Turning them off in Settings → Privacy cancels loads across windows. Damaged or incomplete preferences suspend automatic remote loading.
+- The per-user installer includes Start and Open with integration. Optional Markdown previews in Explorer use the supplied stream, limit long previews, show image alternatives and leave network, history and PDF previews alone.
 
 原生窗口仍在开发。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
 
@@ -617,6 +145,24 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 ```
 
 `pilot` 只取 01–09 的空窗、宽浅、窄深、Aa、更多、设置四页。完整模式还检查设置暂隐、路径、目录、选区、按住看原样、切到暖白后的首次 Ctrl+C 与翻页。22–37 继续检查跟随系统、暖白正文、360 收纳、查找「维护成本」时开关路径浮层、Aa 和设置，分别复制文件名、完整路径以及返回后的单字，最后检查末列查找在 920→460→360→920 的可见性。逐张对照实窗、命令和当时的设置状态。剪贴板验证要求产生新内容且字面完全相同。测量失焦时的取消另用独立场景。
+
+### 文件、窗口和键盘实测
+
+沿用 `views-md` 的命令形式，每组使用尚未创建的输出路径，串行执行。除首次启动组外，先确认隔离账户使用中文、浅色、默认排版、位置记忆和远图关闭。只用仓库自制样本及工具生成的副本。切勿在日常账户跑这些命令。校验实际普通版路径、EXE 和 DLL 摘要，位置或焦点不符时保留首个失败。每组分别记录退出码、样本前后摘要、原图及 `trial.txt`。有遗留窗口时停止后续桌面输入。
+
+| 模式 | 末项样本 | 核对内容 |
+| --- | --- | --- |
+| `fresh-md` | 方案.md | 仅限全新可丢弃英文账户。首次跟随系统、最近开、位置关、远图开，再切到浅色、简体中文、远图关。`full` 重开核对 |
+| `picker-md` | 方案.md | 空窗 Ctrl+O 只对核实归属、标题、控件和焦点的文件名框输入组合字符路径。`full` 先验证取消。禁止截取系统文件夹和历史 |
+| `multi-md full` | 方案.md | 从已有 2/2 命中打开系统多选。混选有效副本与错误编码，核对汇总、独立窗口查找复制和关窗后原命中 |
+| `relocate-md full` | 方案.md | 移走副本，旧版仍可找、可复制。用系统对话框重新定位，重建旧路径和原子替换新路径后只跟随新文件 |
+| `handler-md full` | 方案.md | 仅限两种处理程序均未指定的可丢弃账户。选 Notepad，取消换应用，移走副本后交接被拒、原命中保留，重开核对并清除 |
+| `frame-md full` | 方案.md | 96 DPI 点击最大化与还原，左右留白各滚一格后返回，比对正文像素和窗口边界 |
+| `size-md full` | 方案.md | 96 DPI 拖动边框，双向核对新 MD 和 PDF 窗口、松手立即退出后重开。最后拖回 920 × 710。中断后先核实实际尺寸再做依赖固定窗口的试验 |
+| `keyboard-md`、`keyboard-pdf` | 分别为方案.md、资料/报告.pdf | Ctrl+B 浏览目录或书签、页码、中文查找、复制和关窗。`full` 补环绕查找、缩放、翻页、专注。Unicode 输入不计为输入法组词 |
+| `quotes-md`、`colors-md` | 分别为引用与分隔线.md、HTML 颜色.md | 回顶、折叠命中、Esc 恢复与复制。引用组另对照 Aa 悬停与查找。`full` 补 16/630、580 和 360 深色与复位 |
+
+查找外读使用真实快捷键和独立剪贴板读取。隔离桌面初始剪贴板序号为零时，先在查找框中全选复制独立标记，读回核对成功后再输入查找词。工具不会直接写入剪贴板。
 
 ### 窄窗查找和焦点
 

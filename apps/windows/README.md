@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 独立启动计时版细分 HWND、首轮外框与正文测量、排列和落点恢复。首个渲染回调后停止记时，仍以外部可读帧和滚动确认实际打开。
+- The isolated startup build times native window creation, first shell and document layout, and position restoration. Collection ends on the first rendering callback after commit. The external readable frame and scrolling checks still determine opening time.
+
 - `picker-md` 在隔离桌面从空窗按 Ctrl+O，仅向归属、标题、文件名输入框和焦点全部核实的系统对话框输入自制副本路径。`full` 先验证取消。保留阅读窗口原图，不截图系统目录。
 - `picker-md` uses Ctrl+O from Home on the isolated desktop. It checks dialog ownership, title, focused file name field and exact input before submitting a sample path. `full` first tests Cancel. Only the reader is captured.
 

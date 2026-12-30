@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="ReaderWindow.Segments.cs" />
+    <Compile Include="ReaderWindow.Resources.cs" />
   </ItemGroup>
   <Import Project="..\LinkedReader.targets" />
 </Project>

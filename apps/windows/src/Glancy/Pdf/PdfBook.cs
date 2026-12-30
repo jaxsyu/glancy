@@ -21,6 +21,10 @@ internal sealed partial class PdfBook : IAsyncDisposable
     private static volatile bool _requested;
     private static bool _stopped;
     private static readonly HashSet<PdfBook> Live = [];
+#if GLANCY_DIAG
+    private static int _snapshots;
+    internal static int DiagSnapshots => Volatile.Read(ref _snapshots);
+#endif
     private GCHandle _snapshot;
     private nint _doc;
     private readonly Lock _lifetime = new();
@@ -92,6 +96,9 @@ internal sealed partial class PdfBook : IAsyncDisposable
             EnsureReady();
             _snapshot = GCHandle.Alloc(bytes, GCHandleType.Pinned);
             Live.Add(this);
+#if GLANCY_DIAG
+            Volatile.Write(ref _snapshots, Live.Count);
+#endif
             _doc = FPDF_LoadMemDocument64(_snapshot.AddrOfPinnedObject(), (nuint)bytes.Length, 0);
             if (_doc == 0)
                 throw new PdfException((uint)FPDF_GetLastError().Value switch
@@ -214,6 +221,9 @@ internal sealed partial class PdfBook : IAsyncDisposable
         if (_snapshot.IsAllocated)
             _snapshot.Free();
         Live.Remove(this);
+#if GLANCY_DIAG
+        Volatile.Write(ref _snapshots, Live.Count);
+#endif
         return true;
     }
 

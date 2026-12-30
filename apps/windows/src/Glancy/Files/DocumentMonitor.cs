@@ -10,6 +10,10 @@ namespace Glancy.Files;
 internal static class DocumentMonitor
 {
     private const int BufferSize = 8192;
+#if GLANCY_DIAG
+    private static int _attached;
+    internal static int DiagWatches => Volatile.Read(ref _attached);
+#endif
 
     internal static async Task Run(string path, FileRevision? revision, Action changed,
         CancellationToken token)
@@ -24,6 +28,9 @@ internal static class DocumentMonitor
         var memory = Marshal.AllocHGlobal(BufferSize + Marshal.SizeOf<Operation>());
         var op = memory + BufferSize;
         var pending = false;
+#if GLANCY_DIAG
+        Interlocked.Increment(ref _attached);
+#endif
         try
         {
             var initial = true;
@@ -62,6 +69,9 @@ internal static class DocumentMonitor
                 GetOverlappedResult(folder, op, out _, true);
             }
             Marshal.FreeHGlobal(memory);
+#if GLANCY_DIAG
+            Interlocked.Decrement(ref _attached);
+#endif
         }
     }
 

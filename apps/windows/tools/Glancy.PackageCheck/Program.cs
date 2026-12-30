@@ -178,7 +178,9 @@ static void Managed(string file, string name, string renderer, Dictionary<string
     foreach (var handle in metadata.MethodDefinitions)
     {
         string method = metadata.GetString(metadata.GetMethodDefinition(handle).Name);
-        Require(!method.StartsWith("DiagOn", StringComparison.Ordinal) && method != "StartDiagnostics",
+        Require(!method.StartsWith("DiagOn", StringComparison.Ordinal) &&
+            !method.StartsWith("get_Diag", StringComparison.Ordinal) &&
+            method is not ("StartDiagnostics" or "DiagResources" or "CheckAfterClose"),
             "Diagnostic method in " + name);
     }
     if (name != "Glancy") return;

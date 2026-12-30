@@ -54,6 +54,8 @@ public partial class ReaderWindow
     internal void StartDiagnostics(bool segmented)
     {
         _forceSegments = segmented;
+        if (Environment.GetCommandLineArgs().Contains("--retention", StringComparer.Ordinal))
+            Closing += CaptureClosing;
         // Attribute actual routed commands, even when multiple loads occur
         // before the next sample. Only the diagnostic viewer labels bindings.
         for (var i = 0; i < InputBindings.Count; i++)
@@ -80,6 +82,7 @@ public partial class ReaderWindow
 
     partial void DiagOnClosed()
     {
+        TrackClosed();
         _diagCts?.Cancel();
         _diagCts?.Dispose();
     }
@@ -274,6 +277,7 @@ public partial class ReaderWindow
         {
             "ping" => "ok",
             "metrics" => DiagMetrics(),
+            "resources" => DiagResources(),
             "anchor" => DiagAnchor("cache", _position.Cached),
             "hit" => DiagAnchor("live", CaptureVisible()),
             "target" => DiagAnchor("target", _diagTarget),

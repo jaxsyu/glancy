@@ -27,6 +27,12 @@ internal sealed class PdfDisplay : IAsyncDisposable
     private bool _disposed;
     internal PdfBook Book { get; }
     internal PdfLayout Pages { get; }
+#if GLANCY_DIAG
+    internal int DiagTiles => _images.Count;
+    internal int DiagLayers => _layers.Count;
+    internal long DiagTileBytes => _memory;
+    internal bool DiagLoading => _loading != null;
+#endif
     internal CancellationToken Lifetime => _lifetime.Token;
     internal Action? Changed { get; set; }
     internal Action<PdfException>? Failed { get; set; }

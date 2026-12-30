@@ -12,6 +12,12 @@ internal static class PdfWorker
     private static bool _running;
     private static int _foreground;
     private static int _visible;
+#if GLANCY_DIAG
+    internal static (int Waiting, bool Running) DiagQueue
+    {
+        get { lock (Gate) return (Queues.Sum(q => q.Count), _running); }
+    }
+#endif
 
     internal static Task<T> Run<T>(PdfPriority priority, CancellationToken token, Func<T> work)
     {

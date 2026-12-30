@@ -123,8 +123,7 @@ public partial class ReaderWindow
         if (state.ShowCode && panel.Source != null) return;
 
         var anchor = BeforePanelChange(panel, keep);
-        if (panel.Source?.Content is FlowDocumentScrollViewer active && _selectionOwner == active)
-            SetSelectionOwner(ReaderView);
+        if (!state.ShowCode) PreserveSourceSelection(panel);
         panel.Present(ink);
         AfterPanelChange(anchor);
     }
@@ -147,11 +146,7 @@ public partial class ReaderWindow
                 if (near?.Contains(old) != true) old.Glyph?.Show(null, 0);
         session.Panels = panels;
         session.Near = near;
-        if (changed)
-        {
-            ProjectSelection();
-            AfterPanelChange(anchor);
-        }
+        if (changed) AfterPanelChange(anchor);
 
         void Visit(int index)
         {

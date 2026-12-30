@@ -143,6 +143,8 @@ public partial class ReaderWindow
         }
 
         var point = Mouse.GetPosition(ReaderView);
+        if (_math != null && ReaderView.InputHitTest(point) is FormulaGlyph { Tag: ReadingMark symbol })
+            return new(symbol.BlockIndex, symbol.Offset);
         if (LinkHit(point) is { } clicked) return new(clicked.BlockIndex, clicked.Offset);
         var viewer = ViewerAt(point, out var bar);
         return bar == null ? DragPoint(viewer, point) : null;

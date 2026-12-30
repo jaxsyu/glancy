@@ -572,6 +572,7 @@ public partial class ReaderWindow : Window
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         ProjectSelection();
         QueueFindReveal();
+        QueueFences();
         return changed;
     }
 

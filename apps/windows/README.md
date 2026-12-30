@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 跨段选区覆盖图表和公式，切回图形保留源码选文。右键点行内公式两侧均可复制对应源码。
+- Cross-block selections include rendered diagrams and math. Source selections survive a change of view, and either side of an inline formula offers its source menu.
+
 - 宽公式滚出屏幕、切换源码或更新其他段落后，回到原有横向位置。
 - Wide equations keep their horizontal position when scrolled out of view, switched to source and back, or left unchanged during a reload.
 

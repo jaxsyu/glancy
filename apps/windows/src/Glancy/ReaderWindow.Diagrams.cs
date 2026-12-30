@@ -177,10 +177,16 @@ public partial class ReaderWindow
     {
         if (_bound == null || !panel.NeedsDisplay(drawing)) return;
         var anchor = BeforePanelChange(panel, keep);
-        if (panel.Source?.Content is FlowDocumentScrollViewer active && _selectionOwner == active &&
-            !panel.State.ShowCode) SetSelectionOwner(ReaderView);
+        if (!panel.State.ShowCode) PreserveSourceSelection(panel);
         panel.Present(drawing);
         AfterPanelChange(anchor);
+    }
+
+    private void PreserveSourceSelection(SourcePanel panel)
+    {
+        if (panel.Source?.Content is not FlowDocumentScrollViewer active || _selectionOwner != active) return;
+        if (_joined == null && SelectionRange() is { IsEmpty: false } range) SetJoined(range);
+        SetSelectionOwner(ReaderView);
     }
 
     private ReadingAnchor? BeforePanelChange(SourcePanel? panel, bool keep)
@@ -196,6 +202,7 @@ public partial class ReaderWindow
 
     private void AfterPanelChange(ReadingAnchor? anchor)
     {
+        ProjectSelection();
         RefreshPanels();
         if (anchor != null) RestoreCharacter(anchor);
         else if (_pending != null || _position.FollowEnd) RestoreAfterResize();

@@ -54,8 +54,31 @@ internal sealed class TextMarks : FrameworkElement
         // Walk visible runs, not the Cartesian product of hits and runs.
         for (int index = first.Block; index < limit; ++index)
         {
-            if (!TrySurface(bound.RootAt(index), Reader, out var paragraph, out var owner, out var scroll))
+            var root = bound.RootAt(index);
+            if (!TrySurface(root, Reader, out var paragraph, out var owner, out var scroll))
+            {
+                // Displayed equations and diagrams are atomic. Their toolbar
+                // never takes part in selection or contributes to the text.
+                if (projected is { IsEmpty: false } part &&
+                    root is BlockUIContainer { Child: SourcePanel { Source: null } panel, Tag: ReadingMark block } &&
+                    !part.Clip(new(index, 0), new(index, block.Length)).IsEmpty)
+                {
+                    FrameworkElement? surface = panel is DiagramPanel chart ? chart.Tools?.Canvas :
+                        panel.ScrollSurface?.Content as FormulaGlyph;
+                    if (surface is { IsVisible: true, IsArrangeValid: true } && Reader.IsAncestorOf(surface))
+                    {
+                        var area = new Rect(surface.TranslatePoint(default, this), surface.RenderSize);
+                        area.Intersect(new Rect(panel.TranslatePoint(default, this), panel.RenderSize));
+                        if (!area.IsEmpty)
+                        {
+                            context.PushOpacity(.32);
+                            context.DrawRectangle(selection, null, area);
+                            context.Pop();
+                        }
+                    }
+                }
                 continue;
+            }
             var offset = owner.TranslatePoint(default, this);
             var clip = scroll == null ? new Rect(origin, Reader.RenderSize) :
                 new Rect(scroll.TranslatePoint(default, this), new Size(scroll.ViewportWidth, scroll.ActualHeight));

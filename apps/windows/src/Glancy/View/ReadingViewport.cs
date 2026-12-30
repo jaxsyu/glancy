@@ -138,14 +138,14 @@ internal sealed class ReadingViewport
             && unit[0] == anchor.BlockText[actual.Offset];
     }
 
-    public ReadingAnchor? Capture(BoundReadingView bound, ReadingDocument document, int version)
+    public ReadingAnchor? Capture(BoundReadingView bound, ReadingDocument document, int version, double? near = null)
     {
         // Prefer a visible body line. Gaps and short lines may miss at the
         // first point. Only a hit on an actual Run can supply a character.
         ReadingAnchor? other = null;
         foreach (var dy in new[] { 0, -8, 8, -18, 18, -32, 32, -56, 56 })
         {
-            var y = Height * 0.25 + dy;
+            var y = (near ?? ReadingPosition.ReadingLine(Height)) + dy;
             if (y < 0 || y >= Height)
             {
                 continue;

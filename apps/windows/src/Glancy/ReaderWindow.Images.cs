@@ -360,6 +360,25 @@ public partial class ReaderWindow
         FlushPictures();
     }
 
+    private ReadingAnchor? BeforePictureResize(Picture[] arrivals)
+    {
+        if (_bound == null || _reading == null || _pending != null || _position.FollowEnd ||
+            Viewport() is not { } view || _bound.First == 0 && view.Offset <= .5)
+            return null;
+        var live = FindAnchor(view) ?? view.Capture(_bound, _reading, _position.Version);
+        if (live != null) return live;
+        foreach (var picture in arrivals)
+        {
+            foreach (var site in picture.Sites)
+            {
+                if (!_bound.Contains(site.Block) || !view.TryAttachment(site, out var box)) continue;
+                if (ReadingPosition.BelowPicture(view.Height, box.Top, box.Bottom, _type.LineHeight) is { } below)
+                    return view.Capture(_bound, _reading, _position.Version, below);
+            }
+        }
+        return null;
+    }
+
     private void FlushPictures()
     {
         if (_pictureUpdate != null || _imageArrivals.Count == 0) return;
@@ -370,8 +389,7 @@ public partial class ReaderWindow
             if (_dragStart != null) return;
             var arrivals = _imageArrivals.ToArray();
             _imageArrivals.Clear();
-            var anchor = _pending == null && !_position.FollowEnd &&
-                (_bound.First > 0 || _documentScroll is { VerticalOffset: > .5 }) ? CaptureVisible() : null;
+            var anchor = BeforePictureResize(arrivals);
             bool resized = false;
             var tables = new HashSet<int>();
             foreach (var item in arrivals)

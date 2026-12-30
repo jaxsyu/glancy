@@ -6,6 +6,20 @@ namespace Glancy.Tests;
 public sealed class ReadingPositionTests
 {
     [Fact]
+    public void ADelayedPictureCanUseTheVisibleLineImmediatelyBelowThePlaceholder()
+    {
+        // In a 710-high window the first readable line was around y=282
+        // including the 52 DIP title bar, beyond the usual ±56 DIP band.
+        const double height = 710 - 52;
+        var probe = ReadingPosition.BelowPicture(height, 90, 210, 30.43);
+        Assert.InRange(Assert.IsType<double>(probe), 277 - 52, 302 - 52);
+        Assert.True(ReadingPosition.ReadingLine(height) + 56 < 277 - 52);
+        Assert.Null(ReadingPosition.BelowPicture(height, 250, 410, 30.43));
+        Assert.Null(ReadingPosition.BelowPicture(height, -215, -2, 30.43));
+        Assert.Null(ReadingPosition.BelowPicture(height, 35, 647, 30.43));
+    }
+
+    [Fact]
     public void RepeatedSaveKeepsUnplacedProgressUntilUserTakesOverOrFileChanges()
     {
         var position = new ReadingPosition();

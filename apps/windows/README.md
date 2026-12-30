@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 图片较慢且占位覆盖当前阅读行时，优先从图下可见正文找回位置，减少回填时的跳动。
+- When a slow image occupies the reading line, the reader can hold the visible text below it in place as the picture loads.
+
 - 打开两份同名文档时，顶栏和读屏会补充足以区分它们的文件夹名。窄窗优先保留路径中的区别和扩展名。关掉另一份后恢复为文件名。
 - When two documents have the same name, the title bar and screen reader include the distinguishing folders. Narrow windows give priority to the distinguishing text and extension. Closing the other copy restores the plain file name.
 

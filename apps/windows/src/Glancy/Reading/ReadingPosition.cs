@@ -13,6 +13,17 @@ internal sealed class ReadingPosition
     private bool _dragging;
     private bool _requestedEnd;
 
+    public static double ReadingLine(double height) => height * .25;
+
+    // When the reading line is inside a placeholder, try the first visible
+    // line below it. Only a live character hit can then become an anchor.
+    public static double? BelowPicture(double height, double top, double bottom, double lineHeight)
+    {
+        double y = ReadingLine(height);
+        return top <= y && y < bottom && lineHeight > 0 && bottom + lineHeight <= height
+            ? bottom + lineHeight : null;
+    }
+
     public void Intervene()
     {
         UserSequence++;

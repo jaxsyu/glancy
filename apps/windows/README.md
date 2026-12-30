@@ -252,6 +252,10 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 先用 `pilot` 做两轮，检查首尾原图。正式用 `full` 各 20 轮。留一份独立小文档，每轮向同一进程投递全新路径。以小写查找文末 `W20-END-NEVER-REPEAT` 或 `Site-500`，要求 Ctrl+C 实际读回原大小写。退出查找后用 Ctrl+Home 回文首或 Ctrl+G 跳至第 137 页。第一轮建立稳定画面参照，后续逐轮匹配两处正文。关窗后检查保留窗、样本和句柄，比较活动时、关窗后约 850 ms 以及末轮再静置 4 秒的用量。退出时复核阅读和绘制进程。首轮参照需人眼确认内容与跳转目标，不能单凭工具退出码断言内存稳定或已无后台任务。这组含固定等待和外部轮询，不用于打开或查找 P95。
 
+### 慢开取消
+
+仅在上述默认布局的中文隔离桌面，用关窗循环相同的 `cycle-md full` 命令分别把模式换成 `cancel-open-md`、`cancel-update-md`，每次指定新目录。保留最后的原始 `sample.md` 参数。工具在新目录中串接 6 份已核验的正文用于首开或自动刷新，观察延迟显示的取消按钮，实际点击并在 3.5 秒后复核空窗或旧版。更新组会用系统剪贴板核对旧版命中。若设备太快而未见取消，保留结果，不能计为已验证。CPU 从点按前起算，含输入和观测开销。
+
 ### 可控的本地慢图
 
 在隔离账户运行 `& $tool --isolated-desktop slow-image $newFolder`，传入不存在的本地固定磁盘绝对目录。该工具只在自己新建的 `map.png` 副本上申请 [Level 1 机会锁](https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_request_oplock_level_1)。使用仓库自制的座位分布图，最长等待读取 90 秒。看到 `READY` 后只在待测阅读器打开同目录的 `slow.md`，检查 `BREAK` 到 `RELEASE` 时间不少于 5 秒、期间图未出现、释放后图可见。若被其他进程提前触发、锁申请失败、进程退出非零或正文未出现，单列阻塞或失败。

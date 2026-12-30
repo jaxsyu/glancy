@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/frame-md/size-md/keyboard-md/compact-md/explorer-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/seed-pdf/resume-md --synthetic-history or shell-md --synthetic-upgrade]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|cancel-open-md|cancel-update-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/cancel-open-md/cancel-update-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/frame-md/size-md/keyboard-md/compact-md/explorer-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/seed-pdf/resume-md --synthetic-history or shell-md --synthetic-upgrade]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -38,7 +38,7 @@ internal static partial class Program
             {
                 "find-md" or "views-md" or "language-md" or "fresh-md" or "handler-md" or "hold-md" or "matches-md" or "picker-md" or "multi-md" or "drop-md" or "relocate-md" or "frame-md" or "size-md" or "keyboard-md" or "compact-md" or "explorer-md" => Verified(FixedPath(args[7]), 3158, Plan),
                 "seed-md" or "seed-pdf" or "resume-md" or "shell-md" => Verified(UpgradePlan(root), 3158, Plan),
-                "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
+                "cancel-open-md" or "cancel-update-md" or "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "chapters-md" => Timings.Chapters(1),
                 "arrivals-md" or "panels-md" => SlowImage.Markdown(),
                 "marks-md" or "privacy-md" or "positions-md" => Timings.Marks(),
@@ -113,6 +113,8 @@ internal static partial class Program
                     series.Views(args[2] == "full");
                 else if (args[1] == "find-md")
                     series.FindFocus(args[2] == "full");
+                else if (args[1] is "cancel-open-md" or "cancel-update-md")
+                    series.CancelOpening();
                 else if (args[1] is "deep-md" or "select-md" or "trace-md")
                     series.DeepRead(trail!, args[2] == "full");
                 else if (args[1] is "cycle-md" or "cycle-pdf")

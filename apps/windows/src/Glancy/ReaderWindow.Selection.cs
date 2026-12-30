@@ -24,6 +24,28 @@ public partial class ReaderWindow
     private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
 
+    static ReaderWindow()
+    {
+        // ToolTipOpening is direct, so a handler on the reader would
+        // miss both the link Run and an image's retry button.
+        var guard = new ToolTipEventHandler(GuardPinnedHint);
+        EventManager.RegisterClassHandler(typeof(Inline), ToolTipService.ToolTipOpeningEvent, guard);
+        EventManager.RegisterClassHandler(typeof(ImageSite), ToolTipService.ToolTipOpeningEvent, guard);
+        EventManager.RegisterClassHandler(typeof(Button), ToolTipService.ToolTipOpeningEvent, guard);
+    }
+
+    private static void GuardPinnedHint(object sender, ToolTipEventArgs e)
+    {
+        if (InputManager.Current.MostRecentInputDevice != Mouse.PrimaryDevice ||
+            sender is not DependencyObject target || Window.GetWindow(target) is not ReaderWindow window ||
+            window._bound?.HasWideTables != true) return;
+        var point = Mouse.GetPosition(window.ReaderView);
+        var viewer = window.ViewerAt(point, out var bar);
+        if (viewer == window.ReaderView || bar != null) return;
+        var local = window.ReaderView.TranslatePoint(point, viewer);
+        if (TableLayout.SourcePoint(viewer, local) != local) e.Handled = true;
+    }
+
     private void HookSelection()
     {
         _marks = new TextMarks { Reader = ReaderView, Content = () => _bound, Selection = () => _joined, Manual = SelectionRange };
@@ -110,8 +132,12 @@ public partial class ReaderWindow
         {
             e.Handled = true;
             clicked.Focus();
-            if (clicked.Selection is { IsEmpty: false } previous)
-                previous.Select(previous.Start, previous.Start);
+            if (clicked.Selection is { } selection)
+            {
+                var target = _dragStart is { } start && clicked.Document?.Blocks.FirstBlock is { } text
+                    ? SelectionHit.Boundary(text, start.Offset, false) : selection.Start;
+                selection.Select(target, target);
+            }
             _pinnedDrag = Mouse.Capture(ReaderHost);
         }
         if (LinkHit(point) is { } link && (link.Link != null || SummaryAt(link.BlockIndex) != null))

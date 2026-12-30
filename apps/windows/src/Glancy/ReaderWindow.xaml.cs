@@ -564,7 +564,6 @@ public partial class ReaderWindow : Window
         RefreshPanels();
         FitImages();
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
-        _marks.InvalidateVisual();
         ProjectSelection();
         QueueFindReveal();
         return changed;

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 跳出宽表时清除固定首列。固定区不会显示被遮挡链接的地址，键盘菜单也跟随点击位置。
+- Leaving a wide table clears its pinned strip. Links behind the strip no longer show misleading hints and the keyboard menu follows the visible cell.
+
 - 超宽表可用空间至少 480 DIP、首列不超过三分之一时，横滚保留首列。查找、选区、链接和图片重试按固定后的实际位置响应。
 - Horizontal scrolling keeps the first column visible when at least 480 DIP is available and the column fits in one third of that width. Find, selection, links and image retry use the displayed positions.
 

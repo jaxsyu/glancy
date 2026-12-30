@@ -24,7 +24,9 @@ public partial class ReaderWindow
             ReaderHost.Children.Insert(0, _panels);
         }
         _panels?.InvalidateVisual();
-        if (_bound?.HasWideTables == true) _marks.InvalidateVisual();
+        // Invalidate the outgoing pinned column too. The next segment may
+        // have no tables and therefore no scroll-driven marks refresh.
+        _marks.InvalidateVisual();
     }
 
     private Disclosure? SummaryAt(int index) =>

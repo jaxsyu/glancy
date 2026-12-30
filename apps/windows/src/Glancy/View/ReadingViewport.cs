@@ -159,6 +159,11 @@ internal sealed class ReadingViewport
                 var root = bound.RootAt(mark.BlockIndex);
                 var inner = (root as BlockUIContainer)?.Child is ScrollViewer { Content: FlowDocumentScrollViewer local }
                     ? local : null;
+                if (inner != null)
+                {
+                    var localPoint = _reader.TranslatePoint(point, inner);
+                    if (TableLayout.SourcePoint(inner, localPoint) != localPoint) continue;
+                }
                 var text = inner?.Document?.Blocks.FirstBlock ?? root;
                 if (run.Parent != text && !(text is Table && run.Parent is Paragraph { Parent: TableCell } &&
                         ReferenceEquals(InlineMap.Of(text).At(mark.Offset), run)) ||

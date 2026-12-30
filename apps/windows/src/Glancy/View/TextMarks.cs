@@ -125,6 +125,7 @@ internal sealed class TextMarks : FrameworkElement
             var local = clip;
             local.Offset(-offset.X, -offset.Y);
             if (pin > 0) local.Union(new Rect(0, local.Top, pin, local.Height));
+            MatchInk Glyphs() => owner == Reader ? outerInk ??= new(owner, local) : innerInk ??= new(owner, local);
             int start = int.MaxValue, end = int.MinValue;
             if (manual is { IsEmpty: false } range && index >= range.Start.Block && index <= range.End.Block)
             {
@@ -154,9 +155,13 @@ internal sealed class TextMarks : FrameworkElement
                 }
                 if (a >= b)
                     continue;
+                int initial = FirstMatch(Matches, new(index, a));
+                MatchInk.Advances? advances = null;
+                bool dense = initial + 4 < Matches.Count && Matches[initial + 4].Start.CompareTo(new(index, b)) < 0 &&
+                    mark.Length <= 512 && CanRepaint(inline);
                 if (projected.HasValue && start < b && end > a)
                     Draw(Math.Max(a, start), Math.Min(b, end), selection, null, false);
-                for (int m = FirstMatch(Matches, new(index, a)); m < Matches.Count; m++)
+                for (int m = initial; m < Matches.Count; m++)
                 {
                     var hit = Matches[m];
                     if (hit.Start.Block != index || hit.Start.Offset >= b)
@@ -185,7 +190,21 @@ internal sealed class TextMarks : FrameworkElement
                         Fill(new Rect(image.TranslatePoint(default, this), image.RenderSize));
                     else if (inline is Run text)
                     {
-                        foreach (var part in LineBoxes(text, from - mark.Offset, to - mark.Offset, local.Top, local.Bottom))
+                        int begin = from - mark.Offset, finish = to - mark.Offset;
+                        if (dense && ink != null)
+                        {
+                            if (advances == null || begin - advances.Start >= advances.Edges.Length - 1)
+                            {
+                                advances = Glyphs().Measure(text, begin);
+                                dense = advances != null;
+                            }
+                            if (advances != null && advances.Box(begin, finish, out var box))
+                            {
+                                Fill(Rect.Offset(box, (Vector)offset));
+                                return;
+                            }
+                        }
+                        foreach (var part in LineBoxes(text, begin, finish, local.Top, local.Bottom))
                         {
                             var rect = part;
                             rect.Offset(offset.X, offset.Y);
@@ -215,10 +234,7 @@ internal sealed class TextMarks : FrameworkElement
                         if (ink != null && brush != null)
                         {
                             if (CanRepaint(inline))
-                            {
-                                var glyphs = owner == Reader ? outerInk ??= new(owner, local) : innerInk ??= new(owner, local);
-                                painted = glyphs.Paint(context, rect, shift, centerY, brush, ink);
-                            }
+                                painted = Glyphs().Paint(context, rect, shift, centerY, brush, ink);
                             if (!painted || contrast)
                                 context.DrawRoundedRectangle(null, outline, rect, 3, 3);
                         }

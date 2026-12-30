@@ -262,6 +262,40 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void DenseMatchEdgesAgreeWithWpfBeforeAndAfterWrapping() => StaTest.RunSta(() =>
+    {
+        var text = new Run("001 " + string.Concat(Enumerable.Repeat("甲乙甲丙", 18)));
+        var view = new FlowDocumentScrollViewer
+        {
+            Document = new FlowDocument(new Paragraph(text))
+            {
+                FontFamily = ReadingTheme.BodyFont, FontSize = 17, PagePadding = new Thickness(12)
+            },
+            IsToolBarVisible = false
+        };
+        foreach (int width in new[] { 704, 350 })
+        {
+            view.Measure(new(width, 320));
+            view.Arrange(new(0, 0, width, 320));
+            view.UpdateLayout();
+            new RenderTargetBitmap(width, 320, 96, 96, PixelFormats.Pbgra32).Render(view);
+            var ink = new MatchInk(view, new(0, 0, width, 320));
+            var line = Assert.IsType<MatchInk.Advances>(ink.Measure(text, 4));
+            Assert.InRange(line.Edges.Length, 9, 46);
+            for (int i = 4; i < line.Start + line.Edges.Length - 1; i++)
+            {
+                var original = Assert.Single(TextMarks.LineBoxes(text, i, i + 1, 0, 320));
+                Assert.True(line.Box(i, i + 1, out var hit));
+                Assert.InRange(Math.Abs(hit.X - original.X), 0, .05);
+                Assert.InRange(Math.Abs(hit.Width - original.Width), 0, .05);
+                Assert.Equal(original.Y, hit.Y);
+                Assert.Equal(original.Height, hit.Height);
+            }
+            Assert.False(line.Box(4, text.Text.Length, out _));
+        }
+    });
+
+    [Fact]
     public void MatchesKeepTheDifferenceBetweenRevokedAndCurrentText() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("~~作废报价~~ 作废报价");

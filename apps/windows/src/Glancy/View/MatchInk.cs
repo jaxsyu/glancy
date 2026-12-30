@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace Glancy.View;
@@ -78,6 +79,65 @@ internal sealed class MatchInk
         if (m.M11 != 1 || m.M22 != 1 || m.M12 != 0 || m.M21 != 0) return false;
         shift += new Vector(m.OffsetX, m.OffsetY);
         return true;
+    }
+
+    // Dense matches in one unshaped left-to-right run share native
+    // advances. Confirm the text, both caret edges and the baseline before
+    // reusing a line. Never carry coordinates across arrange or scroll.
+    internal sealed record Advances(int Start, double[] Edges, double Top, double Height)
+    {
+        internal bool Box(int from, int to, out Rect rect)
+        {
+            rect = Rect.Empty;
+            if (from < Start || to <= from || to - Start >= Edges.Length) return false;
+            double x = Edges[from - Start];
+            rect = new Rect(x, Top, Edges[to - Start] - x, Height);
+            return true;
+        }
+    }
+
+    internal Advances? Measure(Run text, int from)
+    {
+        if (text.FlowDirection != FlowDirection.LeftToRight || text.Text.Length > 512 ||
+            (uint)from >= (uint)text.Text.Length) return null;
+        var point = text.ContentStart.GetPositionAtOffset(from, LogicalDirection.Forward);
+        if (point is not { HasValidLayout: true, IsAtInsertionPosition: true }) return null;
+        var caret = point.GetCharacterRect(LogicalDirection.Forward);
+        if (caret.IsEmpty) return null;
+        double center = caret.Top + caret.Height / 2;
+        if (!_bands.TryGetValue(Band(center), out var parts)) return null;
+        foreach (var part in parts)
+        {
+            var box = part.Bounds;
+            if (box.Left > caret.X + .05) break;
+            if (box.Top > center || box.Bottom <= center || box.Right <= caret.X + .05) continue;
+            var run = part.Run;
+            if (run.BidiLevel != 0 || run.IsSideways || run.Characters is not { Count: > 0 and <= 512 } chars ||
+                chars.Count != run.AdvanceWidths.Count) continue;
+            double x = box.Left;
+            int begin = 0;
+            while (begin < chars.Count && x < caret.X - .05) x += run.AdvanceWidths[begin++];
+            int count = Math.Min(chars.Count - begin, text.Text.Length - from);
+            if (count < 2 || Math.Abs(x - caret.X) > .05) continue;
+            var edges = new double[count + 1];
+            edges[0] = x;
+            for (int i = 0; i < count; ++i)
+            {
+                int j = begin + i;
+                char letter = chars[j];
+                if (letter != text.Text[from + i] ||
+                    letter is not (>= ' ' and <= '~' or >= '\u4E00' and <= '\u9FFF') ||
+                    run.ClusterMap is { Count: > 0 } map && (map.Count != chars.Count || map[j] != j) ||
+                    run.AdvanceWidths[j] <= 0) return null;
+                edges[i + 1] = edges[i] + run.AdvanceWidths[j];
+            }
+            var end = text.ContentStart.GetPositionAtOffset(from + count, LogicalDirection.Backward);
+            if (end is not { HasValidLayout: true, IsAtInsertionPosition: true }) return null;
+            var last = end.GetCharacterRect(LogicalDirection.Backward);
+            if (!last.IsEmpty && Math.Abs(last.Top - caret.Top) < .05 && Math.Abs(last.X - edges[count]) < .05)
+                return new(from, edges, caret.Top, caret.Height);
+        }
+        return null;
     }
 
     // Never cover original text if the drawing isn't ready, part of the

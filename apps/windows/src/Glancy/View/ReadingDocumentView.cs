@@ -19,6 +19,7 @@ internal sealed class BoundReadingView
     public bool Contains(int global) => global >= First && global < Limit;
     public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Block Text, double Width)> SizedBlocks { get; } = new();
+    internal bool HasFlowCells { get; set; }
     internal bool HasPanels { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
@@ -238,6 +239,7 @@ internal static class ReadingDocumentView
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
         var element = CreateBlock(block, index, images);
+        if (element is System.Windows.Documents.Table) bound.HasFlowCells = true;
         Format(element, document, index, bound.Type, bound.AvailableWidth, images?.Folds);
         if (Sized(block))
         {

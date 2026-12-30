@@ -109,8 +109,7 @@ public partial class ReaderWindow
             // Use the same linear reading range as keyboard copy and Find.
             if (bar != null) return;
             if (viewer == _dragSource && !outside && !InGrid(start.Block) &&
-                (e.OriginalSource is not Run { Parent: Paragraph { Parent: TableCell } } ||
-                 DragPoint(viewer, point) is not { } over || !InGrid(over.Block)))
+                (!_bound.HasFlowCells || DragPoint(viewer, point) is not { } over || !InGrid(over.Block)))
                 return;
 
             bool InGrid(int index) => _bound.Contains(index) && _bound.RootAt(index) is Table or

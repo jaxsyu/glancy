@@ -108,6 +108,8 @@ internal sealed class FlowCells
                     paragraph.Inlines.Add(item);
                     offset += span.Text.Length;
                 }
+                if (cell.Length == 0 && paragraph.Inlines.Count == 0)
+                    paragraph.Inlines.Add(new Run("") { Tag = mark });
                 row.Cells.Add(slot);
             }
         }
@@ -120,7 +122,7 @@ internal sealed class FlowCells
         grid.RowGroups[0].Rows[0].Cells.Count > 0
             ? grid.RowGroups[0].Rows[0].Cells[0].Blocks.FirstBlock!.ContentStart : block.ContentStart;
 
-    internal static IEnumerable<Run> Near(Block block, double y)
+    internal static IEnumerable<Inline> Near(Block block, double y)
     {
         if (block is not Table grid) return TableLayout.Content(block).OfType<Run>();
         var rows = grid.RowGroups[0].Rows;
@@ -135,12 +137,12 @@ internal sealed class FlowCells
             else end = m;
         }
         return Candidates();
-        IEnumerable<Run> Candidates()
+        IEnumerable<Inline> Candidates()
         {
             for (int i = Math.Max(0, first - 2); i < Math.Min(rows.Count, first + 1); i++)
                 foreach (var cell in rows[i].Cells)
-                    foreach (var run in ((Paragraph)cell.Blocks.FirstBlock!).Inlines.OfType<Run>())
-                        yield return run;
+                    foreach (var inline in ((Paragraph)cell.Blocks.FirstBlock!).Inlines)
+                        if (inline is Run or InlineUIContainer) yield return inline;
         }
     }
 

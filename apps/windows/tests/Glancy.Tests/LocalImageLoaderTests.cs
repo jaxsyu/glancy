@@ -38,6 +38,45 @@ public sealed class LocalImageLoaderTests
         Assert.True(picture.Width >= 96 && picture.Height >= 22);
     });
 
+    [Theory]
+    [InlineData(100)]
+    [InlineData(560)]
+    public void TableImageHalvesAndEmptyCellsOwnTheirEndpoints(double width) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 左 | 图 | 空 | 右 |\n|---|---|---|---|\n| 甲 | ![示意图](a.png) | | 乙 |");
+        Border? picture = null;
+        var view = ReadingDocumentView.Build(model, new(null, (_, mark) =>
+            picture = new Border { Tag = mark, Background = System.Windows.Media.Brushes.Teal, Width = 48, Height = 22 }));
+        view.FitBlocks(width, null);
+        var parameters = new System.Windows.Interop.HwndSourceParameters("Glancy table edges", 840, 480)
+        {
+            WindowStyle = unchecked((int)0x90000000), ExtendedWindowStyle = 0x08000080
+        };
+        parameters.SetPosition(-16384, -16384);
+        using var surface = new System.Windows.Interop.HwndSource(parameters);
+        var reader = new FlowDocumentScrollViewer { Document = view.Document, IsToolBarVisible = false };
+        surface.RootVisual = reader;
+        reader.UpdateLayout();
+        Assert.NotNull(picture);
+        var owner = view.RootAt(0) is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer local } }
+            ? local : reader;
+        var marker = (ReadingMark)picture.Tag;
+        var a = SelectionHit.At(owner, picture.TranslatePoint(new(5, 11), owner));
+        var b = SelectionHit.At(owner, picture.TranslatePoint(new(43, 11), owner));
+        Assert.Equal(new ReadingPoint(0, marker.Offset), a);
+        Assert.Equal(new ReadingPoint(0, marker.Offset + 3), b);
+        Assert.Equal("示意图", new ReadingRange(b!.Value, a!.Value).Text(model));
+        var grid = Assert.IsType<Table>(Assert.Single(view.SizedBlocks).Text);
+        var empty = grid.RowGroups[0].Rows[1].Cells[2];
+        var slot = (Paragraph)empty.Blocks.FirstBlock!;
+        var tag = Assert.IsType<ReadingMark>(slot.Tag);
+        Assert.Equal(0, tag.Length);
+        var rect = slot.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+        var point = new System.Windows.Point(rect.X, rect.Top + rect.Height * .5);
+        Assert.Equal(new ReadingPoint(0, tag.Offset), owner == reader ?
+            SelectionHit.Nearest(view, point) : SelectionHit.LocalEdge(owner, point));
+    });
+
     [Fact]
     public void RetryAndImageShareTheSameLogicalAltAndLink() => StaTest.RunSta(() =>
     {

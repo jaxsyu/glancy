@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 拖选经过图片时，图片左右分别对应替代文字的开头和结尾，空单元格也有自己的选区边界。
+- Dragging across a picture uses its two sides as the edges of its alternate text. Empty cells retain their own selection boundaries.
+
 - 极宽表在最大字号下也会优先折行，轻微移动指针仍能点开表内链接。
 - Extremely wide tables wrap at the largest type size. Minor pointer movement no longer cancels a table link click.
 

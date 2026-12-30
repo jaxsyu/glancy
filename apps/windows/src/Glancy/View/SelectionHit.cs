@@ -13,7 +13,12 @@ internal static class SelectionHit
     {
         if (!viewer.IsArrangeValid || viewer.Document == null)
             return null;
-        var run = viewer.InputHitTest(point) as Run;
+        var hit = viewer.InputHitTest(point);
+        if (hit is FrameworkElement { Tag: ReadingMark { IsImage: true } image } item)
+            return ImageEdge(image, viewer.TranslatePoint(point, item).X, item.ActualWidth);
+        if (hit is TextElement { Tag: ReadingMark { Kind: ReadingBlockKind.Table, Length: 0 } blank })
+            return new(blank.BlockIndex, blank.Offset);
+        var run = hit as Run;
         if (run == null)
         {
             // The rightmost insertion position sits just beyond the last glyph.
@@ -43,14 +48,29 @@ internal static class SelectionHit
             var first = run.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             if (paragraph is not Table && !first.IsEmpty && first.Top > point.Y + best.Vertical)
                 break;
-            var candidate = run.Tag is ReadingMark { Length: 0 } empty && !first.IsEmpty
-                ? new Insertion(new(empty.BlockIndex, empty.Offset),
-                    Math.Max(0, Math.Max(first.Top - point.Y, point.Y - first.Bottom)), Math.Abs(first.X - point.X))
-                : InRun(run, point, true);
+            var candidate = Edge(run, point, first);
             if (candidate.NearerThan(best))
                 best = candidate;
         }
         return best.Point;
+    }
+
+    private static ReadingPoint ImageEdge(ReadingMark image, double x, double width) =>
+        new(image.BlockIndex, image.Offset + (x < width * .5 ? 0 : image.Length));
+
+    private static Insertion Edge(Inline inline, Point point, Rect first)
+    {
+        if (first.IsEmpty || inline.Tag is not ReadingMark mark) return Insertion.None;
+        if (inline is Run run && mark.Length > 0) return InRun(run, point, true);
+        double x = first.X;
+        if (inline is InlineUIContainer { Child: FrameworkElement picture } && mark.IsImage)
+        {
+            var edge = ImageEdge(mark, point.X - x, picture.ActualWidth);
+            if (edge.Offset > mark.Offset) x += picture.ActualWidth;
+            mark = mark with { Offset = edge.Offset };
+        }
+        return new(new(mark.BlockIndex, mark.Offset),
+            Math.Max(0, Math.Max(first.Top - point.Y, point.Y - first.Bottom)), Math.Abs(x - point.X));
     }
 
     private readonly record struct Insertion(ReadingPoint? Point, double Vertical, double Horizontal)
@@ -126,7 +146,9 @@ internal static class SelectionHit
             {
                 foreach (var run in FlowCells.Near(block, point.Y))
                 {
-                    var candidate = InRun(run, point, true);
+                    var start = run.ContentStart;
+                    if (!start.HasValidLayout) continue;
+                    var candidate = Edge(run, point, start.GetCharacterRect(LogicalDirection.Forward));
                     if (candidate.NearerThan(best))
                         best = candidate;
                 }

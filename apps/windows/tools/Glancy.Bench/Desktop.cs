@@ -17,6 +17,7 @@ internal static class Desktop
     {
         [FieldOffset(0)] internal uint Type;
         [FieldOffset(8)] internal ushort Key;
+        [FieldOffset(10)] internal ushort Scan;
         [FieldOffset(12)] internal uint KeyFlags;
         [FieldOffset(16)] internal int Delta;
         [FieldOffset(20)] internal uint MouseFlags;
@@ -88,6 +89,18 @@ internal static class Desktop
         var press = keys.Select(k => new Input { Type = 1, Key = (ushort)k });
         var release = keys.Reverse().Select(k => new Input { Type = 1, Key = (ushort)k, KeyFlags = 2 });
         Send(window, pid, [.. press, .. release]);
+    }
+
+    internal static void Type(nint window, int pid, string value)
+    {
+        // KEYEVENTF_UNICODE with wVk = 0, independent of keyboard layout.
+        var input = new Input[value.Length * 2];
+        for (int i = 0; i < value.Length; ++i)
+        {
+            input[2 * i] = new Input { Type = 1, Scan = value[i], KeyFlags = 4 };
+            input[2 * i + 1] = new Input { Type = 1, Scan = value[i], KeyFlags = 6 };
+        }
+        Send(window, pid, input);
     }
 
     internal static void Close(nint window, Process reader, nint anchor = 0)

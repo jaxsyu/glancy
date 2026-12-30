@@ -412,6 +412,17 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 `pilot` 各测 3 次排查工具问题，不报 P95。正式用 `full`，每组另用新目录，30 次成功才按第 29 个值汇总。计时从系统创建进程前到新前台阅读窗标题正确且正文中央大块像素与校准参考逐像素一致。紧接着输入一格滚轮并反滚，报告输入到首次匹配位移后画面的时延，是首个位移的保守上界。可见窗口及标题时间仅供分解。另记抓屏最大间隔、约 45 ms 间隔采样的进程私有字节与工作集峰值、反滚后约 680 ms 的用量、句柄、阅读进程 CPU 增量、关窗时间和 WM_NULL 最长应答。应答采样不能覆盖所有 UI 停顿。结合 `trial.txt`、进程退出码、原图及失败输出复核，不混合环境或自动剔除慢值。
 
+### 长文与 PDF 关窗循环
+
+在同一隔离桌面，使用上述工具、程序路径和两项指纹。工具会在测试账户中输入按键并通过真实剪贴板核对原文，覆盖该账户的剪贴板。只运行这一组测试，不在同一会话操作其他应用。Markdown 的最后一个参数必须是下文已生成的原版 5 MiB `sample.md` 绝对路径，同目录放 `trail.png`。PDF 使用内置测试生成器生成的 500 页版本。
+
+```powershell
+& $tool --isolated-desktop cycle-md pilot $exe $exeSha256 $dllSha256 $newFolder $sample
+& $tool --isolated-desktop cycle-pdf pilot $exe $exeSha256 $dllSha256 $anotherNewFolder
+```
+
+先用 `pilot` 做两轮，检查首尾原图。正式用 `full` 各 20 轮。留一份独立小文档，每轮向同一进程投递全新路径。以小写查找文末 `W20-END-NEVER-REPEAT` 或 `Site-500`，要求 Ctrl+C 实际读回原大小写。退出查找后用 Ctrl+Home 回文首或 Ctrl+G 跳至第 137 页。第一轮建立稳定画面参照，后续逐轮匹配两处正文。关窗后检查保留窗、样本和句柄，比较活动时、关窗后约 850 ms 以及末轮再静置 4 秒的用量。退出时复核阅读和绘制进程。首轮参照需人眼确认内容与跳转目标，不能单凭工具退出码断言内存稳定或已无后台任务。这组含固定等待和外部轮询，不用于打开或查找 P95。
+
 ### 可控的本地慢图
 
 在隔离账户运行 `& $tool --isolated-desktop slow-image $newFolder`，传入不存在的本地固定磁盘绝对目录。该工具只在自己新建的 `map.png` 副本上申请 [Level 1 机会锁](https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_request_oplock_level_1)。使用仓库自制的座位分布图，最长等待读取 90 秒。看到 `READY` 后只在待测阅读器打开同目录的 `slow.md`，检查 `BREAK` 到 `RELEASE` 时间不少于 5 秒、期间图未出现、释放后图可见。若被其他进程提前触发、锁申请失败、进程退出非零或正文未出现，单列阻塞或失败。

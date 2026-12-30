@@ -65,21 +65,31 @@ internal sealed class ReaderPixels : IDisposable
         full.Save(path, ImageFormat.Png);
     }
 
+    internal int[] StableFrame(nint window, int pid)
+    {
+        Read(window, pid);
+        var image = (int[])_pixels.Clone();
+        RequireContent(image);
+        Thread.Sleep(200);
+        Read(window, pid);
+        if (!image.AsSpan().SequenceEqual(_pixels))
+            throw new InvalidOperationException("Reference did not settle.");
+        return image;
+    }
+
+    private static void RequireContent(int[] image)
+    {
+        int background = image[0] & 255;
+        if (image.Count(p => Math.Abs((p & 255) - background) > 45) < image.Length / 100)
+            throw new InvalidOperationException("Reference lacks visible text.");
+    }
+
     internal void Calibrate(nint window, int pid, string output)
     {
         PointAtDocument(window, pid);
         Thread.Sleep(1400);
         Save(window, pid, Path.Combine(output, "reference.png"));
-        Read(window, pid);
-        Top = (int[])_pixels.Clone();
-        // Reject empty and near-empty backgrounds before attempting input.
-        int background = Top[0] & 255;
-        if (Top.Count(p => Math.Abs((p & 255) - background) > 45) < Top.Length / 100)
-            throw new InvalidOperationException("Reference lacks visible text.");
-        Thread.Sleep(200);
-        Read(window, pid);
-        if (!Top.AsSpan().SequenceEqual(_pixels))
-            throw new InvalidOperationException("Reference did not settle.");
+        Top = StableFrame(window, pid);
         Desktop.Wheel(window, pid, -120);
         Thread.Sleep(660);
         Save(window, pid, Path.Combine(output, "reference-down.png"));

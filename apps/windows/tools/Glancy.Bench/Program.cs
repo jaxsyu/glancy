@@ -5,7 +5,7 @@ using Glancy.Tests;
 
 namespace Glancy.Bench;
 
-internal static class Program
+internal static partial class Program
 {
     private sealed record Sample(double Open, double Wheel, double Reverse);
     private const string Baseline = "39C457CB2551BF80E10108182560BF65C9B6AD38E466B07E07E3EF8C225A34D5";
@@ -18,12 +18,10 @@ internal static class Program
         {
             if (args is ["--isolated-desktop", "slow-image", var folder])
                 return SlowImage.Run(folder);
-            if (args.Length is not (7 or 8) || args[0] != "--isolated-desktop" ||
-                args[1] is not ("cold-md" or "warm-md" or "cold-pdf") ||
-                args[2] is not ("pilot" or "full") || args.Length == 8 && args[1] == "cold-pdf")
+            if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf pilot|full " +
-                    "<Glancy.exe> <exe SHA256> <Glancy.dll SHA256> <new output> [A0 mix-100k.md]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf pilot|full " +
+                    "<Glancy.exe> <exe SHA256> <Glancy.dll SHA256> <new output> [A0 mix-100k.md or required cycle-md sample.md]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -35,15 +33,23 @@ internal static class Program
                 throw new InvalidDataException("Verify the approved ordinary executable and assembly hashes.");
             if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
             NoOtherReaders();
-            var input = args.Length == 8 ? BaselineCopy(FixedPath(args[7])) :
-                args[1] == "cold-pdf" ? PdfSamples.Journal(50, true) : Timings.Markdown();
+            byte[]? trail = null;
+            var input = args[1] switch
+            {
+                "cycle-md" => ReadLong(FixedPath(args[7]), out trail),
+                "cycle-pdf" => PdfSamples.Journal(500, false),
+                "cold-pdf" => PdfSamples.Journal(50, true),
+                _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
+            };
             Directory.CreateDirectory(root);
             using var log = new StreamWriter(Path.Combine(root, "trial.txt")) { AutoFlush = true };
             void Log(string line) { log.WriteLine(line); Console.WriteLine(line); }
             Log($"mode={args[1]} run={args[2]} os={Environment.OSVersion.Version} exe={args[4]} dll={args[5]}");
             Log($"bytes={input.Length} sha256={Convert.ToHexString(SHA256.HashData(input))} utc={DateTime.UtcNow:O}");
             var series = new Series(exe, root, args[1], input, Log);
-            series.Measure(args[2] == "full" ? Timings.FullCount : 3);
+            if (args[1] is "cycle-md" or "cycle-pdf")
+                series.Cycle(args[2] == "full" ? 20 : 2, trail);
+            else series.Measure(args[2] == "full" ? Timings.FullCount : 3);
             Log($"cleanExit utc={DateTime.UtcNow:O}");
             return 0;
         }
@@ -93,13 +99,13 @@ internal static class Program
             throw new InvalidOperationException("Unexpected readers in this test session.");
     }
 
-    private sealed class Series(string exe, string root, string mode, byte[] input, Action<string> log)
+    private sealed partial class Series(string exe, string root, string mode, byte[] input, Action<string> log)
     {
         private static double Ms(long a, long b) => Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
 
         private string Write(int index)
         {
-            string ext = mode == "cold-pdf" ? "pdf" : "md";
+            string ext = mode is "cold-pdf" or "cycle-pdf" ? "pdf" : "md";
             var file = Path.Combine(root, $"海图 ({index:D2}).{ext}");
             using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             stream.Write(input);

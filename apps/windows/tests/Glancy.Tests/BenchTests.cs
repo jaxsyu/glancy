@@ -7,6 +7,23 @@ namespace Glancy.Tests;
 
 public sealed class BenchTests
 {
+    [Theory]
+    [InlineData("cold-md", true, true)]
+    [InlineData("warm-md", true, true)]
+    [InlineData("cold-pdf", true, false)]
+    [InlineData("cycle-md", false, true)]
+    [InlineData("cycle-pdf", true, false)]
+    [InlineData("cycle", false, false)]
+    public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
+    {
+        string[] args = ["--isolated-desktop", mode, "full", "app", "exe", "dll", "folder"];
+        Assert.Equal(plain, Timings.ValidArguments(args));
+        Assert.Equal(withSample, Timings.ValidArguments([.. args, "sample"]));
+        Assert.False(Timings.ValidArguments(args[1..]));
+        Assert.False(Timings.ValidArguments(["test", .. args[1..]]));
+        Assert.False(Timings.ValidArguments([.. args, "sample", "extra"]));
+    }
+
     [Fact]
     public void OnlyFullSuccessfulSeriesHaveAPercentile()
     {

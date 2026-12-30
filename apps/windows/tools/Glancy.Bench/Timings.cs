@@ -7,6 +7,16 @@ internal static class Timings
 {
     internal const int FullCount = 30;
 
+    internal static bool ValidArguments(string[] args) =>
+        args.Length is 7 or 8 && args[0] == "--isolated-desktop" && args[2] is "pilot" or "full" &&
+        (args[1] switch
+        {
+            "cold-md" or "warm-md" => true,
+            "cycle-md" => args.Length == 8,
+            "cold-pdf" or "cycle-pdf" => args.Length == 7,
+            _ => false
+        });
+
     internal static (double P95, double Max) Summary(IEnumerable<double> values)
     {
         var sorted = values.Order().ToArray();

@@ -19,7 +19,20 @@ public partial class ReaderWindow
         internal readonly HashSet<ImageSite> Sites = [];
         internal RasterInfo? Info;
         internal bool Ahead;
-        internal DocumentBytes? Held;
+        // All mutations are on the application dispatcher. Even with many
+        // open readers, retain at most one image budget across their first
+        // payloads. A cache miss is harmless when its slot becomes visible.
+        private static int _retained;
+        internal DocumentBytes? Held
+        {
+            get;
+            set
+            {
+                _retained -= field?.Bytes.Length ?? 0;
+                field = value != null && value.Bytes.Length <= RasterInfo.MaxBytes - _retained ? value : null;
+                _retained += field?.Bytes.Length ?? 0;
+            }
+        }
         internal FileRevision? Revision;
         internal BitmapSource? Frame;
         internal PictureState State;
@@ -42,6 +55,7 @@ public partial class ReaderWindow
     {
         Closed += (_, _) => EndImages();
         DpiChanged += (_, _) => QueueImages();
+        ReaderView.IsVisibleChanged += (_, _) => { if (ReaderView.IsVisible) QueueImages(); };
     }
 
     private InlineResources BeginImages(SessionDocument document)
@@ -82,7 +96,10 @@ public partial class ReaderWindow
         _visibilityCheck = _pictureUpdate = null;
         _imageArrivals.Clear();
         foreach (var picture in _pictures.Values)
+        {
             picture.Work?.Cancel();
+            picture.Held = null;
+        }
         _pictures.Clear();
         _sites.Clear();
         _nearby.Clear();
@@ -171,6 +188,7 @@ public partial class ReaderWindow
         site.Show(null, PictureState.Waiting);
         if (picture.Sites.Count != 0) return;
         picture.Work?.Cancel();
+        picture.Held = null;
         _pictures.Remove(site.Address);
         _imageArrivals.Remove(picture);
     }
@@ -254,6 +272,7 @@ public partial class ReaderWindow
                         // Keep only the first compressed payload until an
                         // actual slot supplies the display and DPI bounds.
                         picture.Held = data;
+                        if (picture.Held == null) picture.Ahead = false;
                         return;
                     }
                     // Detail comparisons are meaningful within one edition only.

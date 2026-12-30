@@ -61,6 +61,28 @@ public class ReaderLayoutTests
     });
 
     [Fact]
+    public void WindowSymbolsKeepTheirBearingsAndOnlyShareFrozenGeometry() => StaTest.RunSta(() =>
+    {
+        var first = new Glyph("min");
+        var second = new Glyph("min");
+        var path = Assert.IsType<System.Windows.Shapes.Path>(first.Child);
+        var other = Assert.IsType<System.Windows.Shapes.Path>(second.Child);
+        Assert.NotSame(path, other);
+        Assert.True(path.Data.IsFrozen);
+        Assert.Same(path.Data, other.Data);
+        Assert.Equal(24, path.Width);
+        Assert.Equal(24, path.Height);
+        Assert.Equal(System.Windows.Media.Stretch.None, path.Stretch);
+        first.Symbol = "more";
+        Assert.Same(path, first.Child);
+        Assert.NotSame(path.Data, other.Data);
+        Assert.Equal(3.7, path.StrokeThickness);
+        Assert.Equal(1.48, other.StrokeThickness);
+        Assert.Equal(System.Windows.Media.PenLineCap.Square, other.StrokeStartLineCap);
+        Assert.Equal(System.Windows.Media.PenLineCap.Round, path.StrokeEndLineCap);
+    });
+
+    [Fact]
     public void CodeHeaderDoesNotEnterReadingOrEmbeddedSource() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("```csharp\n\tvar x = 2;\n```");

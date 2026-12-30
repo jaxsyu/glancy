@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -64,28 +65,41 @@ public sealed class Glyph : Viewbox
         Symbol = symbol;
     }
 
+    // Geometry is immutable and bounded by the built-in symbol set.
+    // The stroke stays local so two windows can use different palettes.
+    private static readonly ConcurrentDictionary<string, Geometry> Shapes = new();
+    private static readonly Binding Stroke = new("Foreground")
+    {
+        RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1),
+    };
+
     public string Symbol
     {
         get => field;
         set
         {
+            if (value == field) return;
+            var data = Shapes.GetOrAdd(value, static name =>
+            {
+                var geometry = Geometry.Parse(Paths[name]);
+                geometry.Freeze();
+                return geometry;
+            });
+            if (Child is not System.Windows.Shapes.Path path)
+            {
+                path = new System.Windows.Shapes.Path
+                {
+                    Width = 24, Height = 24, Stretch = Stretch.None,
+                    StrokeLineJoin = PenLineJoin.Round
+                };
+                path.SetBinding(Shape.StrokeProperty, Stroke);
+                Child = path;
+            }
             field = value;
             var caption = value is "min" or "max" or "restore" or "x";
-            var cap = caption ? PenLineCap.Square : PenLineCap.Round;
-            var path = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse(Paths[value]),
-                StrokeThickness = caption ? 1.48 : value == "more" ? 3.7 : 1.65,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = cap, StrokeEndLineCap = cap,
-            };
-            path.SetBinding(Shape.StrokeProperty, new Binding("Foreground")
-            {
-                RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1),
-            });
-            var canvas = new Canvas { Width = 24, Height = 24 };
-            canvas.Children.Add(path);
-            Child = canvas;
+            path.Data = data;
+            path.StrokeThickness = caption ? 1.48 : value == "more" ? 3.7 : 1.65;
+            path.StrokeStartLineCap = path.StrokeEndLineCap = caption ? PenLineCap.Square : PenLineCap.Round;
         }
     } = "";
 }

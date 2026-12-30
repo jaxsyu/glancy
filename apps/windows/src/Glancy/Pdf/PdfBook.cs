@@ -10,7 +10,7 @@ internal sealed class PdfException(PdfIssue issue) : Exception(issue.ToString())
     internal PdfIssue Issue => issue;
 }
 
-internal sealed record PagePixels(int Width, int Height, byte[] Bgr32);
+internal sealed record PagePixels(int Width, int Height, byte[] Bgr32, IReadOnlyList<PdfMark> Marks);
 
 // Own the exact immutable snapshot until CloseDocument returns. Page numbers
 // inside the reader are zero-based. Only the UI and external fragments use 1.
@@ -20,6 +20,8 @@ internal sealed partial class PdfBook : IAsyncDisposable
     private nint _doc;
     private readonly Lock _lifetime = new();
     private Task? _closing;
+    private bool _canPrint, _form, _encrypted;
+    private PdfOverlays _overlays = new();
     private PageSize[] _sizes = [];
     internal IReadOnlyList<PageSize> Pages => _sizes;
     internal bool CanCopy { get; private set; }
@@ -49,6 +51,8 @@ internal sealed partial class PdfBook : IAsyncDisposable
                     return true;
                 }).ConfigureAwait(false);
             }
+            book._overlays = await Task.Run(() => new PdfStructure(bytes, token).Inspect(book._sizes,
+                book.CanCopy, book._canPrint, book._form, book._encrypted), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return book;
         }
@@ -85,11 +89,13 @@ internal sealed partial class PdfBook : IAsyncDisposable
                 throw new PdfException(PdfIssue.Damaged);
             if (count > 100_000)
                 throw new PdfException(PdfIssue.Unsupported);
-            CanCopy = (FPDF_GetDocUserPermissions(_doc).Value & 16) != 0;
+            var permissions = FPDF_GetDocUserPermissions(_doc).Value;
+            CanCopy = (permissions & 16) != 0;
+            _canPrint = (permissions & 4) != 0;
+            _encrypted = FPDF_GetSecurityHandlerRevision(_doc) >= 0;
             if (FPDFDoc_GetAttachmentCount(_doc) != 0)
                 throw new PdfException(PdfIssue.Attachments);
-            if (FPDF_GetFormType(_doc) != 0)
-                throw new PdfException(PdfIssue.Forms);
+            _form = FPDF_GetFormType(_doc) != 0;
             _sizes = new PageSize[count];
             return true;
         }
@@ -147,7 +153,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
                         throw new PdfException(PdfIssue.Render);
                     // Omit FPDF_ANNOT. Only validated passive overlays may draw.
                     FPDF_RenderPageBitmap(surface, page, 0, 0, width, height, 0, 0);
-                    return new PagePixels(width, height, bytes);
+                    return new PagePixels(width, height, bytes, _overlays.DisplayMarks(index, page, _sizes[index]));
                 }
                 finally { FPDFBitmap_Destroy(surface); }
             }

@@ -19,6 +19,7 @@ public partial class ReaderWindow
     {
         if (_english == English)
             return;
+        Prompt.Cancel();
         _english = English;
         OutlineLanguage();
         FindLanguage();

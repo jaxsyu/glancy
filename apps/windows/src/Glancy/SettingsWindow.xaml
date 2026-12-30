@@ -127,6 +127,7 @@
             </Setter>
         </Style>
     </Window.Resources>
+    <view:Confirmation x:Name="Prompt">
     <Border x:Name="Sheet" CornerRadius="11" BorderThickness="1"
             Background="{DynamicResource SettingsCanvasBrush}" BorderBrush="{DynamicResource SettingsEdgeBrush}">
         <Grid>
@@ -153,4 +154,5 @@
             </ScrollViewer>
         </Grid>
     </Border>
+    </view:Confirmation>
 </Window>

@@ -98,7 +98,7 @@ public partial class ReaderWindow
             return 0;
         }
         // Keep non-client maximize hit testing for the Windows snap menu.
-        if (_fly == Fly.None && MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
+        if (!Prompt.Showing && _fly == Fly.None && MaxButton.IsVisible && new Rect(MaxButton.RenderSize).Contains(MaxButton.PointFromScreen(screen)))
         {
             handled = true;
             return 9; // HTMAXBUTTON
@@ -108,6 +108,7 @@ public partial class ReaderWindow
 
     private void ShellKey(object sender, KeyEventArgs e)
     {
+        if (Prompt.Handle(e)) return;
         if (e.Key == Key.ImeProcessed || _composing && Query.IsKeyboardFocused)
             return;
         if (_fly != Fly.None)
@@ -219,7 +220,7 @@ public partial class ReaderWindow
 
     private void OnFilesOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop, false)
+        e.Effects = !Prompt.Showing && e.Data.GetDataPresent(DataFormats.FileDrop, false)
             ? DragDropEffects.Copy & e.AllowedEffects : DragDropEffects.None;
         e.Handled = true;
     }
@@ -228,6 +229,7 @@ public partial class ReaderWindow
     {
         e.Handled = true;
         e.Effects = DragDropEffects.None;
+        if (Prompt.Showing) return;
         if ((e.AllowedEffects & DragDropEffects.Copy) != 0 &&
             e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: > 0 } files)
         {

@@ -126,7 +126,7 @@ public partial class ReaderWindow
     private static bool Arranged(nint hwnd) => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) &&
         IsWindowArranged(hwnd);
 
-    private bool Pinch(nint handle) => _hasDocument &&
+    private bool Pinch(nint handle) => !Prompt.Showing && _hasDocument &&
         _pinch.Handle(handle, ReaderHost, PdfShown?.Pages.Percent ?? _textZoom, ApplyPinch);
 
     private void ApplyPinch(double percent)

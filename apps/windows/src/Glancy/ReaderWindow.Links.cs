@@ -105,7 +105,7 @@ public partial class ReaderWindow
                 ShowFeedback("链接中的页码无效。", "The linked page number is invalid.");
                 return;
             case LinkKind.Web:
-                BrowserLink.Confirm(this, link.Target, () => origin.Current);
+                await BrowserLink.Confirm(Prompt, link.Target, () => origin.Current);
                 return;
             case LinkKind.Heading:
                 JumpToHeading(link.Heading!, origin, ++_linkVisit, OpenVersion);
@@ -189,14 +189,13 @@ public partial class ReaderWindow
             if (!await Task.Run(() => DocumentMonitor.Matches(path, stamp), token))
                 throw new IOException("The attachment is no longer available.");
             if (!Current()) return;
-            var question = app != null
-                ? T($"使用「{app.Name}」打开此附件？", $"Open this attachment with {app.Name}?") + "\n" + app.Id
-                : action == AttachmentAction.Reveal
-                    ? T("仅在文件资源管理器中选中此附件？", "Select this attachment in File Explorer without opening it?")
-                    : T("没有可确认的应用。在文件资源管理器中选中此附件？",
-                        "No verified app is available. Select this attachment in File Explorer?");
-            if (MessageBox.Show(this, question + "\n\n" + path, "Glancy", MessageBoxButton.OKCancel,
-                    MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK || !Current()) return;
+            var title = app != null ? T("打开附件？", "Open this attachment?") :
+                T("在文件资源管理器中定位？", "Show in File Explorer?");
+            var detail = app != null ? T($"使用「{app.Name}」打开此附件。", $"Open this attachment with {app.Name}.") + "\n" + app.Id :
+                action == AttachmentAction.Reveal ? T("仅选中此附件，不打开文件。", "Select this attachment without opening it.") :
+                T("没有可确认的应用。将仅选中此附件。", "No verified app is available. Only the file will be selected.");
+            var confirm = app != null ? T("打开附件", "Open attachment") : T("定位附件", "Show in folder");
+            if (!await Prompt.Ask(title, detail, confirm, path) || !Current()) return;
             if (!await ShellApplications.SendAttachment(path, stamp, app, token) && origin.Current)
                 ShowFeedback("附件或应用已不可用，请重试。", "The attachment or app is unavailable. Try again.");
         }

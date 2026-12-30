@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 隐私、链接与附件确认在发起窗口内跟随语言和主题。取消优先获焦，清除位置和关闭记忆分别说明后果，外部目标可选中复制。
+- Privacy, link and attachment prompts follow the window language and appearance. Cancel receives focus first. Clearing and disabling positions have distinct explanations. Destinations are selectable.
+
 - 图片较慢且占位覆盖当前阅读行时，优先从图下可见正文找回位置，减少回填时的跳动。
 - When a slow image occupies the reading line, the reader can hold the visible text below it in place as the picture loads.
 

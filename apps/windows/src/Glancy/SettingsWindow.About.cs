@@ -78,7 +78,7 @@ internal partial class SettingsWindow
     }
 
     private void Visit(string suffix, bool updates = false) =>
-        BrowserLink.Confirm(this, Project + suffix, () => IsVisible, updates);
+        _ = BrowserLink.Confirm(Prompt, Project + suffix, () => IsVisible && !_closing, project: true, updates: updates);
 
     private void LicensePage()
     {

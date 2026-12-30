@@ -103,6 +103,7 @@ internal partial class SettingsWindow : Window
         host.ApplicationIconsChanged += IconChanged;
         PreviewKeyDown += (_, e) =>
         {
+            if (Prompt.Handle(e)) return;
             if (e.Key == Key.Escape && _preview?.Held == true)
             {
                 _preview.Cancel();
@@ -138,6 +139,7 @@ internal partial class SettingsWindow : Window
 
     internal void Present(ReaderWindow source, bool about)
     {
+        Prompt.Cancel();
         if (_reader != source)
         {
             _preview?.Cancel();
@@ -173,6 +175,7 @@ internal partial class SettingsWindow : Window
         _last = _host.Settings;
         if (previous.Language != _last.Language)
         {
+            Prompt.Cancel();
             SetTabs();
             Populate(keepFocus: true);
         }
@@ -258,7 +261,7 @@ internal partial class SettingsWindow : Window
         {
             Dispatcher.InvokeAsync(() =>
             {
-                if (!IsActive || _closing)
+                if (!IsActive || _closing || Prompt.Showing)
                     return;
                 if (old.Length > 0 && Named(PageBody, old) is { } field)
                     field.Focus();

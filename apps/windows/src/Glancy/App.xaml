@@ -50,6 +50,24 @@
             <Setter Property="FontSize" Value="17"/>
             <Setter Property="Content" Value="Aa"/>
         </Style>
+        <Style x:Key="CancelButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Background" Value="{DynamicResource SettingsButtonBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsControlBrush}"/>
+        </Style>
+        <Style x:Key="DestructiveButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="OpenFileButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
             <Setter Property="Padding" Value="15,0"/>
             <Setter Property="MinWidth" Value="134"/>

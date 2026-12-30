@@ -17,6 +17,7 @@
         <CommandBinding Command="ApplicationCommands.Copy" Executed="OnCopy" CanExecute="OnCopyCanExecute"/>
         <CommandBinding Command="NavigationCommands.Refresh" Executed="OnReload" CanExecute="OnReloadCanExecute"/>
     </Window.CommandBindings>
+    <view:Confirmation x:Name="Prompt">
     <Grid x:Name="Client">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -397,4 +398,5 @@
         <Border x:Name="SettingsShade" Grid.RowSpan="2" Visibility="Collapsed"
                 Background="#27162332" WindowChrome.IsHitTestVisibleInChrome="True"/>
     </Grid>
+    </view:Confirmation>
 </Window>

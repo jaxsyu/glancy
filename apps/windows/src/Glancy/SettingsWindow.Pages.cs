@@ -245,24 +245,32 @@ internal partial class SettingsWindow
             }
         }
 
-        void Toggle(bool enabled)
+        async Task<bool> Confirm(bool disable)
         {
-            if (positions && !enabled && places.Value.Items.Length > 0 && !_reader.ConfirmClear(true, this))
+            var generation = positions ? places.Generation : recents.Generation;
+            var confirmed = await (positions ? Prompt.ClearPositions(disable) : Prompt.ClearRecent());
+            return confirmed && !_closing && Fault() == DataFault.None &&
+                generation == (positions ? places.Generation : recents.Generation);
+        }
+
+        async void Toggle(bool enabled)
+        {
+            if (positions && !enabled && places.Value.Items.Length > 0)
             {
                 Refresh();
-                return;
+                if (!await Confirm(disable: true)) return;
             }
             // Keep pending edits independent of this page and window.
             Run(positions ? SetPositions(places, enabled) : SetRecent(recents, enabled));
         }
 
-        void ClearOrRetry()
+        async void ClearOrRetry()
         {
             if (Fault() != DataFault.None)
                 Run(positions ? places.Retry() : recents.Retry());
             else if (!positions && recents.Value.Items.Length == 0 && _host.Taskbar is { Unavailable: true } history)
                 history.Refresh();
-            else if (_reader.ConfirmClear(positions, this))
+            else if (await Confirm(disable: false))
                 Run(positions ? places.Edit(static v => v with { Items = [] }) :
                     recents.Edit(static v => v.Clear()));
         }

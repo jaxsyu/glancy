@@ -607,8 +607,18 @@ public partial class ReaderWindow : Window
         ReaderView.Width = width;
     }
 
+    private static bool BlockDuringConfirmation(ICommand command) =>
+        command == ApplicationCommands.Open || command == NavigationCommands.Refresh ||
+        Keyboard.FocusedElement is not TextBoxBase &&
+        (command == ApplicationCommands.Copy || command == ApplicationCommands.SelectAll);
+
     private void OnPreviewCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
+        if (Prompt.Showing && BlockDuringConfirmation(e.Command))
+        {
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.FocusedElement is TextBoxBase)
             return;
         if (e.Command == ApplicationCommands.Copy)
@@ -619,6 +629,11 @@ public partial class ReaderWindow : Window
 
     private void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
     {
+        if (Prompt.Showing && BlockDuringConfirmation(e.Command))
+        {
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.FocusedElement is TextBoxBase)
             return;
         if (_hasDocument && e.Command == ApplicationCommands.SelectAll)

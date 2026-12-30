@@ -23,7 +23,16 @@ public partial class ReaderWindow
     private long _findMovement;
     private RestoreRequest? _findPlacement;
     private (ReadingDocument Model, ReadingRange Hit)? _originalHit;
-    private bool Finding => Finder.Visibility == Visibility.Visible;
+    // A flyout or a compact outline obscures the toolbar, not the search
+    // session. Hidden keeps the measured width used for hit positioning.
+    private bool Finding => Finder.Visibility != Visibility.Collapsed;
+
+    private void SyncFindLayer()
+    {
+        if (Finding)
+            Finder.Visibility = _fly != Fly.None || _overlay ? Visibility.Hidden : Visibility.Visible;
+    }
+
     private ReadingRange? CurrentHit => _findJob == null && !_composing &&
         (uint)_marks.Current < (uint)_marks.Matches.Count ? _marks.Matches[_marks.Current] : null;
 
@@ -122,6 +131,7 @@ public partial class ReaderWindow
             return false;
         if (e.Key == Key.F3 && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift)
         {
+            if (_overlay) ToggleOutline();
             if (!Finding)
                 OpenFind(false);
             else

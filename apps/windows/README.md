@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 打开标题栏浮层或窄窗目录时，查找框暂时让开。关闭浮层后保留原查询、插入点和选区。进入专注会收起临时目录，宽窗目录偏好保持不变。
+- The Find bar steps aside for toolbar panels and the compact outline. Dismissing them preserves the query, caret and selection. Focus mode dismisses the temporary outline without changing the wide-window preference.
+
 - 目录跟随阅读位置滚动时，只标记最新章节，避免跳转后上一节仍显示蓝色标记。
 - When the outline scrolls to follow a jump, only the current section keeps the blue marker.
 

@@ -40,6 +40,7 @@
                         <view:Glyph Symbol="back"/>
                     </Button>
                     <Button x:Name="OutlineButton" Style="{StaticResource IconButton}"
+                            PreviewMouseLeftButtonDown="RememberMenuFocus"
                             Tag="outline" Click="OnShellAction" ToolTip="目录 (Ctrl+B)"
                             AutomationProperties.Name="目录" AutomationProperties.AcceleratorKey="Ctrl+B">
                         <view:Glyph Symbol="panel" Width="20" Height="20"/>

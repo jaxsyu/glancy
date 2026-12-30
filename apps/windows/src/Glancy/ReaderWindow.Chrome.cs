@@ -146,7 +146,7 @@ public partial class ReaderWindow
             ToggleOutline();
             return;
         }
-        if (e.Key == Key.Escape && _overlay && !_focusMode)
+        if (e.Key == Key.Escape && _overlay)
         {
             e.Handled = true;
             ToggleOutline();

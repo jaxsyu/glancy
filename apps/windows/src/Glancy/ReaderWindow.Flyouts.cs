@@ -54,9 +54,10 @@ public partial class ReaderWindow
         };
         Deactivated += (_, _) =>
         {
-            if (_fly != Fly.None && _returnFocus is { } prior && IsVisibleHere(prior))
-                _resumeAfterFly = new(prior);
+            var prior = _returnFocus;
             HideFly(false);
+            if (prior != null && IsVisibleHere(prior))
+                _resumeAfterFly = new(prior);
         };
         // Restoring only on activation avoids taking focus back from the
         // app the user just switched to. A new pointer press wins.
@@ -104,6 +105,7 @@ public partial class ReaderWindow
         // navigation begins. Keep copy and Esc routed to this window.
         if (InputManager.Current.MostRecentInputDevice is MouseDevice && IsActive)
             FlyShade.Focus();
+        SyncFindLayer();
         Dispatcher.InvokeAsync(() =>
         {
             if (FlyScroll.Content == panel && IsActive && !FlyShade.IsKeyboardFocusWithin)
@@ -146,6 +148,7 @@ public partial class ReaderWindow
         _flyTrigger?.ClearValue(BackgroundProperty);
         _flyTrigger = null;
         _fly = Fly.None;
+        SyncFindLayer();
         var previous = _returnFocus;
         _returnFocus = null;
         // Move focus before detaching the focused subtree. Otherwise WPF

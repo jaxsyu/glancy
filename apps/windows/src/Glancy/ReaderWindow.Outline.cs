@@ -51,7 +51,7 @@ public partial class ReaderWindow
     }
 
     private bool _pinned;
-    private bool _overlay;
+    private bool _overlay, _overlayFromFind;
     private bool _browsing;
     private bool _focusChapters;
     private string? _resumeChapter;
@@ -144,10 +144,18 @@ public partial class ReaderWindow
         if (!_hasDocument)
             return;
         var show = Sidebar.Visibility != Visibility.Visible;
+        bool restoreQuery = _overlay && _overlayFromFind;
+        bool fromQuery = Query.IsKeyboardFocused || (OutlineButton.IsKeyboardFocused &&
+                InputManager.Current.MostRecentInputDevice is MouseDevice &&
+                _beforeMenu?.TryGetTarget(out var prior) == true && prior == Query);
+        _beforeMenu = null;
         if (_focusMode)
             ToggleFocus();
         if (Narrow)
+        {
             _overlay = show;
+            _overlayFromFind = show && fromQuery;
+        }
         else
         {
             _pinned = show;
@@ -159,7 +167,9 @@ public partial class ReaderWindow
         _resumeChapter = null;
         ArrangeOutline();
         if (Sidebar.Visibility != Visibility.Visible)
-            FocusBody();
+        {
+            if (!restoreQuery || !Query.IsVisible || !Query.Focus()) FocusBody();
+        }
         else if (_outline != null)
         {
             LocateChapter();
@@ -172,8 +182,10 @@ public partial class ReaderWindow
     private void ArrangeOutline()
     {
         bool compact = Narrow;
-        if (!compact)
+        if (!compact || _focusMode)
             _overlay = false;
+        if (!_overlay) _overlayFromFind = false;
+        SyncFindLayer();
         bool shown = _hasDocument && !_focusMode && (compact ? _overlay : _pinned);
         var width = Math.Max(176, Math.Min(_sideWidth, compact ? 310 : Surface.ActualWidth - 485));
         ReaderHost.Margin = new Thickness(shown && !compact ? width + 10 : 0, 0, 0, 0);

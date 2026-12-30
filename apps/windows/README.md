@@ -237,6 +237,12 @@ HTTP 和协议相对地址只尝试 HTTPS。每次跳转都重查目标及全部
 
 PNG、JPEG、GIF 走 Windows 图像解码。WebP 使用 [libwebp 1.6.0](https://chromium.googlesource.com/webm/libwebp/+/refs/tags/v1.6.0)，从 [PhotoSauce.NativeCodecs.Libwebp 1.6.0-preview1](https://www.nuget.org/packages/PhotoSauce.NativeCodecs.Libwebp/1.6.0-preview1) 取得 x64 原生 `webp.dll`。不引入托管图像框架或其他架构。包生产提交 `3f419c14390c3c2e7cd29a271450ed1ce2daafac`，NuGet 仓库签名已核对。离线构建可将原包放在 `artifacts/webp/1.6.0-preview1/webp.nupkg`。构建核对包、提取后的 DLL、编译和发布输出，固定摘要见 [Webp.targets](src/Glancy/Webp.targets)。升级时复查上游补丁、许可、接口布局、解码尺寸与首帧。离线声明在关于页的许可列表中。
 
+### 离线渲染依赖
+
+[Render.targets](src/Glancy/Render.targets) 用系统 tar、[Zig 0.17.1](https://ziglang.org/download/) 和 [QuickJS-NG 0.19.0](https://github.com/quickjs-ng/quickjs/tree/1be9d97be830a174ac53ff64fa3d819d264c62df) 从源码编译 x64 `Glancy.Render.exe`。编译器只在仓库的忽略目录内展开。离线构建可先把压缩包放到 `apps/windows/artifacts/render/`，名称为 `quickjs.tar.gz` 和 `zig-x86_64-windows-0.17.1.zip`。macOS arm64 交叉编译使用 `zig-aarch64-macos-0.17.1.tar.xz`。首次构建请用较短的工作区路径。
+
+渲染器仅包含仓库内的 Prism 1.30.0、Tokenizer 和 Mermaid 13.0.0 固定程序，编译前校验脚本和依赖压缩包的 SHA-256。构建与发布核对随包程序和主程序内记录的指纹。许可收录在关于页。升级时同步检查压缩包、程序摘要、运行时声明、离线能力和样本，受影响的本地编译缓存需重新生成。
+
 ### PDFium 依赖
 
 首次构建使用系统 tar 和固定的 [pdfium-binaries chromium/8244](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8244)。离线构建可先把同一原包放在 `apps/windows/artifacts/pdfium/8244/pdfium-win-x64.tgz`。不提交下载物。构建时先核对压缩包再提取，并校验 DLL。应用运行时不下载 PDF 组件。

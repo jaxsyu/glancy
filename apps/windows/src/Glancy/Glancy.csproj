@@ -27,4 +27,5 @@
   <Import Project="Notices.targets" />
   <Import Project="Pdfium.targets" />
   <Import Project="Webp.targets" />
+  <Import Project="Render.targets" />
 </Project>

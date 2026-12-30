@@ -1,0 +1,93 @@
+<Project>
+  <!-- Build a standalone x64 worker. The host runs only its embedded,
+       fingerprinted libraries and never evaluates document text. -->
+  <PropertyGroup>
+    <_RenderDir>$(MSBuildThisFileDirectory)..\..\artifacts\render</_RenderDir>
+    <_RenderSrc>$(MSBuildThisFileDirectory)..\Glancy.Render</_RenderSrc>
+    <_RenderExe>$(_RenderDir)\Glancy.Render.exe</_RenderExe>
+    <_Mac>$(MSBuildThisFileDirectory)..\..\..\macos</_Mac>
+    <_Qid>1be9d97be830a174ac53ff64fa3d819d264c62df</_Qid>
+    <_Qdir>$(_RenderDir)\quickjs-0.19.0</_Qdir>
+    <_Zig Condition="$([MSBuild]::IsOSPlatform('Windows'))">x86_64-windows</_Zig>
+    <_Zig Condition="$([MSBuild]::IsOSPlatform('OSX')) AND '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">aarch64-macos</_Zig>
+    <_ZigDir>$(_RenderDir)\zig-$(_Zig)-0.17.1</_ZigDir>
+    <_ZigExe Condition="'$(_Zig)' == 'x86_64-windows'">$(_ZigDir)\zig.exe</_ZigExe>
+    <_ZigExe Condition="'$(_Zig)' == 'aarch64-macos'">$(_ZigDir)\zig</_ZigExe>
+    <_ZigSuffix Condition="'$(_Zig)' == 'x86_64-windows'">zip</_ZigSuffix>
+    <_ZigSuffix Condition="'$(_Zig)' == 'aarch64-macos'">tar.xz</_ZigSuffix>
+    <_ZigHash Condition="'$(_Zig)' == 'x86_64-windows'">b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e</_ZigHash>
+    <_ZigHash Condition="'$(_Zig)' == 'aarch64-macos'">75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d</_ZigHash>
+    <_ZigPack>zig-$(_Zig)-0.17.1.$(_ZigSuffix)</_ZigPack>
+  </PropertyGroup>
+
+  <Target Name="VerifyRenderInputs" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_Zig)' == ''" Text="Glancy.Render builds on Windows x64 or macOS arm64." />
+    <!-- Accept exactly the repository bytes or the same bytes on a CRLF checkout. -->
+    <ItemGroup>
+      <_Program Include="$(_Mac)\ThirdParty\Prism\Prism.min.js"
+                LF="5f279047d2827669bf4269ce44cbb8c5c40a86994d199e23aaf8ce2446952b1d"
+                CRLF="a66325597bcb7e131190a2a80c7f44a4c5014ad286f5348bbad9c56fa38dfa09" />
+      <_Program Include="$(_Mac)\ThirdParty\Mermaid\Mermaid.min.js"
+                LF="18537910f691ca188f8d425c5043159456c8e64852ff0e4eba529f410f0f7fa4"
+                CRLF="e9433c656a598c36d0555708d3249afa791aaaa191b48ca18200628a693b81b4" />
+      <_Program Include="$(_Mac)\Sources\Syntax\Tokenizer.js"
+                LF="6973d08f544d63e9c54e67328da87ff568a1dc7d0bae56999fcad375719d9093"
+                CRLF="dc84b09dd4b2ccdc1ed6aae42fb1120aff3f28bbc00bc6f5547e78d30e6a4cd3" />
+    </ItemGroup>
+    <GetFileHash Files="@(_Program)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_CheckedProgram" />
+    </GetFileHash>
+    <Error Condition="'%(_CheckedProgram.FileHash)' != '%(_CheckedProgram.LF)' AND '%(_CheckedProgram.FileHash)' != '%(_CheckedProgram.CRLF)'"
+           Text="Unexpected Glancy.Render program bytes in %(_CheckedProgram.Filename)." />
+    <MakeDir Directories="$(_RenderDir)" />
+    <DownloadFile Condition="!Exists('$(_RenderDir)\quickjs.tar.gz')"
+        SourceUrl="https://codeload.github.com/quickjs-ng/quickjs/tar.gz/$(_Qid)"
+        DestinationFolder="$(_RenderDir)" DestinationFileName="quickjs.tar.gz" Retries="2" />
+    <VerifyFileHash File="$(_RenderDir)\quickjs.tar.gz" Algorithm="SHA256" Hash="c557a3e5df12ad4d25919b6e09d850ec4e62ad43e7b6690a832d090a25c7bb51" />
+    <DownloadFile Condition="!Exists('$(_RenderDir)\$(_ZigPack)')"
+        SourceUrl="https://ziglang.org/download/0.17.1/$(_ZigPack)"
+        DestinationFolder="$(_RenderDir)" DestinationFileName="$(_ZigPack)" Retries="2" />
+    <VerifyFileHash File="$(_RenderDir)\$(_ZigPack)" Algorithm="SHA256" Hash="$(_ZigHash)" />
+  </Target>
+
+  <Target Name="PrepareRenderInputs" DependsOnTargets="VerifyRenderInputs" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(_RenderDir)\quickjs.tar.gz;$(_RenderDir)\$(_ZigPack)"
+          Outputs="$(_Qdir)\quickjs.c;$(_ZigExe)">
+    <MakeDir Directories="$(_Qdir)" />
+    <Exec WorkingDirectory="$(_Qdir)" Command="tar -xzf ../quickjs.tar.gz --strip-components=1" />
+    <Exec WorkingDirectory="$(_RenderDir)" Command="tar -xf $(_ZigPack)" />
+    <Touch Files="$(_Qdir)\quickjs.c;$(_ZigExe)" />
+  </Target>
+
+  <Target Name="BuildRenderWorker" DependsOnTargets="PrepareRenderInputs" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(_Mac)\ThirdParty\Prism\Prism.min.js;$(_Mac)\ThirdParty\Mermaid\Mermaid.min.js;$(_Mac)\Sources\Syntax\Tokenizer.js;$(_RenderSrc)\engine.c;$(_RenderSrc)\engine.h;$(_RenderSrc)\worker.c;$(_Qdir)\quickjs.c;$(_ZigExe);$(MSBuildThisFileFullPath)"
+          Outputs="$(_RenderExe)">
+    <Exec WorkingDirectory="$(_RenderSrc)"
+          EnvironmentVariables="ZIG_GLOBAL_CACHE_DIR=$(_RenderDir)\global;ZIG_LOCAL_CACHE_DIR=$(_RenderDir)\local;SOURCE_DATE_EPOCH=0"
+          Command="&quot;$(_ZigExe)&quot; cc -target x86_64-windows-gnu -std=gnu23 -O2 -DNDEBUG -D_GNU_SOURCE -DWIN32_LEAN_AND_MEAN -fno-ident -fstack-protector-strong -s -Wl,--stack,2097152 -I../../artifacts/render/quickjs-0.19.0 engine.c worker.c ../../artifacts/render/quickjs-0.19.0/dtoa.c ../../artifacts/render/quickjs-0.19.0/libregexp.c ../../artifacts/render/quickjs-0.19.0/libunicode.c ../../artifacts/render/quickjs-0.19.0/quickjs.c -o ../../artifacts/render/Glancy.Render.exe" />
+  </Target>
+  <Target Name="IncludeRenderWorker" DependsOnTargets="BuildRenderWorker" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <GetFileHash Files="$(_RenderExe)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_RenderDigest" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)Glancy.Render.sha256" Lines="$(_RenderDigest)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)Glancy.Render.sha256" LogicalName="Glancy.Render.sha256" />
+      <Content Include="$(_RenderExe)" Link="Glancy.Render.exe" CopyToOutputDirectory="IfDifferent" CopyToPublishDirectory="IfDifferent" />
+      <EmbeddedResource Include="$(_Qdir)\LICENSE" LogicalName="Notices/QuickJS-NG 0.19.0 (MIT)" />
+      <EmbeddedResource Include="$(_ZigDir)\LICENSE" LogicalName="Notices/Zig runtime (MIT)" />
+      <EmbeddedResource Include="$(_ZigDir)\lib\libc\mingw\COPYING" LogicalName="Notices/MinGW-w64 runtime" />
+      <EmbeddedResource Include="$(_Mac)\ThirdParty\Prism\Prism-LICENSE.txt" LogicalName="Notices/Prism 1.30.0 (MIT)" />
+      <EmbeddedResource Include="$(_Mac)\ThirdParty\Mermaid\Mermaid-LICENSE.txt" LogicalName="Notices/Mermaid 13.0.0 and dependencies" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckRenderOutput" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(TargetDir)Glancy.Render.exe" Hash="$(_RenderDigest)" Algorithm="SHA256" />
+  </Target>
+  <Target Name="CheckRenderPublish" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(PublishDir)Glancy.Render.exe" Hash="$(_RenderDigest)" Algorithm="SHA256" />
+  </Target>
+</Project>

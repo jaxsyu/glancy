@@ -47,6 +47,23 @@ public sealed class PropertyListTests
         }
     }
 
+    [Theory]
+    [InlineData(0x23, 0x7FF8000000000000L)]
+    [InlineData(0x33, 0x7FF0000000000000L)]
+    [InlineData(0x33, 0x7FEFFFFFFFFFFFFFL)]
+    public void BinaryRealAndDateHaveValidValues(int type, long bits)
+    {
+        var bytes = new byte[50];
+        "bplist00"u8.CopyTo(bytes);
+        bytes[8] = (byte)type;
+        bytes[17] = 8;
+        bytes[^26] = bytes[^25] = bytes[^17] = 1;
+        bytes[^1] = 17;
+        Assert.True(PropertyList.Valid(bytes));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(9), bits);
+        Assert.False(PropertyList.Valid(bytes));
+    }
+
     [Fact]
     public void RejectsDeepAndCyclicContainers()
     {

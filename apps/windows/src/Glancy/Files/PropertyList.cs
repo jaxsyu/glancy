@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -193,6 +194,18 @@ internal static class PropertyList
             };
             if (length > payload.Length || payload[length..].ContainsAnyExcept((byte)0x0f)) throw new InvalidDataException();
             payload = payload[..length];
+            if (type is 2 or 3)
+            {
+                double value = length == 8 ? BinaryPrimitives.ReadDoubleBigEndian(payload) :
+                    BinaryPrimitives.ReadSingleBigEndian(payload);
+                if (!double.IsFinite(value)) throw new InvalidDataException();
+                if (type == 3)
+                {
+                    var epoch = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                    if (value < (DateTime.MinValue - epoch).TotalSeconds ||
+                        value >= (DateTime.MaxValue - epoch).TotalSeconds) throw new InvalidDataException();
+                }
+            }
             if (type == 5 && payload.ContainsAnyExceptInRange((byte)0, (byte)127)) throw new InvalidDataException();
             if (type == 6) Utf16.GetCharCount(payload);
             if (type is 10 or 13)

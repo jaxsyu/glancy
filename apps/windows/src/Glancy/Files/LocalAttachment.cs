@@ -90,6 +90,7 @@ internal sealed record LocalAttachment(AttachmentAction Action, byte[]? Image = 
                 return prefix ? AttachmentAction.Reveal : AttachmentAction.CheckImage;
             case Kind.Text:
                 if (!Plain(bytes, prefix)) return AttachmentAction.Reject;
+                if (!prefix && ext is (".csv" or ".tsv") && PossibleFormula(bytes)) return AttachmentAction.Reveal;
                 return prefix ? AttachmentAction.Reveal : AttachmentAction.Open;
             default: return AttachmentAction.Reject;
         }
@@ -116,6 +117,20 @@ internal sealed record LocalAttachment(AttachmentAction Action, byte[]? Image = 
             !text.StartsWith("begin tell", StringComparison.Ordinal) && !text.StartsWith("tell application", StringComparison.Ordinal) &&
             !text.StartsWith("@echo", StringComparison.Ordinal) && !text.StartsWith("windows registry editor", StringComparison.Ordinal) &&
             !text.StartsWith("regedit4", StringComparison.Ordinal) && !text.StartsWith("[shell]", StringComparison.Ordinal) && !text.StartsWith("[.shellclassinfo]", StringComparison.Ordinal);
+    }
+
+    // Importers differ on quoting, separators and whitespace. When the
+    // bytes could introduce a formula, do not start an associated program.
+    private static bool PossibleFormula(ReadOnlySpan<byte> data)
+    {
+        var text = Encoding.UTF8.GetString(data);
+        for (int i = 0; i < text.Length; ++i)
+        {
+            char c = text[i];
+            if (c is '=' or '+' or '@' or '＝' or '＋' or '－' or '＠') return true;
+            if (c == '-' && (i == 0 || !char.IsAsciiLetterOrDigit(text[i - 1]))) return true;
+        }
+        return false;
     }
 
     private static bool ImageHeader(string ext, ReadOnlySpan<byte> data) => data.Length >= 12 && ext switch

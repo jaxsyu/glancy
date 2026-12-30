@@ -83,6 +83,18 @@ public sealed class AttachmentTests
     [InlineData("a.rtf", @"{\rtf1\ansi test}second")]
     public void RevealOnly(string name, string content) => Assert.Equal(Reveal, Check(name, content));
 
+    [Theory]
+    [InlineData(".csv", "Book,Issued\r\nR-31,2026-12-30", (int)Open)]
+    [InlineData(".tsv", "项目\t金额\n维护\t3200", (int)Open)]
+    [InlineData(".csv", "title,amount\nA,=1+1", (int)Reveal)]
+    [InlineData(".csv", "title;amount\r\nA; \"-Value\"", (int)Reveal)]
+    [InlineData(".tsv", "name\t+1+1", (int)Reveal)]
+    [InlineData(".tsv", "name\t\ufeff@total", (int)Reveal)]
+    [InlineData(".csv", "x,y\nbook,＝1", (int)Reveal)]
+    [InlineData(".csv", "sep=|\nx|y", (int)Reveal)]
+    public void DelimitedTablesAreNotFormulaInputs(string extension, string content, int expected) =>
+        Assert.Equal((AttachmentAction)expected, Check("grid" + extension, content));
+
     [Fact]
     public void IndependentImageAndAttachmentBudgets()
     {

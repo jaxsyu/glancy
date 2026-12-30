@@ -1,37 +1,18 @@
 using System.Text;
-using System.Threading.Channels;
 
 namespace Glancy.Rendering;
 
-// One active call across all windows. Waiting tasks store only bounded
-// strings, never the ReaderWindow, WPF text, or a document snapshot.
 internal sealed class RenderWorker : IDisposable
 {
-    private sealed record Request(string? Language, string Text, CancellationToken Token,
-        TaskCompletionSource<byte[]> Reply);
-
-    private readonly Channel<Request> _queue = Channel.CreateBounded<Request>(new BoundedChannelOptions(24)
-    {
-        SingleReader = true,
-        AllowSynchronousContinuations = false
-    });
+    private readonly RenderQueue _queue = new();
     private readonly CancellationTokenSource _stop = new();
     private int _closed;
 
     internal Task Completion { get; }
-
     internal RenderWorker() => Completion = Task.Run(Drain);
 
-    internal Task<byte[]> Submit(string? language, string text, CancellationToken token)
-    {
-        if (token.IsCancellationRequested) return Task.FromCanceled<byte[]>(token);
-        if (Volatile.Read(ref _closed) != 0 || !Valid(language, text))
-            return Task.FromResult<byte[]>([]);
-        var reply = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_queue.Writer.TryWrite(new(language, text, token, reply)))
-            return Task.FromResult<byte[]>([]);
-        return reply.Task;
-    }
+    internal Task<byte[]> Submit(string? language, string text, CancellationToken token) =>
+        Valid(language, text) ? _queue.Enqueue(language, text, token) : Task.FromResult<byte[]>([]);
 
     internal static bool Valid(string? language, string text) =>
         (language == null || language.Length is > 0 and <= 24 && Encoding.UTF8.GetByteCount(language) <= 24) &&
@@ -40,28 +21,17 @@ internal sealed class RenderWorker : IDisposable
     private async Task Drain()
     {
         RenderChannel? worker = null;
+        long lastUse = 0;
         try
         {
-            while (true)
+            while (!_stop.IsCancellationRequested)
             {
-                if (!_queue.Reader.TryRead(out var request))
+                if (_queue.Take() is not { } request)
                 {
-                    if (worker == null)
+                    if (!await _queue.Wait(worker != null, _stop.Token).ConfigureAwait(false))
                     {
-                        if (!await _queue.Reader.WaitToReadAsync().ConfigureAwait(false)) break;
-                    }
-                    else
-                    {
-                        using var idle = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                        try
-                        {
-                            if (!await _queue.Reader.WaitToReadAsync(idle.Token).ConfigureAwait(false)) break;
-                        }
-                        catch (OperationCanceledException) when (idle.IsCancellationRequested)
-                        {
-                            worker.Dispose();
-                            worker = null;
-                        }
+                        worker?.Dispose();
+                        worker = null;
                     }
                     continue;
                 }
@@ -73,13 +43,16 @@ internal sealed class RenderWorker : IDisposable
                 using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, request.Token);
                 try
                 {
-                    if (worker?.Exited == true)
+                    // Also handle a suspended parent returning near the
+                    // helper's own eight-second idle guard.
+                    if (worker != null && (Environment.TickCount64 - lastUse >= 2000 || worker.Exited))
                     {
                         worker.Dispose();
                         worker = null;
                     }
                     worker ??= new RenderChannel();
                     var result = worker.Send(request.Language, request.Text, cancel.Token);
+                    lastUse = Environment.TickCount64;
                     request.Reply.TrySetResult(result);
                 }
                 catch (Exception error)
@@ -93,17 +66,19 @@ internal sealed class RenderWorker : IDisposable
                 }
             }
         }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         finally
         {
             worker?.Dispose();
-            _stop.Dispose();
+            _queue.Dispose();
+            lock (_stop) _stop.Dispose();
         }
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
-        _stop.Cancel();
-        _queue.Writer.TryComplete();
+        _queue.Stop();
+        lock (_stop) _stop.Cancel();
     }
 }

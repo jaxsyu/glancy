@@ -15,7 +15,7 @@ internal static partial class Program
                 log($"emptyPid={empty.Id}");
                 var start = WaitForWindow(empty, "Glancy", 0, out _);
                 Thread.Sleep(750);
-                Check(start, empty.Id, "Glancy", new Size(510, 368));
+                Desktop.Check(start, empty.Id, "Glancy", new Size(510, 368));
                 ReaderPixels.Save(start, empty.Id, Path.Combine(root, "01-empty.png"));
                 Desktop.Close(start, empty);
                 log("emptyExit=0");
@@ -222,18 +222,9 @@ internal static partial class Program
                 return Enumerable.Range(0, strip.Width).All(i => (strip.GetPixel(i, 0).ToArgb() & 0xffffff) == rgb);
             }
 
-            static void Check(nint target, int process, string caption, Size expected)
-            {
-                Desktop.Check(target, process);
-                var box = Desktop.Area(target);
-                if (box.Size != expected || !Desktop.Titled(target, caption) || Desktop.GetDpiForWindow(target) != 96 ||
-                    !Screen.FromHandle(target).WorkingArea.Contains(box))
-                    throw new InvalidOperationException("Check the visible reader and reference layout.");
-            }
+            void Guard() => Desktop.Check(window, pid, Path.GetFileName(file), size);
 
-            void Guard() => Check(window, pid, Path.GetFileName(file), size);
-
-            void PanelGuard() => Check(panel, pid, "Glancy", settings);
+            void PanelGuard() => Desktop.Check(panel, pid, "Glancy", settings);
 
             void Panel(string name)
             {

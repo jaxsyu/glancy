@@ -513,6 +513,8 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 同一路径切换排版范围
 
+同一隔离桌面分别用 `readonly-md full`、`readonly-pdf full` 和普通版，参数同下方 `boundary-md`。需本地 NTFS，在各自新输出目录创建随机子目录和自制文件。仅对该子目录临时拒绝当前身份写入，先实证不能建文件、原文件不能写，再用真实系统输入查找、外部读回、放大、F5、关闭。检查三张原图中的位置、比例和反馈，哈希、文件与目录修改时间及目录项须不变。工具在 finally 撤回自身临时规则并检查权限已还原，验证可原子替换后移除样本。`pilot` 只做查找复制和关闭。不接受外部样本，不调整账户或其他目录权限。
+
 在与整窗对照相同的隔离环境执行 `& $tool --isolated-desktop boundary-md full $exe $exeSha256 $dllSha256 $newFolder`。工具生成 191 块的 UTF-8 文档并查找 Coast-0096。在同一窗口原子替换为 192 块，再替换为无效编码及空文件，最后恢复 191 块。检查原段与焦点是否保留、下一行是否依次显示 Revision-1、2、2、2、3，失效时仍能复制原命中，末次查找新版并跳至两端。`pilot` 只测两次正常换版。
 
 ### 连续保存与前插

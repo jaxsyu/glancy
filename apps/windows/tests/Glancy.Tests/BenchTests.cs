@@ -19,6 +19,8 @@ public sealed class BenchTests
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
     [InlineData("boundary-md", true, false)]
+    [InlineData("readonly-md", true, false)]
+    [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("views-md", false, true)]
     [InlineData("cycle", false, false)]

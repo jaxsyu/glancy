@@ -75,6 +75,15 @@ internal static class Desktop
             throw new InvalidOperationException("Lost the test reader. Stopping input.");
     }
 
+    internal static void Check(nint target, int process, string caption, Size expected)
+    {
+        Check(target, process);
+        var box = Area(target);
+        if (box.Size != expected || !Titled(target, caption) || GetDpiForWindow(target) != 96 ||
+            !Screen.FromHandle(target).WorkingArea.Contains(box))
+            throw new InvalidOperationException("Check the visible reader and reference layout.");
+    }
+
     private static void Send(nint window, int pid, Input[] inputs)
     {
         Check(window, pid);

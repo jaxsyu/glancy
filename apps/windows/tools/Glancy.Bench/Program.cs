@@ -128,7 +128,7 @@ internal static partial class Program
             return Process.Start(info) ?? throw new InvalidOperationException("Unable to deliver file.");
         }
 
-        private static nint WaitForWindow(Process owner, string file, nint excluded, out long visible)
+        private static nint WaitForWindow(Process owner, string file, nint excluded, out long visible, Observer? observer = null)
         {
             long t = Stopwatch.GetTimestamp();
             visible = 0;
@@ -137,11 +137,15 @@ internal static partial class Program
                 if (owner.HasExited) throw new InvalidOperationException("Reader exited before showing the document.");
                 var active = Desktop.GetForegroundWindow();
                 if (visible == 0 && active != 0 && active != excluded && Desktop.Owned(active, owner.Id))
+                {
                     visible = Stopwatch.GetTimestamp();
+                    observer?.Follow(active);
+                }
                 var window = Desktop.Candidate(owner.Id, excluded, Path.GetFileName(file));
                 if (window != 0)
                 {
                     if (visible == 0) visible = Stopwatch.GetTimestamp();
+                    observer?.Follow(window);
                     return window;
                 }
                 Thread.Sleep(1);
@@ -199,9 +203,8 @@ internal static partial class Program
             var owner = anchor ?? sender;
             using var observation = new Observer(owner.Id);
             observation.Start();
-            var window = WaitForWindow(owner, file, excluded, out long visible);
+            var window = WaitForWindow(owner, file, excluded, out long visible, observation);
             long caption = Stopwatch.GetTimestamp();
-            observation.Follow(window);
             long body, down, back, first, reverse;
             try
             {

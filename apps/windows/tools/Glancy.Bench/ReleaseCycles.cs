@@ -110,9 +110,8 @@ internal static partial class Program
                 using var sender = Start(file, out var start, reader, anchor);
                 using var observer = new Observer(reader.Id);
                 observer.Start();
-                nint window = WaitForWindow(reader, file, anchor, out _);
+                nint window = WaitForWindow(reader, file, anchor, out _, observer);
                 long title = Stopwatch.GetTimestamp();
-                observer.Follow(window);
                 try
                 {
                     using var pixels = new ReaderPixels(window);

@@ -64,7 +64,12 @@ internal sealed class HtmlFragment(SourceRange original, bool inline = false, bo
             while (true)
             {
                 bool separated = Space();
-                if (Take('>') || empty && Take('/') && Take('>')) break;
+                if (Take('>')) break;
+                if (empty && Take('/'))
+                {
+                    if (!Take('>')) throw new InvalidDataException();
+                    break;
+                }
                 if (!separated || fields.Count >= 12) throw new InvalidDataException();
                 var key = Name();
                 int mark = at;

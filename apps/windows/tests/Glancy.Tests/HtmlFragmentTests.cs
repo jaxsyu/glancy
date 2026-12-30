@@ -41,9 +41,12 @@ public sealed class HtmlFragmentTests
         Assert.Equal("A &lt;", image.Title);
         Assert.Equal(40, image.Width);
         Assert.Equal(21, image.Height);
+        Assert.Equal("ok.png", Assert.Single(Parse("<img src='ok.png'/>")).Inline!.ImageUrl);
     }
 
     [Theory]
+    [InlineData("<img /src='photo.png'>")]
+    [InlineData("<img src='photo.png' /title='x'>")]
     [InlineData("<script>bad</script>")]
     [InlineData("<p onmouseover='x'>a</p>")]
     [InlineData("<form><button>x</button></form>")]

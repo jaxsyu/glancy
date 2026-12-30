@@ -26,12 +26,13 @@ internal static partial class Program
                 Thread.Sleep(1200);
                 main.Click("更多");
                 main.Click("打开文件…");
-                var count = SyntheticHistory();
+                var history = SyntheticHistory();
+                int count = history.Count;
                 known = true;
                 main.Save(root, "01-local");
                 main.Click("从最近文档移除 " + Path.GetFileName(file));
-                if (SyntheticHistory() != count - 1)
-                    throw new InvalidOperationException("Single removal did not update the menu.");
+                if (!history.Remove(file) || !history.SetEquals(SyntheticHistory()))
+                    throw new InvalidOperationException("The menu did not remove only the selected sample.");
                 log("removedOne=True");
                 main.Save(root, "02-removed");
                 main.Key(Keys.Escape);
@@ -91,7 +92,7 @@ internal static partial class Program
             RemoveCopy(file);
             log("readerExit=0 sampleUnchanged=True");
 
-            int SyntheticHistory()
+            HashSet<string> SyntheticHistory()
             {
                 var buttons = main.Children(ControlType.Button).Select(item => item.Current.Name).ToArray();
                 var paths = buttons.Where(s => Path.IsPathFullyQualified(s)).ToArray();
@@ -102,7 +103,9 @@ internal static partial class Program
                         !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "trial.txt"))))
                     throw new InvalidOperationException("Require a disposable profile of known Bench files only.");
                 log($"verifiedSynthetic={paths.Length}");
-                return paths.Length;
+                var result = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (result.Count != paths.Length) throw new InvalidOperationException("Duplicate menu destinations.");
+                return result;
             }
 
             void Settings()

@@ -21,7 +21,7 @@ internal static partial class Program
             if (!Timings.ValidArguments(args))
             {
                 Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md or tables-md 表格综合测试.md]");
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md or tables-md 表格综合测试.md or privacy-md --synthetic-history]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)

@@ -19,6 +19,22 @@ public sealed class SegmentLayoutTests
         Assert.Throws<OperationCanceledException>(() => SegmentHeights.Prepare(longDraft, new(true)));
     }
 
+    [Theory]
+    [InlineData(12)]
+    [InlineData(17)]
+    [InlineData(32)]
+    public void CodePaddingAndReservedPanelsAreFixedAtEveryZoom(int size)
+    {
+        var model = MarkdownReader.Parse("~~~csharp\na\nb\n~~~\n\n~~~mermaid\ngraph LR\nA --> B\n~~~\n\n$$a$$\n\n~~~math\nb\n~~~");
+        var heights = new SegmentHeights(model);
+        heights.SetWidth(530, size, size * 1.79);
+        var gap = size * .83;
+        Assert.Equal(39 + 15 + 2 * size * .88 * 1.64 + gap, heights.Height(0), 5);
+        Assert.Equal(212 + gap, heights.Height(1), 5);
+        Assert.Equal(72 + gap, heights.Height(2), 5);
+        Assert.Equal(72 + gap, heights.Height(3), 5);
+    }
+
     [Fact]
     public void FrozenDragAppliesOnlyLatestReadingTypeOnRelease()
     {

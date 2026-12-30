@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 长文滚动条在抵达代码、图表和公式之前，按实际标题栏和预留高度估算位置。
+- Long documents account for code headers and reserved diagram and equation heights before those blocks enter the viewport.
+
 - 调整宽窗或展开目录时，代码栏跟随居中文字列。复制按钮上可翻页，菜单键指向当前代码块。
 - Code headers track the centered column on wide-window and outline changes. Page keys work on Copy, and the menu key targets that block.
 

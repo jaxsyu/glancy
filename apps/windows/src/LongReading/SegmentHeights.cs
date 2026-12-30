@@ -8,16 +8,18 @@ internal sealed class SegmentHeights
 {
     private readonly record struct Layout(double Width, double Em, double LineHeight, BodyFace Face);
 
-    private readonly record struct Metrics(double Advance, int Lines, ReadingBlockKind Kind)
+    private readonly record struct Metrics(double Advance, int Lines, ReadingBlockKind Kind, int InitialHeight = 0)
     {
         public double Estimate(Layout page)
         {
             var em = page.Em;
             var width = page.Width;
+            if (InitialHeight > 0) return InitialHeight + em * .83;
             return Kind switch
             {
-                ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html
-                    => em * (.88 * 1.64 * Lines + 2.47),
+                ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode
+                    => 39 + 15 + em * (.88 * 1.64 * Lines + .83),
+                ReadingBlockKind.Html => 12 + 16 + em * (.88 * 1.64 * Lines + .83),
                 ReadingBlockKind.Table => em * (.88 * 2.88 * Lines + .83),
                 ReadingBlockKind.Heading => em * (1.86 * Math.Max(Lines, Math.Ceiling(Advance * em * 1.37 / width)) + 1.67),
                 ReadingBlockKind.Image => 120 + em,
@@ -27,6 +29,11 @@ internal sealed class SegmentHeights
 
         public static Metrics Read(ReadingBlock block)
         {
+            // Match the space actually reserved before the near-screen
+            // drawing arrives. A large graph is not a page of code.
+            if (DiagramSvg.IsDiagram(block)) return new(0, 0, block.Kind, 212);
+            if (block.Kind == ReadingBlockKind.Formula || FormulaMarkup.Source(block) != null)
+                return new(0, 0, block.Kind, 72);
             var lines = 1;
             double em = 0;
             foreach (var ch in ReadingPlain.BlockText(block))

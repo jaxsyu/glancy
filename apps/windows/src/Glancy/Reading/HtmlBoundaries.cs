@@ -14,7 +14,7 @@ internal static class HtmlBoundaries
         Dictionary<int, int> pairs = [];
         bool hasHtml = false;
         string? opaqueEnd = null;
-        int opaqueStart = 0;
+        int opaqueStart = 0, nested = 0;
         for (int i = 0; i < blocks.Count; ++i)
         {
             var block = blocks[i];
@@ -71,19 +71,34 @@ internal static class HtmlBoundaries
         }
         return result;
 
-        static int AfterOpaque(ReadOnlySpan<char> text, string end)
+        int AfterOpaque(ReadOnlySpan<char> text, string end)
         {
-            int start = 0;
-            bool tag = end[0] == '<';
-            var prefix = tag ? end.AsSpan(0, end.Length - 1) : end.AsSpan();
-            while (start < text.Length)
+            if (end[0] != '<')
             {
-                var i = text[start..].IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
-                if (i < 0) break;
-                start += i + prefix.Length;
-                if (!tag) return start;
-                while (start < text.Length && char.IsWhiteSpace(text[start])) start++;
-                if (start < text.Length && text[start] == '>') return start + 1;
+                int at = text.IndexOf(end, StringComparison.Ordinal);
+                return at < 0 ? -1 : at + end.Length;
+            }
+            // A matching start inside literal code extends the boundary.
+            // Do not release a later paragraph on the inner closing tag.
+            var name = end.AsSpan(2, end.Length - 3);
+            bool literal = end is "</pre>" or "</code>";
+            int cursor = 0;
+            while (cursor < text.Length)
+            {
+                int next = text[cursor..].IndexOf('<');
+                if (next < 0) break;
+                cursor += next + 1;
+                bool close = cursor < text.Length && text[cursor] == '/';
+                if (close) cursor++;
+                if ((!literal && !close) || !text[cursor..].StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                cursor += name.Length;
+                if (cursor >= text.Length || text[cursor] != '>' && !char.IsWhiteSpace(text[cursor])) continue;
+                if (!close) { ++nested; continue; }
+                while (cursor < text.Length && char.IsWhiteSpace(text[cursor])) cursor++;
+                if (cursor >= text.Length || text[cursor] != '>') continue;
+                if (nested == 0) return cursor + 1;
+                --nested;
             }
             return -1;
         }
@@ -120,7 +135,7 @@ internal static class HtmlBoundaries
                 if (close) cursor++;
                 int n = cursor;
                 while (cursor < raw.Length && (char.IsAsciiLetterOrDigit(raw[cursor]) || raw[cursor] == '-')) cursor++;
-                if (n == cursor || cursor - n > 64 || !char.IsAsciiLetter(raw[n])) continue;
+                if (n == cursor || !char.IsAsciiLetter(raw[n])) continue;
                 var name = raw[n..cursor].ToLowerInvariant();
                 // Delimiters inside quoted attributes cannot close a wrapper.
                 char quote = '\0';

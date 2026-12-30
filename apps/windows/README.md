@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 嵌套代码示例与超长标签中的图片和链接保持惰性，即使中间隔有空行。
+- Links and images stay inactive inside nested code examples and oversized tags, including across blank lines.
+
 - 可读的 HTML 文字、标题、图文、预格式段和表格参与查找与复制。容器内标题保留在正文，目录只列外部标题。损坏或含主动内容的片段按原样显示，不激活其中的图片和链接。
 - Search and copy readable HTML text, headings, illustrations, preformatted sections and tables. Nested headings stay in the body. Broken or active fragments appear as source with their links and images disabled.
 

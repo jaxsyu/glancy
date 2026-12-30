@@ -39,7 +39,7 @@ internal static class HtmlInlines
     {
         Dictionary<string, Stack<int>> opened = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<int, int> pairs = [];
-        bool inCode = false;
+        int codeDepth = 0;
         for (int i = 0; i < spans.Count; ++i)
         {
             if (!Tag(spans[i])) continue;
@@ -48,20 +48,20 @@ internal static class HtmlInlines
             int start = closing ? 2 : 1;
             int end = start;
             while (end < token.Length && (char.IsAsciiLetterOrDigit(token[end]) || token[end] == '-')) ++end;
-            if (end == start || end - start > 64) continue;
+            if (end == start) continue;
             var name = token[start..end].ToLowerInvariant();
-            if (inCode && (!closing || name != "code")) continue;
+            if (codeDepth != 0 && name != "code") continue;
             if (closing)
             {
                 if (opened.TryGetValue(name, out var stack) && stack.TryPop(out var first))
                     pairs[first] = i;
-                if (name == "code") inCode = false;
+                if (name == "code" && codeDepth > 0) --codeDepth;
             }
             else if (!HtmlBoundaries.Void(name))
             {
                 if (!opened.TryGetValue(name, out var stack)) opened[name] = stack = new();
                 stack.Push(i);
-                if (name == "code") inCode = true;
+                if (name == "code") ++codeDepth;
             }
         }
         foreach (var pending in opened.Values)

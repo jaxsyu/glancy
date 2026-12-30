@@ -81,7 +81,7 @@ public partial class ReaderWindow
         }
         _diagCts = new CancellationTokenSource();
         var name = "glancy-w31-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
-        var ordinal = Interlocked.Increment(ref _nextDiagnosticWindow);
+        var ordinal = _windowOrdinal = Interlocked.Increment(ref _nextDiagnosticWindow);
         if (ordinal > 1)
             name += "-" + ordinal.ToString(CultureInfo.InvariantCulture);
         TitleLabel.ToolTip = name;

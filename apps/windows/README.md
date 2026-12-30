@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 独立启动计时支持普通冷开和热开所用的可复现 100 KiB 中英样本。保留旧样本的路径和摘要校验，两个系列分别分析。
+- The isolated startup timeline can use the same reproducible 100 KiB bilingual sample as regular cold and warm opens. The original file-based baseline remains separately verified and reported.
+
 - `fresh-md` 仅用于全新可丢弃的英文测试账户和无外图的原样《方案》。先核验系统语言与外观、最近文档开、位置关、远图开，再用真实控件改为浅色、简体中文和关闭远图。`full` 立即重开核验。
 - Use `fresh-md` only on a new disposable English profile with the verified offline plan. It checks the initial language, theme and privacy choices before selecting Light, Simplified Chinese and remote images off via the UI. `full` verifies the changes after reopening.
 
@@ -606,7 +609,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 **界面语言**。仅在可丢弃的隔离账户使用普通版，先确认语言为简体中文、浅色、关闭远程图片、默认排版和 920×710。在 Bench 中用 `language-md full` 和《方案》原件的合成副本验证四页设置、Aa、360 和 920 宽菜单、退出重开与切回中文，`pilot` 不重启。失败时保留首错及已有画面，语言可能停留在英文。
 
-**隔离启动分段**。单独执行 `dotnet build tools/Glancy.LongRead -c Release -p:ObserveStartup=true`，使用 `bin/startup/Release/net10.0-windows/Glancy.Startup.exe` 与同名 DLL 的摘要，运行 Bench 的 `startup-md pilot`（带 A0 样本）或 `startup-pdf pilot`（无样本参数）。只在上述隔离账户使用。仅该构建在进程结束时向重定向的标准输出写入固定阶段名和性能计数器读数。以外部工具启动进程为零点，累计至应用入口、投递、资源、窗口显示、模型就绪、树挂载、提交和后续渲染事件。事件不能证明像素可见。仍记录图像和滚动结果，与普通版计时分开。默认 LongRead、Diag 和正式产品均不链接该工具。
+**隔离启动分段**。单独执行 `dotnet build tools/Glancy.LongRead -c Release -p:ObserveStartup=true`，使用 `bin/startup/Release/net10.0-windows/Glancy.Startup.exe` 与同名 DLL 的摘要，运行 Bench 的 `startup-md pilot`（最后一项用 `--coastal` 生成同上 100 KiB 样本，或传入旧 A0 样本绝对路径，两者单列）或 `startup-pdf pilot`（无样本参数）。只在上述隔离账户使用。仅该构建在进程结束时向重定向的标准输出写入固定阶段名和性能计数器读数。以外部工具启动进程为零点，累计至应用入口、投递、资源、窗口显示、模型就绪、树挂载、提交和后续渲染事件。事件不能证明像素可见。仍记录图像和滚动结果，与普通版计时分开。默认 LongRead、Diag 和正式产品均不链接该工具。
 
 **长文深处的连续验证**。在隔离账户主屏使用 96 DPI、明亮、默认排版、920×710、阅读位置关闭。工具通过浅色目录按钮的实际底色确认状态。若目录已经固定，先用 Ctrl+B 关闭并在成功收尾时恢复。运行 `& $tool --isolated-desktop deep-md full $exe $exeSha256 $dllSha256 $newFolder $sample`。样本与下文 cycle-md 相同。本组与 select-md 另接受独立的 Glancy.LongRead.exe 与同目录 DLL 的配套指纹。记录程序名并分列结果。仅使用外部系统输入、真实调窗、完整窗口原图和剪贴板。pilot 在约七成处的 920→580→920 后停止，full 再滚动 200 格、缩窄放宽并立即反滚，随后在同一副本开头连续两次各插 16 段，第一次发 F5，第二次只靠监听。最后才允许查找两批新增文字，覆盖隔离剪贴板。随后按 Ctrl+B 和 End 浏览至最后一节，回车跳转。检查 10–14 的正文和当前章节高亮，关闭目录、回顶再下滚。
 

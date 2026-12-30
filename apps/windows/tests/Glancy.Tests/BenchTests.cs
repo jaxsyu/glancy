@@ -131,6 +131,21 @@ public sealed class BenchTests
     }
 
     [Fact]
+    public void GeneratedTimelineChoiceIsExplicitAndIsolated()
+    {
+        string[] args = ["--isolated-desktop", "startup-md", "pilot", "exe", "hash", "hash", "out", "--coastal"];
+        Assert.True(Timings.ValidArguments(args));
+        args[2] = "full";
+        Assert.False(Timings.ValidArguments(args));
+        args[2] = "pilot";
+        foreach (var mode in new[] { "startup-pdf", "cold-md", "warm-md", "wheel-md", "fresh-md" })
+        {
+            args[1] = mode;
+            Assert.False(Timings.ValidArguments(args));
+        }
+    }
+
+    [Fact]
     public void OnlyLongReadingChecksAcceptAnIndependentReader()
     {
         Assert.True(Timings.ValidReader("deep-md", "Glancy.LongRead.exe"));

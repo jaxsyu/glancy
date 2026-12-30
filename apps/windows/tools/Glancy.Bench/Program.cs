@@ -21,7 +21,7 @@ internal static partial class Program
             if (!Timings.ValidArguments(args))
             {
                 Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|positions-md|tables-md|architecture-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|hold-md|picker-md|keyboard-md|keyboard-pdf|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/hold-md/matches-md/picker-md/keyboard-md 方案.md or keyboard-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or privacy-md/positions-md --synthetic-history]");
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/hold-md/matches-md/picker-md/keyboard-md 方案.md or keyboard-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or privacy-md/positions-md --synthetic-history]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -49,6 +49,7 @@ internal static partial class Program
                 "readonly-pdf" => PdfSamples.Booklet(false),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" or "startup-pdf" => PdfSamples.Journal(50, true),
+                "startup-md" when args[7] == "--coastal" => Timings.Markdown(),
                 _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
             };
             Directory.CreateDirectory(root);

@@ -62,6 +62,19 @@ public class TableColumnsTests
     }
 
     [Theory]
+    [InlineData(116, 60, 0, 0)]
+    [InlineData(345, 60, 0, 215)]
+    [InlineData(345, 56, 0, 100)]
+    [InlineData(32, 48, 72, 100)]
+    [InlineData(188, 60, 72, 22)]
+    [InlineData(125, 310, 0, 120)]
+    [InlineData(170, 330, 0, 151)]
+    [InlineData(806, 60, 0, 550)]
+    public void RevealAccountsForFadesPinsAndNearlyFullWidthHits(double start, double width,
+        double pin, double expected) =>
+        Assert.Equal(expected, TableColumns.Reveal(start, width, 100, 320, 550, pin, TableColumns.FadeWidth));
+
+    [Theory]
     [InlineData(0, 200, 0, false, true)]
     [InlineData(89, 200, 0, true, true)]
     [InlineData(89, 200, 108, false, true)]

@@ -108,7 +108,7 @@ internal sealed class TextMarks : FrameworkElement
             {
                 // Keep the scrollbar, pinned column and current hit untouched.
                 var (left, right) = TableColumns.HiddenEdges(scroll.HorizontalOffset, scroll.ScrollableWidth, pin);
-                double width = Math.Min(19, clip.Width / 2);
+                double width = Math.Min(TableColumns.FadeWidth, clip.Width / 2);
                 double y = Math.Max(clip.Top, offset.Y);
                 double height = Math.Min(clip.Bottom, offset.Y + owner.ActualHeight) - y;
                 if (height > 0 && left)

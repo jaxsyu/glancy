@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 横向查找会为表格两端的渐隐让出空间，近乎满栏的命中优先保全首尾。
+- Horizontal search leaves space for table fades and keeps both ends of a nearly full-width hit in view.
+
 - 任务清单的完成与未完成方框同大、随字号缩放，读屏可辨状态，原文与复制内容保持不变。
 - Task boxes now share one size at each zoom level and expose completion to screen readers while preserving copied text.
 

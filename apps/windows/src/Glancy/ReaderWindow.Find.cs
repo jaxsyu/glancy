@@ -429,13 +429,9 @@ public partial class ReaderWindow
             return;
         var start = Math.Min(left.X, end);
         var width = Math.Abs(end - left.X);
-        var pinned = TableLayout.Pinned(owner);
-        if (start < pinned) return;
-        if (start < client.HorizontalOffset + pinned + 13 || start + width > client.HorizontalOffset + client.ViewportWidth - 13)
-        {
-            var x = width > client.ViewportWidth - pinned - 26 ? start - pinned - 13 :
-                start + .5 * (width - client.ViewportWidth - pinned);
-            client.SetHorizontalOffset(Math.Clamp(x, 0, client.ExtentWidth - client.ViewportWidth));
-        }
+        var inset = TableLayout.For(paragraph) != null ? TableColumns.FadeWidth : 13;
+        var x = TableColumns.Reveal(start, width, client.HorizontalOffset, client.ViewportWidth,
+            client.ExtentWidth - client.ViewportWidth, TableLayout.Pinned(owner), inset);
+        if (x != client.HorizontalOffset) client.SetHorizontalOffset(x);
     }
 }

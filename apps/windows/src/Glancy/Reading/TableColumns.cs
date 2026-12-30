@@ -82,6 +82,20 @@ internal sealed class TableColumns(int count)
         }
     }
 
+    internal const double FadeWidth = 19;
+
+    // Centre a result that reaches a fade. If the full word barely
+    // fits, split the remaining space instead of clipping the last glyph.
+    internal static double Reveal(double start, double width, double offset, double viewport,
+        double maximum, double pinned, double inset)
+    {
+        if (start < pinned) return offset;
+        double space = viewport - pinned - width;
+        double gap = space < 0 ? inset : Math.Min(inset, space / 2);
+        if (start >= offset + pinned + gap && start + width <= offset + viewport - gap) return offset;
+        return Math.Clamp(start - pinned - (space < 0 ? inset : space / 2), 0, maximum);
+    }
+
     internal static (bool Left, bool Right) HiddenEdges(double offset, double maximum, double pinned) =>
         (pinned <= 0 && offset > 1, maximum - offset > 1);
 

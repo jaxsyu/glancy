@@ -47,6 +47,13 @@ public sealed class ReaderAppearanceTests
         Assert.Equal(Color.FromRgb(0xFC, 0xF7, 0xEC), Assert.IsType<SolidColorBrush>(warm["PaperBrush"]).Color);
         Assert.Equal(Color.FromRgb(0x40, 0x37, 0x2E), Assert.IsType<SolidColorBrush>(warm["BodyBrush"]).Color);
         Assert.Equal(Color.FromRgb(0x96, 0x55, 0x22), Assert.IsType<SolidColorBrush>(warm["AccentBrush"]).Color);
+        static int Rgb(Color c) => c.R << 16 | c.G << 8 | c.B;
+        foreach (var colors in new[] { contrast, ReaderAppearance.Palette(false, true, warm: true) })
+        {
+            var system = Assert.IsType<DiagramPalette>(colors[DiagramPalette.Key]);
+            Assert.Equal(Rgb(SystemColors.WindowBrush.Color), system.Paper);
+            Assert.Equal(Rgb(SystemColors.WindowTextBrush.Color), system.Ink);
+        }
         Assert.Same(SystemColors.WindowBrush, contrast["PaperBrush"]);
         Assert.Same(SystemColors.WindowTextBrush, contrast["BodyBrush"]);
         Assert.Same(SystemColors.HighlightTextBrush, contrast["HoverTextBrush"]);

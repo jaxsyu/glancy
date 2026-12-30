@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 系统高对比度下，图表按实际窗口底色选择系列颜色，文字和连线使用系统前景色。
+- High-contrast diagrams use the system foreground for labels and connectors, and choose series colors for the actual window background.
+
 - 宽表横滚后，按下和松开鼠标都按固定首列的原文字形判断链接，仍可跨列拖选。
 - Link presses and releases on a pinned column use the original glyphs after horizontal scrolling. Dragging still selects across columns.
 

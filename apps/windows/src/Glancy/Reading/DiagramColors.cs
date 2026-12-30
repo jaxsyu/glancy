@@ -8,12 +8,21 @@ namespace Glancy.Reading;
 internal sealed record DiagramPalette(bool Dark, bool Contrast, bool Warm = false)
 {
     internal const string Key = "DiagramPalette";
-    internal int Ink => Contrast ? Dark ? 0xFFFFFF : 0x08080A : Dark ? 0xF3F4F6 : Warm ? 0x31291F : 0x17181A;
-    internal int Paper => Contrast ? Dark ? 0x000000 : 0xFFFFFF : Dark ? 0x202227 : Warm ? 0xFFFAEF : 0xFFFFFF;
+    internal int Ink { get; private init; } = Contrast ? Dark ? 0xFFFFFF : 0x08080A :
+        Dark ? 0xF3F4F6 : Warm ? 0x31291F : 0x17181A;
+    internal int Paper { get; private init; } = Contrast ? Dark ? 0x000000 : 0xFFFFFF :
+        Dark ? 0x202225 : Warm ? 0xFCF7EC : 0xFFFFFF;
+
+    internal static DiagramPalette SystemContrast(int paper, int ink)
+    {
+        static int Luma(int rgb) => (rgb >> 16) * 299 + (rgb >> 8 & 255) * 587 + (rgb & 255) * 114;
+        return new(Luma(paper) < Luma(ink), true) { Ink = ink, Paper = paper };
+    }
+
     internal int Node => Dark ? 0x34363B : Warm ? 0xF4EBDD : 0xF2F2F3;
     internal int Group => Dark ? 0x27292D : Warm ? 0xFBF5E9 : 0xFAFAFB;
     internal int Border => Dark ? Contrast ? 0xD1D5DD : 0x81858E : Contrast ? 0x646770 : 0xB9BBC0;
-    internal int Line => Dark ? Contrast ? 0xFFFFFF : 0xC3C7CF : Contrast ? 0x303136 : 0x686C73;
+    internal int Line => Contrast ? Ink : Dark ? 0xC3C7CF : 0x686C73;
 
     private static readonly int[] Light = [0x356BA6, 0x227650, 0xAD561D, 0x7752A0, 0x10747B, 0xAE434B,
         0x5362AD, 0x796020, 0x964470, 0x4D713B, 0x356782, 0x835548];

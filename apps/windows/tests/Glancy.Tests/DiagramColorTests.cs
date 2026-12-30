@@ -37,6 +37,21 @@ public sealed class DiagramColorTests
         Assert.Equal(palette.Paper, pie.Color(new XElement("text", new XAttribute("class", "slice")), 1, true, null));
     }
 
+    [Theory]
+    [InlineData(0x000000, 0xFFFFFF, true)]
+    [InlineData(0xFFFFFF, 0x08080A, false)]
+    [InlineData(0x172237, 0xEBDE8C, true)]
+    public void SystemCanvasDrivesContrastEvenWithALightAppTheme(int paper, int ink, bool dark)
+    {
+        var palette = DiagramPalette.SystemContrast(paper, ink);
+        Assert.True(palette.Contrast);
+        Assert.Equal(dark, palette.Dark);
+        Assert.Equal(paper, palette.Paper);
+        Assert.Equal(ink, palette.Ink);
+        Assert.Equal(ink, palette.Line);
+        Assert.NotEqual(palette, DiagramPalette.SystemContrast(paper, ink ^ 1));
+    }
+
     [Fact]
     public void PreserveOpenAndFilledArrowheadsAndGanttState()
     {

@@ -224,6 +224,17 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
     internal void OpenRecent(string path) =>
         Desktop.Press(handle, pid, size, Offset(path, ControlType.Button));
 
+    // The caller checks the specific destination window after this press.
+    internal void LeaveThrough(string label)
+    {
+        var at = Offset(label, ControlType.Button);
+        Desktop.Press(handle, pid, size, at, beforePress: () =>
+        {
+            if (Offset(label, ControlType.Button) != at)
+                throw new InvalidOperationException("Navigation control moved.");
+        });
+    }
+
     internal void Click(string label, ControlType? type = null)
     {
         Desktop.Press(handle, pid, size, Offset(label, type ?? ControlType.Button));

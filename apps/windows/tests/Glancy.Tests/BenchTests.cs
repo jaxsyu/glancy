@@ -33,6 +33,7 @@ public sealed class BenchTests
     [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
+    [InlineData("pair-md", false, false)]
     [InlineData("shell-md", false, false)]
     [InlineData("explorer-md", false, true)]
     [InlineData("seed-md", false, false)]
@@ -180,6 +181,19 @@ public sealed class BenchTests
     [InlineData(null, 1074790400, false)]
     public void ClassicTaskNeedsTheObservedSingleVisibleReader(string? caption, int state, bool expected) =>
         Assert.Equal(expected, Timings.VisibleGlancyTask(caption, state));
+
+    [Fact]
+    public void LinkedPairRequiresItsOwnConsentAndOrdinaryReader()
+    {
+        string[] args = ["--isolated-desktop", "pair-md", "full", "app", "exe", "dll", "folder"];
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-history"]));
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-upgrade"]));
+        Assert.True(Timings.ValidArguments([.. args, "--synthetic-pair"]));
+        Assert.True(Timings.ValidReader("pair-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("pair-md", "Glancy.Diag.exe"));
+        args[2] = "pilot";
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-pair"]));
+    }
 
     [Fact]
     public void ShellTrialRequiresExplicitSyntheticUpgrade()

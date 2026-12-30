@@ -12,6 +12,7 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <EmbeddedResource Include="../../../../docs/design/samples/图件 样本/座位分布.png" LogicalName="map.png" />
+    <EmbeddedResource Include="../../../../docs/design/samples/资料/报告-40页.pdf" LogicalName="short-report.pdf" />
     <Compile Include="../../tests/Glancy.Sample/PdfSamples.cs" Link="Samples/PdfSamples.cs" />
   </ItemGroup>
 </Project>

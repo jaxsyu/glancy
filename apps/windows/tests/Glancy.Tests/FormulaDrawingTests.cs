@@ -9,6 +9,26 @@ namespace Glancy.Tests;
 public sealed class FormulaDrawingTests
 {
     [Fact]
+    public void ExactRevisionsKeepTheDrawingOffsetSeparateFromSourceAndRetryFailure()
+    {
+        var mode = new FormulaState { Height = 92, Failed = true };
+        Assert.Null(mode.Preserve());
+        mode.Left = 215;
+        var next = mode.Preserve();
+        Assert.NotNull(next);
+        Assert.False(next.ShowCode);
+        Assert.Equal(92, next.Height);
+        Assert.Equal(215, next.Left);
+        next.Toggle();
+        var source = next.Preserve();
+        Assert.NotNull(source);
+        Assert.True(source.ShowCode);
+        Assert.Equal(215, source.Left);
+        mode.Left = 40;
+        Assert.Equal(215, next.Left);
+    }
+
+    [Fact]
     public void ManuallyShowingSourceSurvivesTheEndOfATemporarySearch()
     {
         var mode = new FormulaState { Temporary = true };

@@ -58,6 +58,9 @@ public partial class ReaderWindow
         List<(int, double)>? offsets = null;
         foreach (var (index, _, _) in _bound.SizedBlocks)
         {
+            // Drawing coordinates are independent from source code offsets
+            // and survive a delayed typesetting pass via FormulaState.
+            if (CurrentFormula(index) is { Source: null }) continue;
             if (SourcePanel.Horizontal(_bound.RootAt(index)) is { HorizontalOffset: > 0 } host &&
                 changes.ExactBlock(index) is var target && target >= 0)
                 (offsets ??= []).Add((target, host.HorizontalOffset));

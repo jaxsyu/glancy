@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 宽公式滚出屏幕、切换源码或更新其他段落后，回到原有横向位置。
+- Wide equations keep their horizontal position when scrolled out of view, switched to source and back, or left unchanged during a reload.
+
 - 长段只为近屏公式准备图形，过宽的行内式保留原文。放宽或调小字号后再检查能否排入。
 - Long paragraphs prepare nearby equations only. Oversize inline formulas stay literal until a wider column or smaller font can fit them.
 

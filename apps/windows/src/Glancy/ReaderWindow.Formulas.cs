@@ -41,11 +41,11 @@ public partial class ReaderWindow
         if (prior == null || revision == null) return;
         foreach (var (index, mode) in prior.Modes)
         {
-            if (!mode.Manual && !mode.Temporary) continue;
+            if (mode.Preserve() is not { } saved) continue;
             int next = revision.ExactBlock(index);
             if (next < 0) continue;
             _math ??= new();
-            _math.Modes[next] = new() { Manual = mode.Manual, Temporary = mode.Temporary, Height = mode.Height };
+            _math.Modes[next] = saved;
             if (mode.Temporary) _math.Temporary = next;
         }
     }

@@ -10,7 +10,10 @@ namespace Glancy.View;
 internal sealed class FormulaState
 {
     internal bool Manual, Temporary, Failed;
-    internal double Height = 72;
+    internal double Height = 72, Left;
+
+    internal FormulaState? Preserve() => !Manual && !Temporary && Left == 0 ? null :
+        new() { Manual = Manual, Temporary = Temporary, Height = Height, Left = Left };
     internal bool ShowCode => Manual || Temporary || Failed;
 
     internal void Toggle()
@@ -138,6 +141,14 @@ internal sealed class FormulaPanel : SourcePanel
                     PanningMode = PanningMode.HorizontalOnly
                 };
                 _canvas.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Ui.Style("WideBar");
+                // WPF queues this offset until layout. It precedes any user
+                // input and is clamped to the new extent by the scroll host.
+                if (State.Left > 0) _canvas.ScrollToHorizontalOffset(State.Left);
+                _canvas.ScrollChanged += (sender, e) =>
+                {
+                    if (sender == _canvas && e.OriginalSource == _canvas && e.HorizontalChange != 0)
+                        State.Left = e.HorizontalOffset;
+                };
                 Children.Add(_canvas);
             }
             _glyph!.Show(drawing, _em * 1.12);

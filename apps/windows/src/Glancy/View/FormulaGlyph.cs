@@ -24,6 +24,7 @@ internal sealed class FormulaGlyph : FrameworkElement
         Tag = mark;
         _inline = inline;
         SetResourceReference(InkProperty, ReadingTheme.Body.Key);
+        FocusVisualStyle = null;
         Focusable = inline;
         KeyboardNavigation.SetIsTabStop(this, inline);
         AutomationProperties.SetName(this, source);

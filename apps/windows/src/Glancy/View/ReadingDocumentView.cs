@@ -557,6 +557,7 @@ internal static class ReadingDocumentView
         {
             Background = Brushes.Transparent,
             IsToolBarVisible = false,
+            FocusVisualStyle = null,
             ContextMenu = null,
             IsSelectionEnabled = true,
             IsInactiveSelectionHighlightEnabled = true,
@@ -575,6 +576,8 @@ internal static class ReadingDocumentView
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            FocusVisualStyle = null,
+            Focusable = false,
             Content = viewer,
             Tag = inner.Tag,
         };

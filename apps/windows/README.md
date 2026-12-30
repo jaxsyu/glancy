@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 按 Esc 回到正文时去掉包住整个视口的虚线框，图表和行内公式保留自身的键盘焦点标记。
+- Returning to the text with Esc no longer outlines the whole viewport. Charts and inline equations retain their own keyboard focus indicators.
+
 - 从源码切回图表后直接 Ctrl+C 复制所选片段。聚焦画布或使用图表复制按钮可取整段源码。
 - Ctrl+C immediately after switching back to a diagram copies the selected excerpt. Focus the canvas or use its Copy button for the full source.
 

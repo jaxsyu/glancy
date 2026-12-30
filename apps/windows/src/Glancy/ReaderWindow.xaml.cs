@@ -572,7 +572,6 @@ public partial class ReaderWindow : Window
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         ProjectSelection();
         QueueFindReveal();
-        QueueFences();
         return changed;
     }
 
@@ -934,6 +933,7 @@ public partial class ReaderWindow : Window
         _documentScroll = ReaderView.Template?.FindName("PART_ContentHost", ReaderView) as ScrollViewer;
         if (_documentScroll is not null)
         {
+            _documentScroll.FocusVisualStyle = null;
             _documentScroll.Template = (ControlTemplate)FindResource("ReaderScroller");
             _documentScroll.ApplyTemplate();
             _documentScroll.ScrollChanged += OnReaderScrollChanged;

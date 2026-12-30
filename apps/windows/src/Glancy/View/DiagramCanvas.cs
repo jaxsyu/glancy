@@ -74,7 +74,8 @@ internal sealed class DiagramCanvas : FrameworkElement
     {
         _zoom = zoom;
         _standalone = standalone;
-        Focusable = true;
+        FocusVisualStyle = null;
+        Focusable = false;
         ClipToBounds = true;
         LostMouseCapture += (_, _) => { _drag = null; UpdateCursor(); };
         IsKeyboardFocusWithinChanged += (_, _) => InvalidateVisual();
@@ -91,6 +92,7 @@ internal sealed class DiagramCanvas : FrameworkElement
     internal void Show(DiagramDrawing? drawing, string name)
     {
         Drawing = drawing;
+        Focusable = drawing != null;
         AutomationProperties.SetName(this, name);
         Update();
     }

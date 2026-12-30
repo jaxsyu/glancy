@@ -1034,6 +1034,8 @@ public partial class ReaderWindow : Window
 
     private void OnReaderScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        if (e.VerticalChange != 0 || e.HorizontalChange != 0 || e.ViewportWidthChange != 0)
+            CloseReaderHint(keepToolbar: true);
         if (e.OriginalSource != _documentScroll)
         {
             return;

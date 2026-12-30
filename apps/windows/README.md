@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 查找跳转或滚动后关闭已离开原位的图片和正文提示，避免慢图的旧提示遮住命中行。
+- Dismiss stale image and text tips when finding or scrolling moves the page, so a waiting image cannot obscure a match.
+
 - 从目录或文内链接跳转到标题后，收放侧栏、调窗和图片回填会保持标题的位置。手动滚动后按新的阅读位置继续。
 - After a chapter or heading link jump, the heading stays in place when the sidebar changes, the window reflows or images load. Scrolling takes over immediately.
 

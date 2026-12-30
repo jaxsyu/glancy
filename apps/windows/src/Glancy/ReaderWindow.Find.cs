@@ -40,8 +40,7 @@ public partial class ReaderWindow
     {
         Finder.IsVisibleChanged += (_, _) =>
         {
-            if (Finder.IsVisible && _toolbarHint?.TryGetTarget(out var hint) == true && hint.IsOpen)
-                hint.IsOpen = false;
+            if (Finder.IsVisible) CloseReaderHint();
         };
         Finder.IsKeyboardFocusWithinChanged += (_, _) => FindLine.Visibility =
             Finder.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;

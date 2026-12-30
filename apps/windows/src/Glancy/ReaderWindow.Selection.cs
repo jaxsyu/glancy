@@ -24,7 +24,14 @@ public partial class ReaderWindow
     private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
 
-    private WeakReference<ToolTip>? _toolbarHint;
+    private WeakReference<ToolTip>? _readerHint;
+
+    private void CloseReaderHint(bool keepToolbar = false)
+    {
+        if (_readerHint == null || !_readerHint.TryGetTarget(out var hint) || !hint.IsOpen) return;
+        if (keepToolbar && hint.PlacementTarget is { } target && DocumentBar.IsAncestorOf(target)) return;
+        hint.IsOpen = false;
+    }
 
     static ReaderWindow()
     {
@@ -36,9 +43,9 @@ public partial class ReaderWindow
         EventManager.RegisterClassHandler(typeof(ToolTip), System.Windows.Controls.ToolTip.OpenedEvent,
             new RoutedEventHandler((sender, _) =>
             {
-                if (sender is ToolTip { PlacementTarget: Control target } tip &&
-                    Window.GetWindow(target) is ReaderWindow window && window.DocumentBar.IsAncestorOf(target))
-                    window._toolbarHint = new(tip);
+                if (sender is ToolTip { PlacementTarget: { } target } tip &&
+                    Window.GetWindow(target) is ReaderWindow window)
+                    window._readerHint = new(tip);
             }));
         var guard = new ToolTipEventHandler(GuardHint);
         EventManager.RegisterClassHandler(typeof(Inline), ToolTipService.ToolTipOpeningEvent, guard);
@@ -52,15 +59,17 @@ public partial class ReaderWindow
         if (sender is not DependencyObject target || Window.GetWindow(target) is not ReaderWindow window)
             return;
         var input = InputManager.Current.MostRecentInputDevice;
+        var finder = window.Finder;
+        if (finder.IsVisible && finder.IsKeyboardFocusWithin && input == Keyboard.PrimaryDevice &&
+            target is not IInputElement { IsKeyboardFocusWithin: true })
+        {
+            // A stationary pointer can outlive a toolbar visit or a jump
+            // past a waiting image. Keep the focused field's own hints.
+            e.Handled = true;
+            return;
+        }
         if (target is Control control && window.DocumentBar.IsAncestorOf(control))
         {
-            var finder = window.Finder;
-            if (finder.IsVisible && finder.IsKeyboardFocusWithin && input == Keyboard.PrimaryDevice)
-            {
-                // A stationary pointer can outlive a keyboard visit to Settings.
-                e.Handled = true;
-                return;
-            }
             PlaceToolbarTip(control, finder.IsVisible && finder.VerticalAlignment == VerticalAlignment.Top
                 ? finder.TranslatePoint(new Point(0, finder.ActualHeight), control).Y : null);
             return;

@@ -187,7 +187,7 @@ public class ReaderLayoutTests
         Assert.Equal("◦ ", Assert.IsType<Run>(child.Inlines.FirstInline).Text);
         Assert.True(child.Margin.Left > first.Margin.Left);
         Assert.Equal(child.Margin.Left, view.RootAt(2).Margin.Left);
-        var range = new TextRange(SelectionCopy.PointerAt(child, 0)!, SelectionCopy.PointerAt(child, 7)!);
+        var range = new TextRange(SelectionHit.Boundary(child, 0, false), SelectionHit.Boundary(child, 7, true));
         Assert.Equal("• Inner", SelectionCopy.FromSelection(model, range));
     });
 

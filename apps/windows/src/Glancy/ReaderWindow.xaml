@@ -154,7 +154,7 @@
                                           IsSelectionEnabled="True" Zoom="100"
                                           HorizontalScrollBarVisibility="Disabled"
                                           VerticalScrollBarVisibility="Auto"
-                                          Background="{DynamicResource PaperBrush}"
+                                          Background="Transparent"
                                           Foreground="{DynamicResource BodyBrush}"
                                           AutomationProperties.Name="Markdown 正文"
                                           Padding="0" PreviewMouseDown="OnUserPointerInput"

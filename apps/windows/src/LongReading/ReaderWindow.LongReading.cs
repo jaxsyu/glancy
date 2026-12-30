@@ -273,6 +273,7 @@ public partial class ReaderWindow
             SetSelectionOwner(ReaderView);
         ProjectSelection();
         state.Range = next;
+        RefreshPanels();
         DiagSegmentMount(state, old, next);
         state.Measure = true;
         WatchSegmentFrame();

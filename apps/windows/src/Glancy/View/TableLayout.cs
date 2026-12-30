@@ -24,6 +24,9 @@ internal sealed class TableLayout
         "Layout", typeof(TableLayout), typeof(TableLayout));
     private static readonly DependencyProperty HeaderProperty = SurfaceBrush("Header");
     private static readonly DependencyProperty LineProperty = SurfaceBrush("Line");
+    private static readonly DependencyProperty Palette = DependencyProperty.RegisterAttached(
+        "Palette", typeof(HtmlPaint), typeof(TableLayout), new PropertyMetadata(null,
+            (target, _) => For((Paragraph)target)?.Paint((Paragraph)target)));
 
     private static DependencyProperty SurfaceBrush(string name) => DependencyProperty.RegisterAttached(
         name, typeof(Brush), typeof(TableLayout), new PropertyMetadata(null,
@@ -81,6 +84,7 @@ internal sealed class TableLayout
             _rows.Add(cells);
         }
         paragraph.SetValue(LayoutProperty, this);
+        if (block.Html != null) paragraph.SetResourceReference(Palette, HtmlPaint.Key);
         paragraph.SetResourceReference(HeaderProperty, ReadingTheme.Soft.Key);
         paragraph.SetResourceReference(LineProperty, ReadingTheme.Rule.Key);
     }
@@ -181,6 +185,25 @@ internal sealed class TableLayout
             {
                 dc.PushClip(new RectangleGeometry(bounds, 7, 7));
                 dc.DrawRectangle(soft, null, new Rect(0, 0, _width, h));
+                dc.Pop();
+            }
+            if (paragraph.GetValue(Palette) is HtmlPaint palette)
+            {
+                dc.PushClip(new RectangleGeometry(bounds, 7, 7));
+                var slack = (_width - _natural) / _columns.Length;
+                var em = paragraph.FontSize;
+                for (var r = 0; r < _rows.Count; ++r)
+                {
+                    double x = 0;
+                    for (var c = 0; c < _rows[r].Length; ++c)
+                    {
+                        double next = c == _columns.Length - 1 ? _width
+                            : x + _columns[c] + slack + 1.8 * em + (c == 0 ? .19 * em : 0);
+                        if (_rows[r][c].Source.Background is { } rgb)
+                            dc.DrawRectangle(palette.Background(rgb), null, new Rect(x, r * h, next - x, h));
+                        x = next;
+                    }
+                }
                 dc.Pop();
             }
             dc.DrawRoundedRectangle(null, pen, bounds, 7, 7);

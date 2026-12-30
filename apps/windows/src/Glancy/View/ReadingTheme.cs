@@ -69,6 +69,7 @@ internal static class ReadingTheme
                 ? (background ? SystemColors.WindowBrush : SystemColors.WindowTextBrush)
                 : dark ? ink.Dark : warm ? ink.Warm : ink.Light;
 
+        resources[HtmlPaint.Key] = new HtmlPaint(dark, highContrast, warm);
         Add(Body);
         Add(Heading);
         Add(Secondary);

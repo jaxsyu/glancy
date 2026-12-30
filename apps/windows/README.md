@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- HTML 的原生行内排版支持强调、高亮、上下标、键名及对齐。带颜色的段落、容器和表格会随主题调整明暗与对比度。
+- Native HTML formatting supports emphasis, highlighting, super- and subscripts, key labels and alignment. Colored paragraphs, panels and table cells adapt to theme and contrast changes.
+
 - 长文收起详情后滚动条跳过隐藏正文，下一章节仍可到达。
 - The long document scrollbar skips collapsed details and keeps the following section within reach.
 

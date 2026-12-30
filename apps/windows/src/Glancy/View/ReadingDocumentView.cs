@@ -19,6 +19,7 @@ internal sealed class BoundReadingView
     public bool Contains(int global) => global >= First && global < Limit;
     public Block RootAt(int global) => BlockRoots[global - First];
     public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
+    internal bool HasPanels { get; set; }
     public bool DeferredFit { get; private set; }
     internal ReadingType Type { get; private set; } = ReadingType.Default;
     internal double AvailableWidth { get; private set; } = double.PositiveInfinity;
@@ -212,6 +213,7 @@ internal static class ReadingDocumentView
             {
                 Tag = group, Margin = new(0), Padding = new(0), LineHeight = 1,
             };
+        if (block.Html?.Box != null) bound.HasPanels = true;
         var element = CreateBlock(block, index, images);
         Format(element, document, index, bound.Type, bound.AvailableWidth);
         if (Sized(block))
@@ -311,11 +313,35 @@ internal static class ReadingDocumentView
             gap = Math.Max(gap, em * .965 * 1.04);
         else if (previous.Kind == ReadingBlockKind.Rule)
             gap = Math.Max(gap, em * 1.4);
-        paragraph.Margin = new Thickness(indent, gap, 0, 0);
-        if (block.Inlines.Any(span => span.Style.HasFlag(InlineStyle.Code)))
+        double right = 0, bottom = 0;
+        if (block.Html is { } html)
+        {
+            paragraph.TextAlignment = html.Alignment switch
+            {
+                CellAlignment.Center => TextAlignment.Center,
+                CellAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Left
+            };
+            if (html.Owner != null) indent += 1.18 * em;
+            if (html.Box is { } box)
+            {
+                var inset = box.Side + box.Border + box.Padding;
+                indent += inset;
+                right = inset;
+                if (html.First) gap += box.Margin + box.Padding + box.Border;
+                else if (previous?.Html?.Box == box) gap = Math.Min(gap, .54 * em);
+                if (html.Last) bottom = box.Margin + box.Padding + box.Border;
+            }
+        }
+        paragraph.Margin = new Thickness(indent, gap, right, bottom);
+        if (block.Inlines.Any(span => span.Html != null || span.Style.HasFlag(InlineStyle.Code)))
             foreach (var run in paragraph.Inlines.OfType<Run>())
+            {
                 if (run.ReadLocalValue(TextElement.FontFamilyProperty) == ReadingTheme.MonoFont)
                     run.FontSize = .88 * em;
+                HtmlPaint.Resize(run, block.Kind is ReadingBlockKind.Heading or ReadingBlockKind.Table
+                    ? paragraph.FontSize : em);
+            }
     }
 
     private static Paragraph Heading(ReadingBlock block, int index, InlineResources? images)
@@ -544,7 +570,9 @@ internal static class ReadingDocumentView
             return new LineBreak { Tag = mark };
         var run = new Run(span.Text) { Tag = mark };
         ApplyStyle(run, span.Style);
-        return DecorateLink(run, span.Link);
+        DecorateLink(run, span.Link);
+        if (span.Html != null) HtmlPaint.Bind(run, span);
+        return run;
     }
 
     private static Inline DecorateLink(Inline value, string? link)

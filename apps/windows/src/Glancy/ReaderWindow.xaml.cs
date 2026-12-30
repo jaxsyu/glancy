@@ -561,6 +561,7 @@ public partial class ReaderWindow : Window
             SegmentWidthChanged(_bound.Document.ColumnWidth);
         }
 #endif
+        RefreshPanels();
         FitImages();
         _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
         ProjectSelection();

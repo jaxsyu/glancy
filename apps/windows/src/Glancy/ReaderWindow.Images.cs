@@ -386,6 +386,7 @@ public partial class ReaderWindow
                 RemeasureTables(tables);
                 if (tables.Count != 0)
                     _bound.FitBlocks(_bound.Document.ColumnWidth, _joined == null ? _selectionOwner : null);
+                RefreshPanels();
                 if (anchor != null) RestoreCharacter(anchor);
                 else if (_pending != null || _position.FollowEnd) RestoreAfterResize();
                 else RequestCapture();

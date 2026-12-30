@@ -8,6 +8,17 @@ namespace Glancy;
 public partial class ReaderWindow
 {
     private InlineResources? _resources;
+    private HtmlPanels? _panels;
+
+    private void RefreshPanels()
+    {
+        if (_panels == null && _bound?.HasPanels == true)
+        {
+            _panels = new HtmlPanels(ReaderView, () => _bound, () => _reading);
+            ReaderHost.Children.Insert(0, _panels);
+        }
+        _panels?.InvalidateVisual();
+    }
 
     private Disclosure? SummaryAt(int index) =>
         _reading != null && (uint)index < (uint)_reading.Blocks.Count

@@ -38,6 +38,7 @@ public partial class ReaderWindow
         {
             if (_marks.Needed)
                 _marks.InvalidateVisual();
+            if (_bound?.HasPanels == true) _panels?.InvalidateVisual();
         }), true);
         ReaderHost.AddHandler(Mouse.PreviewMouseMoveEvent, new MouseEventHandler(ExtendDrag), true);
         ReaderHost.AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler(EndDrag), true);

@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- 修复连续跨块拖选或打开复制菜单时，宽代码与表格可能意外横滚到起点的问题。
+- Keep wide code and tables at their horizontal position when replacing a cross-block selection or opening its copy menu.
+
 - 横滚超长单行代码时，仅为可见范围准备密集英文查找标记。
 - Very long left-to-right code lines restrict dense search highlights to the horizontal viewport.
 

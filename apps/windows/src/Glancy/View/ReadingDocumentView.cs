@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glancy.Reading;
@@ -426,6 +427,10 @@ internal static class ReadingDocumentView
         };
         viewer.SetResourceReference(FlowDocumentScrollViewer.SelectionBrushProperty, "SelectionBrush");
         viewer.SelectionOpacity = .36;
+        // Focus, a projected selection and collapsing the old caret can each post
+        // a separate MakeVisible. Stop them before the *horizontal* ScrollViewer
+        // queues a move. Handling the request on the outer reader is too late.
+        viewer.RequestBringIntoView += KeepWideOffset;
         var host = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -438,6 +443,16 @@ internal static class ReadingDocumentView
             Margin = margin,
             Tag = inner.Tag,
         };
+    }
+
+    private static void KeepWideOffset(object sender, RequestBringIntoViewEventArgs e)
+    {
+        var text = (FlowDocumentScrollViewer)sender;
+        // Native keyboard caret movement may still reveal its own rectangle.
+        // Wheel, thumb and find all address the scroll client directly.
+        if (e.TargetObject == text || !text.IsKeyboardFocusWithin || text.SelectionOpacity == 0 ||
+            InputManager.Current.MostRecentInputDevice is MouseDevice)
+            e.Handled = true;
     }
 
     private static Paragraph Rule(int index)

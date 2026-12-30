@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -10,6 +11,24 @@ namespace Glancy.Tests;
 
 public sealed class SelectionCopyTests
 {
+    [Fact]
+    public void WideTextInterceptsFocusAndInactiveCaretRequestsBeforeTheScrollHost() => StaTest.RunSta(() =>
+    {
+        var root = Assert.IsType<BlockUIContainer>(ReadingDocumentView.Overflow(
+            new Paragraph(new Run(new string('W', 240))), 1800));
+        var host = Assert.IsType<ScrollViewer>(root.Child);
+        var viewer = Assert.IsType<FlowDocumentScrollViewer>(host.Content);
+        var handled = new List<bool>();
+        viewer.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
+            new RequestBringIntoViewEventHandler((_, e) => handled.Add(e.Handled)), true);
+        viewer.BringIntoView();
+        viewer.SelectionOpacity = 0;
+        viewer.BringIntoView(new Rect(0, 8, 1, 18));
+        viewer.SelectionOpacity = .36;
+        viewer.BringIntoView(new Rect(0, 8, 1, 18));
+        Assert.Equal(new[] { true, true, true }, handled);
+    });
+
     [Fact]
     public void MarkLookupSkipsThousandsOfUnrelatedLinesAndHits() => StaTest.RunSta(() =>
     {

@@ -73,7 +73,7 @@ internal partial class SettingsWindow
                 item.Click += (_, _) => _host.ApplyOptions(_host.Settings with { Language = language });
                 menu.Items.Add(item);
             }
-            menu.IsOpen = true;
+            Ui.ShowMenu(menu);
         };
         var sidebar = T("记住目录展开状态", "Remember sidebar state");
         var description = T("缩窄窗口时自动收起，恢复宽度后仍按上次状态显示。",

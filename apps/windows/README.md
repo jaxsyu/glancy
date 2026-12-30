@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 语言、打开方式和右键菜单支持 Home 和 End，直接聚焦第一个或最后一个可用选项。
+- In the language, app and context menus, Home and End move focus to the first and last available items.
+
 - 启动时直接使用偏好中的主题，只有显示打开文件界面时才加载红山茶图标。
 - Startup uses the saved theme directly and loads the camellia on the open screen only when that screen appears.
 

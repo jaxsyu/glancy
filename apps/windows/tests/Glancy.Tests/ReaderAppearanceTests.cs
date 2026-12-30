@@ -92,6 +92,25 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void MenuBoundaryKeysSkipHiddenUnavailableAndNonActionableRows() => StaTest.RunSta(() =>
+    {
+        var menu = new ContextMenu();
+        var first = new MenuItem { Header = "System default" };
+        var last = new MenuItem { Header = "English" };
+        menu.Items.Add(new MenuItem { Header = "Loading", IsEnabled = false });
+        menu.Items.Add(first);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(last);
+        menu.Items.Add(new MenuItem { Header = "Hidden", Visibility = Visibility.Collapsed });
+        menu.Items.Add(new MenuItem { Header = "Info", Focusable = false });
+        Assert.Same(first, Ui.MenuEdge(menu, System.Windows.Input.Key.Home));
+        Assert.Same(last, Ui.MenuEdge(menu, System.Windows.Input.Key.End));
+        Assert.Null(Ui.MenuEdge(menu, System.Windows.Input.Key.Down));
+        first.IsEnabled = last.IsEnabled = false;
+        Assert.Null(Ui.MenuEdge(menu, System.Windows.Input.Key.Home));
+    });
+
+    [Fact]
     public void SourceMenuOpensWithASeparatorBetweenActions() => StaTest.RunSta(() =>
     {
         var style = new Style(typeof(MenuItem));

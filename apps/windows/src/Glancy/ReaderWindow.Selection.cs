@@ -400,6 +400,6 @@ public partial class ReaderWindow
         all.Click += (_, _) => SelectWhole();
         menu.Items.Add(all);
         AddSourceMenu(menu, keyboard);
-        menu.IsOpen = true;
+        Ui.ShowMenu(menu);
     }
 }

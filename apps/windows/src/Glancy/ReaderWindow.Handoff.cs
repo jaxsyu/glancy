@@ -216,7 +216,7 @@ internal partial class SettingsWindow
         using var request = new CancellationTokenSource();
         void CloseRequest(object? sender, RoutedEventArgs e) => request.Cancel();
         menu.Closed += CloseRequest;
-        menu.IsOpen = true;
+        Ui.ShowMenu(menu);
         try
         {
             var applications = await ShellApplications.Choices(pdf, request.Token);

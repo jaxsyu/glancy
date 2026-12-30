@@ -92,6 +92,26 @@ internal static partial class Ui
     internal static void FocusFirst(UIElement root) =>
         root.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
 
+    internal static void ShowMenu(ContextMenu menu)
+    {
+        // A WPF menu inside a ScrollViewer can consume Home/End without
+        // giving any item keyboard focus. Let WPF handle arrows and Enter.
+        menu.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.None && MenuEdge(menu, e.Key) is { } item)
+                e.Handled = item.Focus();
+        };
+        menu.IsOpen = true;
+    }
+
+    internal static MenuItem? MenuEdge(ContextMenu menu, Key key)
+    {
+        if (key is not (Key.Home or Key.End)) return null;
+        var items = menu.Items.OfType<MenuItem>().Where(item =>
+            item.Visibility == Visibility.Visible && item.IsEnabled && item.Focusable);
+        return key == Key.Home ? items.FirstOrDefault() : items.LastOrDefault();
+    }
+
     internal static void Navigate(KeyEventArgs e)
     {
         if (e.Handled || Keyboard.Modifiers != ModifierKeys.None ||

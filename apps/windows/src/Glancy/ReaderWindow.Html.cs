@@ -15,18 +15,33 @@ public partial class ReaderWindow
 {
     private InlineResources? _resources;
     private HtmlPanels? _panels;
+    private bool _refreshAfterLayout;
 
     private void RefreshPanels()
     {
         if (_panels == null && _bound?.HasPanels == true)
         {
             _panels = new HtmlPanels(ReaderView, () => _bound, () => _reading);
-            ReaderHost.Children.Insert(0, _panels);
+            // Arrange text first. Z-order alone puts its background behind it.
+            Panel.SetZIndex(_panels, -1);
+            ReaderHost.Children.Add(_panels);
         }
         _panels?.InvalidateVisual();
         // Invalidate the outgoing pinned column too. The next segment may
         // have no tables and therefore no scroll-driven marks refresh.
         _marks.InvalidateVisual();
+
+        // A new FlowDocument can still be waiting for the first text layout
+        // even when its scroll offset stays zero. Coalesce one extra paint.
+        if (_refreshAfterLayout || _bound is not ({ HasPanels: true } or { HasWideTables: true })) return;
+        _refreshAfterLayout = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            _refreshAfterLayout = false;
+            if (!Alive || !ReaderView.IsVisible) return;
+            if (_bound?.HasPanels == true) _panels?.InvalidateVisual();
+            if (_bound?.HasWideTables == true) _marks.InvalidateVisual();
+        }, DispatcherPriority.Loaded);
     }
 
     private Disclosure? SummaryAt(int index) =>

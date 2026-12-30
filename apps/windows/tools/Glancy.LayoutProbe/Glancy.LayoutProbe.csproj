@@ -14,6 +14,7 @@
     <Compile Include="..\..\src\Glancy\Files\LocalFile.cs" Link="Files\LocalFile.cs" />
     <Compile Include="..\..\src\Glancy\Files\Utf8DocumentReader.cs" Link="Files\Utf8DocumentReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\ReadingModel.cs" Link="Reading\ReadingModel.cs" />
+    <Compile Include="..\..\src\Glancy\Reading\TableColumns.cs" Link="Reading\TableColumns.cs" />
     <Compile Include="..\..\src\Glancy\Reading\TableContent.cs" Link="Reading\TableContent.cs" />
     <Compile Include="..\..\src\Glancy\Reading\Html*.cs" Link="Reading\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Glancy\Files\DocumentLink.cs;..\..\src\Glancy\Files\DocumentPaths.cs;..\..\src\Glancy\Files\MarkdownPath.cs;..\..\src\Glancy\Files\ImageAddress.cs;..\..\src\Glancy\Files\Handoff.cs" Link="Files\%(Filename)%(Extension)" />

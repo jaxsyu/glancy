@@ -1,0 +1,79 @@
+namespace Glancy.Reading;
+
+// Widths exclude cell padding. Reflow changes only the allocation, never
+// the model's tabs, explicit breaks or character indices.
+internal sealed class TableColumns(int count)
+{
+    private struct Column
+    {
+        internal double Ideal, Minimum, Demand;
+    }
+    private readonly Column[] _columns = new Column[count];
+
+    internal void Reset() => Array.Clear(_columns);
+
+    internal void Add(int index, double measured, double em, ReadOnlySpan<char> value, double image = 0)
+    {
+        double ideal = Math.Max(1, Math.Ceiling(Math.Max(measured, image)) + 1);
+        double min = Math.Min(ideal, Math.Ceiling(6.5 * em));
+        if (ideal > min && ideal <= 13 * em && value.Length <= 32 && IsIdentifier(value))
+            min = ideal;
+        // A long, unbroken identifier needs more context than prose.
+        if (value.Length >= 96 && value.IndexOfAnyExcept(
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_") < 0)
+            min = Math.Min(ideal, Math.Ceiling(16 * em));
+        min = Math.Max(min, Math.Ceiling(image) + 1);
+        ref var column = ref _columns[index];
+        column.Ideal = Math.Max(column.Ideal, ideal);
+        column.Minimum = Math.Max(column.Minimum, min);
+        column.Demand += ideal;
+    }
+
+    private static bool IsIdentifier(ReadOnlySpan<char> value)
+    {
+        bool digit = false;
+        foreach (var c in value)
+        {
+            if (char.IsNumber(c)) digit = true;
+            else if (!char.IsAsciiLetter(c) && !"-−+/:.,_%".Contains(c)) return false;
+        }
+        return digit;
+    }
+
+    internal double Minimum => _columns.Sum(c => c.Minimum);
+
+    internal void Fit(double available, double[] widths)
+    {
+        double extra = available - _columns.Sum(c => c.Ideal);
+        if (extra >= 0)
+        {
+            for (int i = 0; i < widths.Length; i++)
+                widths[i] = _columns[i].Ideal + extra / widths.Length;
+            return;
+        }
+        double spare = available;
+        for (int i = 0; i < widths.Length; i++)
+            spare -= widths[i] = _columns[i].Minimum;
+        // Water-fill flexible columns by sqrt(total measured demand).
+        // Short columns saturate first. Width increases never remove
+        // space from another column.
+        while (spare > .01)
+        {
+            double weights = 0;
+            for (int i = 0; i < widths.Length; i++)
+                if (widths[i] < _columns[i].Ideal)
+                    weights += Math.Sqrt(_columns[i].Demand);
+            if (weights == 0) break;
+            double unit = spare / weights;
+            for (int i = 0; i < widths.Length; i++)
+            {
+                double gain = Math.Min(_columns[i].Ideal - widths[i], unit * Math.Sqrt(_columns[i].Demand));
+                widths[i] += gain;
+                spare -= gain;
+            }
+        }
+    }
+
+    internal static double Pinned(double first, double total, double viewport) =>
+        total - viewport > 1 && viewport >= 480 && first <= viewport / 3 ? first : 0;
+}

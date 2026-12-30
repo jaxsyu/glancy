@@ -54,7 +54,7 @@ internal static partial class Program
                 Guard();
                 if (!CanCancel()) throw new InvalidOperationException("Cancel no longer available.");
                 var cpu = reader.TotalProcessorTime;
-                main.Click("取消");
+                main.ClickPending("取消", "CancelLoad");
                 CheckResult();
                 main.Save(root, "03-cancelled");
                 Thread.Sleep(3500);
@@ -83,10 +83,10 @@ internal static partial class Program
             {
                 try
                 {
-                    Guard();
+                    Guard(allowCompleted: true);
                     main.Save(root, "failure");
                     Verify(file, current);
-                    Guard();
+                    Guard(allowCompleted: true);
                     Desktop.Close(window, reader);
                     log("normalClose=True");
                 }
@@ -105,16 +105,30 @@ internal static partial class Program
             void CheckResult()
             {
                 Guard();
-                if (CanCancel()) throw new InvalidOperationException("Cancel still visible.");
-                if (!update) main.RequireText("将 Markdown 或 PDF 文件拖到这里");
+                if (main.Children(ControlType.Button).Any(button =>
+                    !button.Current.IsOffscreen && button.Current.Name is "取消" or "查看文件状态" or "重试"))
+                    throw new InvalidOperationException("Pending action or error bar still visible.");
+                if (!update)
+                {
+                    var hint = main.Named("将 Markdown 或 PDF 文件拖到这里", ControlType.Text).Current;
+                    if (hint.IsOffscreen || hint.BoundingRectangle.IsEmpty)
+                        throw new InvalidOperationException("The empty reader did not return.");
+                }
             }
 
-            void Guard()
+            void Guard(bool allowCompleted = false)
             {
                 main.Check();
                 if (reader.HasExited || !string.Equals(reader.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)
-                    || !update && Desktop.Titled(window, Path.GetFileName(file)))
+                    || !ExpectedTitle())
                     throw new InvalidOperationException("Unexpected reader image or document title.");
+
+                bool ExpectedTitle()
+                {
+                    var title = Desktop.Title(window);
+                    return !update && title == "Glancy" ||
+                        (update || allowCompleted) && title == Path.GetFileName(file) + " — Glancy";
+                }
             }
         }
     }

@@ -231,6 +231,24 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         Check();
     }
 
+    // A delayed action can disappear while the pointer is moving.
+    internal void ClickPending(string label, string id)
+    {
+        Point Locate()
+        {
+            if (Named(label, ControlType.Button).Current.AutomationId != id)
+                throw new InvalidDataException("Unexpected pending action.");
+            return Offset(label, ControlType.Button);
+        }
+        var point = Locate();
+        Desktop.Press(handle, pid, size, point, beforePress: () =>
+        {
+            if (Locate() != point) throw new InvalidOperationException("Pending action moved.");
+        });
+        Thread.Sleep(440);
+        Check();
+    }
+
     internal void TabDuringPress(string label, Action held, Action afterTab)
     {
         Desktop.Press(handle, pid, size, Offset(label, ControlType.Button), () => { held(); Check(); }, afterTab);

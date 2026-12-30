@@ -82,12 +82,14 @@ internal static partial class Desktop
         return Titled(window, file) ? window : 0;
     }
 
-    internal static bool Titled(nint window, string file)
+    internal static string Title(nint window)
     {
         var caption = new StringBuilder(512);
         GetWindowText(window, caption, caption.Capacity);
-        return caption.ToString().Contains(file, StringComparison.Ordinal);
+        return caption.ToString();
     }
+
+    internal static bool Titled(nint window, string file) => Title(window).Contains(file, StringComparison.Ordinal);
 
     internal static Rectangle Area(nint window)
     {
@@ -164,11 +166,12 @@ internal static partial class Desktop
     }
 
     internal static void Press(nint window, int pid, Size size, Point offset, Action? held = null,
-        Action? afterTab = null, nint menu = 0)
+        Action? afterTab = null, nint menu = 0, Action? beforePress = null)
     {
         if (menu != 0 && (held != null || afterTab != null))
             throw new InvalidOperationException("Cannot hold a menu entry.");
         var (box, point) = Hover(window, pid, size, offset, menu);
+        beforePress?.Invoke();
         if (held == null)
         {
             Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }], point, menu);

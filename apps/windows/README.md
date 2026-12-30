@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `quotes-md` 和 `colors-md` 分别使用《引用与分隔线》《HTML 颜色》的原样副本。检查回顶、折叠命中、恢复与外部复制，`full` 补 16/630、580 和 360 深色与复位。
+- `quotes-md` and `colors-md` exercise the original quotation and HTML color samples, including return to top, disclosure search, restoration and clipboard checks. `full` adds 16/630, dark narrow windows and reset.
+
 - 独立启动计时支持普通冷开和热开所用的可复现 100 KiB 中英样本。保留旧样本的路径和摘要校验，两个系列分别分析。
 - The isolated startup timeline can use the same reproducible 100 KiB bilingual sample as regular cold and warm opens. The original file-based baseline remains separately verified and reported.
 

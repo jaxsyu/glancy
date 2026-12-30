@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|positions-md|tables-md|architecture-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|hold-md|picker-md|keyboard-md|keyboard-pdf|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/hold-md/matches-md/picker-md/keyboard-md 方案.md or keyboard-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or privacy-md/positions-md --synthetic-history]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|positions-md|tables-md|architecture-md|quotes-md|colors-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|hold-md|picker-md|keyboard-md|keyboard-pdf|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/hold-md/matches-md/picker-md/keyboard-md 方案.md or keyboard-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md --synthetic-history]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -42,6 +42,10 @@ internal static partial class Program
                 "marks-md" or "privacy-md" or "positions-md" => Timings.Marks(),
                 "keyboard-pdf" => Verified(FixedPath(args[7]), 152641,
                     "C38B297B678FE70D45D09AEAAC5D846904EE41D0813109B8EAB04ACC29CE6D65"),
+                "quotes-md" => Verified(FixedPath(args[7]), 2488,
+                    "25782CFEEB0E39B9498674C46E51D89FDF0A451C274E9C125020A7350D84D725"),
+                "colors-md" => Verified(FixedPath(args[7]), 1586,
+                    "6EC17E57C2B90FAB45394931D0DDA4E4E2AB0BA45868DF7B4D74C145134DF80C"),
                 "architecture-md" => Verified(FixedPath(args[7]), 80051,
                     "AC76941C0E26DFD9B16744FD71B3DFF77CCDEDA9D89BD80C9198E261CFEB24E3"),
                 "tables-md" => ReadTables(FixedPath(args[7]), out seats),
@@ -62,7 +66,7 @@ internal static partial class Program
                 var series = new Series(exe, root, args[1], input, Log);
                 if (args[1] is "privacy-md" or "positions-md")
                     series.Privacy(args[2] == "full");
-                else if (args[1] is "tables-md" or "architecture-md")
+                else if (args[1] is "tables-md" or "architecture-md" or "quotes-md" or "colors-md")
                     series.TableViews(seats, args[2] == "full");
                 else if (args[1] is "matches-md" or "chapters-md" or "marks-md")
                     series.RevisionSequence(args[2] == "full");

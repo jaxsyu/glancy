@@ -27,6 +27,8 @@ public sealed class BenchTests
     [InlineData("positions-md", false, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("architecture-md", false, true)]
+    [InlineData("quotes-md", false, true)]
+    [InlineData("colors-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]

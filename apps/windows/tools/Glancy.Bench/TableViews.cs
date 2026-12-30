@@ -13,7 +13,14 @@ internal static partial class Program
     {
         internal void TableViews(byte[]? seats, bool full)
         {
-            var file = Path.Combine(root, seats == null ? "Glancy_架构设计.md" : "表格综合测试.md");
+            var file = Path.Combine(root, mode switch
+            {
+                "quotes-md" => "引用与分隔线.md",
+                "colors-md" => "HTML 颜色.md",
+                "architecture-md" => "Glancy_架构设计.md",
+                "tables-md" when seats != null => "表格综合测试.md",
+                _ => throw new InvalidDataException("Unknown layout sample.")
+            });
             var directory = Path.Combine(root, "图件 样本");
             var picture = Path.Combine(directory, "座位分布.png");
             using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
@@ -30,7 +37,8 @@ internal static partial class Program
             try
             {
                 Thread.Sleep(1350);
-                if (seats == null) InspectArchitecture();
+                if (mode is "quotes-md" or "colors-md") InspectDetails(mode == "quotes-md");
+                else if (seats == null) InspectArchitecture();
                 else InspectTables();
                 Guard();
             }
@@ -49,6 +57,41 @@ internal static partial class Program
             }
             File.Delete(file);
             log("exit=0 sampleUnchanged=True" + (seats == null ? "" : " pictureUnchanged=True"));
+
+            void InspectDetails(bool quotes)
+            {
+                Shot("01-start");
+                Key(Keys.ControlKey, Keys.End);
+                Shot("02-end");
+                Hit(quotes ? "从出站口往东走" : "Midnight", "03-match");
+                Key(Keys.Escape);
+                Shot("04-dismiss");
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("05-return");
+                if (!full) return;
+                Adjust();
+                Shot("06-layout");
+                Key(Keys.Escape);
+                Shot("07-light");
+                Press(671, 26);
+                Press(623, 124);
+                Key(Keys.Escape);
+                Resize(580, "08-dark");
+                Resize(360, "09-narrow");
+                Key(Keys.PageDown);
+                Shot("10-next");
+                Hit(quotes ? "愿每一个清晨" : "Stone", "11-narrow-match");
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Resize(920, "12-dark-return");
+                Press(671, 26);
+                Press(482, 125);
+                Press(680, 75);
+                Shot("13-reset");
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("14-again");
+            }
 
             void InspectArchitecture()
             {

@@ -187,6 +187,37 @@ internal static partial class Program
             File.Delete(file);
             log("readerExit=0 sampleUnchanged=True");
             if (!copied) throw new InvalidDataException("Check the clipboard and theme preview results.");
+            FailedOpen();
+
+            void FailedOpen()
+            {
+                // The open surface starts collapsed on a direct launch.
+                // Its first visible frame must still contain the brand mark.
+                var broken = Path.Combine(root, "invalid-utf8.md");
+                byte[] bytes = [0xc3, 0x28];
+                using (var writer = new FileStream(broken, FileMode.CreateNew)) writer.Write(bytes);
+                using var rejected = Start(broken, out _);
+                int id = rejected.Id;
+                log($"invalidPid={id}");
+                var handle = WaitForWindow(rejected, "Glancy", 0, out _);
+                var page = new WatchedWindow(handle, id, "Glancy", new(920, 710));
+                Thread.Sleep(1100);
+                page.Save(root, "38-bad-encoding");
+                try
+                {
+                    page.RequireText("无法按 UTF-8 读取这份文件。");
+                    page.Named("打开文件", System.Windows.Automation.ControlType.Button);
+                }
+                finally
+                {
+                    Verify(broken, bytes);
+                    page.Check();
+                    Desktop.Close(handle, rejected);
+                }
+                Verify(broken, bytes);
+                File.Delete(broken);
+                log("invalidEncodingRejected=True rejectedExit=0 sampleUnchanged=True");
+            }
 
             void Search(string query)
             {

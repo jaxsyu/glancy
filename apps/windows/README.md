@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 在代码复制按钮、公式或折叠按钮上使用 Shift+F10，菜单现在贴近焦点显示。
+- Shift+F10 now opens the menu beside the focused code copy button, formula or disclosure control.
+
 - 预览启动期间切换明暗时，已创建的文字、背景和表格也同步跟随宿主。
 - Markdown preview refreshes the existing text, paper and tables if its host changes colors during launch.
 

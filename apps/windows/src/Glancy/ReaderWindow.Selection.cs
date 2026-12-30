@@ -380,14 +380,20 @@ public partial class ReaderWindow
             SelectionCopy.FromSelection(_reading, selection, _resources?.Folds) : "";
     }
 
+    internal static void PlaceCopyMenu(ContextMenu menu, UIElement surface, bool keyboard, IInputElement? focus)
+    {
+        // A keyboard menu on a small in-document control belongs beside
+        // that control, even when the mouse is parked elsewhere.
+        var target = keyboard && focus is ButtonBase or FormulaGlyph ? (UIElement)focus : null;
+        menu.PlacementTarget = target ?? surface;
+        menu.Placement = !keyboard ? PlacementMode.MousePoint :
+            target != null ? PlacementMode.Bottom : PlacementMode.Center;
+    }
+
     private void OpenCopyMenu(bool keyboard = false)
     {
-        var menu = new ContextMenu
-        {
-            PlacementTarget = PdfShown != null ? _pdfView : ReaderView,
-            Placement = keyboard ? PlacementMode.Center : PlacementMode.MousePoint,
-            Style = (Style)FindResource("Flyout"),
-        };
+        var menu = new ContextMenu { Style = (Style)FindResource("Flyout") };
+        PlaceCopyMenu(menu, PdfShown != null ? _pdfView! : ReaderView, keyboard, Keyboard.FocusedElement);
         menu.Items.Add(new MenuItem { Header = Ui.T("复制", "Copy"), InputGestureText = "Ctrl+C",
             Command = ApplicationCommands.Copy, CommandTarget = this });
         var all = new MenuItem { Header = Ui.T("全选", "Select all"), InputGestureText = "Ctrl+A" };

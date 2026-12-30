@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Glancy.Reading;
@@ -58,6 +59,23 @@ public sealed class ReaderAppearanceTests
         Assert.Equal(new[] { 1, 1, 94 }, counts);
         math.Fit(view);
         Assert.Equal(94, ((Paragraph)view.RootAt(2)).Inlines.OfType<InlineUIContainer>().Count());
+    });
+
+    [Fact]
+    public void KeyboardContextMenuFollowsTheFocusedControlWithoutMovingMouseMenus() => StaTest.RunSta(() =>
+    {
+        var surface = new FlowDocumentScrollViewer();
+        var control = new Button();
+        var menu = new ContextMenu();
+        ReaderWindow.PlaceCopyMenu(menu, surface, true, control);
+        Assert.Same(control, menu.PlacementTarget);
+        Assert.Equal(PlacementMode.Bottom, menu.Placement);
+        ReaderWindow.PlaceCopyMenu(menu, surface, false, control);
+        Assert.Same(surface, menu.PlacementTarget);
+        Assert.Equal(PlacementMode.MousePoint, menu.Placement);
+        ReaderWindow.PlaceCopyMenu(menu, surface, true, surface);
+        Assert.Same(surface, menu.PlacementTarget);
+        Assert.Equal(PlacementMode.Center, menu.Placement);
     });
 
     [Fact]

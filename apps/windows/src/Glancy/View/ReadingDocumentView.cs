@@ -292,7 +292,7 @@ internal static class ReadingDocumentView
         return block.Kind switch
         {
             ReadingBlockKind.Heading => Heading(block, index, images),
-            ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
+            ReadingBlockKind.Formula or ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html =>
                 Code(block, index),
             ReadingBlockKind.Table => Table(block, index, images),
             ReadingBlockKind.Rule => Rule(index),
@@ -303,7 +303,7 @@ internal static class ReadingDocumentView
     }
 
     internal static bool Sized(ReadingBlock block) => block.Kind is ReadingBlockKind.FencedCode
-        or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html or ReadingBlockKind.Table;
+        or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html or ReadingBlockKind.Table or ReadingBlockKind.Formula;
 
     // Collapse adjacent spaces into a single leading margin. It must be the
     // same when a segment starts halfway through the document.
@@ -348,6 +348,7 @@ internal static class ReadingDocumentView
                 // R3.1 uses 1.6 em of type and .64 em top and bottom per row.
                 paragraph.LineHeight = paragraph.FontSize * (paragraph is System.Windows.Documents.Table ? 1.6 : 1.6 + 2 * .64);
                 break;
+            case ReadingBlockKind.Formula:
             case ReadingBlockKind.FencedCode:
             case ReadingBlockKind.IndentedCode:
             case ReadingBlockKind.Html:

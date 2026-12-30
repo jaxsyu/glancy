@@ -18,6 +18,7 @@
     <Compile Include="..\..\src\Glancy\Reading\TableContent.cs" Link="Reading\TableContent.cs" />
     <Compile Include="..\..\src\Glancy\Reading\Html*.cs" Link="Reading\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Glancy\Files\DocumentLink.cs;..\..\src\Glancy\Files\DocumentPaths.cs;..\..\src\Glancy\Files\MarkdownPath.cs;..\..\src\Glancy\Files\ImageAddress.cs;..\..\src\Glancy\Files\Handoff.cs" Link="Files\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\Glancy\Reading\FormulaMarkup.cs" Link="Reading\FormulaMarkup.cs" />
     <Compile Include="..\..\src\Glancy\Reading\MarkdownReader.cs" Link="Reading\MarkdownReader.cs" />
     <Compile Include="..\..\src\Glancy\Reading\LocationMatcher.cs" Link="Reading\LocationMatcher.cs" />
     <Compile Include="..\..\src\Glancy\View\SourcePanel.cs" Link="View\SourcePanel.cs" />

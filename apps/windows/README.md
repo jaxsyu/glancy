@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 识别行内与独立公式并保留原始定界符、换行和缩进，供查找和普通复制使用。价格、代码和链接继续按原文阅读。
+- Inline and display formulas retain their delimiters, line breaks and indentation for search and ordinary copy. Prices, code and links keep their original meaning.
+
 - 从图表切回正文全选或拖选后，复制跟随选区。
 - Selecting the document after using a chart returns copy focus to the text.
 

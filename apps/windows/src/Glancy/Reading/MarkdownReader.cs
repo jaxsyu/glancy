@@ -10,18 +10,30 @@ namespace Glancy.Reading;
 
 internal static class MarkdownReader
 {
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
-        .UsePipeTables()
-        .UseTaskLists()
-        .UsePreciseSourceLocation()
-        .Build();
+    private static readonly MarkdownPipeline Pipeline = BuildPipeline();
+
+    private static MarkdownPipeline BuildPipeline()
+    {
+        var builder = new MarkdownPipelineBuilder()
+            .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
+            .UsePipeTables()
+            .UseTaskLists()
+            .UsePreciseSourceLocation();
+        builder.InlineParsers.Insert(0, new FormulaParser());
+        return builder.Build();
+    }
 
     public static ReadingDocument Parse(string source)
     {
         var ast = Markdown.Parse(source, Pipeline);
         var blocks = new List<ReadingBlock>();
-        CollectBlocks(ast, blocks, quoteDepth: 0, listLevel: 0);
+        for (int i = 0; i < ast.Count; i++)
+        {
+            if (ast[i] is ParagraphBlock && FormulaMarkup.Display(source, ast, ref i) is { } formula)
+                blocks.Add(formula);
+            else
+                AddBlock(ast[i], blocks, quoteDepth: 0, listLevel: 0);
+        }
         return new ReadingDocument(source, HtmlBoundaries.Group(source, blocks));
     }
 
@@ -212,6 +224,9 @@ internal static class MarkdownReader
             }
         }
 
+        for (int i = 0; i < inlines.Count; ++i)
+            if ((inlines[i].Style & InlineStyle.Formula) != 0)
+                inlines[i] = inlines[i] with { Style = inlines[i].Style & ~InlineStyle.Formula };
         return inlines;
     }
 
@@ -231,6 +246,10 @@ internal static class MarkdownReader
     {
         switch (inline)
         {
+            case FormulaInline formula:
+                spans.Add(new InlineSpan(formula.Text, formula.Typeset ? style | InlineStyle.Formula : style,
+                    RangeOf(formula)));
+                break;
             case LiteralInline literal:
                 spans.Add(new InlineSpan(literal.Content.ToString(), style, RangeOf(literal)));
                 break;
@@ -283,7 +302,7 @@ internal static class MarkdownReader
                 }
 
                 for (var i = start; i < spans.Count; i++)
-                    spans[i] = spans[i] with { Link = link.Url };
+                    spans[i] = spans[i] with { Link = link.Url, Style = spans[i].Style & ~InlineStyle.Formula };
                 break;
             case EmphasisInline emphasis:
                 var nextStyle = style | EmphasisStyle(emphasis);
@@ -361,6 +380,12 @@ internal static class MarkdownReader
     private static string CodeLiteral(LeafBlock block)
     {
         var text = block.Lines.ToString();
+        // StringLineGroup omits the last line separator. For math the
+        // literal between the fences is also the dedicated source payload.
+        if (block is FencedCodeBlock { Info: { } language } &&
+            language.Trim().Equals("math", StringComparison.OrdinalIgnoreCase) && block.Lines.Count > 0 &&
+            block.Lines.Lines[block.Lines.Count - 1].NewLine != Markdig.Helpers.NewLine.None)
+            text += "\n";
         return text.Replace("\r\n", "\n").Replace('\r', '\n');
     }
 

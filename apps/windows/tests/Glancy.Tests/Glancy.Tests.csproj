@@ -15,6 +15,7 @@
     <None Include="../../../../docs/design/samples/HTML 颜色.md" Link="HTML 颜色.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../docs/design/samples/Mermaid 综合测试.md" Link="Mermaid 综合测试.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../docs/Glancy_架构设计.md" Link="Glancy_架构设计.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../docs/design/samples/数学公式综合测试.md" Link="数学公式综合测试.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../docs/design/samples/排版测试.md" Link="排版测试.md" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

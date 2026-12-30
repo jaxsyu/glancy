@@ -13,6 +13,7 @@ internal enum ReadingBlockKind
     Html,
     Image,
     Fallback,
+    Formula,
 }
 
 [Flags]
@@ -30,6 +31,7 @@ internal enum InlineStyle
     Small = 256,
     Key = 512,
     Mark = 1024,
+    Formula = 2048,
 }
 
 internal readonly record struct SourceRange(int Start, int End)
@@ -77,7 +79,7 @@ internal static class ReadingPlain
 {
     public static string BlockText(ReadingBlock block)
     {
-        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html)
+        if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode or ReadingBlockKind.Html or ReadingBlockKind.Formula)
         {
             return block.Literal ?? string.Empty;
         }

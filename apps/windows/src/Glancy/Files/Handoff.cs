@@ -45,6 +45,26 @@ internal static class Handoff
             or "rundll32.exe" or "mshta.exe" or "msiexec.exe" or "explorer.exe" or "dotnet.exe");
     }
 
+    internal static bool AttachmentApplication(string id, string label)
+    {
+        if (!IsApplication(id, label) || !Displayable(id) || !Displayable(label)) return false;
+        var leaf = id[(id.LastIndexOf('\\') + 1)..].ToLowerInvariant();
+        return !leaf.StartsWith("python", StringComparison.Ordinal) &&
+            !leaf.StartsWith("ruby", StringComparison.Ordinal) &&
+            !leaf.StartsWith("perl", StringComparison.Ordinal) &&
+            !leaf.StartsWith("php", StringComparison.Ordinal) &&
+            !leaf.Contains("powershell", StringComparison.Ordinal) &&
+            !leaf.Contains("windowsterminal", StringComparison.Ordinal) &&
+            leaf is not ("java.exe" or "javaw.exe" or "node.exe" or "deno.exe" or "bun.exe" or "py.exe"
+                or "bash.exe" or "sh.exe" or "wsl.exe" or "wt.exe" or "reg.exe" or "regedit.exe" or "hh.exe"
+                or "msbuild.exe" or "rundll.exe" or "regsvr32.exe" or "msiexec.exe" or "installutil.exe");
+    }
+
+    internal static bool Displayable(string text) => text.Length <= 2048 && !ContainsFormatting(text);
+
+    internal static bool ContainsFormatting(string text) => text.Any(c => char.IsControl(c) ||
+        c is '\u061c' or '\u200e' or '\u200f' or >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069');
+
     internal static bool SameProgram(string id)
     {
         if (!LocalFile.ValidPath(id))

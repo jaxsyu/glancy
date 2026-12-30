@@ -27,6 +27,7 @@ public partial class ReaderWindow
     private ReaderWindow? SourceWindow => DocumentPaths.Comparer.Equals(_documentPath, _originTarget)
         ? _origin?.Source : null;
     private long _linkRequest, _linkVisit;
+    private CancellationTokenSource? _attachmentOperation;
     private (ReadingMark Mark, Point Location)? _linkPress;
     private (int Load, FileRevision Revision)? _linkIdentity;
 
@@ -67,6 +68,7 @@ public partial class ReaderWindow
     private void QueueLink(string value, bool mouse)
     {
         if (_documentPath == null) return;
+        _attachmentOperation?.Cancel();
         var origin = new LinkOrigin(new(this), _documentPath, _position.Version, ++_linkRequest);
         // Finish native selection and release capture before changing focus.
         Dispatcher.InvokeAsync(() =>
@@ -102,6 +104,7 @@ public partial class ReaderWindow
             case LinkKind.Heading:
                 JumpToHeading(link.Heading!, origin, ++_linkVisit, OpenVersion);
                 return;
+            case LinkKind.Attachment when LocalAttachment.Supports(link.Target) && Files.Handoff.Displayable(link.Target):
             case LinkKind.Document:
                 break;
             default:
@@ -139,9 +142,68 @@ public partial class ReaderWindow
             ShowFeedback(ReadingSession.ReadError(status, OpenVersion).Feedback);
             return;
         }
+        if (link.Kind == LinkKind.Attachment)
+        {
+            await OfferAttachment(link.Target, stamp, origin);
+            return;
+        }
         var target = Host.OpenDocuments([link.Target], this, recentGeneration: generation, expected: stamp);
         if (target == null || !target.Alive || !target.Owns(link.Target)) return;
         target.AcceptLink(link, origin, stamp);
+    }
+
+    private async Task OfferAttachment(string path, FileRevision stamp, LinkOrigin origin)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
+        var token = operation.Token;
+        _attachmentOperation = operation;
+        bool Current() => origin.Current && !token.IsCancellationRequested && IsActive;
+        try
+        {
+            var action = await Task.Run(async () =>
+            {
+                var file = LocalAttachment.Inspect(path, stamp, token);
+                return file.Image is { } bytes
+                    ? await RasterDecoder.CheckAttachment(LocalAttachment.Extension(path), bytes, token)
+                    : file.Action;
+            }, token);
+            if (!Current()) return;
+            if (action is not (AttachmentAction.Open or AttachmentAction.Reveal))
+            {
+                ShowFeedback("无法确认附件类型，未打开文件。", "Could not verify the attachment type. File not opened.");
+                return;
+            }
+            OpenApplication? app = null;
+            if (action == AttachmentAction.Open)
+            {
+                try { app = await ShellApplications.AttachmentHandler(path, stamp, token); }
+                catch (System.Runtime.InteropServices.COMException) { }
+            }
+            if (!Current()) return;
+            if (!await Task.Run(() => DocumentMonitor.Matches(path, stamp), token))
+                throw new IOException("The attachment is no longer available.");
+            if (!Current()) return;
+            var question = app != null
+                ? T($"使用「{app.Name}」打开此附件？", $"Open this attachment with {app.Name}?") + "\n" + app.Id
+                : action == AttachmentAction.Reveal
+                    ? T("仅在文件资源管理器中选中此附件？", "Select this attachment in File Explorer without opening it?")
+                    : T("没有可确认的应用。在文件资源管理器中选中此附件？",
+                        "No verified app is available. Select this attachment in File Explorer?");
+            if (MessageBox.Show(this, question + "\n\n" + path, "Glancy", MessageBoxButton.OKCancel,
+                    MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK || !Current()) return;
+            if (!await ShellApplications.SendAttachment(path, stamp, app, token) && origin.Current)
+                ShowFeedback("附件或应用已不可用，请重试。", "The attachment or app is unavailable. Try again.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (origin.Current && !token.IsCancellationRequested)
+                ShowFeedback("未能访问此附件。请检查文件是否仍在原处。", "Could not access the attachment. Check its location.");
+        }
+        finally
+        {
+            if (_attachmentOperation == operation) _attachmentOperation = null;
+        }
     }
 
     private bool IdentityChanged(int load, FileRevision? current) =>

@@ -23,6 +23,38 @@ internal static class RasterDecoder
         finally { Slots.Release(); }
     }
 
+    internal static async Task<AttachmentAction> CheckAttachment(string extension, byte[] bytes, CancellationToken token)
+    {
+        if (bytes.Length <= RasterInfo.MaxBytes && extension is ".png" or ".gif" or ".jpg" or ".jpeg" or ".webp")
+        {
+            var info = RasterInfo.Read(bytes, token);
+            return info != null && await Decode(bytes, info, 128, token).ConfigureAwait(false) != null
+                ? AttachmentAction.Open : AttachmentAction.Reject;
+        }
+        // An installed Windows codec must recognize the expected container.
+        // Read only the first frame's metadata, with no URI or disk cache.
+        await Slots.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(bytes, writable: false);
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile |
+                BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            if (decoder.CodecInfo?.FileExtensions.Split(',').Any(s =>
+                    extension.Equals(s.Trim(), StringComparison.OrdinalIgnoreCase)) != true ||
+                decoder.Frames.Count == 0) return AttachmentAction.Reject;
+            var first = decoder.Frames[0];
+            return RasterInfo.Fits(first.PixelWidth, first.PixelHeight) ? AttachmentAction.Open : AttachmentAction.Reveal;
+        }
+        catch (NotSupportedException) when (extension is ".heic" or ".webp") { return AttachmentAction.Reveal; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or
+            NotSupportedException or IOException or COMException or OverflowException)
+        {
+            return AttachmentAction.Reject;
+        }
+        finally { Slots.Release(); }
+    }
+
     private static BitmapSource? DecodeCore(byte[] bytes, RasterInfo info, int pixels, CancellationToken token)
     {
         try

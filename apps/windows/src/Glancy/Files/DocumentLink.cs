@@ -54,8 +54,7 @@ internal readonly record struct DocumentLink(LinkKind Kind, string Target = "", 
         return new(LinkKind.Document, absolute, Page: page);
     }
 
-    private static bool Unsafe(string text) => text.Any(c => c == '\\' || char.IsControl(c) ||
-        c is '\u061c' or '\u200e' or '\u200f' or >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069');
+    private static bool Unsafe(string text) => text.Contains('\\') || Handoff.ContainsFormatting(text);
 
     internal static bool Decode(string raw, out string decoded)
     {

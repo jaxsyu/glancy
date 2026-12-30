@@ -5,6 +5,19 @@ namespace Glancy.Tests;
 
 public class HandoffTests
 {
+    [Theory]
+    [InlineData(@"C:\Windows\notepad.exe", "Notepad", true)]
+    [InlineData("Reader.Example_abc123!App", "Reader", true)]
+    [InlineData(@"C:\Tools\reader.exe", "Spoof\u202epng", false)]
+    [InlineData(@"C:\Tools\python3.exe", "Python", false)]
+    [InlineData(@"C:\Tools\java.exe", "Java", false)]
+    [InlineData(@"C:\Tools\node.exe", "Node", false)]
+    [InlineData(@"C:\Tools\cmd.exe", "Command", false)]
+    [InlineData(@"C:\Tools\regsvr32.exe", "Command", false)]
+    [InlineData("Microsoft.WindowsTerminal_abc123!App", "Terminal", false)]
+    public void AttachmentsExcludeInterpretersAndMisleadingNames(string id, string label, bool expected) =>
+        Assert.Equal(expected, Handoff.AttachmentApplication(id, label));
+
     [Fact]
     public void SuccessfulLaunchesHonorLaterChoicesClearsAndIndependentFormats()
     {

@@ -10,13 +10,13 @@ namespace Glancy;
 
 internal sealed record OpenApplication(string Id, string Name, BitmapSource? Icon);
 
-internal static class ShellApplications
+internal static partial class ShellApplications
 {
     internal static Task<IReadOnlyList<OpenApplication>> Choices(bool pdf, CancellationToken token) =>
         ShellThread.Run<IReadOnlyList<OpenApplication>>(() =>
         {
             var choices = new List<OpenApplication>();
-            Visit(pdf, token, (handler, id, name) =>
+            Visit(ReaderTypes(pdf), token, (handler, id, name) =>
             {
                 choices.Add(new(id, name, AppIcon(handler, id)));
                 return false;
@@ -29,45 +29,52 @@ internal static class ShellApplications
         {
             if (!Handoff.Document(path))
                 return false;
-            return Visit(Handoff.Pdf(path), token, (handler, key, _) =>
+            return Visit(ReaderTypes(Handoff.Pdf(path)), token, (handler, key, _) =>
             {
                 if (!StringComparer.OrdinalIgnoreCase.Equals(id, key))
                     return false;
-                using var lease = LocalFile.Open(path, out var status);
-                if (lease == null)
-                    throw new IOException($"Document no longer available ({status}).");
-                var initial = LocalFile.Revision(lease);
-                if (displayed.HasValue && displayed.Value != initial)
-                    throw new IOException("The displayed version was replaced.");
-                var itemType = typeof(IShellItem).GUID;
-                Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, 0, in itemType, out var item));
-                try
-                {
-                    var dataType = typeof(ComData).GUID;
-                    var bhid = new Guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
-                    Marshal.ThrowExceptionForHR(item.BindToHandler(0, in bhid, in dataType, out var data));
-                    try
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (!DocumentMonitor.Matches(path, initial))
-                            throw new IOException("Document identity changed.");
-                        token.ThrowIfCancellationRequested();
-                        if (handler.Invoke(data) != 0)
-                            throw new IOException("The application could not accept this file.");
-                        return true;
-                    }
-                    finally { Marshal.ReleaseComObject(data); }
-                }
-                finally { Marshal.ReleaseComObject(item); }
+                return Invoke(handler, path, displayed, token);
             });
         }, token);
 
-    private static bool Visit(bool pdf, CancellationToken token, Func<IAssocHandler, string, string, bool> accept)
+    private static bool Invoke(IAssocHandler handler, string path, FileRevision? displayed,
+        CancellationToken token, bool attachment = false)
+    {
+        using var lease = LocalFile.Open(path, out var status, share: attachment ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete);
+        if (lease == null)
+            throw new IOException($"Document no longer available ({status}).");
+        var initial = LocalFile.Revision(lease);
+        if (displayed.HasValue && displayed.Value != initial)
+            throw new IOException("The displayed version was replaced.");
+        var itemType = typeof(IShellItem).GUID;
+        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, 0, in itemType, out var item));
+        try
+        {
+            var dataType = typeof(ComData).GUID;
+            var bhid = new Guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
+            Marshal.ThrowExceptionForHR(item.BindToHandler(0, in bhid, in dataType, out var data));
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (!DocumentMonitor.Matches(path, initial))
+                    throw new IOException("Document identity changed.");
+                token.ThrowIfCancellationRequested();
+                if (handler.Invoke(data) != 0)
+                    throw new IOException("The application could not accept this file.");
+                return true;
+            }
+            finally { Marshal.ReleaseComObject(data); }
+        }
+        finally { Marshal.ReleaseComObject(item); }
+    }
+
+    // A text editor may only register for plain text. The Shell still
+    // receives the original document, with no file association changes.
+    private static string[] ReaderTypes(bool pdf) => pdf ? [".pdf"] : [".md", ".markdown", ".txt"];
+
+    private static bool Visit(string[] extensions, CancellationToken token, Func<IAssocHandler, string, string, bool> accept)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // A text editor may only register for plain text. The Shell still
-        // receives the original document, with no file association changes.
-        string[] extensions = pdf ? [".pdf"] : [".md", ".markdown", ".txt"];
         foreach (var extension in extensions)
         {
             token.ThrowIfCancellationRequested();

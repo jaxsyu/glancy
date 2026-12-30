@@ -86,6 +86,32 @@ public sealed class LocalImageLoaderTests
         Assert.Same(inline, InlineMap.Of(text).At(1));
     });
 
+    [Theory]
+    [InlineData(".bmp")]
+    [InlineData(".tiff")]
+    [InlineData(".png")]
+    public async Task ImageAttachmentNeedsARecognizedFrame(string extension)
+    {
+        using var stream = new MemoryStream();
+        StaTest.RunSta(() =>
+        {
+            System.Windows.Media.Imaging.BitmapEncoder encoder = extension switch
+            {
+                ".bmp" => new System.Windows.Media.Imaging.BmpBitmapEncoder(),
+                ".tiff" => new System.Windows.Media.Imaging.TiffBitmapEncoder(),
+                _ => new System.Windows.Media.Imaging.PngBitmapEncoder()
+            };
+            var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(8, 4, 96, 96,
+                System.Windows.Media.PixelFormats.Bgr24, null, new byte[8 * 4 * 3], 8 * 3);
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            encoder.Save(stream);
+        });
+        var bytes = stream.ToArray();
+        Assert.Equal(Files.AttachmentAction.CheckImage, Files.LocalAttachment.Evaluate(extension, bytes.Length, bytes));
+        Assert.Equal(Files.AttachmentAction.Open, await RasterDecoder.CheckAttachment(extension, bytes, default));
+        Assert.Equal(Files.AttachmentAction.Reject, await RasterDecoder.CheckAttachment(extension, bytes[..12], default));
+    }
+
     [Fact]
     public async Task StaticFirstFramesRespectBoundedDecodeAndPhysicalPlacement()
     {

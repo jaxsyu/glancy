@@ -136,10 +136,10 @@ public partial class App : Application
         args.FirstOrDefault(arg => !string.IsNullOrWhiteSpace(arg) && !arg.StartsWith('-') &&
             MarkdownPath.IsMarkdownFile(arg));
 
-    private ReaderWindow CreateReader(bool loading)
+    private ReaderWindow CreateReader(string? path = null, FileRevision? expected = null)
     {
-        var reader = new ReaderWindow();
-        if (loading)
+        var reader = new ReaderWindow(path, expected);
+        if (path != null)
             reader.ShowLoading();
         reader.Closed += (_, _) => UpdateCaptions();
         reader.Show();
@@ -174,7 +174,7 @@ public partial class App : Application
         var generation = recentGeneration ?? Recents.Generation;
         if (paths.Length == 0 && rejected == 0)
         {
-            var home = Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
+            var home = Readers.FirstOrDefault(w => w.Available) ?? CreateReader();
             BringForward(home);
             return home;
         }
@@ -203,13 +203,13 @@ public partial class App : Application
                 continue;
             }
             reader = source is { Alive: true } && (source.Available || relocate && paths.Length == 1)
-                ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(true);
+                ? source : Readers.FirstOrDefault(w => w.Available) ?? CreateReader(path, expected);
             reader.RequestRecent(path, ++_requestOrder, generation);
             var task = reader.OpenFromPath(path, expected);
             pending.Add((reader, task, reader.OpenVersion));
             last = reader;
         }
-        last ??= source ?? Readers.FirstOrDefault(w => w.Available) ?? CreateReader(false);
+        last ??= source ?? Readers.FirstOrDefault(w => w.Available) ?? CreateReader();
         BringForward(last);
         if (paths.Length > 1 || rejected > 0)
             _ = ReportBatch(pending, failed, pending.Count == 0 ? last : null, rejected);

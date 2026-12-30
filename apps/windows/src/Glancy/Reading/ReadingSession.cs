@@ -27,6 +27,20 @@ internal sealed class ReadingSession : IDisposable
     private CancellationTokenSource _cts = new();
     private int _loadId;
     private bool _disposed;
+    private (string Path, FileRevision? Expected, Task<LoadResult> Result)? _initial;
+
+    public ReadingSession() { }
+
+    // Only for a new window after path dispatch and deduplication. The view
+    // still checks identity, version and the latest reading intent at commit.
+    internal ReadingSession(string? initialPath, FileRevision? expected)
+    {
+        if (initialPath == null || !MarkdownPath.IsMarkdownFile(initialPath)) return;
+        int id = BeginLoad();
+        var token = Token;
+        _initial = (initialPath, expected, Task.Run(() =>
+            LoadMarkdown(initialPath, id, token, expected: expected), token));
+    }
 
     public int CurrentLoadId
     {
@@ -50,8 +64,11 @@ internal sealed class ReadingSession : IDisposable
         }
     }
 
-    public int BeginLoad()
+    public int BeginLoad() => BeginLoad(null, null, out _);
+
+    internal int BeginLoad(string? path, FileRevision? expected, out Task<LoadResult>? first)
     {
+        first = null;
         CancellationTokenSource previous;
         int loadId;
         lock (_gate)
@@ -61,6 +78,15 @@ internal sealed class ReadingSession : IDisposable
                 throw new ObjectDisposedException(nameof(ReadingSession));
             }
 
+            if (_initial is { } initial)
+            {
+                _initial = null;
+                if (path == initial.Path && expected == initial.Expected)
+                {
+                    first = initial.Result;
+                    return _loadId;
+                }
+            }
             previous = _cts;
             _cts = new CancellationTokenSource();
             loadId = ++_loadId;
@@ -181,6 +207,7 @@ internal sealed class ReadingSession : IDisposable
             }
 
             _disposed = true;
+            _initial = null;
             _loadId++;
             _cts.Cancel();
             _cts.Dispose();

@@ -19,7 +19,7 @@ namespace Glancy;
 
 public partial class ReaderWindow : Window
 {
-    private readonly ReadingSession _session = new();
+    private readonly ReadingSession _session;
     private readonly DispatcherTimer _feedbackTimer;
     private readonly DispatcherTimer _captureTimer;
     private BoundReadingView? _bound;
@@ -36,8 +36,13 @@ public partial class ReaderWindow : Window
     private RestoreRequest? _pending;
     private DispatcherOperation? _check;
 
-    public ReaderWindow()
+    public ReaderWindow() : this(null, null) { }
+
+    internal ReaderWindow(string? initialPath, FileRevision? expected)
     {
+        _session = new ReadingSession(initialPath, expected);
+        if (_session.CurrentLoadId != 0)
+            DiagOnOpeningStep(_session.CurrentLoadId, "read");
         _appearance = ((App)Application.Current).Appearance;
         _appearance.Watch(this);
         InitializeComponent();
@@ -174,19 +179,19 @@ public partial class ReaderWindow : Window
     private Task RequestOpen(string path, bool keepExistingOnFailure, bool automatic = false, bool acceptEmpty = false,
         FileRevision? expected = null)
     {
+        path = DocumentPaths.Absolute(path);
         int loadId;
+        Task<LoadResult>? first;
         CancellationToken token;
         try
         {
-            loadId = _session.BeginLoad();
+            loadId = _session.BeginLoad(path, expected, out first);
             token = _session.Token;
         }
         catch (ObjectDisposedException)
         {
             return Task.CompletedTask;
         }
-        path = DocumentPaths.Absolute(path);
-
         if (!_hasDocument)
         {
             ShowLoading();
@@ -198,7 +203,7 @@ public partial class ReaderWindow : Window
         _linkIdentity = null;
         var operation = Opening = Files.Handoff.Pdf(path)
             ? LoadPdf(path, loadId, token, keepExistingOnFailure, automatic, expected)
-            : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty, expected);
+            : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty, expected, first);
         _ = ReleaseOpening(operation);
         return operation;
     }
@@ -214,7 +219,7 @@ public partial class ReaderWindow : Window
     }
 
     private async Task LoadAsync(string path, int loadId, CancellationToken token, bool keepExistingOnFailure,
-        bool automatic, bool acceptEmpty, FileRevision? expected)
+        bool automatic, bool acceptEmpty, FileRevision? expected, Task<LoadResult>? first)
     {
         var samePath = string.Equals(_documentPath, path, StringComparison.OrdinalIgnoreCase);
         var previous = samePath ? _reading : null;
@@ -229,9 +234,10 @@ public partial class ReaderWindow : Window
         {
             for (var attempt = 0; ; ++attempt)
             {
+                var initial = attempt == 0 && first != null ? await first : null;
                 var prepared = await Task.Run(() =>
                 {
-                    var load = ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null, expected);
+                    var load = initial ?? ReadingSession.LoadMarkdown(path, loadId, token, automatic ? previous : null, expected);
                     var unchanged = load.Document == null || ReferenceEquals(load.Document.Document, previous);
                     var revision = !unchanged && previous != null
                         ? new ReadingRevision(previous, load.Document!.Document, token) : null;

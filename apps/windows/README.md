@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 新窗口在创建界面时并行读取所请求的 Markdown。提交正文前仍检查文件身份、换版和取消状态。
+- New windows read the requested Markdown while the interface is being created. They still check file identity, revisions and cancellation before displaying the text.
+
 - 向已运行的阅读器再投递文档时，发送进程会先完成交接。只有实际接收窗口的一端加载应用外观和阅读组件。
 - A second launch can hand off documents before starting the WPF application. The process that owns the windows loads the reader and its appearance.
 

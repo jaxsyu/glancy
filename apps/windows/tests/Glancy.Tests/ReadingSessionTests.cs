@@ -57,6 +57,59 @@ public sealed class ReadingSessionTests
     }
 
     [Fact]
+    public async Task AnInitialMarkdownRequestIsClaimedOnlyOnce()
+    {
+        var path = WriteTemp("# 北窗\n\nInitial");
+        try
+        {
+            using var session = new ReadingSession(path, null);
+            var token = session.Token;
+            int id = session.BeginLoad(path, null, out var first);
+            Assert.NotNull(first);
+            var result = await first;
+            Assert.True(result.Succeeded);
+            Assert.Equal(id, result.LoadId);
+            Assert.Equal("# 北窗\n\nInitial", result.Document!.Document.SourceText);
+            Assert.True(session.IsCurrent(id));
+            Assert.False(token.IsCancellationRequested);
+            Assert.NotEqual(id, session.BeginLoad(path, null, out var repeated));
+            Assert.Null(repeated);
+            Assert.True(token.IsCancellationRequested);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InitialLoadsNeverCrossAPathOrIdentityChange(bool changePath)
+    {
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".md");
+        using var session = new ReadingSession(missing, null);
+        var token = session.Token;
+        var version = session.CurrentLoadId;
+        var next = session.BeginLoad(changePath ? missing + ".md" : missing,
+            changePath ? null : default(FileRevision), out var old);
+        Assert.Null(old);
+        Assert.True(token.IsCancellationRequested);
+        Assert.False(session.IsCurrent(version));
+        Assert.True(session.IsCurrent(next));
+    }
+
+    [Fact]
+    public void EarlyReadingCanBeClosedBeforeTheFirstWindowIsVisible()
+    {
+        using var pdf = new ReadingSession("plain.pdf", null);
+        Assert.Equal(0, pdf.CurrentLoadId);
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".md");
+        using var session = new ReadingSession(missing, null);
+        var token = session.Token;
+        session.Dispose();
+        Assert.True(token.IsCancellationRequested);
+        Assert.Throws<ObjectDisposedException>(() => session.BeginLoad(missing, null, out _));
+    }
+
+    [Fact]
     public void BeginLoadCancelsPreviousRequestId()
     {
         using var session = new ReadingSession();

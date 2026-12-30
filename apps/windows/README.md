@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 当前用户安装器提供开始菜单和打开方式，默认不接管文件关联。可选 Markdown 预览避开已有处理程序，卸载保留用户偏好与阅读记录。
+- The per-user installer adds a Start menu shortcut and Open With entries. It preserves default apps, existing preview handlers and reading data on removal.
+
 - 提供独立的 Markdown 预览组件，复用阅读排版、表格、折叠与数学公式。支持深浅色和滚动，长文提示预览范围，图片保留说明。
 - A separate Markdown preview reuses reader typography, tables, disclosures and math. It supports scrolling and light or dark themes, labels partial previews and shows image alternatives.
 
@@ -328,6 +331,20 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 ```
 
 无参数启动进入打开入口。传入一个或多个 `.md`、`.markdown`、`.pdf` 路径可直接阅读。已打开时可按 F5 或 Ctrl+R 显式重读同一路径，也会自动检测原地保存、替换和重新创建。应用不写回原件。本地图片按内容检查格式和尺寸，支持相对路径、本机绝对路径和本机 file URL。只读取普通本地卷上的已下载文件，失败时保留替代文字。单图上限 20 MiB、4800 万像素、每边 32768、长宽比 100，解码长边至多 1800 像素。
+
+### 当前用户私有安装器
+
+使用 Windows x64、64 位 PowerShell、Git、tar、.NET SDK 10.0.405。用 [Inno Setup 7.1.1 x64 原始安装程序](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) `innosetup-7.1.1-x64.exe`。构建脚本核对固定 SHA-256 及发布者签名后将编译器便携安装在独立输出目录。安装器使用 Inno Setup，版权归 Jordan Russell 与 Martijn Laan 所有，详见[许可](https://github.com/jrsoftware/issrc/blob/is-7_1_1/license.txt)。本流程不生成产品签名，不公开分发。
+
+从已复核提交的 `git archive` 导出进入 `apps/windows`。指定仓库路径、完整提交、全新私有输出目录和上述安装程序绝对路径。可选 `-ArchiveCache` 指向既有的 `apps/windows/artifacts`，只复用有固定摘要的依赖压缩包。脚本从提交再次导出，核对脚本本身，锁定恢复、发布、核验后才编译安装器。用 `-PublishOnly` 替代 `-InnoSetup $officialFile` 可仅核对自包含目录。保留 EXE、`candidate.txt` 和 `files.sha256`。
+
+```powershell
+.\packaging\Build-Installer.ps1 -Repository $repo -Commit $sha -Output $newPrivate -ArchiveCache $cache -InnoSetup $officialFile
+.\packaging\Test-Installation.ps1 -Manifest "$newPrivate\files.sha256" -Preview '.md','.markdown'
+.\packaging\Test-Installation.ps1 -Manifest "$newPrivate\files.sha256" -AfterUninstall
+```
+
+在隔离账户交互安装到当前用户的 `%LOCALAPPDATA%\Programs\Glancy`。开始菜单可打开，默认阅读器由用户在系统中选择。首次安装可勾选 Markdown 预览，已占用类型保持原状。检查时按实际应启用的类型传入 `-Preview`，未启用则省略。关闭阅读器，切换离开资源管理器预览后再次运行安装器可更新或取消预览。通过系统的已安装应用卸载。卸载仅撤销仍由本安装持有的文件登记，不清除个人阅读数据。如需清除，请在卸载前使用隐私设置。检查脚本只读，不创建或清空任务栏列表。
 
 ### 核对发布内容
 

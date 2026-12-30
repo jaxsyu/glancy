@@ -55,7 +55,7 @@ public partial class ReaderWindow
             if (focus != null && focus.TryGetTarget(out var prior) && IsVisibleHere(prior))
                 Keyboard.Focus(prior);
             else if (_hasDocument)
-                ReaderView.Focus();
+                FocusBody();
             else
                 StartButton.Focus();
         }, DispatcherPriority.Input);

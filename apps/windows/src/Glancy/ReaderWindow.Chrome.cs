@@ -235,8 +235,13 @@ public partial class ReaderWindow
         switch (action)
         {
             case "find":
-                if (Finding) CloseFind();
-                else OpenFind(false);
+                if (!Finding) OpenFind(false);
+                else if (_overlay)
+                {
+                    ToggleOutline();
+                    Query.Focus();
+                }
+                else CloseFind();
                 break;
             case "back": ReturnToSource(); break;
             case "outline": ToggleOutline(); break;

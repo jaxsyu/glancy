@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 窄窗目录打开时，再点“查找”会回到原查询。关闭设置时，先前控件已不可见的 PDF 窗口也可以立即用键盘翻页。
+- Choosing Find while a narrow outline is open returns to the existing query. When the previous control is no longer visible, dismissing settings returns keyboard navigation to the PDF.
+
 - 按 F11 进入专注后会短暂提示退出键。指针移动或键盘聚焦时，右上角的退出按钮会显现。高对比度下保持清晰。
 - Entering focus mode briefly shows the exit shortcut. The exit button brightens with pointer movement or keyboard focus and stays clear in high contrast.
 

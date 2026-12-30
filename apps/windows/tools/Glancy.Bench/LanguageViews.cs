@@ -191,7 +191,7 @@ internal static partial class Program
                     if (!toEnglish) panel.Key(Keys.Down);
                     panel.Save(root, toEnglish ? "00-select-en" : "08-select-zh");
                     panel.ObserveLanguageMenu(toEnglish ? "English" : "简体中文", log);
-                    panel.RequireFocus(toEnglish ? "English" : "简体中文");
+                    panel.RequireMenuFocus(toEnglish ? "English" : "简体中文", new Point(468, 260));
                     panel.Key(Keys.Enter);
                     panel = SettingsPanel(panel.Handle, toEnglish);
                     panel.Named(after, ControlType.Button);

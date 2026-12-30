@@ -106,6 +106,27 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
         }
     }
 
+    internal void RequireMenuFocus(string label, Point inside)
+    {
+        // A non-activating WPF menu keeps the owner as the global UIA
+        // window. Read focus on the actual popup, not the owner HWND.
+        Check();
+        var menu = Desktop.PopupAt(handle, pid, inside);
+        var popup = AutomationElement.FromHandle(menu);
+        var global = AutomationElement.FocusedElement.Current;
+        if (popup.Current.ProcessId != pid || global.ProcessId != pid ||
+            global.HasKeyboardFocus && (global.ControlType != ControlType.MenuItem || global.Name != label))
+            throw new InvalidDataException("Unexpected global focus with open menu.");
+        var rows = popup.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
+        var focused = rows.Cast<AutomationElement>().Single(e => e.Current.HasKeyboardFocus).Current;
+        if (focused.ProcessId != pid || !focused.HasKeyboardFocus || focused.Name != label ||
+            !focused.IsEnabled || focused.IsOffscreen || focused.BoundingRectangle.IsEmpty ||
+            Desktop.PopupAt(handle, pid, inside) != menu)
+            throw new InvalidDataException("Expected keyboard focus on menu item " + label);
+        Check();
+    }
+
     internal void ChooseFromMenu(string label, Point inside)
     {
         Check();

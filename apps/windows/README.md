@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 语言菜单的键盘验证要求同一进程弹出窗内仅目标项持有键盘焦点。另核对前台窗口、焦点冲突、回车后的按钮名称与重开状态。
+- The language trial requires a single focused item in the same process’s popup. It also checks the foreground owner, conflicting focus, activation and state on reopen.
+
 - 键盘、文件对话框和排版样本在复制命中前用 Ctrl+Insert 核对查找框无选区，再全选查询做阳性对照，两次复制分别核对系统剪贴板序号及内容。
 - Keyboard, picker and layout trials check for an empty find selection with Ctrl+Insert before copying a match. A selected query must then produce another independent clipboard change with the typed text.
 

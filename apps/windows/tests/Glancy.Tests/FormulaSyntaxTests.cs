@@ -83,9 +83,13 @@ public sealed class FormulaSyntaxTests
         Assert.NotNull(FormulaSyntax.Parse(Repeat("{", 24) + "a" + Repeat("}", 24)));
         Assert.Null(FormulaSyntax.Parse(Repeat("{", 25) + "a" + Repeat("}", 25)));
         Assert.Null(FormulaSyntax.Parse(Repeat(@"\sqrt", 200) + "x"));
-        MathRow? Matrix(int rows, int cols) => FormulaSyntax.Parse(@"\begin{matrix}" +
+        string Grid(int rows, int cols) => @"\begin{matrix}" +
             string.Join(@"\\", Enumerable.Repeat(string.Join("&", Enumerable.Repeat("x", cols)), rows)) +
-            @"\end{matrix}");
+            @"\end{matrix}";
+        MathRow? Matrix(int rows, int cols) => FormulaSyntax.Parse(Grid(rows, cols));
+        Assert.NotNull(FormulaSyntax.Parse(Grid(8, 8) + Grid(8, 8)));
+        Assert.Null(FormulaSyntax.Parse(Grid(16, 1) + Grid(1, 1)));
+        Assert.Null(FormulaSyntax.Parse(Grid(8, 16) + Grid(1, 1)));
         Assert.NotNull(Matrix(16, 8));
         Assert.Null(Matrix(17, 1));
         Assert.Null(Matrix(1, 17));

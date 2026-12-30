@@ -8,7 +8,7 @@ internal sealed class FormulaSyntax
 {
     internal const int ByteLimit = 4096;
     private readonly string _source;
-    private int _pos, _commands, _rows = 1, _cells = 1;
+    private int _pos, _commands, _rows, _cells;
     private FormulaSyntax(string source) => _source = source;
     private sealed class Invalid : Exception;
 
@@ -194,10 +194,11 @@ internal sealed class FormulaSyntax
         List<List<MathRow>> rows = [];
         for (;;)
         {
+            if (++_rows > 16) throw new Invalid();
             List<MathRow> line = [];
             do
             {
-                if (line.Count == 16 || line.Count != 0 && ++_cells > 128) throw new Invalid();
+                if (line.Count == 16 || ++_cells > 128) throw new Invalid();
                 line.Add(Row(depth));
             } while (Take('&'));
             rows.Add(line);
@@ -205,7 +206,6 @@ internal sealed class FormulaSyntax
             if (Command() is not ("\\" or "cr")) throw new Invalid();
             Skip();
             if (At(@"\end")) break;
-            if (++_rows > 16 || ++_cells > 128) throw new Invalid();
         }
         if (Command() != "end" || PlainGroup() != name || rows.All(row => row.All(cell => cell.Parts.Count == 0)))
             throw new Invalid();

@@ -55,9 +55,22 @@ internal static class FormulaMarkup
             if (last == document.Count || !Complete(raw, close)) return null;
         }
         if (raw[2..^2].Trim().IsEmpty) return null;
+        // Preserve real tag boundaries for HtmlBoundaries.Group, even
+        // across blank lines, list items and quotes inside the range.
+        if (raw.Contains('<'))
+            for (int k = index; k <= last; ++k)
+                if (HasHtml(document[k])) return null;
         index = last;
         return new(ReadingBlockKind.Formula, [], new(first.Start, first.Start + raw.Length - 1),
             Literal: raw.ToString().Replace("\r\n", "\n").Replace('\r', '\n'));
+
+        static bool HasHtml(Block block) => block switch
+        {
+            HtmlBlock => true,
+            LeafBlock { Inline: { } nodes } => nodes.FindDescendants<HtmlInline>().Any(),
+            ContainerBlock container => container.Any(HasHtml),
+            _ => false
+        };
 
         static bool Complete(ReadOnlySpan<char> value, string end) =>
             value.Length > 4 && value.EndsWith(end) && !value.EndsWith("$$$") &&
@@ -102,8 +115,12 @@ internal sealed class FormulaParser : InlineParser
         {
             char c = text[i], next = i == slice.End ? '\0' : text[i + 1];
             if (c is '\r' or '\n' or '`' || c == ']' && next == '(') return false;
-            if (c == '<' && (next is '/' or '!' || char.IsAsciiLetter(next)) &&
-                text.AsSpan(i, Math.Min(256, slice.End - i + 1)).Contains('>')) return false;
+            if (c == '<' && (next is '/' or '!' or '?' || char.IsAsciiLetter(next)))
+            {
+                var tag = slice;
+                tag.Start = i;
+                if (HtmlHelper.TryParseHtmlTag(ref tag, out _)) return false;
+            }
             if (c == '\\' && next is '\\' or '$') { ++i; continue; }
             if (!dollar && c == '\\' && next == '(') return false;
             if (dollar ? c != '$' : c != '\\' || next != ')') continue;

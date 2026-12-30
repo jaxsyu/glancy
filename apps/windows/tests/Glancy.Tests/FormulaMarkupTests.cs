@@ -63,6 +63,23 @@ public sealed class FormulaMarkupTests
         Assert.All(model.Blocks, b => Assert.Null(FormulaMarkup.Source(b)));
     }
 
+    [Theory]
+    [InlineData("$$\n\n<form>\n\n$$")]
+    [InlineData("$$\na <form>\n$$")]
+    [InlineData("$$\n\n> a <form>\n\n$$")]
+    [InlineData("before $x<form title='LONG'>$ after")]
+    [InlineData("before $x<form title='LONG $'> after")]
+    public void DoesNotBreakOpaqueHtmlBoundaries(string prefix)
+    {
+        string input = prefix.Replace("LONG", new string('a', 1024)) +
+            "\n\n![alt](local.png)\n\n[title](paper.md)\n\n</form>";
+        var model = MarkdownReader.Parse(input);
+        Assert.DoesNotContain(model.Blocks, b => b.Kind == ReadingBlockKind.Image);
+        Assert.DoesNotContain(model.Blocks.SelectMany(b => b.Inlines), s => s.Link != null);
+        Assert.Empty(Inlines(model));
+        Assert.All(model.Blocks, b => Assert.Null(FormulaMarkup.Source(b)));
+    }
+
     [Fact]
     public void TracksActualFenceEndingsAndConsecutiveBackslashExpressions()
     {

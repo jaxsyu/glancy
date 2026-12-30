@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 公式保留跨段和长属性的 HTML 边界，封闭内容里的图片、链接继续保持原文。多矩阵共享行数、格数限制。
+- Math preserves HTML boundaries across paragraphs and long attributes. Images and links in unsupported wrappers remain inert. Matrix limits apply across the entire expression.
+
 - 右键或用键盘查看和复制行内公式源码。块级公式可原位切换，长式独立横滚。专用复制只去掉定界符或围栏，保留内部空白。
 - Use the context menu or keyboard to inspect inline math. Display equations switch in place and scroll horizontally within their block. Copy source removes only delimiters or fences and preserves whitespace.
 

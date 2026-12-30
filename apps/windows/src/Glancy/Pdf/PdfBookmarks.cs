@@ -20,7 +20,8 @@ internal static partial class Pdfium
     [DllImport(Library)] internal static extern int FPDF_GetPageBoundingBox(nint page, out NativeBox box);
 }
 
-internal sealed record PdfTarget(object Edition, int Page, double? X, double? Y);
+internal sealed record PdfTarget(object Edition, int Page, double? X, double? Y,
+    double? Right = null, double? Bottom = null);
 internal sealed record PdfBookmark(string Title, int Depth, PdfTarget? Target);
 
 internal sealed partial class PdfBook
@@ -90,7 +91,7 @@ internal sealed partial class PdfBook
             (3 or 7, 1) => new(_edition, page, null, values[0]),
             (4 or 8, 1) => new(_edition, page, values[0], null),
             (5, 4) when values[0] < values[2] && values[1] < values[3] =>
-                new(_edition, page, values[0], values[3]),
+                new(_edition, page, values[0], values[3], values[2], values[1]),
             _ => null,
         };
     }
@@ -108,7 +109,13 @@ internal sealed partial class PdfBook
             double x = target.X ?? box.Left, y = target.Y ?? box.Top;
             if (!(box.Left <= x && x <= box.Right && box.Bottom <= y && y <= box.Top))
                 return null;
-            return PageTransform.From(page, _sizes[target.Page]).Map(x, y);
+            var map = PageTransform.From(page, _sizes[target.Page]);
+            if (target.Right is not { } r || target.Bottom is not { } b)
+                return map.Map(x, y);
+            if (!(x < r && r <= box.Right && box.Bottom <= b && b < y))
+                return null;
+            var bounds = map.Bounds(x, y, r, b);
+            return new(bounds.Left, bounds.Top);
         });
     }
 }

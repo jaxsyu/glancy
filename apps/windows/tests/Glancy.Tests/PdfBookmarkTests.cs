@@ -5,6 +5,21 @@ namespace Glancy.Tests;
 
 public sealed class PdfBookmarkTests
 {
+    [Theory]
+    [InlineData(0, 60, 492)]
+    [InlineData(90, 100, 60)]
+    [InlineData(180, 432, 100)]
+    [InlineData(270, 492, 432)]
+    public async Task FitRectangleUsesTheDisplayedTopLeft(int rotation, double x, double y)
+    {
+        var bytes = PdfBookTests.Single("", rotation, "/Outlines 6 0 R", extra: [
+            "<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>",
+            "<< /Parent 6 0 R /Title (Region) /Dest [3 0 R /FitR 60 100 180 300] >>"]);
+        await using var book = await PdfBook.Open(bytes, default);
+        var mark = Assert.Single(await book.Bookmarks(default));
+        Assert.Equal(new PdfPoint(x, y), await book.Resolve(mark.Target!, default));
+    }
+
     [Fact]
     public async Task OnlyLocalDestinationsOfThisEditionCanNavigate()
     {

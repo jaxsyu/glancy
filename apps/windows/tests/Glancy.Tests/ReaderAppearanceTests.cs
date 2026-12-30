@@ -46,7 +46,13 @@ public sealed class ReaderAppearanceTests
             Style = Assert.IsType<Style>(controls["QuietButton"]),
             Resources = ReaderAppearance.Palette(false, contrast)
         };
+        // Build the template before simulating a DPI change. The test host
+        // has no per-monitor HWND to propagate DPI to newly inserted visuals.
+        action.Measure(new Size(width, height));
+        action.Arrange(new Rect(0, 0, width, height));
+        action.UpdateLayout();
         VisualTreeHelper.SetRootDpi(action, new DpiScale(scale, scale));
+        Assert.Equal(scale, VisualTreeHelper.GetDpi(action).DpiScaleX);
         action.Measure(new Size(width, height));
         action.Arrange(new Rect(0, 0, width, height));
         action.UpdateLayout();
@@ -98,6 +104,9 @@ public sealed class ReaderAppearanceTests
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         view.Document.Resources = new ResourceDictionary();
+        viewer.Measure(new Size(width, 260));
+        viewer.Arrange(new Rect(0, 0, width, 260));
+        viewer.UpdateLayout();
         foreach (var (scale, system) in new[] { (1d, false), (1.5, true), (1d, false) })
         {
             var palette = ReaderAppearance.Palette(false, system);
@@ -111,6 +120,8 @@ public sealed class ReaderAppearanceTests
                 (int)(width * scale), (int)(260 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             target.Render(viewer);
             Assert.Equal(scale, VisualTreeHelper.GetDpi(viewer).DpiScaleX);
+            var presenter = Assert.IsAssignableFrom<Visual>(VisualTreeHelper.GetChild(viewer, 0));
+            Assert.Equal(scale, VisualTreeHelper.GetDpi(presenter).DpiScaleX);
             Assert.Same(palette["BodyBrush"], view.Document.Foreground);
             var origin = first.ContentStart.GetCharacterRect(LogicalDirection.Forward);
             var cell = last.ContentStart.GetCharacterRect(LogicalDirection.Forward);

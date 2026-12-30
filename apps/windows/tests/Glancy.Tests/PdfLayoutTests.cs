@@ -1,0 +1,108 @@
+using Glancy.Pdf;
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class PdfLayoutTests
+{
+    private static readonly PageSize[] Mixed = [new(560, 790), new(790, 560), new(612, 792)];
+
+    [Fact]
+    public void WidthPageAndCustomRespectRotatedSizesAndTheOriginalLocation()
+    {
+        var pages = new PdfLayout(Mixed);
+        pages.Place(PdfLocation.Start(0, new(PageMode.Width)), 920, 658);
+        Assert.Equal(158, pages.Percent);
+        Assert.Equal(19d, pages.Sheet(0).Left - pages.X, 4);
+        Assert.Equal(19d, pages.Sheet(0).Top - pages.Y, 4);
+        pages.Scroll(pages.X, 332);
+        var at = pages.Capture();
+        pages.Place(at, 580, 630);
+        Assert.Equal(at.Y, pages.Capture().Y, 5);
+        pages.GoTo(1);
+        Assert.Equal(1, pages.Current);
+        Assert.Equal(542d, pages.Sheet(1).Width, 4);
+        pages.Place(pages.Capture() with { Zoom = new(PageMode.Page) }, 920, 498);
+        Assert.Equal(460d, pages.Sheet(1).Height, 5);
+        pages.Place(at with { Zoom = PdfZoom.ManualScale(2) }, 920, 710);
+        pages.Place(pages.Capture(), 450, 480);
+        Assert.Equal(200, pages.Percent);
+        Assert.Equal(at.Y, pages.Capture().Y, 5);
+        pages.GoTo(2, new(560, 200));
+        Assert.True(pages.Viewport.Contains(pages.Sheet(2).Left + 1120, pages.Sheet(2).Top + 400));
+        Assert.Equal(.25, PdfZoom.ManualScale(.05).Manual);
+        Assert.Equal(4, PdfZoom.ManualScale(10).Manual);
+    }
+
+    [Fact]
+    public void DropMissingTargetToLastPageAndPersistOnlyValidCoordinates()
+    {
+        var pages = new PdfLayout(Enumerable.Repeat(Mixed[0], 40).ToArray());
+        var target = new PdfLocation(41, 365, .4, new(PageMode.Custom, 1.5));
+        var saved = target.Save("fiction.pdf");
+        Assert.True(saved.Valid());
+        Assert.Equal(target, PdfLocation.From(saved));
+        Assert.Null(PdfLocation.From(saved with { Scale = 6 }));
+        Assert.Null(PdfLocation.From(saved with { Y = double.NaN }));
+        pages.Place(target, 580, 565);
+        Assert.Equal(39, pages.Current);
+        Assert.Equal(0, pages.Capture().Y);
+        Assert.Equal(150, pages.Percent);
+        pages.Scroll(0, double.PositiveInfinity);
+        Assert.Equal(pages.MaxY, pages.Y);
+        pages.Scroll(0, double.NegativeInfinity);
+        Assert.Equal(0, pages.Current);
+        Assert.Equal(0, pages.Y);
+    }
+
+    [Fact]
+    public void AtBoundsAndIncomingLandscapePageStayStable()
+    {
+        var pages = new PdfLayout(Mixed);
+        pages.Place(PdfLocation.Start(0, new(PageMode.Width)), 850, 620);
+        var start = pages.Sheet(1).Top;
+        double scale = pages.Scale;
+        pages.Scroll(0, start - 150);
+        Assert.Equal(1, pages.Current);
+        Assert.Equal((620 * .35 - 150) / scale, pages.Local(1, 0, 620 * .35).Y, 4);
+        Assert.Equal(812, pages.Sheet(1).Width, 4);
+        pages.Scroll(pages.X, pages.MaxY);
+        Assert.Equal(2, pages.Current);
+        Assert.Equal(pages.MaxY, pages.Y);
+        pages.Scroll(pages.X, 0);
+        Assert.Equal(0, pages.Current);
+        Assert.Equal(0, pages.Y);
+    }
+
+    [Fact]
+    public void HighDpiRasterIsBoundedByVisibleArea()
+    {
+        var sheet = new PdfRect(0, 0, 12000, 16000);
+        var visible = new PdfRect(5200, 3000, 6120, 3658);
+        var tiles = PdfTile.Visible(0, sheet, visible, 2).ToArray();
+        Assert.InRange(tiles.Length, 2, 9);
+        Assert.All(tiles, tile => Assert.InRange(tile.Bytes, 1L, 4L << 20));
+        Assert.Contains(tiles, tile => tile.Destination(sheet).Contains(visible.Left, visible.Top));
+        Assert.Contains(tiles, tile => tile.Destination(sheet).Contains(visible.Right, visible.Bottom));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public async Task CroppedRasterEqualsWholePagePixels(int rotation)
+    {
+        var bytes = PdfSamples.Single(".3 .55 .15 rg 81 100 320 440 re f", rotation);
+        await using var book = await PdfBook.Open(bytes, default);
+        var full = await book.Render(0, 1224, 1584, default);
+        var region = new PdfTile(0, 1224, 1584, 314, 517, 620, 768);
+        var clip = await book.Render(region, default);
+        Assert.Contains(clip.Bgr32, b => b < 120);
+        for (int i = 0; i < clip.Height; ++i)
+            Assert.True(clip.Bgr32.AsSpan(i * clip.Width * 4, clip.Width * 4).SequenceEqual(
+                full.Bgr32.AsSpan(((region.Top + i) * full.Width + region.Left) * 4, clip.Width * 4)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => book.Render(region with { Top = 1200 }, default));
+    }
+}

@@ -140,6 +140,17 @@ internal sealed partial class PdfBook : IAsyncDisposable
     {
         if (width is < 1 or > 16384 || height is < 1 or > 16384 || (long)width * height > 16_000_000)
             throw new ArgumentOutOfRangeException(nameof(width));
+        return Render(new PdfTile(index, width, height, 0, 0, width, height), token, priority);
+    }
+
+    internal Task<PagePixels> Render(PdfTile tile, CancellationToken token,
+        PdfPriority priority = PdfPriority.Visible)
+    {
+        var (index, fullWidth, fullHeight, x, y, width, height) = tile;
+        if (fullWidth is < 1 or > 1048576 || fullHeight is < 1 or > 1048576 ||
+            width is < 1 or > 16384 || height is < 1 or > 16384 || (long)width * height > 16_000_000 ||
+            x < 0 || y < 0 || x > fullWidth - width || y > fullHeight - height)
+            throw new ArgumentOutOfRangeException(nameof(tile));
         return WithPage(index, priority, token, page =>
         {
             var bytes = GC.AllocateUninitializedArray<byte>(width * height * 4);
@@ -154,7 +165,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
                     if (FPDFBitmap_FillRect(surface, 0, 0, width, height, new CULong(0xffffffffu)) == 0)
                         throw new PdfException(PdfIssue.Render);
                     // Omit FPDF_ANNOT. Only validated passive overlays may draw.
-                    FPDF_RenderPageBitmap(surface, page, 0, 0, width, height, 0, 0);
+                    FPDF_RenderPageBitmap(surface, page, -x, -y, fullWidth, fullHeight, 0, 0);
                     return new PagePixels(width, height, bytes, _overlays.DisplayMarks(index, page, _sizes[index]),
                         _overlays.Fields.GetValueOrDefault(index) ?? []);
                 }

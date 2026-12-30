@@ -23,6 +23,8 @@ public sealed class BenchTests
     [InlineData("readonly-md", true, false)]
     [InlineData("matches-md", false, true)]
     [InlineData("marks-md", true, false)]
+    [InlineData("arrivals-md", true, false)]
+    [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
     [InlineData("tables-md", false, true)]

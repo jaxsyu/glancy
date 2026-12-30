@@ -239,6 +239,8 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 趁等待执行查找 `COAST-511`、复制、调宽与滚动，令图移至上方屏外，保留目标行与邻文。按窗口 DPI 比较回填前后同一行的 Y。用手动翻回验证图已显示。另在 `BERTH-40`、`BERTH-100` 附近检查图表切换与折叠。测试工具与自制图片不进入阅读器。
 
+普通版可用同一个样本执行 `arrivals-md full` 和 `panels-md full`。参数同 `cold-md`，不带额外样本路径。前者自动延迟首图五秒，期间查找、复制和调窗，取回填前、回填后与回顶的整窗。后者在图表源码切换和折叠开合前后记录整窗及控件位置。核对匹配行、图表工具栏和折叠标题的文字位置，逐项测量，不能以退出码代替。
+
 ### PDF 验证样本
 
 在仓库外创建一个空目录 `$fresh`，运行 `dotnet run --project tests/Glancy.Sample -c Release -- --pdf $fresh`。只在隔离账户中打开样本。生成器使用独占新建，逐份打印大小及 SHA-256。读取失败样本和扫描样本应分别提示提取失败和没有可搜索文字。保护样本另见 [Fixtures](tests/Glancy.Tests/Fixtures/README.md)。

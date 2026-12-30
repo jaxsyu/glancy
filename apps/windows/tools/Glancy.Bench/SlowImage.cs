@@ -13,18 +13,8 @@ internal static class SlowImage
 {
     private const string Digest = "0CDD943CFFDB5DB20623104C479692BFB2A1889EF9C20381C1F9B32D09C3890E";
 
-    internal static int Run(string output)
+    internal static byte[] Markdown()
     {
-        string root = Program.FixedPath(output);
-        if (Path.Exists(root))
-            throw new IOException("Provide a new local fixture directory.");
-        Directory.CreateDirectory(root);
-        string file = Path.Combine(root, "map.png");
-        string document = Path.Combine(root, "slow.md");
-        using (var bytes = typeof(SlowImage).Assembly.GetManifestResourceStream("map.png")!)
-        using (var copy = new FileStream(file, FileMode.CreateNew))
-            bytes.CopyTo(copy);
-        if (Hash(file) != Digest) throw new InvalidDataException("Unexpected map digest.");
         var sample = new StringBuilder("# 观测日志 · Coast\n\n");
         for (int i = 1; i <= 6; ++i) sample.AppendLine($"上行 {i} · West quay, early light.").AppendLine();
         sample.AppendLine("![座位分布](map.png)").AppendLine();
@@ -38,19 +28,46 @@ internal static class SlowImage
                 sample.Append("<details open><summary>潮汐表</summary>\n\n清晨涨潮。\\\n北岸换班。\\\n晴间多云。\n\n</details>\n\n折叠后定位 BERTH-100\n\n");
             sample.AppendLine($"下行 {i} · A quiet morning on the river.").AppendLine();
         }
-        using (var writer = new StreamWriter(new FileStream(document, FileMode.CreateNew), new UTF8Encoding(false)))
-            writer.Write(sample);
+        return Encoding.UTF8.GetBytes(sample.ToString());
+    }
+
+    internal static string Prepare(string root, byte[] body)
+    {
+        var file = Path.Combine(root, "map.png");
+        var document = Path.Combine(root, "slow.md");
+        using (var bytes = typeof(SlowImage).Assembly.GetManifestResourceStream("map.png")!)
+        using (var copy = new FileStream(file, FileMode.CreateNew))
+            bytes.CopyTo(copy);
+        if (Hash(file) != Digest) throw new InvalidDataException("Unexpected map digest.");
+        using (var writer = new FileStream(document, FileMode.CreateNew)) writer.Write(body);
+        return document;
+    }
+
+    internal static void Check(string document, string hash)
+    {
+        if (Hash(Path.Combine(Path.GetDirectoryName(document)!, "map.png")) != Digest ||
+            Hash(document) != hash) throw new InvalidDataException("Changed sample.");
+    }
+
+    internal static int Run(string output)
+    {
+        string root = Program.FixedPath(output);
+        if (Path.Exists(root))
+            throw new IOException("Provide a new local fixture directory.");
+        Directory.CreateDirectory(root);
+        var document = Prepare(root, Markdown());
         var original = Hash(document);
-        Hold(file, original);
-        if (Hash(file) != Digest || Hash(document) != original)
-            throw new InvalidDataException("Changed sample.");
+        Hold(root, original, Console.WriteLine);
+        Check(document, original);
         return 0;
     }
 
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
-    private static void Hold(string file, string hash)
+    internal static void Hold(string root, string hash, Action<string> report,
+        Action? launch = null, Action<long>? duringRead = null)
     {
+        var file = Path.Combine(root, "map.png");
         // Do not pass our private OVERLAPPED to a handle bound to the
         // .NET completion port. Only this event consumes the notification.
         const uint read = 0x80000000, overlapped = 0x40000000, openLink = 0x00200000;
@@ -70,7 +87,9 @@ internal static class SlowImage
             if (error != 997) throw new Win32Exception(error);
             try
             {
-                Console.WriteLine($"READY slow.md {hash} map.png {Digest} {DateTime.UtcNow:O}");
+                report($"READY slow.md {hash} map.png {Digest} {DateTime.UtcNow:O}");
+                if (signal.WaitOne(0)) throw new IOException("Read triggered before launch.");
+                launch?.Invoke();
                 if (!signal.WaitOne(90000)) throw new TimeoutException("No read requested.");
             }
             finally
@@ -82,11 +101,18 @@ internal static class SlowImage
                     throw new Win32Exception(Marshal.GetLastPInvokeError());
             }
             long start = Stopwatch.GetTimestamp();
-            Console.WriteLine($"BREAK {DateTime.UtcNow:O}");
-            do { Thread.Sleep(Math.Max(1, 5000 - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds)); }
-            while (Stopwatch.GetElapsedTime(start).TotalSeconds < 5);
-            handle.Dispose();
-            Console.WriteLine($"RELEASE {DateTime.UtcNow:O} ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2}");
+            report($"BREAK {DateTime.UtcNow:O}");
+            // A blocked UI must not prolong the fixture stall. Once the native
+            // notification is complete, only the timer uses the handle.
+            var release = Task.Run(() =>
+            {
+                do { Thread.Sleep(Math.Max(1, 5000 - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds)); }
+                while (Stopwatch.GetElapsedTime(start).TotalSeconds < 5);
+                handle.Dispose();
+                return $"RELEASE {DateTime.UtcNow:O} ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2}";
+            });
+            try { duringRead?.Invoke(start); }
+            finally { report(release.GetAwaiter().GetResult()); }
         }
         finally { Marshal.FreeHGlobal(io); }
     }

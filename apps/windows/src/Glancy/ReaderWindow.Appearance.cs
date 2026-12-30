@@ -17,7 +17,9 @@ public partial class ReaderWindow
         var baseline = Host.Settings;
         var originalZoom = _textZoom;
         var adjustedZoom = _textZoom;
-        var panel = new StackPanel();
+        // Keep the 17 DIP content inset, but let the outer selection
+        // rings extend 3 DIP beyond it inside the scrollable surface.
+        var panel = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
         var controls = new StackPanel();
         var reset = ActionText(T("恢复默认排版", "Reset layout"), () => Host.ApplyOptions(Host.Settings.ResetLayout(), this));
         reset.Content = Row(new Glyph("reset", 16) { Margin = new Thickness(0, 0, 4, 0) },
@@ -78,7 +80,7 @@ public partial class ReaderWindow
                 MeasureColumn();
             }
         };
-        ShowFly(Fly.Appearance, trigger, 312, panel, new Thickness(17, 16, 17, 12));
+        ShowFly(Fly.Appearance, trigger, 312, panel, new Thickness(13, 16, 13, 12));
         _original = hold;
         _refreshFly = MeasureColumn;
         panel.Loaded += (_, _) => { MeasureColumn(); Host.SettingsChanged += MeasureColumn; };

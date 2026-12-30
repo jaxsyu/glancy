@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 阅读偏好中，浅色和跟随系统色块的选中边框不再被面板裁切。
+- The outer theme swatches now show their full selection outlines in reading preferences.
+
 - 正文中的原生拖选也能用 Esc 取消，光标回到正文后可在同一段中重新选择。
 - Escape clears native text selections, so another drag can select a smaller passage within the previous range.
 

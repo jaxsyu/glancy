@@ -9,6 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../../../docs/design/samples/图件 样本/座位分布.png" LogicalName="map.png" />
     <Compile Include="../../tests/Glancy.Sample/PdfSamples.cs" Link="Samples/PdfSamples.cs" />
   </ItemGroup>
 </Project>

@@ -409,6 +409,12 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 `pilot` 各测 3 次排查工具问题，不报 P95。正式用 `full`，每组另用新目录，30 次成功才按第 29 个值汇总。计时从系统创建进程前到新前台阅读窗标题正确且正文中央大块像素与校准参考逐像素一致。紧接着输入一格滚轮并反滚，报告输入到首次匹配位移后画面的时延，是首个位移的保守上界。可见窗口及标题时间仅供分解。另记抓屏最大间隔、约 45 ms 间隔采样的进程私有字节与工作集峰值、反滚后约 680 ms 的用量、句柄、阅读进程 CPU 增量、关窗时间和 WM_NULL 最长应答。应答采样不能覆盖所有 UI 停顿。结合 `trial.txt`、进程退出码、原图及失败输出复核，不混合环境或自动剔除慢值。
 
+### 可控的本地慢图
+
+在隔离账户运行 `& $tool --isolated-desktop slow-image $newFolder`，传入不存在的本地固定磁盘绝对目录。该工具只在自己新建的 `map.png` 副本上申请 [Level 1 机会锁](https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_request_oplock_level_1)。使用仓库自制的座位分布图，最长等待读取 90 秒。看到 `READY` 后只在待测阅读器打开同目录的 `slow.md`，检查 `BREAK` 到 `RELEASE` 时间不少于 5 秒、期间图未出现、释放后图可见。若被其他进程提前触发、锁申请失败、进程退出非零或正文未出现，单列阻塞或失败。
+
+趁等待执行查找 `COAST-511`、复制、调宽与滚动，令图移至上方屏外，保留目标行与邻文。按窗口 DPI 比较回填前后同一行的 Y。用手动翻回验证图已显示。另在 `BERTH-40`、`BERTH-100` 附近检查图表切换与折叠。测试工具与自制图片不进入阅读器。
+
 ### PDF 验证样本
 
 在仓库外创建一个空目录 `$fresh`，运行 `dotnet run --project tests/Glancy.Sample -c Release -- --pdf $fresh`。只在隔离账户中打开样本。生成器使用独占新建，逐份打印大小及 SHA-256。读取失败样本和扫描样本应分别提示提取失败和没有可搜索文字。保护样本另见 [Fixtures](tests/Glancy.Tests/Fixtures/README.md)。

@@ -16,6 +16,8 @@ internal static class Program
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         try
         {
+            if (args is ["--isolated-desktop", "slow-image", var folder])
+                return SlowImage.Run(folder);
             if (args.Length is not (7 or 8) || args[0] != "--isolated-desktop" ||
                 args[1] is not ("cold-md" or "warm-md" or "cold-pdf") ||
                 args[2] is not ("pilot" or "full") || args.Length == 8 && args[1] == "cold-pdf")

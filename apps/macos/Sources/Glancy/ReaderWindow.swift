@@ -516,6 +516,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSTextFieldDeleg
         root.sidebar?.refreshLanguage()
         root.divider?.refreshLanguage()
         preferencesPanel?.refreshLanguage()
+        locationPanel?.refreshLanguage()
         markdown?.refreshLanguage(images: session.images)
         pageHint?.removeFromSuperview()
         if root.opening != nil || root.banner != nil {

@@ -57,23 +57,33 @@ def exercise(d):
                    for j in range(y - 5, y + h + 5) if i <= x or i >= x+w-1 or j <= y or j >= y+h-1)
 
     time.sleep(.2)
-    for command, close in [("name", "close"), ("aa", "aa")]:
+    for command in ("name", "aa"):
         first = send("mousePanel", command)
-        closed = send("mousePanel", close)
+        if command == "name":
+            name_button = send("mousePanel", "copyName")
+            state = panel()
+            d.check("File name click", state["nameCopy"] and state["nameTitle"] == "已复制"
+                    and state["copyTitle"] == "复制完整路径" and state["columns"])
+            path_button = send("mousePanel", "copyPath")
+            state = panel()
+            d.check("Full path click", state["fullCopy"] and state["copyTitle"] == "已复制"
+                    and state["columns"] and name_button["rect"][0] == path_button["rect"][0])
+        closed = send("mousePanel", command)
         count = ring(first["rect"], "dismiss-" + command)
         d.check("Mouse restores reading " + command, first["open"] and not closed["open"]
                 and closed["body"] and count == 0, closed=closed, pixels=count)
         again = send("mousePanel", command)
         if command == "name":
-            closed_name = closed["rect"]
+            closed_name = name_button["rect"]
             count = ring(closed_name, "second-open")
-            d.check("Mouse reopen without close ring", again["open"] and count == 0, pixels=count)
+            d.check("Mouse reopen without copy ring", again["open"] and count == 0, pixels=count)
         assert send("mousePanel", command)["body"]
     value = panel("toggle")
     d.check("Two rows under filename", value["open"] and value["name"] == plan and value["directory"]
             and value["root"] and value["volume"] and value["path"] and value["tooltip"] and value["expanded"] and value["fits"]
-            and value["absolute"] and value["copyTitle"] == "复制完整路径" and value["iconOnly"] and value["adjacent"]
-            and value["width"] == 320 and not d.state(name)["sheet"], panel=value)
+            and value["absolute"] and value["copyTitle"] == "复制完整路径" and value["nameTitle"] == "复制文件名"
+            and value["iconOnly"] and value["columns"] and value["single"] and not value["truncated"]
+            and 342 <= value["width"] <= 468 and not d.state(name)["sheet"], panel=value)
     shot("location-light")
     send("theme", "深色")
     shot("location-dark")
@@ -81,14 +91,19 @@ def exercise(d):
     key("return")
     d.check("Keyboard activation", panel().get("focused") and ring(closed_name, "keyboard-open") > 30)
     key("space")
-    d.check("Space closes path with keyboard focus", not panel()["open"] and send("keyboard")["focus"] == name)
-    key("return")
+    d.check("Space copies file name", panel()["open"] and panel()["nameCopy"] and panel()["nameTitle"] == "已复制")
     key("c")
     d.check("Copy absolute file path from panel", panel()["fullCopy"] and panel()["copyTitle"] == "已复制" and panel()["iconOnly"])
+    key("shift-tab")
+    key("c")
+    d.check("Select and copy name", panel()["nameCopy"] and panel().get("copied"), panel=panel())
     key("tab")
-    d.check("Select and copy name", panel().get("copied"), panel=panel())
     key("tab")
-    d.check("Select and copy directory", panel().get("copied"), panel=panel())
+    key("c")
+    d.check("Select and copy directory", panel()["directoryCopy"] and panel().get("copied"), panel=panel())
+    panel("deselect")
+    key("c")
+    d.check("Empty selection copies full path", panel()["fullCopy"])
     key("tab")
     d.check("Focus full path action", panel()["copyFocused"])
     key("space")
@@ -102,7 +117,8 @@ def exercise(d):
         send("material", style)
         d.check("Location " + style, panel()["solid"] and panel()["contrast"] == (style == "contrast"))
     send("material", "reset")
-    d.check("Close button", not panel("close")["open"])
+    closed = panel("close")
+    d.check("Accessibility cancel", closed["cancelled"] and not closed["open"])
     send("find", "最安静的地方")
     assert d.state(name, lambda s: s.get("fullyVisible"))["fullyVisible"]
     panel("toggle")
@@ -162,11 +178,13 @@ def exercise(d):
     time.sleep(.2)
     value = panel("toggle")
     d.check("Long name, symbols and folders", value["fits"] and value["name"] == name and value["path"]
-            and value["directory"] and value["absolute"] and value["adjacent"] and min(value["rows"]) > 30, panel=value)
+            and value["directory"] and value["absolute"] and value["columns"] and value["single"]
+            and value["truncated"] and value["suffix"] and value["rows"][1] > 30, panel=value)
     shot("location-long")
     d.check("Long path with literal #, spaces and %", panel("copy")["fullCopy"])
     send("size", "360x320")
-    d.check("Short window", panel()["fits"])
+    narrow = panel()
+    d.check("Short window", narrow["fits"] and narrow["single"] and narrow["suffix"] and narrow["width"] <= 336)
     send("close")
     retained = d.state(plan, lambda s: "LocationPanel" not in s["retained"])["retained"]
     d.check("Panel released with window", "LocationPanel" not in retained, retained=retained)

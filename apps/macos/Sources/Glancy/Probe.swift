@@ -1153,8 +1153,10 @@ final class Probe {
         case "key":
             // Local NSEvents exercise menu dispatch and the real first responder.
             if arg == "c", let panel = r.locationPanel {
-                guard NSApp.target(forAction: #selector(NSText.copy(_:))) as? LocationPanel === panel else { break }
+                let target = NSApp.target(forAction: #selector(NSText.copy(_:)))
+                guard target as? LocationPanel === panel || (target as? LocationText)?.panel === panel else { break }
                 pasteboard.clearContents()
+                copyDestination = pasteboard
             } else if arg == "c" {
                 guard let editor = r.field.currentEditor() as? SearchEditor,
                       editor === r.window?.firstResponder, editor.selectedRange().length == 0,
@@ -1307,8 +1309,15 @@ final class Probe {
                 }
             } else { result["open"] = false }
         case "mousePanel":
-            guard let window = r.window, let view = arg == "close" ? r.locationPanel?.closeButton :
-                (arg == "name" ? r.bar.filename : r.bar.preferences) as NSView? else { break }
+            let target: NSView?
+            switch arg {
+            case "copyName": target = r.locationPanel?.copyName
+            case "copyPath": target = r.locationPanel?.copyPath
+            case "name": target = r.bar.filename
+            case "more": target = r.bar.more
+            default: target = r.bar.preferences
+            }
+            guard let window = r.window, let view = target else { break }
             let rect = view.convert(view.bounds, to: nil)
             let point = NSPoint(x: rect.midX, y: rect.midY)
             func click(_ type: NSEvent.EventType) -> NSEvent {
@@ -1324,7 +1333,7 @@ final class Probe {
         case "location":
             guard let root = r.surface else { break }
             if arg == "toggle" { r.bar.filename.performClick(nil) }
-            if arg == "close" { r.locationPanel?.closeButton.performClick(nil) }
+            if arg == "close" { result["cancelled"] = r.locationPanel?.accessibilityPerformCancel() }
             if arg == "more" {
                 let menu = r.moreMenu()
                 if let item = menu.items.first(where: { $0.action == #selector(r.showPath) }) {
@@ -1338,9 +1347,13 @@ final class Probe {
             if let panel = r.locationPanel {
                 closedObjects.add(panel)
                 result["name"] = panel.name.string
-                if arg == "copy" {
+                if arg == "copy" || arg == "copyName" {
                     pasteboard.clearContents()
-                    panel.copyButton.performClick(nil)
+                    (arg == "copy" ? panel.copyPath : panel.copyName).performClick(nil)
+                }
+                if arg == "deselect" {
+                    r.window?.makeFirstResponder(panel.folder)
+                    panel.folder.setSelectedRange(NSRange(location: 0, length: 0))
                 }
                 let parent = r.url.deletingLastPathComponent()
                 result["directory"] = panel.folder.string.hasSuffix(parent.lastPathComponent)
@@ -1351,32 +1364,51 @@ final class Probe {
                 }
                 result["volume"] = LocationPanel.directory(URL(fileURLWithPath: "/Volumes/测试 #1/书 库/方案.md", isDirectory: false)) == "/Volumes/测试 #1/书 库"
                 result["path"] = panel.folder.toolTip == r.url.path && panel.name.toolTip == r.url.path
-                result["copyTitle"] = panel.copyButton.accessibilityLabel()
-                result["iconOnly"] = panel.copyButton.title.isEmpty && panel.copyButton.image != nil
-                    && panel.copyButton.imagePosition == .imageOnly
-                    && panel.copyButton.toolTip == panel.copyButton.accessibilityLabel()
-                result["copyFocused"] = r.window?.firstResponder === panel.copyButton
+                result["copyTitle"] = panel.copyPath.accessibilityLabel()
+                result["nameTitle"] = panel.copyName.accessibilityLabel()
+                let actions: [NSButton] = [panel.copyName, panel.copyPath]
+                let icons = actions.allSatisfy { (button: NSButton) -> Bool in
+                    button.title.isEmpty && button.image != nil && button.imagePosition == .imageOnly
+                        && button.toolTip == button.accessibilityLabel()
+                }
+                result["iconOnly"] = icons
+                result["copyFocused"] = r.window?.firstResponder === panel.copyPath
                 result["fullCopy"] = pasteboard.string(forType: .string)?.utf8.elementsEqual(r.url.path.utf8) == true
                     && pasteboard.types?.contains(.fileURL) == false
+                result["nameCopy"] = pasteboard.string(forType: .string)?.utf8.elementsEqual(r.url.lastPathComponent.utf8) == true
+                    && pasteboard.types?.contains(.fileURL) == false
+                result["directoryCopy"] = pasteboard.string(forType: .string)?.utf8.elementsEqual(parent.path.utf8) == true
                 result["solid"] = panel.solid
                 result["contrast"] = panel.contrast
-                result["focused"] = r.window?.firstResponder === panel.closeButton
+                result["focused"] = r.window?.firstResponder === panel.copyName
                 result["width"] = panel.frame.width
                 result["height"] = panel.frame.height
                 result["rows"] = [panel.name.frame.height, panel.folder.frame.height]
                 result["fits"] = root.bounds.insetBy(dx: 12, dy: 12).contains(panel.frame)
-                    && panel.frame.maxY == r.bar.frame.minY + 4 && panel.name.frame.maxY < panel.folder.frame.minY
-                    && panel.name.frame.maxX < panel.closeButton.frame.minX
-                    && panel.copyButton.frame.maxY < panel.folder.frame.minY
-                    && panel.copyButton.frame.maxX < panel.closeButton.frame.minX
-                    && panel.copyButton.frame.width >= 22 && panel.copyButton.frame.height >= 22
-                    && panel.copyButton.superview?.bounds.contains(panel.copyButton.frame) == true
+                    && panel.frame.maxY == r.bar.frame.minY + 4 && panel.name.frame.maxY < panel.separator
+                    && panel.copyName.frame.maxY < panel.separator && panel.copyPath.frame.minY > panel.separator
+                    && panel.folder.frame.minY > panel.separator
+                    && panel.name.frame.maxX < panel.copyName.frame.minX
+                    && panel.folder.frame.maxX < panel.copyPath.frame.minX
+                    && actions.allSatisfy { $0.frame.width >= 26 && $0.frame.height >= 26
+                        && $0.superview?.bounds.contains($0.frame) == true }
+                result["columns"] = panel.documentIcon.frame.midX == panel.folderIcon.frame.midX
+                    && panel.name.frame.minX == panel.folder.frame.minX
+                    && panel.copyName.frame.midX == panel.copyPath.frame.midX
+                    && panel.documentIcon.frame.midY == panel.copyName.frame.midY
+                    && panel.folderIcon.frame.midY == panel.copyPath.frame.midY
+                    && panel.name.frame.minY + 11 == panel.copyName.frame.midY
+                    && panel.folder.frame.minY + 10 == panel.copyPath.frame.midY
                 if let layout = panel.name.layoutManager, layout.numberOfGlyphs > 0 {
-                    let line = layout.lineFragmentUsedRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
-                    let origin = panel.name.textContainerOrigin
-                    let gap = panel.copyButton.frame.minX - (panel.name.frame.minX + origin.x + line.maxX)
-                    let dy = panel.copyButton.frame.midY - (panel.name.frame.minY + origin.y + line.midY)
-                    result["adjacent"] = (0...4).contains(gap) && abs(dy) <= 1
+                    // AppKit marks middle-elided glyphs as hidden even when
+                    // truncatedGlyphRange reports NSNotFound on macOS 15.
+                    let last = layout.numberOfGlyphs
+                    let suffix = max(0, last - r.url.pathExtension.utf16.count - 1)
+                    result["truncated"] = (0..<last).contains { layout.notShownAttribute(forGlyphAt: $0) }
+                    result["suffix"] = !layout.notShownAttribute(forGlyphAt: 0)
+                        && (suffix..<last).allSatisfy { !layout.notShownAttribute(forGlyphAt: $0) }
+                    result["single"] = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil) ==
+                        layout.lineFragmentRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
                 }
                 if let text = r.window?.firstResponder as? NSTextView, text === panel.name || text === panel.folder {
                     pasteboard.clearContents()

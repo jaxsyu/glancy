@@ -13,10 +13,8 @@ extension ReaderWindow {
         surface.addSubview(panel)
         surface.needsLayout = true
         surface.layoutSubtreeIfNeeded()
-        if handlingMouseDown {
-            panel.closeButton.focusRingType = .none
-        }
-        window.makeFirstResponder(panel.closeButton)
+        if handlingMouseDown { panel.copyName.focusRingType = .none }
+        window.makeFirstResponder(panel.copyName)
     }
 
     @objc func closeLocation() { dismissLocation(restore: true) }
@@ -29,85 +27,134 @@ extension ReaderWindow {
     }
 }
 
-final class LocationPanel: ReaderPanel {
+// Keep real strings in TextKit, including characters hidden by truncation.
+// Both Edit > Copy and the contextual command use the active selection.
+final class LocationText: NSTextView {
+    weak var panel: LocationPanel?
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(copy(_:)) { return panel != nil }
+        return super.validateMenuItem(item)
+    }
+
+    override func copy(_ sender: Any?) { panel?.copy(sender) }
+}
+
+final class LocationPanel: ReaderPanel, NSLayoutManagerDelegate {
     private final class Content: NSView {
         override var isFlipped: Bool { true }
+        var separator: CGFloat = 0 { didSet { needsDisplay = true } }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.separatorColor.setFill()
+            NSRect(x: 15, y: separator, width: max(0, bounds.width - 30),
+                   height: 1 / (window?.backingScaleFactor ?? 1)).fill()
+        }
     }
 
     private let content = Content()
-    let name = NSTextView()
-    let folder = NSTextView()
-    let closeButton = ToolbarButton()
-    let copyButton = ToolbarButton()
+    let name = LocationText()
+    let folder = LocationText()
+    let copyName = ToolbarButton()
+    let copyPath = ToolbarButton()
     private var path = ""
-    private var feedback: DispatchWorkItem?
-    private let documentIcon = NSImageView()
-    private let folderIcon = NSImageView()
-    override var radius: CGFloat { 17 }
+    private var feedback: [ObjectIdentifier: DispatchWorkItem] = [:]
+    let documentIcon = NSImageView()
+    let folderIcon = NSImageView()
+    private var preferredWidth: CGFloat = 342
+    override var radius: CGFloat { 15 }
+    var separator: CGFloat { content.separator }
 
     init(reader: ReaderWindow, source: NSButton) {
         super.init(reader: reader, source: source, title: L10n.text("location.title"), content: content)
         for (icon, symbol) in [(documentIcon, "doc.text"), (folderIcon, "folder")] {
-            icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
             icon.imageScaling = .scaleProportionallyUpOrDown
             icon.contentTintColor = .secondaryLabelColor
+            icon.setAccessibilityElement(false)
             content.addSubview(icon)
         }
-        for text in [name, folder] {
+        for (text, button) in [(name, copyName), (folder, copyPath)] {
+            text.panel = self
             text.isEditable = false
             text.isSelectable = true
             text.isRichText = false
             text.drawsBackground = false
+            text.isHorizontallyResizable = false
+            text.isVerticallyResizable = false
             text.textContainer?.lineFragmentPadding = 0
             text.textContainer?.widthTracksTextView = true
-            text.font = .systemFont(ofSize: text === name ? 13 : 12, weight: text === name ? .semibold : .regular)
+            text.textContainer?.heightTracksTextView = false
+            text.font = .systemFont(ofSize: text === name ? 13.5 : 12.5, weight: text === name ? .semibold : .regular)
             text.textColor = text === name ? .labelColor : .secondaryLabelColor
-            text.setAccessibilityLabel(text === name ? L10n.text("location.filename") : L10n.text("location.folder"))
             content.addSubview(text)
+            button.isBordered = false
+            button.title = ""
+            button.imagePosition = .imageOnly
+            button.contentTintColor = .secondaryLabelColor
+            button.target = self
+            button.action = #selector(copyRow(_:))
+            content.addSubview(button)
         }
-        copyButton.isBordered = false
-        copyButton.title = ""
-        copyButton.contentTintColor = .secondaryLabelColor
-        copyButton.imagePosition = .imageOnly
-        copyButton.target = self
-        copyButton.action = #selector(copy(_:))
-        content.addSubview(copyButton)
-        closeButton.isBordered = false
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.text("location.close"))?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-        closeButton.imagePosition = .imageOnly
-        closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = L10n.text("location.close")
-        closeButton.setAccessibilityLabel(closeButton.toolTip)
-        closeButton.target = reader
-        closeButton.action = #selector(reader.closeLocation)
-        content.addSubview(closeButton)
+        name.textContainer?.maximumNumberOfLines = 1
+        name.textContainer?.lineBreakMode = .byTruncatingMiddle
+        folder.layoutManager?.delegate = self
         update(reader.url)
+        refreshLanguage()
     }
 
     required init?(coder: NSCoder) { nil }
 
-    // Work only with the current URL. No directory enumeration, alias resolution or access requests.
-    static func directory(_ url: URL) -> String {
-        url.deletingLastPathComponent().path
+    static func directory(_ url: URL) -> String { url.deletingLastPathComponent().path }
+
+    // Prefer breaks after a slash. TextKit still breaks an individual
+    // component wider than the entire column without changing the string.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt index: Int) -> Bool {
+        let text = folder.string as NSString
+        return index > 1 && index <= text.length && text.character(at: index - 1) == 47
     }
 
-    private func showCopySymbol(_ symbol: String, label: String) {
-        copyButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-        copyButton.toolTip = label
-        copyButton.setAccessibilityLabel(label)
+    func refreshLanguage() {
+        setAccessibilityLabel(L10n.text("location.title"))
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: L10n.text("location.close")) { [weak self] in
+            self?.accessibilityPerformCancel() ?? false
+        }])
+        name.setAccessibilityLabel(L10n.text("location.filename"))
+        folder.setAccessibilityLabel(L10n.text("location.folder"))
+        for button in [copyName, copyPath] { reset(button) }
     }
 
-    private func resetCopy() {
-        feedback?.cancel()
-        feedback = nil
-        showCopySymbol("doc.on.doc", label: L10n.text("location.copyPath"))
+    override func accessibilityPerformCancel() -> Bool {
+        guard let reader = window?.windowController as? ReaderWindow else { return false }
+        reader.closeLocation()
+        return true
     }
 
-    // The text views handle their own selections. When a button has focus,
-    // the standard Edit > Copy action reaches this panel instead.
+    private func symbol(_ value: String, on button: NSButton, label: String) {
+        button.image = NSImage(systemSymbolName: value, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        button.setActionLabel(label)
+    }
+
+    private func reset(_ button: NSButton) {
+        feedback.removeValue(forKey: ObjectIdentifier(button))?.cancel()
+        let label = button === copyName ? L10n.text("location.copyName") : L10n.text("location.copyPath")
+        symbol("doc.on.doc", on: button, label: label)
+    }
+
+    @objc private func copyRow(_ button: NSButton) {
+        write(button === copyName ? name.string : path, on: button)
+    }
+
     @objc func copy(_ sender: Any?) {
+        if let text = window?.firstResponder as? LocationText, text.panel === self, text.selectedRange().length > 0 {
+            write((text.string as NSString).substring(with: text.selectedRange()), on: text === name ? copyName : copyPath)
+        } else {
+            write(path, on: copyPath)
+        }
+    }
+
+    private func write(_ value: String, on button: NSButton) {
         guard window != nil else { return }
         #if GLANCY_BENCH
         guard let board = Probe.shared?.pasteboard else { return }
@@ -115,58 +162,61 @@ final class LocationPanel: ReaderPanel {
         let board = NSPasteboard.general
         #endif
         board.clearContents()
-        let ok = board.setString(path, forType: .string)
-        feedback?.cancel()
-        showCopySymbol(ok ? "checkmark" : "exclamationmark.triangle",
-                       label: ok ? L10n.text("common.copied") : L10n.text("common.copyFailed"))
-        let reset = DispatchWorkItem { [weak self] in self?.resetCopy() }
-        feedback = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
+        let ok = board.setString(value, forType: .string)
+        let key = ObjectIdentifier(button)
+        feedback[key]?.cancel()
+        symbol(ok ? "checkmark" : "exclamationmark.triangle", on: button,
+               label: ok ? L10n.text("common.copied") : L10n.text("common.copyFailed"))
+        let reset = DispatchWorkItem { [weak self, weak button] in
+            if let button { self?.reset(button) }
+        }
+        feedback[key] = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: reset)
     }
 
+    // Work only with the current URL. No directory enumeration, alias resolution or access requests.
     func update(_ url: URL) {
         path = url.path
-        resetCopy()
         name.string = url.lastPathComponent
         folder.string = Self.directory(url)
         for text in [name, folder] {
             let style = NSMutableParagraphStyle()
             style.minimumLineHeight = text === name ? 20 : 18
+            style.lineBreakMode = text === name ? .byTruncatingMiddle : .byWordWrapping
             if let storage = text.textStorage {
                 storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: storage.length))
             }
             text.toolTip = path
             text.setAccessibilityHelp(path)
         }
+        for button in [copyName, copyPath] { reset(button) }
+        let title = (name.string as NSString).size(withAttributes: [.font: name.font!]).width
+        let directory = (folder.string as NSString).size(withAttributes: [.font: folder.font!]).width
+        preferredWidth = min(468, max(342, ceil(max(title, min(304, directory / 2))) + 96))
         content.frame = .zero
         superview?.needsLayout = true
     }
 
     func position(in surface: ReaderSurface, bar: ReaderToolbar) {
-        let w = min(320, surface.bounds.width - 24)
+        let w = min(preferredWidth, surface.bounds.width - 24)
         if content.frame.width != w {
-            func place(_ text: NSTextView, icon: NSImageView, y: CGFloat, width: CGFloat) -> CGFloat {
-                text.frame = NSRect(x: 40, y: y, width: width, height: 20)
+            func row(_ text: NSTextView, _ icon: NSImageView, _ button: NSButton, top: CGFloat) -> CGFloat {
+                let line: CGFloat = text === name ? 20 : 18
+                let width = max(1, w - 91)
+                // AppKit puts the glyph baseline slightly below the line box centre.
+                text.frame = NSRect(x: 41, y: top + (26 - line) / 2 - 1, width: width, height: line)
                 if let container = text.textContainer, let layout = text.layoutManager {
+                    container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
                     layout.ensureLayout(for: container)
-                    text.frame.size.height = max(19, ceil(layout.usedRect(for: container).height))
+                    text.frame.size.height = max(line, ceil(layout.usedRect(for: container).height))
                 }
-                icon.frame = NSRect(x: 14, y: y + 1, width: 18, height: 18)
-                return text.frame.maxY
+                icon.frame = NSRect(x: 15, y: top + 4, width: 17, height: 18)
+                button.frame = NSRect(x: w - 41, y: top, width: 26, height: 26)
+                return text.frame.maxY + (26 - line) / 2 + 1
             }
-            let next = place(name, icon: documentIcon, y: 13, width: w - 110) + 10
-            let bottom = place(folder, icon: folderIcon, y: next, width: w - 54)
-            closeButton.frame = NSRect(x: w - 37, y: 12, width: 23, height: 23)
-            // Keep the icon next to the final line, including wrapped filenames.
-            var end = NSPoint(x: name.frame.maxX, y: name.frame.midY)
-            if let layout = name.layoutManager, layout.numberOfGlyphs > 0 {
-                let line = layout.lineFragmentUsedRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil)
-                end.x = name.frame.minX + name.textContainerOrigin.x + line.maxX
-                end.y = name.frame.minY + name.textContainerOrigin.y + line.midY
-            }
-            copyButton.frame = NSRect(x: min(ceil(end.x) + 1, closeButton.frame.minX - 27),
-                                      y: (end.y - 11.5).rounded(), width: 23, height: 23)
-            content.frame.size = NSSize(width: w, height: bottom + 12)
+            content.separator = row(name, documentIcon, copyName, top: 10) + 7
+            let bottom = row(folder, folderIcon, copyPath, top: content.separator + 8)
+            content.frame.size = NSSize(width: w, height: bottom + 10)
             content.scroll(.zero)
         }
         let anchor = bar.filename.isHidden ? bar.more : bar.filename
@@ -175,20 +225,20 @@ final class LocationPanel: ReaderPanel {
         let top = bar.frame.minY + 4
         let h = min(content.frame.height, max(0, top - 12))
         frame = NSRect(x: x, y: top - h, width: w, height: h)
-        scroll.frame = h < content.frame.height ? bounds.insetBy(dx: 0, dy: 8) : bounds
+        scroll.frame = h < content.frame.height ? bounds.insetBy(dx: 0, dy: min(8, h / 2)) : bounds
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
         guard let window else { return false }
         switch event.keyCode {
-        case 53: (window.windowController as? ReaderWindow)?.closeLocation()
+        case 53: return accessibilityPerformCancel()
         case 36, 49, 76:
             guard let button = window.firstResponder as? NSButton,
-                  button === closeButton || button === copyButton else { return false }
+                  button === copyName || button === copyPath else { return false }
             button.performClick(nil)
         case 48:
-            closeButton.focusRingType = .default
-            let views: [NSView] = [closeButton, name, folder, copyButton]
+            copyName.focusRingType = .default
+            let views: [NSView] = [name, copyName, folder, copyPath]
             let index = views.firstIndex { $0 === window.firstResponder } ?? 0
             let next = views[(index + (event.modifierFlags.contains(.shift) ? views.count - 1 : 1)) % views.count]
             window.makeFirstResponder(next)

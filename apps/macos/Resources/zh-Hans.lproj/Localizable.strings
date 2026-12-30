@@ -154,6 +154,7 @@
 "locate.unreadable" = "无法打开所选文件。";
 
 "location.close" = "关闭文档位置";
+"location.copyName" = "复制文件名";
 "location.copyPath" = "复制完整路径";
 "location.filename" = "文件名";
 "location.folder" = "所在目录";

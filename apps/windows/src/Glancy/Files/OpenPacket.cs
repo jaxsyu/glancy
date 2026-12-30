@@ -32,11 +32,11 @@ internal sealed record LaunchBatch(string[] Paths, int Rejected)
     }
 }
 
-// One bounded, length-prefixed list per connection. This is intentionally
+// One bounded, length-prefixed list per launch. This is intentionally
 // not a command channel: only paths already resolved by the caller travel.
 internal static class OpenPacket
 {
-    private const int Maximum = 128 * 1024;
+    internal const int Maximum = 128 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static byte[] Encode(IReadOnlyList<string> paths)

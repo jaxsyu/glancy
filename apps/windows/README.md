@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 普通版多次启动通过当前账号、当前会话的临时共享内存交接本地路径。每批独立确认并限时，关闭后释放，不需要诊断管道或磁盘中转文件。
+- Repeat launches pass local paths in temporary shared memory scoped to this user and session. Each batch expires and has its own acknowledgment. No diagnostic channel or staging file is needed.
+
 - 长文滚动条在抵达代码、图表和公式之前，按实际标题栏和预留高度估算位置。
 - Long documents account for code headers and reserved diagram and equation heights before those blocks enter the viewport.
 

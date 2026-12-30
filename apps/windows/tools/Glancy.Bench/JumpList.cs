@@ -69,8 +69,10 @@ internal static partial class Desktop
         var commands = labels.Any(l => l is "Close window" or "关闭窗口" or "Pin to taskbar" or "固定到任务栏");
         var visible = labels.Any(s => s.Contains(sample, StringComparison.Ordinal));
         var category = labels.Any(s => s is "最近文档" or "Recent documents");
-        var other = labels.Any(s => s.Contains("方案.md") || s.Contains("报告.pdf"));
-        log($"app={ours} commands={commands} sample={visible} category={category} pairVisible={other}");
+        var plan = labels.Any(s => s.Contains("方案.md"));
+        var report = labels.Any(s => s.Contains("报告.pdf"));
+        var other = plan || report;
+        log($"app={ours} commands={commands} sample={visible} category={category} plan={plan} report={report}");
         if (!ours || !commands) throw new InvalidOperationException("Jump List identity not confirmed.");
         try
         {

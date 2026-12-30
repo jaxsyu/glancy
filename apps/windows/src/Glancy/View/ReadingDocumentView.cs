@@ -336,7 +336,7 @@ internal static class ReadingDocumentView
             case ReadingBlockKind.Quote:
                 paragraph.FontSize = .965 * em;
                 paragraph.LineHeight = 1.72 * paragraph.FontSize;
-                paragraph.Padding = new Thickness(1.06 * paragraph.FontSize, 0, 1.2 * paragraph.FontSize, 0);
+                paragraph.Padding = new Thickness(1.06 * paragraph.FontSize, 0, 0, 0);
                 gap = 1.04 * paragraph.FontSize;
                 break;
             case ReadingBlockKind.ListItem:

@@ -280,7 +280,12 @@ public class ReaderLayoutTests
         Assert.Equal(0, view.RootAt(0).Margin.Top);
         Assert.Equal(30.43, view.Document.LineHeight, 5);
         Assert.Equal(.83 * 17, view.RootAt(2).Margin.Top, 5);
+        var quote = view.RootAt(4);
         Assert.Equal(0, view.RootAt(4).Margin.Bottom);
+        Assert.Equal(.965 * 17, quote.FontSize, 5);
+        Assert.Equal(1.06 * quote.FontSize, quote.Padding.Left, 5);
+        Assert.Equal(0, quote.Padding.Right);
+        Assert.Equal(0, quote.Margin.Right);
         Assert.Equal(1.04 * .965 * 17, view.RootAt(5).Margin.Top, 5);
         Assert.False(ViewportLayout.TryApply(view.Document, presenter));
         view.ApplyType(model, new ReadingType(BodyFace.Kai, 20, 2.02, 420), 360);

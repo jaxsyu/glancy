@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 引用只在竖线一侧缩进，右边缘与正文对齐。窄窗能多容纳一到两个字，减少单字和句号另起一行。
+- Indent quotes on the rule side only. The shared right edge leaves more room for the final word and punctuation in a narrow window.
+
 - 鼠标停在新文档上方时，首次滚轮即使早于移动消息也可滚动正文。窗口和阅读区同时命中才处理，保留精细滚动步长。
 - Handle the first wheel over a newly opened document even before pointer motion. Require matching window and page hits and preserve partial deltas.
 

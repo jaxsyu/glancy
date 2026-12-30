@@ -266,6 +266,22 @@ public sealed class ReaderAppearanceTests
     }
 
     [Fact]
+    public void ToolbarTipCanFlipPastTheFinderAndReturnsToDefault() => StaTest.RunSta(() =>
+    {
+        var button = new Button { Width = 34, Height = 32, ToolTip = "阅读偏好" };
+        button.Measure(new Size(34, 32));
+        button.Arrange(new Rect(0, 0, 34, 32));
+        var initial = ToolTipService.GetPlacement(button);
+        ReaderWindow.PlaceToolbarTip(button, 86);
+        Assert.Equal(PlacementMode.Top, ToolTipService.GetPlacement(button));
+        Assert.Equal(new Rect(0, 0, 34, 90), ToolTipService.GetPlacementRectangle(button));
+        ReaderWindow.PlaceToolbarTip(button, null);
+        Assert.Equal(initial, ToolTipService.GetPlacement(button));
+        Assert.Same(DependencyProperty.UnsetValue, button.ReadLocalValue(ToolTipService.PlacementRectangleProperty));
+        Assert.Equal("阅读偏好", button.ToolTip);
+    });
+
+    [Fact]
     public void QuoteBarsFollowVisibleRunsWithoutChangingSelectedText() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("> 甲乙\n>\n> 丙丁\n\n> 戊己");

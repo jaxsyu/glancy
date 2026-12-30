@@ -28,22 +28,53 @@ public partial class ReaderWindow
     {
         // ToolTipOpening is direct, so a handler on the reader would
         // miss both the link Run and an image's retry button.
-        var guard = new ToolTipEventHandler(GuardPinnedHint);
+        var guard = new ToolTipEventHandler(GuardHint);
         EventManager.RegisterClassHandler(typeof(Inline), ToolTipService.ToolTipOpeningEvent, guard);
         EventManager.RegisterClassHandler(typeof(ImageSite), ToolTipService.ToolTipOpeningEvent, guard);
         EventManager.RegisterClassHandler(typeof(Button), ToolTipService.ToolTipOpeningEvent, guard);
+        EventManager.RegisterClassHandler(typeof(TextBox), ToolTipService.ToolTipOpeningEvent, guard);
     }
 
-    private static void GuardPinnedHint(object sender, ToolTipEventArgs e)
+    private static void GuardHint(object sender, ToolTipEventArgs e)
     {
-        if (InputManager.Current.MostRecentInputDevice != Mouse.PrimaryDevice ||
-            sender is not DependencyObject target || Window.GetWindow(target) is not ReaderWindow window ||
-            window._bound?.HasWideTables != true) return;
+        if (sender is not DependencyObject target || Window.GetWindow(target) is not ReaderWindow window)
+            return;
+        var input = InputManager.Current.MostRecentInputDevice;
+        if (target is Control control && window.DocumentBar.IsAncestorOf(control))
+        {
+            var finder = window.Finder;
+            if (finder.IsVisible && finder.IsKeyboardFocusWithin && input == Keyboard.PrimaryDevice)
+            {
+                // A stationary pointer can outlive a keyboard visit to Settings.
+                e.Handled = true;
+                return;
+            }
+            PlaceToolbarTip(control, finder.IsVisible && finder.VerticalAlignment == VerticalAlignment.Top
+                ? finder.TranslatePoint(new Point(0, finder.ActualHeight), control).Y : null);
+            return;
+        }
+        if (input != Mouse.PrimaryDevice || window._bound?.HasWideTables != true) return;
         var point = Mouse.GetPosition(window.ReaderView);
         var viewer = window.ViewerAt(point, out var bar);
         if (viewer == window.ReaderView || bar != null) return;
         var local = window.ReaderView.TranslatePoint(point, viewer);
         if (TableLayout.SourcePoint(viewer, local) != local) e.Handled = true;
+    }
+
+    // Prefer above the button. At the top edge of a maximized window WPF
+    // flips below the placement rectangle, clear of the entire query field.
+    internal static void PlaceToolbarTip(Control button, double? findBottom)
+    {
+        if (findBottom > button.ActualHeight)
+        {
+            ToolTipService.SetPlacement(button, PlacementMode.Top);
+            ToolTipService.SetPlacementRectangle(button, new Rect(0, 0, button.ActualWidth, findBottom.Value + 4));
+        }
+        else
+        {
+            button.ClearValue(ToolTipService.PlacementProperty);
+            button.ClearValue(ToolTipService.PlacementRectangleProperty);
+        }
     }
 
     private void HookSelection()

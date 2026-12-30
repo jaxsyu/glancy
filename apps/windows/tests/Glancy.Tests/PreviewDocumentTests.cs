@@ -58,6 +58,15 @@ public class PreviewDocumentTests
     }
 
     [Fact]
+    public void AShortImageAddressDoesNotHideAnOversizedAlternative()
+    {
+        var input = Read("![" + new string('a', 300000) + "](x)");
+        Assert.True(input.Partial);
+        Assert.InRange(input.Raw!.Length, 1, 16384);
+        Assert.Empty(input.Model.Blocks);
+    }
+
+    [Fact]
     public void RejectsBinaryInvalidUtf8AndCancellation()
     {
         Assert.Throws<InvalidDataException>(() => Read("text\0more"));

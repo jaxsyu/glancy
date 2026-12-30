@@ -64,13 +64,16 @@ internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, stri
             objects += block.Inlines.Count;
             if (block.Rows != null)
                 foreach (var row in block.Rows) cells += row.Cells.Count;
+            // A stand-alone image stores its address in Literal. What
+            // the user sees in a pathless preview is its alternative.
+            int text = 0;
+            foreach (var span in block.Inlines) text += span.Text.Length;
             if (block.Literal is { } literal)
             {
-                characters += literal.Length;
+                text = Math.Max(text, literal.Length);
                 objects += 2 * literal.AsSpan().Count('\n');
             }
-            else
-                foreach (var span in block.Inlines) characters += span.Text.Length;
+            characters += text;
             if (objects > 8192 || cells > 2048 || characters > 256 * 1024) return false;
         }
         return true;

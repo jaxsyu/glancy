@@ -129,6 +129,7 @@ internal static partial class Program
             void Type(string label, string text)
             {
                 main.RequireFocus(label);
+                if (label == query) PrepareQueryClipboard(main, pid);
                 Desktop.Type(window, pid, text);
                 Thread.Sleep(320);
             }
@@ -151,6 +152,30 @@ internal static partial class Program
                 CopyQueryHit(main, pid, expected, pdf);
                 log($"copied={expected} action={name} count={count} querySelected=False");
             }
+        }
+
+        // A new desktop can start at sequence zero. Exercise a real,
+        // selected edit before entering the test query. Never initialize
+        // the clipboard by writing it from the harness.
+        private void PrepareQueryClipboard(WatchedWindow main, int pid)
+        {
+            if (GetClipboardSequenceNumber() != 0) return;
+            const string query = "在文档中查找", token = "glancy-check-031";
+            main.RequireFocus(query);
+            main.Key(Keys.ControlKey, Keys.A);
+            main.RequireFocus(query);
+            Desktop.Type(main.Handle, pid, token);
+            Thread.Sleep(300);
+            main.RequireFocus(query);
+            main.Key(Keys.ControlKey, Keys.A);
+            main.RequireFocus(query);
+            main.Key(Keys.ControlKey, Keys.C);
+            main.RequireFocus(query);
+            if (GetClipboardSequenceNumber() == 0 || Clipboard.GetText() != token)
+                throw new InvalidOperationException("The initial selection did not reach the clipboard.");
+            main.Key(Keys.ControlKey, Keys.A);
+            main.RequireFocus(query);
+            log("clipboardStartedAtZero=True initialSelectionVerified=True");
         }
 
         // Ctrl+Insert follows the TextBox copy command. Ctrl+C alone is

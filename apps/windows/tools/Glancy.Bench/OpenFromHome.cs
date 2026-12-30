@@ -46,6 +46,7 @@ internal static partial class Program
                 main.Save(root, "02-open");
                 main.Key(Keys.ControlKey, Keys.F);
                 main.RequireFocus("在文档中查找");
+                PrepareQueryClipboard(main, pid);
                 Desktop.Type(window, pid, "开放时间");
                 Thread.Sleep(600);
                 main.Save(root, "03-search");

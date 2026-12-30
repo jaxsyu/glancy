@@ -206,11 +206,13 @@ internal static partial class Program
             {
                 Key(Keys.ControlKey, Keys.F);
                 Key(Keys.ControlKey, Keys.A);
+                var main = new WatchedWindow(window, pid, Path.GetFileName(file), new Size(width, 710));
+                main.RequireFocus("在文档中查找");
+                PrepareQueryClipboard(main, pid);
                 Desktop.Type(window, pid, text.ToLowerInvariant());
                 Thread.Sleep(620);
                 Shot(label);
                 Guard();
-                var main = new WatchedWindow(window, pid, Path.GetFileName(file), new Size(width, 710));
                 CopyQueryHit(main, pid, text);
                 log($"external={text}");
             }

@@ -27,7 +27,7 @@
     <ItemGroup>
       <_PdfiumLicenses Include="$(_PdfiumDirectory)\licenses\*" />
       <Content Include="$(_PdfiumDirectory)\bin\pdfium.dll" Link="pdfium.dll"
-               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+               CopyToOutputDirectory="IfDifferent" CopyToPublishDirectory="IfDifferent" />
       <_PdfiumPackage Include="$(_PdfiumDirectory)\LICENSE;$(_PdfiumDirectory)\VERSION;$(_PdfiumDirectory)\args.gn" />
       <Content Include="@(_PdfiumPackage)"
                Link="Notices\PDFium\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -35,5 +35,11 @@
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
     <Error Condition="'@(_PdfiumLicenses->Count())' != '20'" Text="Expected the complete PDFium 8244 third-party notices." />
+  </Target>
+  <Target Name="CheckPdfiumOutput" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(TargetDir)pdfium.dll" Hash="$(_PdfiumDllHash)" Algorithm="SHA256" />
+  </Target>
+  <Target Name="CheckPdfiumPublish" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <VerifyFileHash File="$(PublishDir)pdfium.dll" Hash="$(_PdfiumDllHash)" Algorithm="SHA256" />
   </Target>
 </Project>

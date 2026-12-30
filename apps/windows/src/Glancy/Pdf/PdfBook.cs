@@ -27,6 +27,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
 
     internal static async Task<PdfBook> Open(byte[] bytes, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var book = new PdfBook();
         try
         {
@@ -53,7 +54,8 @@ internal sealed partial class PdfBook : IAsyncDisposable
         }
         catch
         {
-            await book.DisposeAsync().ConfigureAwait(false);
+            if (book._snapshot.IsAllocated)
+                await book.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }

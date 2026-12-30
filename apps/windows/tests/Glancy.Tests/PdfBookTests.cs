@@ -83,6 +83,42 @@ public sealed class PdfBookTests
     }
 
     [Fact]
+    public async Task CancellingQueuedWorkDoesNotWaitForUnrelatedPageOrLeakOnClose()
+    {
+        var book = await PdfBook.Open(Single(""), default);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim();
+        using var token = new CancellationTokenSource();
+        var busy = PdfWorker.Run(PdfPriority.Visible, default, () =>
+        {
+            entered.SetResult();
+            return gate.Wait(TimeSpan.FromSeconds(8));
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var pending = PdfBook.Open(Single(""), token.Token);
+            var render = book.Render(0, 100, 100, token.Token);
+            var waiting = book.Render(0, 100, 100, default);
+            token.Cancel();
+            var cancelled = PdfBook.Open(Single(""), token.Token);
+            foreach (Task task in new Task[] { pending, render, cancelled })
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(2)));
+            var close = book.DisposeAsync().AsTask();
+            Assert.Same(close, book.DisposeAsync().AsTask());
+            gate.Set();
+            await close;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+        finally
+        {
+            gate.Set();
+            Assert.True(await busy);
+            await book.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task NativeWorkDoesNotOverlapAndVisiblePagesPassIndexing()
     {
         var order = new List<int>();

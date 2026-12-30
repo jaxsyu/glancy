@@ -8,17 +8,20 @@ internal enum PdfPriority { Release, Visible, Nearby, Index }
 internal static class PdfWorker
 {
     private static readonly Lock Gate = new();
-    private static readonly Queue<Action>[] Queues = [new(), new(), new(), new()];
+    private static readonly LinkedList<Action>[] Queues = [new(), new(), new(), new()];
     private static bool _running;
     private static int _foreground;
+    private static int _visible;
 
     internal static Task<T> Run<T>(PdfPriority priority, CancellationToken token, Func<T> work)
     {
         if (token.IsCancellationRequested)
             return Task.FromCanceled<T>(token);
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenRegistration registration = default;
         void Execute()
         {
+            registration.Dispose();
             try
             {
                 token.ThrowIfCancellationRequested();
@@ -29,7 +32,20 @@ internal static class PdfWorker
         }
         lock (Gate)
         {
-            Queues[(int)priority].Enqueue(Execute);
+            var node = Queues[(int)priority].AddLast(Execute);
+            if (token.CanBeCanceled)
+                registration = token.UnsafeRegister(_ =>
+                {
+                    lock (Gate)
+                    {
+                        // Once dequeued the worker alone completes the task. Never release
+                        // a snapshot while the native API might still be using it.
+                        if (node.List is not { } pending)
+                            return;
+                        pending.Remove(node);
+                        result.TrySetCanceled(token);
+                    }
+                }, null);
             if (!_running)
             {
                 _running = true;
@@ -39,6 +55,15 @@ internal static class PdfWorker
         return result.Task;
     }
 
+    private static bool Take(PdfPriority priority, out Action? next)
+    {
+        var queue = Queues[(int)priority];
+        next = queue.First?.Value;
+        if (next == null) return false;
+        queue.RemoveFirst();
+        return true;
+    }
+
     private static void Drain()
     {
         while (true)
@@ -46,23 +71,33 @@ internal static class PdfWorker
             Action? next;
             lock (Gate)
             {
-                if (!Queues[0].TryDequeue(out next))
+                if (!Take(PdfPriority.Release, out next))
                 {
-                    if (_foreground >= 8 && Queues[3].TryDequeue(out next))
+                    if (_foreground >= 8 && Take(PdfPriority.Index, out next))
                         _foreground = 0;
-                    else if (Queues[1].TryDequeue(out next) || Queues[2].TryDequeue(out next))
+                    else if ((_visible >= 4 || Queues[(int)PdfPriority.Visible].Count == 0) &&
+                        Take(PdfPriority.Nearby, out next))
+                    {
+                        _visible = 0;
                         _foreground++;
-                    else if (Queues[3].TryDequeue(out next))
+                    }
+                    else if (Take(PdfPriority.Visible, out next))
+                    {
+                        _visible++;
+                        _foreground++;
+                    }
+                    else if (Take(PdfPriority.Index, out next))
                         _foreground = 0;
                     else
                     {
                         _running = false;
+                        _visible = 0;
                         _foreground = 0;
                         return;
                     }
                 }
             }
-            next();
+            next!();
         }
     }
 }

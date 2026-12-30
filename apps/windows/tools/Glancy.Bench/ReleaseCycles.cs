@@ -106,7 +106,8 @@ internal static partial class Program
                 writer.Write(trail);
             }
             if (Helpers() != 0) throw new InvalidOperationException("Unexpected render helper before launch.");
-            var keeper = new Series(exe, root, "warm-md", "# 保留窗 · Harbour\r\n\r\nKeep the reader open."u8.ToArray(), log);
+            var keeperBytes = "# 保留窗 · Harbour\r\n\r\nKeep the reader open."u8.ToArray();
+            var keeper = new Series(exe, root, "warm-md", keeperBytes, log);
             var anchorFile = keeper.Write(0);
             using var reader = Start(anchorFile, out _);
             nint anchor = WaitForWindow(reader, anchorFile, 0, out _);
@@ -129,6 +130,7 @@ internal static partial class Program
                 observer.Start();
                 nint window = WaitForWindow(reader, file, anchor, out _, observer);
                 long title = Stopwatch.GetTimestamp();
+                bool closing = false;
                 try
                 {
                     using var pixels = new ReaderPixels(window);
@@ -155,6 +157,7 @@ internal static partial class Program
                         $"{reader.PrivateMemorySize64},{reader.WorkingSet64},{reader.HandleCount},{Helpers()}," +
                         $"{observer.MaxResponse:F2},{observer.Heartbeats},{(reader.TotalProcessorTime - cpu).TotalMilliseconds:F2}";
                     long close = Stopwatch.GetTimestamp();
+                    closing = true;
                     Desktop.Close(window, reader, anchor);
                     var elapsed = Stopwatch.GetElapsedTime(close).TotalMilliseconds;
                     RemoveCopy(file);
@@ -175,8 +178,8 @@ internal static partial class Program
                 }
                 catch
                 {
-                    if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, reader.Id))
-                        ReaderPixels.Save(window, reader.Id, Path.Combine(root, "cycle-failure.png"));
+                    FailedMeasurement(window, reader, file, anchor, keeper: (anchorFile, keeperBytes),
+                        screenshot: "cycle-failure.png", alreadyClosing: closing);
                     throw;
                 }
             }

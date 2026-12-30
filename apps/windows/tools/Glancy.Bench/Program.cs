@@ -257,29 +257,32 @@ internal static partial class Program
 
         // Preserve the first error even if the display or process changed.
         // Never activate a window, cross to an unrelated process, or force exit.
-        private void FailedMeasurement(nint window, Process owner, string file, nint anchor = 0, byte[]? expected = null)
+        private void FailedMeasurement(nint window, Process owner, string file, nint anchor = 0, byte[]? expected = null,
+            (string Path, byte[] Bytes)? keeper = null, string screenshot = "failure.png", bool alreadyClosing = false)
         {
             int pid = owner.Id;
             log($"measurementFailure pid={pid} sample={Path.GetFileName(file)}");
             try
             {
                 if (!Active()) return;
-                ReaderPixels.Save(window, pid, Path.Combine(root, "failure.png"));
+                ReaderPixels.Save(window, pid, Path.Combine(root, screenshot));
+                if (alreadyClosing) return;
                 Verify(file, expected ?? input);
                 if (!Active()) return;
                 Desktop.Close(window, owner, anchor);
                 log($"normalClose pid={pid} anchorKept={anchor != 0}");
                 if (anchor == 0) return;
-                var first = CopyPath(0);
-                Verify(first, input);
-                if (owner.HasExited || Desktop.Candidate(pid, 0, Path.GetFileName(first)) != anchor) return;
+                var (first, bytes) = keeper ?? (CopyPath(0), input);
+                Verify(first, bytes);
+                if (!SameOwner() || Desktop.Candidate(pid, 0, Path.GetFileName(first)) != anchor) return;
                 Desktop.Close(anchor, owner);
                 log($"anchorExit pid={pid} code={owner.ExitCode}");
             }
             catch (Exception error) { log($"failureHandling={error.GetType().Name}"); }
 
-            bool Active() => !owner.HasExited && string.Equals(owner.MainModule?.FileName, exe,
-                StringComparison.OrdinalIgnoreCase) && Desktop.Candidate(pid, anchor, Path.GetFileName(file)) == window;
+            bool SameOwner() => !owner.HasExited && string.Equals(owner.MainModule?.FileName, exe,
+                StringComparison.OrdinalIgnoreCase);
+            bool Active() => window != 0 && SameOwner() && Desktop.Candidate(pid, anchor, Path.GetFileName(file)) == window;
         }
 
         private Sample MeasureOne(int index, ReaderPixels pixels, string file, Process? anchor, nint excluded)

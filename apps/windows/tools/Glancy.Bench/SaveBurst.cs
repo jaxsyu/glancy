@@ -24,6 +24,8 @@ internal static partial class Program
             int pid = owner.Id;
             log($"{operation} started pid={pid}");
             nint window = 0;
+            var previous = input;
+            bool closing = false;
             try
             {
                 window = WaitForWindow(owner, file, 0, out _);
@@ -42,7 +44,6 @@ internal static partial class Program
                 observer.Follow(window);
                 observer.Start();
                 long saved = 0;
-                var previous = input;
                 for (int i = 0; i < revisions.Length; i++)
                 {
                     if (i > 0) Thread.Sleep(55);
@@ -85,6 +86,7 @@ internal static partial class Program
                 Desktop.Type(window, pid, "revision-06");
                 CopyMatch(window, pid, "Revision-06");
                 log($"{operation} original=Field note 0300 extended=Field note 0300 · current=Revision-06");
+                closing = true;
                 Desktop.Close(window, owner);
                 Verify(file, previous);
                 if (duration > 1000) return false;
@@ -94,8 +96,8 @@ internal static partial class Program
             catch
             {
                 log($"{operation} stopped pid={pid} stillRunning={!owner.HasExited} foreground={window != 0 && Desktop.GetForegroundWindow() == window}");
-                if (window != 0 && Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid))
-                    Capture("failure");
+                FailedMeasurement(window, owner, file, expected: previous,
+                    screenshot: $"{operation}-failure.png", alreadyClosing: closing);
                 throw;
             }
 

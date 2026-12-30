@@ -22,7 +22,8 @@ internal static partial class Program
             {
                 Thread.Sleep(900);
                 Guard();
-                if (matches) EditPlan();
+                if (mode == "marks-md") InspectMarks();
+                else if (matches) EditPlan();
                 else EditChapters();
                 Guard();
             }
@@ -77,6 +78,59 @@ internal static partial class Program
                     throw new InvalidDataException("Expected identical write timestamps.");
                 log($"modified={File.GetLastWriteTimeUtc(file).Ticks} preserveTime={sameStamp}");
                 Thread.Sleep(1200);
+            }
+
+            void InspectMarks()
+            {
+                using var pixels = new ReaderPixels(window, finder: true);
+                pixels.PointAtDocument(window, pid);
+                var baseline = pixels.StableFrame(window, pid);
+                Shot("01-before");
+                const string term = "作废报价";
+                Find(term);
+                Shot("02-revoked");
+                CopyMatch(window, pid, term);
+                Key(Keys.F3);
+                Shot("03-active");
+                if (full)
+                {
+                    Desktop.Select(window, pid, new Point(109, 154), new Point(194, 154), 0,
+                        new Point(259, 154), Guard, _ => { });
+                    Thread.Sleep(280);
+                    Shot("04-covered");
+                    uint clipboard = GetClipboardSequenceNumber();
+                    Key(Keys.ControlKey, Keys.C);
+                    bool copied = clipboard != GetClipboardSequenceNumber() && Clipboard.GetText() == term + " " + term;
+                    log($"selectedBoth={copied}");
+                    if (!copied) throw new InvalidDataException("Selection did not override the current match.");
+                    Desktop.Press(window, pid, pixels.Window, new Point(108, 202));
+                    Thread.Sleep(280);
+                    Shot("05-cleared");
+                }
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Find("甲");
+                Shot("06-dense");
+                pixels.PointAtDocument(window, pid);
+                using var observer = new Observer(pid);
+                observer.Follow(window);
+                observer.Start();
+                foreach (int wheel in new[] { -120, 120 })
+                {
+                    Guard();
+                    var before = pixels.StableFrame(window, pid);
+                    long start = Stopwatch.GetTimestamp();
+                    Desktop.Wheel(window, pid, wheel, pixels.Center);
+                    pixels.ObserveMovement(window, pid, before, start, log);
+                    Shot(wheel < 0 ? "07-down" : "08-up");
+                }
+                observer.Stop();
+                log($"maxMessageMs={observer.MaxResponse:F2} messages={observer.Heartbeats}");
+                Key(Keys.Escape);
+                Key(Keys.ControlKey, Keys.Home);
+                Shot("09-restored");
+                pixels.RequireUnchanged(window, pid, baseline);
+                log("bodyRestored=True");
             }
 
             void EditChapters()

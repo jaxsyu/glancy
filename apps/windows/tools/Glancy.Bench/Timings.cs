@@ -13,13 +13,22 @@ internal static class Timings
         {
             "cold-md" or "warm-md" => true,
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" or "tables-md" => args.Length == 8,
-            "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" => args.Length == 7,
+            "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" => args.Length == 7,
             _ => false
         });
 
     internal static bool ValidReader(string mode, string name) =>
         mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
+
+    internal static byte[] Marks()
+    {
+        var text = new StringBuilder("# 航线记录\n\n~~作废报价~~ 作废报价\n\n");
+        var line = string.Concat(Enumerable.Repeat("甲乙甲丙", 18));
+        for (int i = 1; i <= 72; ++i)
+            text.Append(i.ToString("D3", CultureInfo.InvariantCulture)).Append(' ').Append(line).Append("\n\n");
+        return Encoding.UTF8.GetBytes(text.ToString());
+    }
 
     internal static byte[] Chapters(int phase)
     {

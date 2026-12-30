@@ -21,6 +21,7 @@ public sealed class BenchTests
     [InlineData("boundary-md", true, false)]
     [InlineData("readonly-md", true, false)]
     [InlineData("matches-md", false, true)]
+    [InlineData("marks-md", true, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
@@ -49,6 +50,15 @@ public sealed class BenchTests
         var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
         Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
+    }
+
+    [Fact]
+    public void DenseSearchIncludesTwoDifferentlyDecoratedTermsAndManySingleCharacterHits()
+    {
+        var model = Reading.MarkdownReader.Parse(Encoding.UTF8.GetString(Timings.Marks()));
+        Assert.Equal(2, Reading.TextSearch.Find(model, "作废报价").Count);
+        Assert.Equal(2592, Reading.TextSearch.Find(model, "甲").Count);
+        Assert.Equal("作废报价 作废报价", Reading.ReadingPlain.BlockText(model.Blocks[1]));
     }
 
     [Fact]

@@ -1,0 +1,257 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using Glancy.Files;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class RemoteImagesTests
+{
+    private const string First = "https://img.example.com/a.png?k=a%2fb#local";
+    private static readonly IPAddress Public = IPAddress.Parse("8.8.8.8");
+
+    private sealed class Reply(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> run)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            => run(request, token);
+    }
+
+    private sealed class Network : IImageNetwork
+    {
+        public ConcurrentQueue<string> Lookups { get; } = new();
+        public ConcurrentQueue<ImageRoute> Attempts { get; } = new();
+        public Uri? Proxy { get; init; }
+        public IPAddress[] Self { get; init; } = [IPAddress.Loopback];
+        public Func<string, CancellationToken, Task<IPAddress[]>> Dns { get; init; } =
+            (_, _) => Task.FromResult(new[] { Public });
+        public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Send { get; set; } =
+            (_, _) => Task.FromResult(Success());
+        public IEnumerable<IPAddress> Interfaces() => Self;
+        public Uri? SystemProxy(Uri origin) => Proxy;
+        public Task<IPAddress[]> Resolve(string host, CancellationToken ct)
+        {
+            Lookups.Enqueue(host);
+            return Dns(host, ct);
+        }
+        public HttpMessageHandler Transport(ImageRoute route, ImageAccess access)
+        {
+            Attempts.Enqueue(route);
+            return Proxy?.IsLoopback == true ? new ImageNetwork().Transport(route, access) : new Reply(Send);
+        }
+    }
+
+    private static HttpResponseMessage Success() => new(HttpStatusCode.OK)
+    {
+        Content = new ByteArrayContent(LocalImageTests.Pixel())
+    };
+
+    private static HttpResponseMessage Next(string location)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+        response.Headers.TryAddWithoutValidation("Location", location);
+        return response;
+    }
+
+    [Fact]
+    public async Task SwitchStopsThreeInFlightDownloadsAndQueuedWorkAcrossWindows()
+    {
+        var all = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int count = 0;
+        var wire = new Network
+        {
+            Send = async (_, token) =>
+            {
+                if (Interlocked.Increment(ref count) == 3) all.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return Success();
+            }
+        };
+        var client = new RemoteImages(wire);
+        Assert.Equal(DocumentReadStatus.NotLocal, (await client.Fetch(First, default)).Status);
+        Assert.Empty(wire.Lookups);
+        Assert.Empty(wire.Attempts);
+        client.Enable(true);
+        var jobs = Enumerable.Range(0, 6).Select(i => client.Fetch(First + i, default)).ToArray();
+        await all.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.False(client.HasRoom);
+        Assert.Empty((await client.Fetch(First, default, spareOnly: true)).Bytes);
+        Assert.Equal(3, count);
+        client.Enable(false);
+        Assert.All(await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(4)), item => Assert.Empty(item.Bytes));
+        Assert.Empty((await client.Fetch(First, default)).Bytes);
+        Assert.Equal(3, wire.Attempts.Count);
+        Assert.Equal(3, wire.Lookups.Count);
+        wire.Send = (_, _) => Task.FromResult(Success());
+        client.Enable(true);
+        Assert.Equal(LocalImageTests.Pixel(), (await client.Fetch(First, default)).Bytes);
+        Assert.Equal(4, wire.Lookups.Count);
+    }
+
+    [Fact]
+    public async Task LateDnsFromAnOlderGenerationCannotStartANewConnection()
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<IPAddress[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wire = new Network { Dns = (_, _) => { ready.SetResult(); return answer.Task; } };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        var job = client.Fetch(First, default);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        client.Enable(false);
+        client.Enable(true);
+        answer.SetResult([Public]);
+        Assert.Empty((await job).Bytes);
+        Assert.Empty(wire.Attempts);
+    }
+
+    [Fact]
+    public async Task RevalidatesEvenASameHostRedirectAndDropsChangedPrivateAnswer()
+    {
+        int calls = 0;
+        var wire = new Network
+        {
+            Dns = (_, _) => Task.FromResult(++calls == 1 ? new[] { Public } : [Public, IPAddress.Loopback]),
+            Send = (_, _) => Task.FromResult(Next("/new.png"))
+        };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        Assert.Equal(DocumentReadStatus.NotLocal, (await client.Fetch(First, default)).Status);
+        Assert.Equal(2, wire.Lookups.Count);
+        Assert.Single(wire.Attempts);
+    }
+
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    public async Task UsesFreshRequestsWithoutLeakingAnyPreviousHeaders(int redirects, bool allowed)
+    {
+        int sent = 0;
+        var wire = new Network
+        {
+            Send = (request, _) =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal(HttpVersion.Version11, request.Version);
+                Assert.Null(request.Headers.Authorization);
+                Assert.Null(request.Headers.ProxyAuthorization);
+                Assert.Null(request.Headers.Referrer);
+                Assert.False(request.Headers.Contains("Cookie"));
+                Assert.Empty(request.RequestUri!.Fragment);
+                Assert.Equal(0 == sent ? "img.example.com" : $"img{sent}.example.org", request.Headers.Host);
+                var response = sent++ < redirects ? Next($"//img{sent}.example.org/a#never") : Success();
+                response.Headers.TryAddWithoutValidation("Set-Cookie", "ignored=1");
+                return Task.FromResult(response);
+            }
+        };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        var picture = await client.Fetch(First, default);
+        Assert.Equal(allowed, picture.Bytes.Length > 0);
+        Assert.Equal(5, sent);
+        Assert.Equal(5, wire.Lookups.Count);
+        Assert.All(wire.Lookups, host => Assert.EndsWith(".", host));
+    }
+
+    [Fact]
+    public async Task DirectAndSystemProxyRoutesPinPeersAndPreserveOriginName()
+    {
+        foreach (var proxy in new Uri?[] { null, new("http://proxy.local:3128/") })
+        {
+            var wire = new Network
+            {
+                Proxy = proxy,
+                Dns = (host, _) => Task.FromResult(new[] { host == "proxy.local" ? IPAddress.Loopback : Public }),
+                Send = (request, _) =>
+                {
+                    Assert.Equal("img.example.com", request.Headers.Host);
+                    Assert.Equal(proxy == null ? "img.example.com" : "8.8.8.8", request.RequestUri!.Host);
+                    Assert.Equal("/a.png?k=a%2fb", request.RequestUri.PathAndQuery);
+                    return Task.FromResult(Success());
+                }
+            };
+            var client = new RemoteImages(wire);
+            client.Enable(true);
+            Assert.Equal(DocumentReadStatus.Read, (await client.Fetch(First, default)).Status);
+            var route = Assert.Single(wire.Attempts);
+            Assert.True(route.Matches(new IPEndPoint(proxy == null ? Public : IPAddress.Loopback, proxy?.Port ?? 443)));
+            Assert.False(route.Matches(new IPEndPoint(IPAddress.Parse("10.0.0.1"), 443)));
+            Assert.False(route.Matches(new DnsEndPoint("attacker.local", 443)));
+            Assert.False(route.Matches(new IPEndPoint(Public, 80)));
+        }
+    }
+
+    [Fact]
+    public async Task RealHttpStackSendsOnlyNumericConnectAndRefusesProxyAuthentication()
+    {
+        // A disposable loopback listener never forwards the request. The
+        // checked origin and resolver are synthetic. No external traffic.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start(1);
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var wire = new Network { Proxy = new Uri($"http://127.0.0.1:{port}/") };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        var job = client.Fetch(First, limit.Token);
+        using var peer = await listener.AcceptTcpClientAsync(limit.Token);
+        using var stream = peer.GetStream();
+        using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+        var headers = new List<string>();
+        while (await reader.ReadLineAsync(limit.Token) is { Length: > 0 } line) headers.Add(line);
+        Assert.Equal("CONNECT 8.8.8.8:443 HTTP/1.1", headers[0]);
+        Assert.Contains("Host: 8.8.8.8:443", headers);
+        Assert.DoesNotContain(headers, h => h.Contains("img.example") || h.Contains("a.png") ||
+            h.Contains("uthorization") || h.Contains("Cookie") || h.Contains("Referer"));
+        var denial = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(denial), limit.Token);
+        Assert.Empty((await job).Bytes);
+        Assert.False(listener.Pending());
+    }
+
+    [Theory]
+    [InlineData("http://private.local/a")]
+    [InlineData("https://127.0.0.1/p")]
+    [InlineData("https://user@img.example.com/p")]
+    public async Task UntrustedRedirectGetsNoSecondLookupOrRequest(string location)
+    {
+        var wire = new Network { Send = (_, _) => Task.FromResult(Next(location)) };
+        var client = new RemoteImages(wire);
+        client.Enable(true);
+        Assert.Empty((await client.Fetch(First, default)).Bytes);
+        Assert.Single(wire.Attempts);
+        Assert.Single(wire.Lookups);
+    }
+
+    [Fact]
+    public async Task RejectsSelfEvenWhenPublicAndRejectsCredentialedProxy()
+    {
+        foreach (var wire in new[] { new Network { Self = [Public] }, new Network { Proxy = new("http://u:p@proxy.local") } })
+        {
+            var client = new RemoteImages(wire);
+            client.Enable(true);
+            Assert.Empty((await client.Fetch(First, default)).Bytes);
+            Assert.Empty(wire.Attempts);
+        }
+    }
+
+    [Theory]
+    [InlineData("image/jpeg", "identity", 0, false)]
+    [InlineData("image/png", "identity", 12, true)]
+    [InlineData("image/svg+xml", "identity", 12, false)]
+    [InlineData("text/html", "identity", 12, false)]
+    [InlineData("image/png", "gzip", 12, false)]
+    [InlineData("image/png", "identity", RasterInfo.MaxBytes + 1, false)]
+    public async Task BoundsBeforeOpeningTheCodec(string type, string encoding, int size, bool allowed)
+    {
+        using var response = new ByteArrayContent(new byte[12]);
+        response.Headers.ContentType = new(type);
+        response.Headers.ContentLength = size;
+        response.Headers.ContentEncoding.Add(encoding);
+        Assert.Equal(allowed, await RemoteImages.ReadBody(response, default) != null);
+    }
+}

@@ -27,10 +27,14 @@ public sealed class ReaderAppearanceTests
     // Exercise WPF's physical pixel mapping without changing the desktop
     // settings. This is a component test, not a monitor transition.
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(1.5, false)]
-    [InlineData(1.5, true)]
-    public void OutlineGlyphKeepsItsInkAndOpticalCenter(double scale, bool contrast) => StaTest.RunSta(() =>
+    [InlineData(1, 34, 32, false)]
+    [InlineData(1.5, 34, 32, false)]
+    [InlineData(1.5, 34, 32, true)]
+    [InlineData(1, 34, 34, false)]
+    [InlineData(1.5, 34, 34, true)]
+    [InlineData(1, 30, 34, true)]
+    [InlineData(1.5, 30, 34, false)]
+    public void OutlineGlyphKeepsItsInkAndOpticalCenter(double scale, int width, int height, bool contrast) => StaTest.RunSta(() =>
     {
         var controls = (ResourceDictionary)Application.LoadComponent(
             new Uri("/Glancy;component/View/ReadingControls.xaml", UriKind.Relative));
@@ -38,13 +42,13 @@ public sealed class ReaderAppearanceTests
         var action = new Button
         {
             Content = mark,
-            Width = 34,
+            Width = width, Height = height,
             Style = Assert.IsType<Style>(controls["QuietButton"]),
             Resources = ReaderAppearance.Palette(false, contrast)
         };
         VisualTreeHelper.SetRootDpi(action, new DpiScale(scale, scale));
-        action.Measure(new Size(34, 32));
-        action.Arrange(new Rect(0, 0, 34, 32));
+        action.Measure(new Size(width, height));
+        action.Arrange(new Rect(0, 0, width, height));
         action.UpdateLayout();
         Assert.Equal(scale, VisualTreeHelper.GetDpi(mark).PixelsPerDip);
         Assert.Same(action.Resources["InkBrush"], action.Foreground);
@@ -54,7 +58,7 @@ public sealed class ReaderAppearanceTests
             Assert.Same(SystemColors.WindowTextBrush, action.Foreground);
         }
         var target = new System.Windows.Media.Imaging.RenderTargetBitmap(
-            (int)(34 * scale), (int)(32 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            (int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         target.Render(action);
         var pixels = new int[target.PixelWidth * target.PixelHeight];
         target.CopyPixels(pixels, target.PixelWidth * 4, 0);

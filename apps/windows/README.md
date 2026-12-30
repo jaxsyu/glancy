@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- `size-md full` 仅限 96 DPI 的专用测试账户。真实拖动正常窗边框，双向核对两种文档新窗尺寸及松手后立即退出重开，最后用拖动恢复 920 × 710。中断时保留实况，核实尺寸后再继续依赖固定窗口的试验。
+- `size-md full` requires a dedicated 96-DPI test account. Native drags check shared Markdown and PDF sizing and immediate quit/relaunch, ending at 920 × 710. After interruption keep the evidence and verify bounds before further fixed-layout trials.
+
 - `frame-md full` 在隔离桌面以方案副本点击系统最大化与还原，左右留白各滚一格后返回，比对正文像素和正常窗边界。
 - `frame-md full` uses the system maximize and restore buttons on an isolated desktop, then checks both reading margins for equal single-notch travel, exact return and restored bounds.
 

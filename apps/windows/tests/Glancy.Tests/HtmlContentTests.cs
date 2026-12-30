@@ -14,6 +14,27 @@ public sealed class HtmlContentTests
     private static ReadingBlock Containing(ReadingDocument doc, string value) =>
         Assert.Single(doc.Blocks, b => ReadingPlain.BlockText(b).Contains(value, StringComparison.Ordinal));
 
+    [Theory]
+    [InlineData("> A\n>\n> **B**\n\n> C")]
+    [InlineData("<blockquote><p>A</p><p>B</p></blockquote><blockquote>C</blockquote>")]
+    [InlineData("<details><summary>Title</summary><blockquote><p>A</p><p>B</p></blockquote><blockquote>C</blockquote></details>")]
+    public void QuoteContinuationStopsAtIndependentContainers(string source)
+    {
+        var quotes = MarkdownReader.Parse(source).Blocks.Where(b => b.Kind == ReadingBlockKind.Quote).ToArray();
+        Assert.Equal(["A", "B", "C"], quotes.Select(ReadingPlain.BlockText));
+        Assert.Equal([false, true, false], quotes.Select(b => b.Continuation));
+    }
+
+    [Theory]
+    [InlineData("> A\n>\n> > B\n> >\n> > C\n>\n> D")]
+    [InlineData("<blockquote>A<blockquote><p>B</p><p>C</p></blockquote>D</blockquote>")]
+    public void NestedQuoteOnlyConnectsItsOwnParagraphs(string source)
+    {
+        var blocks = MarkdownReader.Parse(source).Blocks;
+        Assert.Equal([1, 2, 2, 1], blocks.Select(b => b.QuoteDepth));
+        Assert.Equal([false, false, true, false], blocks.Select(b => b.Continuation));
+    }
+
     [Fact]
     public void SampleDistinguishesLocalHeadingsAndKeepsMarkdownInTheRightSummary()
     {

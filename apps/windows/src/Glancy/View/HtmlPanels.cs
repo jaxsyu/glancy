@@ -61,6 +61,25 @@ internal sealed class HtmlPanels : FrameworkElement
                 box.Radius, box.Radius);
         }
 
+        // Keep each native selection endpoint. Draw only visible runs,
+        // above the HTML background and across the inter-paragraph space.
+        if (view.HasQuotes)
+        {
+            for (int i = first; i < limit; ++i)
+            {
+                var root = view.RootAt(i);
+                if (root.Tag is not ReadingMark { Kind: ReadingBlockKind.Quote }) continue;
+                double top = Edge(root, false);
+                i = LastQuoteParagraph(view, model, i, limit);
+                if (!double.IsFinite(top) || top >= ActualHeight) continue;
+                double bottom = Edge(view.RootAt(i), true);
+                if (!double.IsFinite(bottom)) bottom = ActualHeight + 48;
+                if (bottom <= top || bottom <= 0) continue;
+                dc.DrawRoundedRectangle(root.BorderBrush, null,
+                    new Rect(left + root.Margin.Left, top, 3, bottom - top), 1.5, 1.5);
+            }
+        }
+
         // Native paragraphs keep their original copy endpoints. Their
         // rounded code background sits above any enclosing HTML box.
         if (view.HasCode)
@@ -88,6 +107,16 @@ internal sealed class HtmlPanels : FrameworkElement
             if (rect.IsEmpty) return double.NaN;
             return origin.Y + (after ? rect.Bottom : rect.Top);
         }
+    }
+
+    internal static int LastQuoteParagraph(BoundReadingView view, ReadingDocument model, int start, int limit)
+    {
+        int end = start;
+        while (end + 1 < limit && model.Blocks[end + 1] is { Kind: ReadingBlockKind.Quote, Continuation: true } next &&
+            ReferenceEquals(model.Blocks[start].Html?.Box, next.Html?.Box) &&
+            view.RootAt(end + 1).Tag is ReadingMark { Kind: ReadingBlockKind.Quote })
+            ++end;
+        return end;
     }
 
     internal static Rect CodeBox(BoundReadingView view, int index, FlowDocumentScrollViewer reader)

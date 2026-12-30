@@ -53,7 +53,8 @@ internal sealed class HtmlContent(SourceRange range, int offset)
         }
     }
 
-    private readonly record struct Context(HtmlFlow Flow, Disclosure? Owner, int Level, int Quote, bool Local);
+    private readonly record struct Context(HtmlFlow Flow, Disclosure? Owner, int Level, int Quote, bool Local,
+        int QuoteStart = 0);
 
     private void Children(IEnumerable<HtmlNode> children, Context context)
     {
@@ -83,7 +84,11 @@ internal sealed class HtmlContent(SourceRange range, int offset)
         if (text.Count == 0) return;
         var kind = heading > 0 ? ReadingBlockKind.Heading :
             context.Quote > 0 ? ReadingBlockKind.Quote : ReadingBlockKind.Paragraph;
-        Add(new(kind, text, range, HeadingLevel: heading, QuoteDepth: context.Quote), context, summary);
+        bool continuation = kind == ReadingBlockKind.Quote && _result.Count > context.QuoteStart &&
+            _result[^1] is { Kind: ReadingBlockKind.Quote, Html.Summary: null } previous &&
+            previous.QuoteDepth == context.Quote && previous.Html.Owner == context.Owner && summary == null;
+        Add(new(kind, text, range, HeadingLevel: heading, QuoteDepth: context.Quote, Continuation: continuation),
+            context, summary);
     }
 
     private void Add(ReadingBlock block, Context context, Disclosure? summary = null) =>
@@ -122,7 +127,7 @@ internal sealed class HtmlContent(SourceRange range, int offset)
                 }
                 break;
             case "blockquote":
-                Children(node.Children, context with { Local = true, Quote = context.Quote + 1 });
+                Children(node.Children, context with { Local = true, Quote = context.Quote + 1, QuoteStart = start });
                 break;
             case "p": Paragraph(node.Children, context); break;
             case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":

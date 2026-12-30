@@ -255,6 +255,22 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void QuoteBarsFollowVisibleRunsWithoutChangingSelectedText() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("> 甲乙\n>\n> 丙丁\n\n> 戊己");
+        var view = ReadingDocumentView.CreateEmpty();
+        ReadingDocumentView.AppendTo(view, model, null, 1);
+        Assert.True(view.HasPanels && view.HasQuotes);
+        Assert.Equal(0, HtmlPanels.LastQuoteParagraph(view, model, 0, view.Limit));
+        ReadingDocumentView.AppendTo(view, model, null, model.Blocks.Count);
+        Assert.Equal(1, HtmlPanels.LastQuoteParagraph(view, model, 0, view.Limit));
+        Assert.Equal(1, HtmlPanels.LastQuoteParagraph(view, model, 1, view.Limit));
+        var range = new TextRange(SelectionCopy.PointerAt(view.RootAt(0), 1)!,
+            SelectionCopy.PointerAt(view.RootAt(1), 1)!);
+        Assert.Equal("乙\n丙", SelectionCopy.FromSelection(model, range));
+    });
+
+    [Fact]
     public void ChangingBrushesKeepsTextRangesAndStylesNewBlocks() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("# 标题\n\n甲乙丙丁\n\n```\nlong line\n```\n\n> 引用");

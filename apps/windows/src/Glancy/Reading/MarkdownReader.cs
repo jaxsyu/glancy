@@ -60,9 +60,11 @@ internal static class MarkdownReader
         int quoteDepth,
         int listLevel)
     {
+        bool followsQuoteParagraph = false;
         foreach (var block in container)
         {
-            AddBlock(block, blocks, quoteDepth, listLevel);
+            AddBlock(block, blocks, quoteDepth, listLevel, followsQuoteParagraph);
+            followsQuoteParagraph = container is QuoteBlock && block is ParagraphBlock;
         }
     }
 
@@ -70,7 +72,8 @@ internal static class MarkdownReader
         Block block,
         List<ReadingBlock> blocks,
         int quoteDepth,
-        int listLevel)
+        int listLevel,
+        bool followsQuoteParagraph = false)
     {
         switch (block)
         {
@@ -97,7 +100,7 @@ internal static class MarkdownReader
                     quoteDepth > 0 ? ReadingBlockKind.Quote : ReadingBlockKind.Paragraph,
                     inlines,
                     RangeOf(paragraph),
-                    QuoteDepth: quoteDepth));
+                    QuoteDepth: quoteDepth, Continuation: followsQuoteParagraph));
                 break;
             case FencedCodeBlock fenced:
                 blocks.Add(new ReadingBlock(

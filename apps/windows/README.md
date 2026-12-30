@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 同一则 Markdown 或 HTML 引用的 3 DIP 圆头竖线贯穿段间留白，相邻独立引用之间断开。阅读与预览共用可见区域绘制，不合并原生段落。
+- Markdown and HTML quotes share one rounded 3 DIP bar across paragraphs. Separate quotes keep a gap. Reading and preview draw visible bars while preserving native selection boundaries.
+
 - 语言菜单的键盘验证要求同一进程弹出窗内仅目标项持有键盘焦点。另核对前台窗口、焦点冲突、回车后的按钮名称与重开状态。
 - The language trial requires a single focused item in the same process’s popup. It also checks the foreground owner, conflicting focus, activation and state on reopen.
 

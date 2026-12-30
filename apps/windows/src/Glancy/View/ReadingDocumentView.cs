@@ -24,6 +24,7 @@ internal sealed class BoundReadingView
     internal bool HasPanels { get; set; }
     internal bool HasFences { get; set; }
     internal bool HasCode { get; set; }
+    internal bool HasQuotes { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
     internal double InnerWidth(int index, double column)
@@ -257,6 +258,7 @@ internal static class ReadingDocumentView
                 Tag = group, Margin = new(0), Padding = new(0), LineHeight = 1,
             };
         if (block.Html?.Box != null) bound.HasPanels = true;
+        if (block.Kind == ReadingBlockKind.Quote) bound.HasPanels = bound.HasQuotes = true;
         if (block.Kind == ReadingBlockKind.FencedCode && !string.IsNullOrEmpty(block.Language)) bound.HasFences = true;
         if (block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.Formula &&
             images?.Panel?.Invoke(block, index) is { } panel)
@@ -334,7 +336,7 @@ internal static class ReadingDocumentView
             case ReadingBlockKind.Quote:
                 paragraph.FontSize = .965 * em;
                 paragraph.LineHeight = 1.72 * paragraph.FontSize;
-                paragraph.Padding = new Thickness(1.06 * paragraph.FontSize - 3, 0, 1.2 * paragraph.FontSize, 0);
+                paragraph.Padding = new Thickness(1.06 * paragraph.FontSize, 0, 1.2 * paragraph.FontSize, 0);
                 gap = 1.04 * paragraph.FontSize;
                 break;
             case ReadingBlockKind.ListItem:
@@ -437,7 +439,6 @@ internal static class ReadingDocumentView
         var paragraph = Body(block, index, images);
         ReadingTheme.Secondary.Apply(paragraph, TextElement.ForegroundProperty);
         ReadingTheme.QuoteBar.Apply(paragraph, Block.BorderBrushProperty);
-        paragraph.BorderThickness = new Thickness(3, 0, 0, 0);
         return paragraph;
     }
 

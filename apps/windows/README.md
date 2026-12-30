@@ -557,6 +557,8 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 连续保存与前插
 
+**隔离启动分段**。单独执行 `dotnet build tools/Glancy.LongRead -c Release -p:ObserveStartup=true`，使用 `bin/startup/Release/net10.0-windows/Glancy.Startup.exe` 与同名 DLL 的摘要，运行 Bench 的 `startup-md pilot`（带 A0 样本）或 `startup-pdf pilot`（无样本参数）。只在上述隔离账户使用。仅该构建在进程结束时向重定向的标准输出写入固定阶段名和性能计数器读数。以外部工具启动进程为零点，累计至应用入口、投递、资源、窗口显示、模型就绪、树挂载、提交和后续渲染事件。事件不能证明像素可见。仍记录图像和滚动结果，与普通版计时分开。默认 LongRead、Diag 和正式产品均不链接该工具。
+
 **长文深处的连续验证**。在隔离账户主屏使用 96 DPI、明亮、默认排版、920×710、阅读位置关闭。工具通过浅色目录按钮的实际底色确认状态。若目录已经固定，先用 Ctrl+B 关闭并在成功收尾时恢复。运行 `& $tool --isolated-desktop deep-md full $exe $exeSha256 $dllSha256 $newFolder $sample`。样本与下文 cycle-md 相同。本组与 select-md 另接受独立的 Glancy.LongRead.exe 与同目录 DLL 的配套指纹。记录程序名并分列结果。仅使用外部系统输入、真实调窗、完整窗口原图和剪贴板。pilot 在约七成处的 920→580→920 后停止，full 再滚动 200 格、缩窄放宽并立即反滚，随后在同一副本开头连续两次各插 16 段，第一次发 F5，第二次只靠监听。最后才允许查找两批新增文字，覆盖隔离剪贴板。随后按 Ctrl+B 和 End 浏览至最后一节，回车跳转。检查 10–14 的正文和当前章节高亮，关闭目录、回顶再下滚。
 
 以 54–697 的可见滑块行程估计深度。离开 65%–75% 即停止。最终剪贴板只能证明末版包含两批文字。请用 Diag 另测全局距离、挂载范围和回收，并在两次插入前后分别核对 `loadSource`、`version` 与 `commitSource`，确保 F5 和自动更新各展示过对应版本。必须人工对比 01–03 同一原字、相邻文字及实测行距，核对 05–07 的反向位移、首次画面变化后至少 1.5 秒的逐帧变化记录及 07–09 的两次定位。日志中的内区像素相同或退出码 0 均不代替验收。出现错误时保留证据与仍在运行的测试窗口，按日志 PID 核实后关闭。

@@ -13,5 +13,13 @@
     <RootNamespace>Glancy</RootNamespace>
     <EnableDefaultItems>false</EnableDefaultItems>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(ObserveStartup)' == 'true'">
+    <AssemblyName>Glancy.Startup</AssemblyName>
+    <OutputPath>bin\startup\$(Configuration)\</OutputPath>
+    <IntermediateOutputPath>obj\startup\$(Configuration)\$(TargetFramework)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ObserveStartup)' == 'true'">
+    <Compile Include="StartupTrace.cs" />
+  </ItemGroup>
   <Import Project="..\LinkedReader.targets" />
 </Project>

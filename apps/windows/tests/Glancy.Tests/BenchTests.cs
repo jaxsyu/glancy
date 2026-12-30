@@ -96,6 +96,24 @@ public sealed class BenchTests
             text.Select(s => Reading.MarkdownReader.Parse(s).Blocks.Count));
     }
 
+    [Theory]
+    [InlineData("startup-md", true)]
+    [InlineData("startup-pdf", false)]
+    public void StartupTimelineRequiresSeparateBuildAndPilot(string mode, bool fixture)
+    {
+        string[] args = ["--isolated-desktop", mode, "pilot", "exe", "hash", "hash", "out"];
+        Assert.Equal(!fixture, Timings.ValidArguments(args));
+        Assert.Equal(fixture, Timings.ValidArguments([.. args, "sample"]));
+        args[2] = "full";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidArguments([.. args, "sample"]));
+        Assert.True(Timings.ValidReader(mode, "Glancy.Startup.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader("cold-md", "Glancy.Startup.exe"));
+    }
+
     [Fact]
     public void OnlyLongReadingChecksAcceptAnIndependentReader()
     {

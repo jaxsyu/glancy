@@ -45,9 +45,13 @@ public partial class ReaderWindow : Window
             DiagOnOpeningStep(_session.CurrentLoadId, "read");
         _appearance = ((App)Application.Current).Appearance;
         _appearance.Watch(this);
+        TraceStartup("xaml");
         InitializeComponent();
+        TraceStartup("controls");
         InitializeChrome();
+        TraceStartup("chrome");
         ApplyOptions(Host.Settings, false);
+        TraceStartup("options");
         HookImages();
         HookSelection();
         HookFences();
@@ -344,6 +348,7 @@ public partial class ReaderWindow : Window
             ? previous.Next(_reading, session.Document) : new HtmlFolds();
         BeginDiagrams(session.Document, samePath ? changes : null);
         var images = BeginImages(session, folds);
+        TraceStartup("images");
         var bound =
             heights != null ? null :
             ReadingDocumentView.Build(session.Document, images);
@@ -380,6 +385,7 @@ public partial class ReaderWindow : Window
         CancelProjection();
         _joined = null;
         ReaderView.SelectionOpacity = .36;
+        TraceStartup("bound");
         _marks.InvalidateVisual();
         _hasDocument = true;
         _documentPath = session.Path;
@@ -397,9 +403,11 @@ public partial class ReaderWindow : Window
         ResetOutline(samePath);
         SetSelectionOwner(ReaderView);
         ReaderView.Document = _bound.Document;
+        TraceStartup("attached");
         HookDocumentScroll();
         FitReaderWidth();
         ApplyReaderLayout();
+        TraceStartup("layout");
 
         if (!samePath)
             CloseFind(reset: true);
@@ -430,6 +438,7 @@ public partial class ReaderWindow : Window
         return recovery;
     }
 
+    static partial void TraceStartup(string phase);
     partial void DiagOnOpeningStep(int id, string stage);
     partial void DiagOnOpen(string source);
     partial void DiagBeforeLayout();

@@ -30,6 +30,9 @@ public partial class App : Application
     private OpenDelivery? _delivery;
 #endif
 
+    static partial void TraceStartup(string phase);
+    static partial void ReportStartup();
+
     protected override void OnExit(ExitEventArgs e)
     {
 #if !GLANCY_DIAG
@@ -43,6 +46,7 @@ public partial class App : Application
         Task.WaitAll(Recents.Pending, Positions.Pending);
         Taskbar?.Flush();
 #endif
+        ReportStartup();
         base.OnExit(e);
     }
 
@@ -72,10 +76,13 @@ public partial class App : Application
             return 1;
         }
 
+        TraceStartup("primary");
         var app = CreatePrimary(delivery, LaunchBatch.Create(paths));
+        TraceStartup("app");
         try
         {
             app.InitializeComponent();
+            TraceStartup("resources");
             return app.Run();
         }
         finally { app._launch?.Session?.Dispose(); }
@@ -101,16 +108,20 @@ public partial class App : Application
 #if !GLANCY_DIAG && !GLANCY_ISOLATED
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
+        TraceStartup("startup");
         Preferences = new Preferences();
         Preferences.StorageChanged += NotifyPreferenceFailure;
         Images.Enable(Settings.RemoteImages);
         Ui.Language(Settings.Language);
+        TraceStartup("preferences");
         Appearance = new ReaderAppearance(this);
         Appearance.Choose(Settings.Theme);
+        TraceStartup("appearance");
         Recents.Changed += OnPrivateDataChanged;
         Positions.Changed += OnPrivateDataChanged;
         _ = Recents.Load();
         _ = Positions.Load();
+        TraceStartup("historyQueued");
 #if GLANCY_DIAG
         _segmented = e.Args.Contains("--segmented", StringComparer.Ordinal);
 #endif
@@ -162,12 +173,15 @@ public partial class App : Application
         {
             session = first;
         }
+        TraceStartup("window");
         var reader = new ReaderWindow(session ?? new ReadingSession(path, expected));
         if (session != null) _launch = null;
         if (path != null)
             reader.ShowLoading();
         reader.Closed += (_, _) => UpdateCaptions();
+        TraceStartup("show");
         reader.Show();
+        TraceStartup("shown");
 #if GLANCY_DIAG
         reader.StartDiagnostics(_segmented);
 #endif

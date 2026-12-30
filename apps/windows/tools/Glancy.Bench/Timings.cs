@@ -13,6 +13,8 @@ internal static class Timings
         (args[1] switch
         {
             "cold-md" or "warm-md" => true,
+            "startup-md" => args[2] == "pilot" && args.Length == 8,
+            "startup-pdf" => args[2] == "pilot" && args.Length == 7,
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "matches-md" or "tables-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" => args.Length == 7,
@@ -20,6 +22,7 @@ internal static class Timings
         });
 
     internal static bool ValidReader(string mode, string name) =>
+        mode is "startup-md" or "startup-pdf" ? name == "Glancy.Startup.exe" :
         mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
 

@@ -20,7 +20,7 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|privacy-md|tables-md|deep-md|select-md|trace-md|wheel-md|find-md|views-md pilot|full " +
                     "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/matches-md 方案.md or tables-md 表格综合测试.md or privacy-md --synthetic-history]");
                 return 2;
             }
@@ -44,7 +44,7 @@ internal static partial class Program
                 "boundary-md" or "readonly-md" => Timings.Boundary(1),
                 "readonly-pdf" => PdfSamples.Booklet(false),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
-                "cold-pdf" => PdfSamples.Journal(50, true),
+                "cold-pdf" or "startup-pdf" => PdfSamples.Journal(50, true),
                 _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
             };
             Directory.CreateDirectory(root);
@@ -141,7 +141,7 @@ internal static partial class Program
 
         private string CopyPath(int index)
         {
-            string ext = mode is "cold-pdf" or "cycle-pdf" ? "pdf" : "md";
+            string ext = mode is "cold-pdf" or "cycle-pdf" or "startup-pdf" ? "pdf" : "md";
             return Path.Combine(root, $"海图 ({index:D2}).{ext}");
         }
 
@@ -165,6 +165,11 @@ internal static partial class Program
             NoOtherReaders(anchor);
             if (anchor != null) Desktop.Check(excluded, anchor.Id);
             var info = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { file } };
+            if (mode is "startup-md" or "startup-pdf")
+            {
+                NoOtherReaders(name: "Glancy.Startup");
+                info.RedirectStandardOutput = true;
+            }
             start = Stopwatch.GetTimestamp();
             if (mode is "trace-md" or "wheel-md")
             {
@@ -335,7 +340,25 @@ internal static partial class Program
             long close = Stopwatch.GetTimestamp();
             Desktop.Close(window, owner, excluded);
             log($"{metrics},{Stopwatch.GetElapsedTime(close).TotalMilliseconds:F2}");
+            if (mode is "startup-md" or "startup-pdf") RecordStages(sender, index, start, close);
             return row;
+        }
+
+        private void RecordStages(Process child, int index, long start, long close)
+        {
+            // Stopwatch on Windows uses the same performance counter across processes.
+            // The child only writes fixed labels and ticks on exit, never file names.
+            var stages = new Dictionary<string, long>();
+            while (child.StandardOutput.ReadLine() is { } line)
+            {
+                if (line.Split(' ') is not [var key, var value] || key.Length is < 1 or > 24 ||
+                    !key.All(char.IsAsciiLetter) || !long.TryParse(value, out long tick) ||
+                    tick < start || tick > close || !stages.TryAdd(key, tick))
+                    throw new InvalidDataException("Invalid startup report.");
+                log($"stage n={index} {key}={Ms(start, tick):F2}");
+            }
+            if (!stages.ContainsKey("main") || !stages.ContainsKey("commit") || !stages.ContainsKey("render"))
+                throw new InvalidDataException("Incomplete startup report.");
         }
     }
 }

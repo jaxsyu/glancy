@@ -250,13 +250,22 @@ public sealed class RemoteImagesTests
         return headers;
     }
 
+    // Schannel requires a named key container. Without PersistKeySet the
+    // Windows loader deletes it when the temporary certificate is disposed.
+    private static X509Certificate2 WindowsServerCertificate(X509Certificate2 issued)
+    {
+        var pfx = issued.Export(X509ContentType.Pkcs12);
+        try { return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet); }
+        finally { CryptographicOperations.ZeroMemory(pfx); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RealTlsReturnsImageOnlyWhileEnabledAndKeepsOriginIdentity(bool tunnel)
     {
-        // Only this handler trusts the ephemeral certificate. No machine
-        // proxy, DNS, certificate store or external service is used.
+        // Trust is scoped to this handler. No changes to the machine proxy,
+        // DNS or certificate stores. No external service is used.
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = limit.Token;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -268,8 +277,10 @@ public sealed class RemoteImagesTests
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName("img.example.com");
         request.CertificateExtensions.Add(names.Build());
-        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2),
+        using var issued = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2),
             DateTimeOffset.UtcNow.AddMinutes(5));
+        using var windows = OperatingSystem.IsWindows() ? WindowsServerCertificate(issued) : null;
+        var cert = windows ?? issued;
         var wire = new Network
         {
             Proxy = tunnel ? new Uri($"http://127.0.0.1:{port}/") : null,

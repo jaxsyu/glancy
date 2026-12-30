@@ -81,6 +81,15 @@ internal static partial class Program
                         Page42();
                         main.RequireFocus(query);
                         main.Save(root, "11-cancel-page");
+                        main.Key(Keys.ControlKey, Keys.A);
+                        Type(query, "3,200");
+                        Thread.Sleep(680);
+                        Hit("11a-price", "1 / 2", "3,200");
+                        main.Key(Keys.F3);
+                        Hit("11b-total", "2 / 2", "3,200");
+                        main.Key(Keys.ShiftKey, Keys.F3);
+                        Hit("11c-price", "1 / 2", "3,200");
+                        Page42();
                     }
                 }
                 main.Key(Keys.Escape);
@@ -132,13 +141,19 @@ internal static partial class Program
                 log("page=42");
             }
 
-            void Hit(string name, string? count)
+            void Hit(string name, string? count, string expected = term)
             {
                 main.RequireFocus(query);
                 main.Save(root, name);
-                if (count != null) main.RequireText(count);
-                CopyMatch(window, pid, term, pdf);
-                log($"copied={term} action={name} count={count ?? "see-png"}");
+                count ??= "1 / 1";
+                main.RequireText(count);
+                var field = main.Named(query, ControlType.Edit);
+                if (field.GetCurrentPattern(TextPattern.Pattern) is not TextPattern text ||
+                    text.GetSelection().Any(range => range.GetText(1).Length != 0))
+                    throw new InvalidDataException("Cannot credit a copy with selected query text.");
+                main.RequireFocus(query);
+                CopyMatch(window, pid, expected, pdf);
+                log($"copied={expected} action={name} count={count} querySelected=False");
             }
         }
     }

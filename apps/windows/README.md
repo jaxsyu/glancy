@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 键盘查找先检查输入框无选字，再核对独立剪贴板和命中计数。报告第 42 页同时核对唯一的维护成本和两笔 3,200。
+- Keyboard find now checks the query has no selected text before reading the clipboard. Page 42 exercises the unique maintenance label and both occurrences of 3,200.
+
 - 语言切换试验对比前台窗口和同一进程菜单的辅助功能焦点，名称只记固定语言选项。按 Enter 前仍须验证焦点。
 - The language trial compares foreground focus with the same process’s menu items, recording only known language labels. It still requires verified focus before Enter.
 

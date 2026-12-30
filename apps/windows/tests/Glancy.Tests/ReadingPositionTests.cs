@@ -5,6 +5,43 @@ namespace Glancy.Tests;
 
 public sealed class ReadingPositionTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChapterSurvivesIdleCaptureAndReflowUntilInputOrExternalScrolling(bool external)
+    {
+        var document = MarkdownReader.Parse("## 节 10821\n\n正文示例。");
+        var chapter = LocationMatcher.Capture(document, 0, 0, 0, 24, 30.43);
+        var body = LocationMatcher.Capture(document, 0, 1, 1, 175, 30.43);
+        var position = new ReadingPosition();
+        position.FollowHeading(chapter);
+        position.Moved();
+        position.Store(body, position.UserSequence);
+        Assert.Same(body, position.Cached);
+        Assert.Same(chapter, position.BeforeResize(body));
+        Assert.Same(chapter, position.HeadingTarget);
+        if (external) position.Moved(external: true);
+        else position.Intervene();
+        Assert.Null(position.HeadingTarget);
+        Assert.Same(body, position.BeforeResize(body));
+    }
+
+    [Fact]
+    public void ChapterDoesNotFollowAnOldVersionOrAPassiveParagraph()
+    {
+        var document = MarkdownReader.Parse("## 节 10821\n\n正文示例。");
+        var position = new ReadingPosition();
+        position.FollowHeading(LocationMatcher.Capture(document, 0, 1, 0, 24, 30.43));
+        Assert.Null(position.HeadingTarget);
+        var heading = LocationMatcher.Capture(document, 0, 0, 0, 24, 30.43);
+        position.FollowHeading(heading);
+        position.Commit(true, heading);
+        Assert.Null(position.HeadingTarget);
+        position.FollowHeading(heading);
+        Assert.Null(position.HeadingTarget);
+        Assert.Null(position.BeforeResize(null));
+    }
+
     [Fact]
     public void ADelayedPictureCanUseTheVisibleLineImmediatelyBelowThePlaceholder()
     {

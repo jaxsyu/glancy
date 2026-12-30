@@ -424,10 +424,12 @@ public partial class ReaderWindow
         _overlay = false;
         ArrangeOutline();
         FocusBody();
-        GoToText(new(entry.Block, 0), 24);
+        GoToHeading(entry.Block);
     }
 
-    private void GoToText(ReadingPoint at, double y)
+    private void GoToHeading(int block) => GoToText(new(block, 0), 24, followHeading: true);
+
+    private void GoToText(ReadingPoint at, double y, bool followHeading = false)
     {
         if (_reading == null || _bound == null || (uint)at.Block >= (uint)_reading.Blocks.Count)
             return;
@@ -440,6 +442,7 @@ public partial class ReaderWindow
             if (range != _segments.Range) Mount(range);
         }
         var anchor = LocationMatcher.Capture(_reading, _position.Version, at.Block, at.Offset, y, _type.LineHeight);
+        if (followHeading) _position.FollowHeading(anchor);
         Schedule(new RestoreRequest(_position, Destination.Character, anchor));
     }
 }

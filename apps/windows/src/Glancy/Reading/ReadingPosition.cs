@@ -8,6 +8,7 @@ internal sealed class ReadingPosition
     public long UserSequence { get; private set; }
     public ReadingAnchor? Cached { get; private set; }
     public ReadingAnchor? ResizeOrigin { get; private set; }
+    public ReadingAnchor? HeadingTarget { get; private set; }
     public RestoreRequest? EndTarget { get; private set; }
     public bool FollowEnd => EndTarget is not null;
     private bool _dragging;
@@ -27,7 +28,7 @@ internal sealed class ReadingPosition
     public void Intervene()
     {
         UserSequence++;
-        Cached = ResizeOrigin = null;
+        Cached = ResizeOrigin = HeadingTarget = null;
         EndTarget = null;
         _dragging = _requestedEnd = false;
     }
@@ -43,14 +44,22 @@ internal sealed class ReadingPosition
     public void Moved(bool external = false)
     {
         Cached = null;
-        if (external && !_dragging && (ResizeOrigin is not null || FollowEnd))
+        if (external && !_dragging && (ResizeOrigin is not null || HeadingTarget is not null || FollowEnd))
         {
             Intervene();
         }
     }
 
+    // A chapter jump requests the heading itself, even if a later idle
+    // capture finds a paragraph whose line breaks change with the sidebar.
+    public void FollowHeading(ReadingAnchor heading)
+    {
+        if (heading.ContentVersion == Version && heading is { Kind: ReadingBlockKind.Heading, CharOffset: 0 })
+            HeadingTarget = heading;
+    }
+
     public ReadingAnchor? BeforeResize(ReadingAnchor? live) =>
-        ResizeOrigin ??= Cached ?? Current(live);
+        ResizeOrigin ??= HeadingTarget ?? Cached ?? Current(live);
 
     public ReadingAnchor? Commit(bool samePath, ReadingAnchor? live, RestoreRequest? pending = null) =>
         Commit(samePath, live, pending, out _);
@@ -64,7 +73,7 @@ internal sealed class ReadingPosition
         var active = pending is { Anchor: { } anchor } && pending.IsCurrent(this) ? anchor : null;
         var target = samePath && progress == null ? Current(active ?? live) : null;
         Version++;
-        Cached = ResizeOrigin = null;
+        Cached = ResizeOrigin = HeadingTarget = null;
         _dragging = _requestedEnd = false;
         EndTarget = samePath && FollowEnd ? new RestoreRequest(this, Destination.End) : null;
         return target;

@@ -192,7 +192,7 @@ public partial class ReaderWindow
     private ReadingAnchor? BeforePanelChange(SourcePanel? panel, bool keep)
     {
         var anchor = keep && _pending == null && !_position.FollowEnd &&
-            (_bound is { First: > 0 } || _documentScroll is { VerticalOffset: > .5 }) ? CaptureVisible() : null;
+            (_bound is { First: > 0 } || _documentScroll is { VerticalOffset: > .5 }) ? _position.HeadingTarget ?? CaptureVisible() : null;
         // The toolbar itself must stay where the user switched views.
         if (anchor != null && panel != null && anchor.BlockIndex >= panel.Index && panel.IsArrangeValid &&
             ReaderView.IsAncestorOf(panel) && panel.TranslatePoint(default, ReaderView).Y >= 0)

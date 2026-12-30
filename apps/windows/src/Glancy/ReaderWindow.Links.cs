@@ -269,7 +269,7 @@ public partial class ReaderWindow
             else
             {
                 HideFeedback();
-                GoToText(new(match.Block, 0), 24);
+                GoToHeading(match.Block);
             }
         }
         catch (OperationCanceledException) { }

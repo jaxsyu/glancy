@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从目录或文内链接跳转到标题后，收放侧栏、调窗和图片回填会保持标题的位置。手动滚动后按新的阅读位置继续。
+- After a chapter or heading link jump, the heading stays in place when the sidebar changes, the window reflows or images load. Scrolling takes over immediately.
+
 - Markdown 正文直接使用阅读滚动条，省去未显示的系统文档工具栏，继续使用原生文字选择。
 - The Markdown view uses the reading scrollbar directly, retaining native selection without building a hidden document toolbar.
 

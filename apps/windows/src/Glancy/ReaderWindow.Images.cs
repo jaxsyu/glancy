@@ -364,7 +364,7 @@ public partial class ReaderWindow
         if (_bound == null || _reading == null || _pending != null || _position.FollowEnd ||
             Viewport() is not { } view || _bound.First == 0 && view.Offset <= .5)
             return null;
-        var live = FindAnchor(view) ?? view.Capture(_bound, _reading, _position.Version);
+        var live = _position.HeadingTarget ?? FindAnchor(view) ?? view.Capture(_bound, _reading, _position.Version);
         if (live != null) return live;
         foreach (var picture in arrivals)
         {

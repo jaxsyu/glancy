@@ -37,6 +37,7 @@ public sealed class BenchTests
     [InlineData("frame-md", false, true)]
     [InlineData("size-md", false, true)]
     [InlineData("multi-md", false, true)]
+    [InlineData("drop-md", false, true)]
     [InlineData("keyboard-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
@@ -67,6 +68,9 @@ public sealed class BenchTests
         args[1] = "frame-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("frame-md", "Glancy.Diag.exe"));
+        args[1] = "drop-md";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
         args[1] = "multi-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("multi-md", "Glancy.Diag.exe"));

@@ -495,6 +495,47 @@ public sealed class SelectionCopyTests
         Assert.Equal("19:30\t1\t北窗\n20:30\t24", SelectionCopy.FromSelection(model, range));
     });
 
+    [Theory]
+    [InlineData(12)]
+    [InlineData(17)]
+    [InlineData(32)]
+    public void ShortTableTextIsCenteredInPaintedRows(double size) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 量 | X |\n| --- | --- |\n| 距离 | X |");
+        var bound = ReadingDocumentView.Create(model, null);
+        bound.ApplyType(model, ReadingType.Default with { Size = size }, 704);
+        bound.FitBlocks(620, null);
+        var paragraph = Assert.IsType<Paragraph>(bound.RootAt(0));
+        foreach (var run in paragraph.Inlines.OfType<Run>()) run.Foreground = Brushes.Red;
+        var viewer = new FlowDocumentScrollViewer { Document = bound.Document, IsToolBarVisible = false };
+        viewer.Measure(new(704, 440));
+        viewer.Arrange(new(0, 0, 704, 440));
+        viewer.UpdateLayout();
+        var photo = new RenderTargetBitmap(704, 440, 96, 96, PixelFormats.Pbgra32);
+        photo.Render(viewer);
+        var pixels = new uint[704 * 440];
+        photo.CopyPixels(pixels, 704 * 4, 0);
+        var gap = Assert.IsType<Border>(paragraph.Inlines.OfType<InlineUIContainer>().First().Child);
+        double top = gap.TranslatePoint(new Point(), viewer).Y;
+        double height = .88 * size * 2.88;
+        Assert.InRange(Math.Abs(gap.ActualHeight - height), 0, 1);
+        for (int r = 0; r < 2; ++r)
+        {
+            var center = top + (r + .5) * height;
+            var ink = new List<int>();
+            for (int y = (int)Math.Ceiling(center - height / 2); y < center + height / 2; ++y)
+                for (int x = 0; x < 704; ++x)
+                {
+                    var p = pixels[y * 704 + x];
+                    if (((p >> 16) & 255) <= (p & 255) + 40) continue;
+                    ink.Add(y);
+                    break;
+                }
+            Assert.NotEmpty(ink);
+            Assert.InRange(Math.Abs((ink[0] + ink[^1] + 1) / 2d - center), 0, .13 * size + 1);
+        }
+    });
+
     [Fact]
     public void EmptyFirstCellsDoNotExpandPointerWorkToTheEndOfTheTable() => StaTest.RunSta(() =>
     {

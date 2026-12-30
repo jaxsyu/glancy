@@ -350,8 +350,10 @@ internal static class ReadingDocumentView
                 break;
             case ReadingBlockKind.Table:
                 paragraph.FontSize = .88 * em;
-                // R3.1 uses 1.6 em of type and .64 em top and bottom per row.
-                paragraph.LineHeight = paragraph.FontSize * (paragraph is System.Windows.Documents.Table ? 1.6 : 1.6 + 2 * .64);
+                // Compact rows supply their own centered strut. An explicit
+                // line height would scale WPF's ascent and bottom-align text.
+                paragraph.LineHeight = paragraph is System.Windows.Documents.Table
+                    ? paragraph.FontSize * 1.6 : double.NaN;
                 break;
             case ReadingBlockKind.Formula:
             case ReadingBlockKind.FencedCode:
@@ -496,7 +498,7 @@ internal static class ReadingDocumentView
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
         };
         paragraph.FontFamily = ReadingTheme.BodyFont;
-        paragraph.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        paragraph.LineStackingStrategy = LineStackingStrategy.MaxHeight;
         paragraph.Padding = new Thickness(0);
         if (block.Rows is { Count: > 0 })
             _ = new TableLayout(paragraph, block, index, images);

@@ -112,7 +112,7 @@ internal sealed class TableLayout
                 var gap = new Border { Height = 1, IsHitTestVisible = false, Focusable = false };
                 paragraph.Inlines.Add(new InlineUIContainer(gap)
                 {
-                    BaselineAlignment = BaselineAlignment.Center,
+                    BaselineAlignment = c == 0 ? BaselineAlignment.Baseline : BaselineAlignment.Center,
                     Tag = new ReadingMark(index, cell.Offset - length, length, block.Kind, false),
                 });
                 var content = new Inline[cell.SpanCount];
@@ -136,13 +136,24 @@ internal sealed class TableLayout
         paragraph.SetResourceReference(LineProperty, ReadingTheme.Rule.Key);
     }
 
+    // In the prototype a single-line row is 1.6 em plus .64 em on each side.
+    private static double RowHeight(Block paragraph) => (1.6 + 2 * .64) * paragraph.FontSize;
+
     internal double Measure(Block paragraph)
     {
         if (_cells != null) return _cells.Measure();
         Array.Clear(_columns);
         var em = paragraph.FontSize;
+        var height = RowHeight(paragraph);
         foreach (var row in _rows)
         {
+            // Use the existing empty first inset to size the line. The
+            // content, hit targets and text selection share this baseline.
+            if (row.Length > 0)
+            {
+                row[0].Gap.Height = height;
+                TextBlock.SetBaselineOffset(row[0].Gap, height / 2 + .36 * em);
+            }
             for (var col = 0; col < row.Length; ++col)
             {
                 var cell = row[col];
@@ -227,7 +238,7 @@ internal sealed class TableLayout
         if (_width < 2 || paragraph.GetValue(HeaderProperty) is not Brush soft ||
             paragraph.GetValue(LineProperty) is not Brush line)
             return;
-        var h = paragraph.LineHeight;
+        var h = RowHeight(paragraph);
         var height = h * _rows.Count;
         if (!double.IsFinite(height) || height <= 1)
             return;

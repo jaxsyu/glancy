@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 短表格的文字在行内垂直居中，缩放时仍与表头、行线和选区对齐。
+- Center short table cells vertically so text stays aligned with borders and selections when zooming.
+
 - 交接时核对两端实际持有的匿名内存、账户、会话及安装路径。退出期间等待原进程保存完记录，仅在请求发出前重选。
 - Handoffs validate both private sections, accounts, sessions and installation paths. A relaunch waits for a retiring reader to finish saving and never resends an issued batch.
 

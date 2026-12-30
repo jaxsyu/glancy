@@ -73,7 +73,12 @@ internal sealed class TextMarks : FrameworkElement
                 if (line.IsEmpty)
                     continue;
                 if (line.Top > local.Bottom && !mark.IsImage)
-                    break;
+                {
+                    if (paragraph is not Table) break;
+                    if (inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } cell } p &&
+                        row.Cells[0] == cell && p.Inlines.FirstInline == inline) break;
+                    continue;
+                }
                 int a = mark.Offset, b = mark.Offset + mark.Length;
                 if (inline is Run run && mark.Length > 512)
                 {
@@ -190,21 +195,21 @@ internal sealed class TextMarks : FrameworkElement
         return end ? Math.Min(length, lo + 2) : Math.Max(0, lo - 2);
     }
 
-    internal static bool TrySurface(Block root, FlowDocumentScrollViewer reader, out Paragraph paragraph,
+    internal static bool TrySurface(Block root, FlowDocumentScrollViewer reader, out Block paragraph,
         out FlowDocumentScrollViewer owner, out ScrollViewer? scroll)
     {
         owner = reader;
         scroll = null;
         if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } host } &&
-            inner.Document?.Blocks.FirstBlock is Paragraph local)
+            inner.Document?.Blocks.FirstBlock is { } local)
         {
             paragraph = local;
             owner = inner;
             scroll = host;
             return inner.IsArrangeValid && inner.IsVisible && reader.IsAncestorOf(inner);
         }
-        paragraph = (root as Paragraph)!;
-        return paragraph != null;
+        paragraph = root;
+        return root is Paragraph or Table;
     }
 
     // Split at soft wraps without inserting line breaks into the model.

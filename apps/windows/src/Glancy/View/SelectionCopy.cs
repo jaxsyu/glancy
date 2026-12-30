@@ -79,7 +79,7 @@ internal static class SelectionCopy
     // separator or beyond a run is not a character in a neighbouring run.
     public static TextPointer? PointerAt(TextElement root, int offset)
     {
-        if (root is not Paragraph paragraph || offset < 0)
+        if (root is not Block paragraph || offset < 0)
         {
             return null;
         }

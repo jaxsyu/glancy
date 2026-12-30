@@ -32,7 +32,24 @@ internal sealed class TableLayout
         name, typeof(Brush), typeof(TableLayout), new PropertyMetadata(null,
             (target, _) => For((Paragraph)target)?.Paint((Paragraph)target)));
 
-    internal static TableLayout? For(Paragraph paragraph) => (TableLayout?)paragraph.GetValue(LayoutProperty);
+    internal static TableLayout? For(Block paragraph) => (TableLayout?)paragraph.GetValue(LayoutProperty);
+
+    internal static IEnumerable<Inline> Content(Block text) => text switch
+    {
+        Paragraph p => p.Inlines,
+        Table grid => grid.RowGroups[0].Rows.SelectMany(row => row.Cells)
+            .SelectMany(cell => ((Paragraph)cell.Blocks.FirstBlock!).Inlines),
+        _ => []
+    };
+
+    private readonly FlowCells? _cells;
+
+    internal TableLayout(Table table, ReadingBlock block, int index, InlineResources? images)
+    {
+        _cells = new FlowCells(table, block, index, images);
+        _columns = [];
+        table.SetValue(LayoutProperty, this);
+    }
 
     private readonly List<Cell[]> _rows = [];
     private readonly double[] _columns;
@@ -89,8 +106,9 @@ internal sealed class TableLayout
         paragraph.SetResourceReference(LineProperty, ReadingTheme.Rule.Key);
     }
 
-    internal double Measure(Paragraph paragraph)
+    internal double Measure(Block paragraph)
     {
+        if (_cells != null) return _cells.Measure();
         Array.Clear(_columns);
         var em = paragraph.FontSize;
         foreach (var row in _rows)
@@ -137,8 +155,13 @@ internal sealed class TableLayout
         return _natural;
     }
 
-    internal void Arrange(Paragraph paragraph, double column)
+    internal void Arrange(Block paragraph, double column)
     {
+        if (_cells != null)
+        {
+            _cells.Arrange(column);
+            return;
+        }
         var width = Math.Max(_natural, column);
         if (_plain || !double.IsFinite(width) || Math.Abs(width - _width) < .1 || _columns.Length == 0)
             return;
@@ -167,7 +190,7 @@ internal sealed class TableLayout
         Paint(paragraph);
     }
 
-    private void Paint(Paragraph paragraph)
+    private void Paint(Block paragraph)
     {
         if (_width < 2 || paragraph.GetValue(HeaderProperty) is not Brush soft ||
             paragraph.GetValue(LineProperty) is not Brush line)

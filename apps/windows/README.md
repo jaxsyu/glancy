@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 多行 Markdown 与 HTML 单元格按内容分配列宽，长说明和路径在格内换行。日期与短编号优先保留一行。复制保留原有制表符与显式换行。
+- Multiline Markdown and HTML tables allocate space by content, wrap paths and descriptions inside native cells and keep short dates and IDs together. Copy retains tabs and explicit breaks.
+
 - 主动移开查找后，键盘打开的代码和 HTML 菜单使用当前正文插入点，避免复制先前命中处的源码。
 - After leaving a search result, keyboard code and HTML actions use the current reading caret to avoid copying the earlier match.
 

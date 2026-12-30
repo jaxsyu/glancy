@@ -306,6 +306,55 @@ public sealed class SelectionCopyTests
     });
 
     [Fact]
+    public void NativeCellsReflowIndependentlyWithoutChangingExplicitBreaksOrOffsets() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 观测日期 | 交接说明 | 航次 |\n| --- | --- | ---: |\n" +
+            "| 2026-10-08 | " + new string('海', 45) + " | 去程<br>返程 |\n" +
+            "| W-17 | [海湾观测日志](#返程记录) | 9 |");
+        var view = ReadingDocumentView.Create(model, null);
+        var table = Assert.IsType<Table>(view.RootAt(0));
+        var text = model.Blocks[0].Literal!;
+        var rows = table.RowGroups[0].Rows;
+        Assert.Equal(3, rows.Count);
+        var alt = (Paragraph)rows[1].Cells[2].Blocks.FirstBlock!;
+        Assert.Single(alt.Inlines.OfType<LineBreak>());
+        Assert.Equal(TextAlignment.Right, alt.TextAlignment);
+        var mark = Assert.IsType<ReadingMark>(InlineMap.Of(table).At(text.IndexOf("海湾"))!.Tag);
+        Assert.Equal("#返程记录", mark.Link);
+        var viewer = new FlowDocumentScrollViewer { Document = view.Document, IsToolBarVisible = false };
+        view.Document.PagePadding = new(0);
+        var start = SelectionCopy.PointerAt(table, text.IndexOf("海海"))!;
+        var finish = SelectionCopy.PointerAt(table, text.IndexOf("海海") + 44)!;
+        double narrow = 0;
+        foreach (var width in new[] { 420d, 704d })
+        {
+            view.Document.ColumnWidth = width;
+            view.FitBlocks(width, null);
+            Assert.Same(table, view.RootAt(0));
+            viewer.Measure(new(width, 720));
+            viewer.Arrange(new(0, 0, width, 720));
+            viewer.UpdateLayout();
+            var first = start.GetCharacterRect(LogicalDirection.Forward);
+            var last = finish.GetCharacterRect(LogicalDirection.Forward);
+            var date = SelectionCopy.PointerAt(table, text.IndexOf("2026"))!;
+            Assert.False(first.IsEmpty);
+            Assert.True(last.Top > first.Top);
+            Assert.Equal(date.GetCharacterRect(LogicalDirection.Forward).Top,
+                date.GetPositionAtOffset(9)!.GetCharacterRect(LogicalDirection.Forward).Top, 1);
+            if (width == 420) narrow = last.Top - first.Top;
+            else Assert.True(last.Top - first.Top < narrow);
+            Assert.Equal(new string('海', 44), SelectionCopy.FromSelection(model, new TextRange(start, finish)));
+            Assert.Equal("去程\n返程", SelectionCopy.FromSelection(model, new TextRange(alt.ContentStart, alt.ContentEnd)));
+        }
+        view.FitBlocks(125, null);
+        Assert.IsType<BlockUIContainer>(view.RootAt(0));
+        Assert.Same(start.Parent, SelectionCopy.PointerAt(table, text.IndexOf("海海"))!.Parent);
+        view.FitBlocks(600, null);
+        Assert.Same(table, view.RootAt(0));
+        Assert.Equal(text, SelectionCopy.FromSelection(model, new TextRange(table.ContentStart, table.ContentEnd)));
+    });
+
+    [Fact]
     public void ResizingMeasuredCellsKeepsNativeTextAndLogicalSeparators() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("| 时刻 | 座位 | 用途 |\n| :--- | ---: | --- |\n"

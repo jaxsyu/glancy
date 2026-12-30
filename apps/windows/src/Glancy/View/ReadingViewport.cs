@@ -63,7 +63,7 @@ internal sealed class ReadingViewport
         }
         else
         {
-            var start = block.ContentStart;
+            var start = FlowCells.Start(block);
             if (!start.HasValidLayout)
                 return false;
             var rect = start.GetCharacterRect(LogicalDirection.Forward);
@@ -159,7 +159,9 @@ internal sealed class ReadingViewport
                 var root = bound.RootAt(mark.BlockIndex);
                 var inner = (root as BlockUIContainer)?.Child is ScrollViewer { Content: FlowDocumentScrollViewer local }
                     ? local : null;
-                if (run.Parent != (inner?.Document?.Blocks.FirstBlock ?? root) ||
+                var text = inner?.Document?.Blocks.FirstBlock ?? root;
+                if (run.Parent != text && !(text is Table && run.Parent is Paragraph { Parent: TableCell } &&
+                        ReferenceEquals(InlineMap.Of(text).At(mark.Offset), run)) ||
                     !FindOnLine(run, mark, x, y, inner, out var offset, out var rect))
                 {
                     continue;

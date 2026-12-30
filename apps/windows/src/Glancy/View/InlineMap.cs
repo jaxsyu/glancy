@@ -8,20 +8,32 @@ namespace Glancy.View;
 // The weak key also covers moves between the main and local TextContainers.
 internal sealed class InlineMap
 {
-    private static readonly ConditionalWeakTable<Paragraph, InlineMap> Index = new();
+    private static readonly ConditionalWeakTable<Block, InlineMap> Index = new();
     private readonly List<(Inline Inline, ReadingMark Mark)> _items = [];
 
-    private InlineMap(Paragraph paragraph)
+    private readonly List<int>? _rowStarts;
+
+    private InlineMap(Block paragraph)
     {
-        foreach (var inline in paragraph.Inlines)
+        if (paragraph is Table) _rowStarts = [];
+        TableRow? last = null;
+        foreach (var inline in TableLayout.Content(paragraph))
         {
             if (inline is Run or InlineUIContainer && inline.Tag is ReadingMark { Length: > 0 } mark &&
                 (inline is Run || mark.IsImage))
+            {
+                if (_rowStarts != null && inline.Parent is Paragraph { Parent: TableCell { Parent: TableRow row } }
+                    && row != last)
+                {
+                    _rowStarts.Add(_items.Count);
+                    last = row;
+                }
                 _items.Add((inline, mark));
+            }
         }
     }
 
-    internal static InlineMap Of(Paragraph paragraph) => Index.GetValue(paragraph, static p => new(p));
+    internal static InlineMap Of(Block paragraph) => Index.GetValue(paragraph, static p => new(p));
     internal static void Invalidate(Paragraph paragraph) => Index.Remove(paragraph);
     internal int Count => _items.Count;
     internal (Inline Inline, ReadingMark Mark) this[int index] => _items[index];
@@ -43,6 +55,21 @@ internal sealed class InlineMap
 
     internal int FirstVisible(double top)
     {
+        if (_rowStarts is { Count: > 0 } rows)
+        {
+            // Entries in a row are in source order, not visual baseline
+            // order. A tall first cell may end below the next cell.
+            int a = 0, b = rows.Count;
+            while (a < b)
+            {
+                int m = a + (b - a) / 2;
+                var edge = _items[rows[m]].Inline.ContentStart;
+                if (edge.HasValidLayout && edge.GetCharacterRect(LogicalDirection.Forward).Top <= top)
+                    a = m + 1;
+                else b = m;
+            }
+            return rows[Math.Max(0, a - 1)];
+        }
         int lo = 0, hi = Count;
         while (lo < hi)
         {

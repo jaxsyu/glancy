@@ -18,7 +18,7 @@ internal sealed class BoundReadingView
     public int Limit => First + BlockRoots.Count;
     public bool Contains(int global) => global >= First && global < Limit;
     public Block RootAt(int global) => BlockRoots[global - First];
-    public List<(int Index, Paragraph Text, double Width)> SizedBlocks { get; } = new();
+    public List<(int Index, Block Text, double Width)> SizedBlocks { get; } = new();
     internal bool HasPanels { get; set; }
     internal HtmlFolds? Folds { get; set; }
 
@@ -92,10 +92,10 @@ internal sealed class BoundReadingView
                 (index == 0 || model.Blocks[index - 1].Kind != ReadingBlockKind.Heading))
                 continue;
             var root = RootAt(index);
-            var paragraph = root as Paragraph;
+            var paragraph = root;
             if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer viewer } })
-                paragraph = viewer.Document?.Blocks.FirstBlock as Paragraph;
-            if (paragraph is null)
+                paragraph = viewer.Document?.Blocks.FirstBlock;
+            if (paragraph is not (Paragraph or Table))
                 continue;
             ReadingDocumentView.Format(paragraph, model, index, type, width, Folds);
             if (root != paragraph)
@@ -259,7 +259,7 @@ internal static class ReadingDocumentView
         }
     }
 
-    private static Paragraph CreateBlock(
+    private static Block CreateBlock(
         ReadingBlock block,
         int index,
         InlineResources? images)
@@ -282,7 +282,7 @@ internal static class ReadingDocumentView
 
     // Collapse adjacent spaces into a single leading margin. It must be the
     // same when a segment starts halfway through the document.
-    internal static void Format(Paragraph paragraph, ReadingDocument document, int index,
+    internal static void Format(Block paragraph, ReadingDocument document, int index,
         ReadingType type, double width, HtmlFolds? folds)
     {
         var block = document.Blocks[index];
@@ -311,7 +311,7 @@ internal static class ReadingDocumentView
                         FontWeights.Normal, FontStretches.Normal), em, Brushes.Black, 1)
                     .WidthIncludingTrailingWhitespace;
                 indent = em * 1.45 * Math.Max(0, block.ListLevel - 1) + Math.Max(prefix, em * 1.45);
-                paragraph.TextIndent = block.Continuation ? 0 : -prefix;
+                ((Paragraph)paragraph).TextIndent = block.Continuation ? 0 : -prefix;
                 if (previous?.Kind == ReadingBlockKind.ListItem)
                     gap = .26 * em;
                 break;
@@ -321,7 +321,7 @@ internal static class ReadingDocumentView
             case ReadingBlockKind.Table:
                 paragraph.FontSize = .88 * em;
                 // R3.1 uses 1.6 em of type and .64 em top and bottom per row.
-                paragraph.LineHeight = paragraph.FontSize * (1.6 + 2 * .64);
+                paragraph.LineHeight = paragraph.FontSize * (paragraph is System.Windows.Documents.Table ? 1.6 : 1.6 + 2 * .64);
                 break;
             case ReadingBlockKind.FencedCode:
             case ReadingBlockKind.IndentedCode:
@@ -362,7 +362,7 @@ internal static class ReadingDocumentView
         }
         paragraph.Margin = new Thickness(indent, gap, right, bottom);
         if (block.Inlines.Any(span => span.Html != null || span.Style.HasFlag(InlineStyle.Code)))
-            foreach (var run in paragraph.Inlines.OfType<Run>())
+            foreach (var run in TableLayout.Content(paragraph).OfType<Run>())
             {
                 if (run.ReadLocalValue(TextElement.FontFamilyProperty) == ReadingTheme.MonoFont)
                     run.FontSize = .88 * em;
@@ -447,8 +447,18 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    private static Paragraph Table(ReadingBlock block, int index, InlineResources? images)
+    private static Block Table(ReadingBlock block, int index, InlineResources? images)
     {
+        if (FlowCells.Needed(block))
+        {
+            var table = new System.Windows.Documents.Table
+            {
+                Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
+                FontFamily = ReadingTheme.BodyFont, Padding = new(0)
+            };
+            _ = new TableLayout(table, block, index, images);
+            return table;
+        }
         var paragraph = new Paragraph
         {
             Tag = new ReadingMark(index, 0, ReadingPlain.BlockText(block).Length, block.Kind, false),
@@ -463,14 +473,14 @@ internal static class ReadingDocumentView
         return paragraph;
     }
 
-    internal static double RequiredWidth(Paragraph paragraph, string text)
+    internal static double RequiredWidth(Block paragraph, string text)
     {
         if (TableLayout.For(paragraph) is { } table)
             return table.Measure(paragraph);
         var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(paragraph.FontFamily, paragraph.FontStyle, paragraph.FontWeight, paragraph.FontStretch),
             paragraph.FontSize, Brushes.Black, 1);
-        foreach (var inline in paragraph.Inlines)
+        foreach (var inline in TableLayout.Content(paragraph))
         {
             if (inline is Run { Tag: ReadingMark mark } run && mark.Length > 0)
             {
@@ -494,7 +504,7 @@ internal static class ReadingDocumentView
             FlowDocument.ColumnWidthProperty.IsValidValue(width);
     }
 
-    internal static Block Overflow(Paragraph inner, double page)
+    internal static Block Overflow(Block inner, double page)
     {
         var margin = inner.Margin;
         inner.Margin = new Thickness(0);

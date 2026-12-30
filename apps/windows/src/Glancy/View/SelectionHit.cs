@@ -32,16 +32,16 @@ internal static class SelectionHit
     // to a line of text, even when WPF cannot hit a Run in the blank area.
     internal static ReadingPoint? LocalEdge(FlowDocumentScrollViewer viewer, Point point)
     {
-        if (viewer.Document?.Blocks.FirstBlock is not Paragraph paragraph ||
+        if (viewer.Document?.Blocks.FirstBlock is not { } paragraph ||
             !viewer.IsArrangeValid || !paragraph.ContentStart.HasValidLayout)
             return null;
         var best = Insertion.None;
-        foreach (var run in paragraph.Inlines.OfType<Run>())
+        foreach (var run in FlowCells.Near(paragraph, point.Y))
         {
             if (!run.ContentStart.HasValidLayout)
                 break;
             var first = run.ContentStart.GetCharacterRect(LogicalDirection.Forward);
-            if (!first.IsEmpty && first.Top > point.Y + best.Vertical)
+            if (paragraph is not Table && !first.IsEmpty && first.Top > point.Y + best.Vertical)
                 break;
             var candidate = run.Tag is ReadingMark { Length: 0 } empty && !first.IsEmpty
                 ? new Insertion(new(empty.BlockIndex, empty.Offset),
@@ -105,7 +105,7 @@ internal static class SelectionHit
         while (lo < hi)
         {
             int mid = (lo + hi) / 2;
-            var start = bound.BlockRoots[mid].ContentStart;
+            var start = FlowCells.Start(bound.BlockRoots[mid]);
             // During incremental pagination the suffix can still be unlaid.
             if (start.HasValidLayout && start.GetCharacterRect(LogicalDirection.Forward).Top <= y)
                 lo = mid + 1;
@@ -122,9 +122,9 @@ internal static class SelectionHit
         for (var i = Math.Max(0, lo - 2); i < Math.Min(bound.BlockRoots.Count, lo + 1); ++i)
         {
             var block = bound.BlockRoots[i];
-            if (block is Paragraph paragraph)
+            if (block is Paragraph or Table)
             {
-                foreach (var run in paragraph.Inlines.OfType<Run>())
+                foreach (var run in FlowCells.Near(block, point.Y))
                 {
                     var candidate = InRun(run, point, true);
                     if (candidate.NearerThan(best))
@@ -150,9 +150,9 @@ internal static class SelectionHit
 
     public static TextPointer Boundary(Block block, int offset, bool end)
     {
-        if (block is not Paragraph paragraph)
+        if (block is not (Paragraph or Table))
             return end ? block.ContentEnd : block.ContentStart;
-        foreach (var inline in paragraph.Inlines)
+        foreach (var inline in TableLayout.Content(block))
         {
             if (inline.Tag is not ReadingMark mark || offset > mark.Offset + mark.Length)
                 continue;
@@ -163,7 +163,7 @@ internal static class SelectionHit
                     ?? run.ContentEnd;
             return inline.ContentEnd;
         }
-        return paragraph.ContentEnd;
+        return block.ContentEnd;
     }
 
     // Only render the intersection with mounted text. Native selections on

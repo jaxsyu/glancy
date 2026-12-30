@@ -101,10 +101,17 @@ public partial class ReaderWindow
         var outside = point.Y < 0 || point.Y >= ReaderView.ActualHeight;
         if (!_joining)
         {
-            // Keep WPF's native selection inside one text container. Take
-            // over only at a real boundary or when autoscroll must recycle.
-            if (viewer == _dragSource && !outside || bar != null)
+            // WPF normally extends a drag in a table into a rectangle.
+            // Use the same linear reading range as keyboard copy and Find.
+            if (bar != null) return;
+            if (viewer == _dragSource && !outside && !InGrid(start.Block) &&
+                (e.OriginalSource is not Run { Parent: Paragraph { Parent: TableCell } } ||
+                 DragPoint(viewer, point) is not { } over || !InGrid(over.Block)))
                 return;
+
+            bool InGrid(int index) => _bound.Contains(index) && _bound.RootAt(index) is Table or
+                BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer
+                    { Document.Blocks.FirstBlock: Table } } };
             if (!Mouse.Capture(ReaderHost))
                 return;
             _joining = true;

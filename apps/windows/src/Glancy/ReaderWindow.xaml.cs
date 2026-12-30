@@ -1207,13 +1207,13 @@ public partial class ReaderWindow : Window
         var root = _bound.RootAt(anchor.BlockIndex);
         FlowDocumentScrollViewer? owner = null;
         if (root is BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } } &&
-            inner.Document?.Blocks.FirstBlock is Paragraph local)
+            inner.Document?.Blocks.FirstBlock is { } local)
         {
             root = local;
             owner = inner;
         }
         Rect rect;
-        if (root is Paragraph p && InlineMap.Of(p).At(anchor.CharOffset)
+        if (root is Paragraph or Table && InlineMap.Of(root).At(anchor.CharOffset)
             is InlineUIContainer { Child: FrameworkElement item, Tag: ReadingMark { IsImage: true } mark }
             && mark.BlockIndex == anchor.BlockIndex)
         {

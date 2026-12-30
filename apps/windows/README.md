@@ -423,6 +423,8 @@ PNG、JPEG、GIF 走 Windows 图像解码。WebP 使用 [libwebp 1.6.0](https://
 
 `tools/Glancy.Bench` 是单独的前台验证工具。只在隔离测试账户、没有其他 Glancy 进程、固定系统和电源模式、当前屏完整可见且无遮挡的桌面运行。开始前将阅读位置关闭，使用相同窗口尺寸、缩放、字体、语言和最近设置。记录测试机、显示与系统版本。不要在日常账户运行，测试会投递文件、移动指针、发送滚轮及关窗键，并在隔离账户留下最近记录。失焦或窗口变化时停止该组并检查现场。
 
+从隔离桌面前台的 PowerShell 投递。无人值守时可用 `$process = Start-Process -FilePath $tool -ArgumentList $quotedArgs -PassThru` 直接启动独立控制台，参数逐个引用。只等待这个进程（限时 `$process.WaitForExit($timeoutMs)`），按 `ExitCode` 和 `trial.txt` 判断。避免等待整个进程树或异步重定向的输出流结束，失败后阅读窗可能仍然开着。超时时记录是否见过目标前台、超时当刻主窗是否可见、标题是否匹配，不记录实际标题。不得模拟激活、放松前台检查或把超时算成样本。保存首错后核对进程、窗名和文件，再正常关闭本次窗口。
+
 ```powershell
 dotnet build tools/Glancy.Bench -c Release
 $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'

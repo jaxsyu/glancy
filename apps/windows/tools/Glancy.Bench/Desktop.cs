@@ -50,9 +50,14 @@ internal static class Desktop
     {
         nint window = GetForegroundWindow();
         if (window == 0 || window == excluded || !Owned(window, pid)) return 0;
+        return Titled(window, file) ? window : 0;
+    }
+
+    internal static bool Titled(nint window, string file)
+    {
         var caption = new StringBuilder(512);
         GetWindowText(window, caption, caption.Capacity);
-        return caption.ToString().Contains(file, StringComparison.Ordinal) ? window : 0;
+        return caption.ToString().Contains(file, StringComparison.Ordinal);
     }
 
     internal static Rectangle Area(nint window)

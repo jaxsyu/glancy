@@ -46,16 +46,26 @@ internal static partial class Program
             void Log(string line) { log.WriteLine(line); Console.WriteLine(line); }
             Log($"mode={args[1]} run={args[2]} os={Environment.OSVersion.Version} exe={args[4]} dll={args[5]}");
             Log($"bytes={input.Length} sha256={Convert.ToHexString(SHA256.HashData(input))} utc={DateTime.UtcNow:O}");
-            var series = new Series(exe, root, args[1], input, Log);
-            if (args[1] == "deep-md")
-                series.DeepRead(trail!, args[2] == "full");
-            else if (args[1] is "cycle-md" or "cycle-pdf")
-                series.Cycle(args[2] == "full" ? 20 : 2, trail);
-            else if (args[1] == "save-md")
-                series.Saves(args[2] == "full");
-            else series.Measure(args[2] == "full" ? Timings.FullCount : 3);
-            Log($"cleanExit utc={DateTime.UtcNow:O}");
-            return 0;
+            try
+            {
+                var series = new Series(exe, root, args[1], input, Log);
+                if (args[1] == "deep-md")
+                    series.DeepRead(trail!, args[2] == "full");
+                else if (args[1] is "cycle-md" or "cycle-pdf")
+                    series.Cycle(args[2] == "full" ? 20 : 2, trail);
+                else if (args[1] == "save-md")
+                    series.Saves(args[2] == "full");
+                else series.Measure(args[2] == "full" ? Timings.FullCount : 3);
+                Log($"cleanExit utc={DateTime.UtcNow:O}");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                // Keep the failure next to the frames even if the reader
+                // outlives a test host that is waiting for redirected output.
+                log.WriteLine($"STOP {error.GetType().Name} {error.Message}");
+                throw;
+            }
         }
         catch (Exception error)
         {
@@ -154,7 +164,12 @@ internal static partial class Program
                 }
                 Thread.Sleep(1);
             }
-            throw new TimeoutException("No foreground window titled for the requested sample.");
+            owner.Refresh();
+            var main = owner.MainWindowHandle;
+            bool visibleMain = main != 0 && main != excluded && Desktop.Owned(main, owner.Id);
+            bool titled = visibleMain && Desktop.Titled(main, Path.GetFileName(file));
+            throw new TimeoutException("No foreground window titled for the requested sample. " +
+                $"pid={owner.Id} foregroundSeen={visible != 0} mainVisible={visibleMain} mainTitled={titled}");
         }
 
         internal void Measure(int count)

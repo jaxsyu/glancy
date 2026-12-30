@@ -77,12 +77,71 @@ internal static class PdfSamples
             "<< /Parent 11 0 R /Title (Appendix) /Prev 12 0 R /A << /S /GoTo /D [7 0 R /FitH 380] >> >>"]);
     }
 
+    internal static byte[] Unreadable()
+    {
+        const string map = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
+            "/CMapName /BrokenUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\n" +
+            "endcodespacerange\n1 beginbfchar\n<41> <FFFD>\nendbfchar\nendcmap\n" +
+            "CMapName currentdict /CMap defineresource pop\nend\nend";
+        const string text = "BT /F1 26 Tf 60 710 Td (AAAA) Tj ET";
+        return Assemble("<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            $"<< /Length {text.Length} >>\nstream\n{text}\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+            $"<< /Length {map.Length} >>\nstream\n{map}\nendstream");
+    }
+
+    // Every byte on the cold path describes visible content. No padding stream.
+    internal static byte[] Journal(int pages, bool withPictures)
+    {
+        var kids = string.Join(" ", Enumerable.Range(0, pages).Select(i => $"{4 + i * (withPictures ? 3 : 2)} 0 R"));
+        var objects = new List<string>
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Count {pages} /Kids [{kids}] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        };
+        for (int i = 1; i <= pages; i++)
+        {
+            int start = objects.Count + 1;
+            var image = withPictures ? $"/XObject << /Photo {start + 2} 0 R >>" : "";
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {start + 1} 0 R " +
+                $"/Resources << /Font << /F1 3 0 R >> {image} >> >>");
+            var body = new StringBuilder();
+            body.Append($"BT /F1 24 Tf 56 718 Td (Coastal survey    /    Site-{i:D3}) Tj /F1 12 Tf 0 -36 Td ");
+            for (int j = 0; j < (withPictures ? 12 : 26); j++)
+                body.Append($"(Station {j + 1:D2}     Tide gauge {100 + (i * 31 + j * 7) % 109} cm      Wind {(i + j) % 8} knots      Survey {(j + i) % 27 + 1:D2}) Tj 0 -22 Td ");
+            body.Append($"ET BT /F1 12 Tf 56 42 Td (Page {i} of {pages}) Tj ET");
+            if (withPictures) body.Append(" q 288 0 0 304 56 92 cm /Photo Do Q");
+            objects.Add($"<< /Length {body.Length} >>\nstream\n{body}\nendstream");
+            if (!withPictures) continue;
+            var pixels = new byte[256 * 270 * 3];
+            for (int y = 0; y < 270; y++)
+            for (int x = 0; x < 256; x++)
+            {
+                int p = (y * 256 + x) * 3;
+                int wave = (x * x / 360 + 3 * i + y) % 36;
+                bool water = y > 115 + (x + 7 * i) % 121 / 6;
+                pixels[p] = (byte)(water ? 25 + wave : 130 + y / 2);
+                pixels[p + 1] = (byte)(water ? 94 + wave : 182 + y / 3);
+                pixels[p + 2] = (byte)(water ? 110 + wave : 204 + y / 4);
+            }
+            objects.Add("<< /Type /XObject /Subtype /Image /Width 256 /Height 270 /ColorSpace /DeviceRGB " +
+                $"/BitsPerComponent 8 /Length {pixels.Length} >>\nstream\n{Encoding.Latin1.GetString(pixels)}\nendstream");
+        }
+        return Assemble([.. objects]);
+    }
+
     internal static void Write(string folder)
     {
         const string text = "BT /F1 24 Tf 60 620 Td (Budget 72846) Tj ET";
         var samples = new Dictionary<string, byte[]>
         {
             ["pages"] = Booklet(false),
+            ["unreadable"] = Unreadable(),
+            ["survey-50"] = Journal(50, true),
+            ["survey-500"] = Journal(500, false),
             ["scan"] = Booklet(true),
             ["scan-first"] = Booklet(true, true),
             ["form"] = Simple("6400"),

@@ -144,6 +144,15 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，首窗管道 `glancy-w31-<pid>`，后续按创建次序加 `-2`、`-3`，关窗后不复用编号）。该构建复用同一阅读路径，不进入正式发布目录。
 
+### PDF 验证样本
+
+在仓库外创建一个空目录 `$fresh`，运行 `dotnet run --project tests/Glancy.Sample -c Release -- --pdf $fresh`。只在隔离账户中打开样本。生成器使用独占新建，逐份打印大小及 SHA-256。读取失败样本和扫描样本应分别提示提取失败和没有可搜索文字。保护样本另见 [Fixtures](tests/Glancy.Tests/Fixtures/README.md)。
+
+| 样本 | 用途 | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| survey-50.pdf | 50 页文字与每页独立 RGB 图片，首屏可见 Site-001 | 10,445,869 | `1471B2EDA03459D3EA49B8F42DE3A6D0493C93A5C46B42E6607863A265B9037B` |
+| survey-500.pdf | 500 页逐页查找、跳转与关窗释放，末页唯一 Site-500 | 1,220,030 | `7016169EEC91C22CDE5B688EFBB5A7A6224E6C081A0951DF02891ECCBE62B837` |
+
 ### W3.1 长文阅读（独立验证中）
 
 普通版仍使用原生全文视图。独立候选 `dotnet build tools/Glancy.LongRead -c Release` 使用真实阅读窗和相同的打开入口。达到 192 块，或达到 96 块且至少 65,536 个 UTF-16 单元时使用局部视图。保存导致文档跨过边界时自动切换。候选不编入诊断协议、测量代码或命令行开关，只在隔离账户中运行。下述观测命令仅限 Diag。

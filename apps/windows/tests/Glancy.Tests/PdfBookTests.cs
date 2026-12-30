@@ -60,6 +60,34 @@ public sealed class PdfBookTests
     }
 
     [Fact]
+    public async Task BrokenTextMapIsDifferentFromAnImageOnlyPage()
+    {
+        await using var doc = await PdfBook.Open(PdfSamples.Unreadable(), default);
+        var match = await doc.Find("A", 0, default);
+        Assert.Equal(TextAccess.Unreadable, match.Access);
+        Assert.Empty(match.Matches);
+        Assert.Null(await doc.SelectedText(doc.AllText, default));
+        var drawing = await doc.Render(0, 612, 792, default);
+        Assert.Contains(drawing.Bgr32, b => b < 80);
+    }
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(500, false)]
+    public async Task SurveyProfilesHaveVisibleContentAndUniquePageTargets(int count, bool withImages)
+    {
+        var bytes = PdfSamples.Journal(count, withImages);
+        if (withImages) Assert.InRange(bytes.Length, 10_400_000, 10_610_000);
+        await using var doc = await PdfBook.Open(bytes, default);
+        Assert.Equal(count, doc.Pages.Count);
+        var match = await doc.Find($"Site-{count:D3}", 0, default);
+        Assert.Equal(count - 1, Assert.Single(match.Matches).Start.Block);
+        var page = await doc.Render(0, 612, 792, default);
+        if (withImages)
+            Assert.InRange(page.Bgr32[(560 * 612 + 100) * 4], (byte)100, (byte)150);
+    }
+
+    [Fact]
     public async Task CancellingQueuedWorkDoesNotWaitForUnrelatedPageOrLeakOnClose()
     {
         var book = await PdfBook.Open(Single(""), default);

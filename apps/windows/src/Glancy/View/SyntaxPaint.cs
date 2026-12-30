@@ -24,9 +24,21 @@ internal sealed class SyntaxPaint(bool dark, bool contrast, bool warm)
         return _brushes[(int)kind - 1];
     }
 
+    internal static void Clear(Paragraph paragraph)
+    {
+        if (paragraph.GetValue(Applied) is not Painted) return;
+        for (var inline = paragraph.Inlines.FirstInline; inline != null; inline = inline.NextInline)
+            if (inline is Run run) run.ClearValue(TextElement.TextEffectsProperty);
+        paragraph.ClearValue(Applied);
+    }
+
     internal void Apply(Paragraph paragraph, SyntaxRun[] runs)
     {
-        if (runs.Length == 0) return;
+        if (runs.Length == 0)
+        {
+            Clear(paragraph);
+            return;
+        }
         var start = paragraph.ContentStart;
         int at = start.DocumentStart.GetOffsetToPosition(start);
         if (paragraph.GetValue(Applied) is Painted last && last.Palette == this && last.At == at) return;

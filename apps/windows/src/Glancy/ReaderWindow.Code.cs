@@ -62,13 +62,7 @@ public partial class ReaderWindow
         {
             if (_reading.Blocks[index] is not
                 { Kind: ReadingBlockKind.FencedCode, Language: { Length: > 0 } label, Literal: { } text }) return;
-            var paragraph = view.RootAt(index) switch
-            {
-                Paragraph direct => direct,
-                BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } } =>
-                    inner.Document?.Blocks.FirstBlock as Paragraph,
-                _ => null
-            };
+            var paragraph = FenceSource(view, index);
             if (paragraph?.Tag is not ReadingMark) return;
             remaining--;
             if (_tokens?.TryGetValue(index, out var runs) == true) palette.Apply(paragraph, runs);
@@ -76,6 +70,14 @@ public partial class ReaderWindow
                 Tokenize(index, lang, text);
         }
     }
+
+    private static Paragraph? FenceSource(BoundReadingView view, int index) => view.RootAt(index) switch
+    {
+        Paragraph direct => direct,
+        BlockUIContainer { Child: ScrollViewer { Content: FlowDocumentScrollViewer inner } } =>
+            inner.Document?.Blocks.FirstBlock as Paragraph,
+        _ => null
+    };
 
     private async void Tokenize(int index, string language, string source)
     {
@@ -93,7 +95,15 @@ public partial class ReaderWindow
         _tokenizing = null;
         _tokens ??= [];
         _tokenOrder ??= new Queue<int>();
-        if (_tokens.Count == 64) _tokens.Remove(_tokenOrder.Dequeue());
+        if (_tokens.Count == 64)
+        {
+            var retired = _tokenOrder.Dequeue();
+            _tokens.Remove(retired);
+            // Evict WPF effects too. Do not keep a palette or an old
+            // symbol offset on screen while the block is being retokenized.
+            if (_bound is { } view && view.Contains(retired) && FenceSource(view, retired) is { } old)
+                SyntaxPaint.Clear(old);
+        }
         _tokens[index] = tokens;
         _tokenOrder.Enqueue(index);
         QueueFences();

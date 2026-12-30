@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 代码块移出着色缓存或着色失败时恢复当前主题的源码色，防止长文换色后残留旧配色。
+- Code falls back to the current theme when highlighting fails or leaves the cache, so long documents do not retain stale colors.
+
 - 代码围栏先显示完整源码，靠近视口时离线着色。支持 30 组语言和别名，XML 使用自己的语法。切换主题复用字符范围，未标记、未知、超限或渲染失败时保留原文。
 - Fenced code is readable immediately and gets offline highlighting near the viewport. Thirty language groups include aliases and a separate XML grammar. Theme changes reuse the same ranges. Untagged, unknown, oversized or failed blocks remain plain text.
 

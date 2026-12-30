@@ -92,6 +92,14 @@ public sealed class ReaderAppearanceTests
         Assert.Same(code, view.RootAt(1));
         Assert.Same(line, code.Inlines.FirstInline);
         Assert.Equal(oldPosition, line.TextEffects[0].PositionStart);
+        var restored = new TextRange(line.ContentStart, comment.ContentEnd);
+        light.Apply(code, []);
+        Assert.Same(DependencyProperty.UnsetValue, line.ReadLocalValue(TextElement.TextEffectsProperty));
+        Assert.Same(DependencyProperty.UnsetValue, comment.ReadLocalValue(TextElement.TextEffectsProperty));
+        dark.Apply(code, tokens);
+        Assert.Equal(2, line.TextEffects.Count);
+        Assert.Equal(oldPosition, line.TextEffects[0].PositionStart);
+        Assert.Equal(before, restored.Text);
     });
 
     [Fact]

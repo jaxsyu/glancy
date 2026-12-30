@@ -10,28 +10,32 @@ internal static partial class Program
     {
         internal void CancelOpening()
         {
-            // Long enough for the delayed status button, with no hooks or
-            // special scheduling inside the release reader.
+            // Size alone does not guarantee a chance to cancel. Keep the
+            // original workload and delay only its first read on this volume.
             var slow = new byte[checked(input.Length * 6)];
             for (int i = 0; i < 6; ++i) input.CopyTo(slow, i * input.Length);
             bool update = mode == "cancel-update-md";
-            var file = CopyPath(1);
+            var file = Path.Combine(root, SlowImage.DocumentName);
             var current = update ? Timings.Boundary(1) : slow;
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(current);
             string caption = update ? Path.GetFileName(file) : "Glancy";
-            log($"slowBytes={slow.Length} sha256={Convert.ToHexString(SHA256.HashData(slow))}");
-            using var reader = Start(file, out var start);
-            int pid = reader.Id;
-            log($"loading pid={pid}");
-            nint window = WaitForWindow(reader, caption, 0, out _);
-            var main = new WatchedWindow(window, pid, caption, new Size(920, 710));
+            string digest = Convert.ToHexString(SHA256.HashData(slow));
+            log($"slowBytes={slow.Length} sha256={digest}");
+            Process? process = null;
+            Observer? observation = null;
+            long start = 0;
+            nint window = 0;
+            int pid = 0;
+            TimeSpan cpu = default;
+            bool closing = false;
             try
             {
-                Guard();
                 if (update)
                 {
+                    Launch();
+                    Ready();
                     Thread.Sleep(850);
-                    main.Save(root, "01-before");
+                    Main().Save(root, "01-before");
                     var staging = Path.Combine(root, "next.tmp");
                     using (var writer = new FileStream(staging, FileMode.CreateNew)) writer.Write(slow);
                     Guard();
@@ -40,23 +44,11 @@ internal static partial class Program
                     File.Replace(staging, file, null);
                     current = slow;
                 }
-                using var observer = new Observer(pid);
-                observer.Follow(window);
-                observer.Start();
-                while (!CanCancel())
-                {
-                    if (Stopwatch.GetElapsedTime(start).TotalSeconds > 6)
-                        throw new TimeoutException("No delayed Cancel button was visible.");
-                    Thread.Sleep(32);
-                }
-                log($"observedCancelMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
-                main.Save(root, "02-pending");
-                Guard();
-                if (!CanCancel()) throw new InvalidOperationException("Cancel no longer available.");
-                var cpu = reader.TotalProcessorTime;
-                main.ClickPending("取消", "CancelLoad");
-                CheckResult();
-                main.Save(root, "03-cancelled");
+                Verify(file, slow);
+                SlowImage.HoldDocument(root, digest, log, update ? null : Launch, DuringRead);
+                var main = Main();
+                var reader = process!;
+                var observer = observation!;
                 Thread.Sleep(3500);
                 CheckResult();
                 main.Save(root, "04-settled");
@@ -78,33 +70,83 @@ internal static partial class Program
                 }
                 Guard();
                 Verify(file, current);
+                closing = true;
+                Desktop.Close(window, reader);
+                Verify(file, current);
+                File.Delete(file);
+                NoOtherReaders();
+                log($"exit=0 cancelledUpdate={update} stableAfter3500=True");
             }
             catch
             {
+                if (closing || process == null || window == 0) throw;
                 try
                 {
                     Guard(allowCompleted: true);
-                    main.Save(root, "failure");
+                    Main().Save(root, "failure");
                     Verify(file, current);
                     Guard(allowCompleted: true);
-                    Desktop.Close(window, reader);
+                    Desktop.Close(window, process);
                     log("normalClose=True");
                 }
                 catch (Exception error) { log($"failureHandling={error.GetType().Name}"); }
                 throw;
             }
-            Desktop.Close(window, reader);
-            Verify(file, current);
-            File.Delete(file);
-            NoOtherReaders();
-            log($"exit=0 cancelledUpdate={update} stableAfter3500=True");
+            finally
+            {
+                process?.Dispose();
+                observation?.Dispose();
+            }
 
-            bool CanCancel() => main.Children(ControlType.Button).Any(item =>
+            WatchedWindow Main() => new(window, pid, caption, new Size(920, 710));
+
+            void Launch()
+            {
+                process = Start(file, out start);
+                pid = process.Id;
+                log($"loading pid={pid}");
+            }
+
+            void Ready()
+            {
+                window = WaitForWindow(process!, caption, 0, out _);
+                Guard();
+            }
+
+            void DuringRead(long blocked)
+            {
+                if (!update) Ready();
+                var main = Main();
+                observation = new Observer(pid);
+                observation.Follow(window);
+                observation.Start();
+                while (!CanCancel())
+                {
+                    if (Stopwatch.GetElapsedTime(blocked).TotalSeconds >= 4)
+                        throw new TimeoutException("No delayed Cancel button was visible before release.");
+                    Thread.Sleep(32);
+                }
+                log($"observedCancelMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
+                main.Save(root, "02-pending");
+                Guard();
+                if (!CanCancel() || Stopwatch.GetElapsedTime(blocked).TotalSeconds >= 4)
+                    throw new InvalidOperationException("Cancel no longer available within the delay.");
+                cpu = process!.TotalProcessorTime;
+                main.ClickPending("取消", "CancelLoad");
+                CheckResult();
+                main.Save(root, "03-cancelled");
+                var elapsed = Stopwatch.GetElapsedTime(blocked).TotalMilliseconds;
+                log($"cancelledDuringReadMs={elapsed:F1}");
+                if (elapsed >= 5000) throw new TimeoutException("Cancel did not finish before release.");
+            }
+
+            bool CanCancel() => Main().Children(ControlType.Button).Any(item =>
                 item.Current.Name == "取消" && !item.Current.IsOffscreen && item.Current.IsEnabled);
 
             void CheckResult()
             {
                 Guard();
+                var main = Main();
                 if (main.Children(ControlType.Button).Any(button =>
                     !button.Current.IsOffscreen && button.Current.Name is "取消" or "查看文件状态" or "重试"))
                     throw new InvalidOperationException("Pending action or error bar still visible.");
@@ -118,7 +160,8 @@ internal static partial class Program
 
             void Guard(bool allowCompleted = false)
             {
-                main.Check();
+                Main().Check();
+                var reader = process!;
                 if (reader.HasExited || !string.Equals(reader.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)
                     || !ExpectedTitle())
                     throw new InvalidOperationException("Unexpected reader image or document title.");

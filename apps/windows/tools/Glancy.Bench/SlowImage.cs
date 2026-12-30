@@ -13,6 +13,8 @@ internal static class SlowImage
 {
     private const string Digest = "0CDD943CFFDB5DB20623104C479692BFB2A1889EF9C20381C1F9B32D09C3890E";
 
+    internal const string DocumentName = "slow.md";
+
     internal static byte[] Markdown()
     {
         var sample = new StringBuilder("# 观测日志 · Coast\n\n");
@@ -34,7 +36,7 @@ internal static class SlowImage
     internal static string Prepare(string root, byte[] body)
     {
         var file = Path.Combine(root, "map.png");
-        var document = Path.Combine(root, "slow.md");
+        var document = Path.Combine(root, DocumentName);
         using (var bytes = typeof(SlowImage).Assembly.GetManifestResourceStream("map.png")!)
         using (var copy = new FileStream(file, FileMode.CreateNew))
             bytes.CopyTo(copy);
@@ -65,9 +67,16 @@ internal static class SlowImage
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
     internal static void Hold(string root, string hash, Action<string> report,
-        Action? launch = null, Action<long>? duringRead = null)
+        Action? launch = null, Action<long>? duringRead = null) =>
+        HoldFirstRead(Path.Combine(root, "map.png"), $"slow.md {hash} map.png {Digest}", report, launch, duringRead, 90000);
+
+    internal static void HoldDocument(string root, string hash, Action<string> report,
+        Action? launch, Action<long> duringRead) =>
+        HoldFirstRead(Path.Combine(root, DocumentName), $"slow.md {hash}", report, launch, duringRead, 9000);
+
+    private static void HoldFirstRead(string file, string sample, Action<string> report,
+        Action? launch, Action<long>? duringRead, int wait)
     {
-        var file = Path.Combine(root, "map.png");
         // Do not pass our private OVERLAPPED to a handle bound to the
         // .NET completion port. Only this event consumes the notification.
         const uint read = 0x80000000, overlapped = 0x40000000, openLink = 0x00200000;
@@ -87,10 +96,10 @@ internal static class SlowImage
             if (error != 997) throw new Win32Exception(error);
             try
             {
-                report($"READY slow.md {hash} map.png {Digest} {DateTime.UtcNow:O}");
+                report($"READY {sample} {DateTime.UtcNow:O}");
                 if (signal.WaitOne(0)) throw new IOException("Read triggered before launch.");
                 launch?.Invoke();
-                if (!signal.WaitOne(90000)) throw new TimeoutException("No read requested.");
+                if (!signal.WaitOne(wait)) throw new TimeoutException("No read requested.");
             }
             finally
             {

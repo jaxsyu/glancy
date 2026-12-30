@@ -23,15 +23,20 @@ public partial class App : Application
 
 #if !GLANCY_DIAG
     private OpenDelivery? _delivery;
+#endif
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Pdf.PdfBook.EndSession();
+#if !GLANCY_DIAG
         Preferences?.Flush();
         Task.WaitAll(Recents.Pending, Positions.Pending);
         _delivery?.Dispose();
+#endif
         base.OnExit(e);
     }
 
+#if !GLANCY_DIAG
     private Task AcceptDelivery(LaunchBatch batch, CancellationToken token)
     {
         // Acknowledge acceptance on the UI thread, before creating any
@@ -171,7 +176,7 @@ public partial class App : Application
                 last = reader;
                 continue;
             }
-            if (paths.Length + rejected > 1 && StartupDocumentPath([path]) == null)
+            if (paths.Length + rejected > 1 && !Handoff.Pdf(path) && StartupDocumentPath([path]) == null)
             {
                 failed.Add(new(MarkdownPath.DisplayName(path), "不支持此格式"));
                 continue;

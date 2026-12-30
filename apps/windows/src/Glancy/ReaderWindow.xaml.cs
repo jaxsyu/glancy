@@ -69,6 +69,8 @@ public partial class ReaderWindow : Window
             UnhookDocumentScroll();
             ClearOutline();
             _session.Dispose();
+            CloseFind(reset: true);
+            LeavePdf();
 #if GLANCY_LONG_READING
             CloseSegments();
 #endif
@@ -135,7 +137,8 @@ public partial class ReaderWindow : Window
         var relocate = e.Parameter is "relocate" && _hasDocument;
         var dialog = new OpenFileDialog
         {
-            Filter = "Markdown (*.md;*.markdown)|*.md;*.markdown|" + Ui.T("所有文件", "All files") + " (*.*)|*.*",
+            Filter = "Markdown & PDF (*.md;*.markdown;*.pdf)|*.md;*.markdown;*.pdf|" +
+                "Markdown (*.md;*.markdown)|*.md;*.markdown|PDF (*.pdf)|*.pdf|" + Ui.T("所有文件", "All files") + " (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = !relocate,
             Title = relocate ? Ui.T("重新定位文档", "Locate document") : Ui.T("打开文件", "Open file"),
@@ -182,7 +185,10 @@ public partial class ReaderWindow : Window
         }
 
         BeginOpening(path);
-        var operation = Opening = LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
+        _requestedPage = null;
+        var operation = Opening = Files.Handoff.Pdf(path)
+            ? LoadPdf(path, loadId, token, keepExistingOnFailure, automatic)
+            : LoadAsync(path, loadId, token, keepExistingOnFailure, automatic, acceptEmpty);
         _ = ReleaseOpening(operation);
         return operation;
     }
@@ -285,7 +291,7 @@ public partial class ReaderWindow : Window
             }
 
             _registration = null;
-            ShowLoadIssue(path, result.Feedback, false);
+            ShowLoadIssue(path, MarkdownPath.IsMarkdownFile(path) ? result.Feedback : "请选择 Markdown 或 PDF 文件。", false);
             return;
         }
 
@@ -293,6 +299,7 @@ public partial class ReaderWindow : Window
             saved = default;
         if (!samePath)
             CommitPosition();
+        LeavePdf();
         var recovery = Present(result.Document, images, saved.Anchor, changes
 #if GLANCY_LONG_READING
             , heights
@@ -433,6 +440,7 @@ public partial class ReaderWindow : Window
 
     private void ShowOpenSurface()
     {
+        LeavePdf();
 #if GLANCY_LONG_READING
         ResetSegments();
 #endif
@@ -583,7 +591,7 @@ public partial class ReaderWindow : Window
     {
         if (Keyboard.FocusedElement is TextBoxBase)
             return;
-        if (_reading != null && e.Command == ApplicationCommands.SelectAll)
+        if (_hasDocument && e.Command == ApplicationCommands.SelectAll)
         {
             SelectWhole();
             e.Handled = true;
@@ -604,13 +612,19 @@ public partial class ReaderWindow : Window
 
     private void OnCopyCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        e.CanExecute = HasSelection;
+        e.CanExecute = PdfShown != null ? CanCopyPdf : HasSelection;
         e.Handled = true;
     }
 
     private void OnCopy(object sender, ExecutedRoutedEventArgs e)
     {
         e.Handled = true;
+        if (PdfShown != null)
+        {
+            if (_pdfView!.Selection is { IsEmpty: false } range) CopyPdf(range, false);
+            else if (CurrentHit is { } hit) CopyPdf(hit, true);
+            return;
+        }
         var text = SelectedText();
         if (text.Length == 0)
         {
@@ -686,6 +700,11 @@ public partial class ReaderWindow : Window
 
     private void OnUserScrollInput(object sender, MouseWheelEventArgs e)
     {
+        if (PdfShown != null)
+        {
+            _pdfView!.Wheel(e);
+            return;
+        }
         if (!_hasDocument || _documentScroll == null || e.Handled || e.Delta == 0)
             return;
 

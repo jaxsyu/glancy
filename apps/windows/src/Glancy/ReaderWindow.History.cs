@@ -114,9 +114,16 @@ public partial class ReaderWindow
         if (!_locationChanged)
             return;
         _locationChanged = false;
-        if (_documentPath is not { } path || _reading == null || generation != Host.Positions.Generation ||
+        if (_documentPath is not { } path || generation != Host.Positions.Generation ||
             !Host.Positions.Value.Enabled || Host.Positions.Fault != DataFault.None)
             return;
+        if (PdfShown is { } pdf)
+        {
+            var saved = pdf.Pages.Capture().Save(path);
+            _ = Host.Positions.Record(generation, state => state.Enabled ? state.Remember(saved) : state);
+            return;
+        }
+        if (_reading == null) return;
         var anchor = _pending?.Anchor ?? CaptureVisible() ?? _position.Cached;
         if (anchor == null || anchor.ContentVersion != _position.Version)
             return;

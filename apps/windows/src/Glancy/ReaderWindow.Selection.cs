@@ -231,6 +231,11 @@ public partial class ReaderWindow
 
     private void SelectWhole()
     {
+        if (PdfShown != null)
+        {
+            _pdfView!.SelectAll();
+            return;
+        }
         if (_reading == null)
             return;
         StopDrag();
@@ -266,7 +271,7 @@ public partial class ReaderWindow
     {
         var menu = new ContextMenu
         {
-            PlacementTarget = ReaderView, Placement = PlacementMode.MousePoint,
+            PlacementTarget = PdfShown != null ? _pdfView : ReaderView, Placement = PlacementMode.MousePoint,
             Style = (Style)FindResource("Flyout"),
         };
         menu.Items.Add(new MenuItem { Header = Ui.T("复制", "Copy"), InputGestureText = "Ctrl+C",

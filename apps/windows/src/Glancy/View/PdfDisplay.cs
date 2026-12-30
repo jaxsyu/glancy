@@ -15,6 +15,8 @@ internal sealed class PdfDisplay : IAsyncDisposable
     private readonly Dictionary<int, PageLayer> _layers = [];
     private readonly HashSet<PdfTile> _failed = [];
     private readonly PdfFieldFonts _fonts;
+    private ReadOnlyMemory<byte> _source;
+    internal bool SameContent(byte[] data) => _source.Span.SequenceEqual(data);
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _request;
     private PdfTile? _loading;
@@ -40,7 +42,7 @@ internal sealed class PdfDisplay : IAsyncDisposable
     {
         var fonts = new PdfFieldFonts();
         var book = await PdfBook.Open(bytes, token, fonts.Measure).ConfigureAwait(false);
-        return new(book, fonts);
+        return new(book, fonts) { _source = bytes };
     }
 
     internal PdfText? Text(int page) => _layers.GetValueOrDefault(page)?.Text;
@@ -235,6 +237,7 @@ internal sealed class PdfDisplay : IAsyncDisposable
             Failed = null;
             _lifetime.Cancel();
             _lifetime.Dispose();
+            _source = default;
             _images.Clear();
             _layers.Clear();
             _plan = [];

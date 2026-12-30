@@ -45,7 +45,8 @@ public partial class ReaderWindow
         ExternalRetry.Content = T("用其他应用打开…", "Open with…");
         UpdateHandler();
         AutomationProperties.SetName(ReaderView, T("Markdown 正文", "Markdown document"));
-        DropHint.Text = T("将 Markdown 文件拖到这里", "Drop a Markdown file here");
+        PdfLanguage();
+        DropHint.Text = T("将 Markdown 或 PDF 文件拖到这里", "Drop a Markdown or PDF file here");
         LoadingLabel.Text = T("正在打开…", "Opening…");
         CancelLoad.Content = T("取消", "Cancel");
         RetryButton.Content = T("重试", "Retry");

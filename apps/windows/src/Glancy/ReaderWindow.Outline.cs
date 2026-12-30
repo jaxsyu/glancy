@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Glancy.Pdf;
 using Glancy.Reading;
 using Glancy.View;
 using static Glancy.View.Ui;
@@ -49,6 +50,9 @@ public partial class ReaderWindow
     private OutlineIndex? _outline;
     private Task<OutlineIndex>? _indexTask;
     private CancellationTokenSource? _outlineLife;
+    private IReadOnlyList<PdfBookmark> _bookmarks = [];
+    private (int Page, int Index)[] _chapterPages = [];
+    private long _bookmarkRequest;
     private bool Narrow => Surface.ActualWidth < 705;
 
     private void HookOutline()
@@ -76,7 +80,7 @@ public partial class ReaderWindow
 
     private void OutlineLanguage()
     {
-        SideTitle.Text = T("目录", "Outline");
+        SideTitle.Text = PdfShown == null ? T("目录", "Outline") : T("书签", "Bookmarks");
         AutomationProperties.SetName(Chapters, SideTitle.Text);
         AutomationProperties.SetName(Splitter, T("调整目录宽度", "Resize outline"));
         var locate = T("定位到当前章节", "Locate current section");
@@ -85,7 +89,8 @@ public partial class ReaderWindow
         if (_outline != null)
             PopulateChapters((Chapters.SelectedItem as ChapterRow)?.Entry.Index, Chapters.IsKeyboardFocusWithin);
         else
-            OutlineHint.Text = T("正在读取目录…", "Loading outline…");
+            OutlineHint.Text = PdfShown == null ? T("正在读取目录…", "Loading outline…") :
+                T("正在读取书签…", "Loading bookmarks…");
     }
 
     private void ClearOutline()
@@ -94,6 +99,9 @@ public partial class ReaderWindow
         _outlineLife?.Dispose();
         _outlineLife = null;
         _indexTask = null;
+        _bookmarks = [];
+        _chapterPages = [];
+        _bookmarkRequest++;
         _outline = null;
         _marked = null;
         _rows.Clear();
@@ -139,7 +147,7 @@ public partial class ReaderWindow
         _resumeChapter = null;
         ArrangeOutline();
         if (Sidebar.Visibility != Visibility.Visible)
-            ReaderView.Focus();
+            FocusBody();
         else if (_outline != null)
         {
             LocateChapter();
@@ -159,8 +167,8 @@ public partial class ReaderWindow
         ReaderHost.Margin = new Thickness(shown && !compact ? width + 10 : 0, 0, 0, 0);
         OutlineShade.Visibility = shown && compact ? Visibility.Visible : Visibility.Collapsed;
         Splitter.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        if (!shown && Sidebar.IsKeyboardFocusWithin && IsActive && ReaderView.IsVisible)
-            ReaderView.Focus();
+        if (!shown && Sidebar.IsKeyboardFocusWithin && IsActive && (ReaderView.IsVisible || PdfShown != null))
+            FocusBody();
         Sidebar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         if (shown)
         {
@@ -181,17 +189,29 @@ public partial class ReaderWindow
 
     private async void LoadOutline()
     {
-        if (_reading is not { } model)
-            return;
+        var model = _reading;
+        var pdf = PdfShown;
+        if (model == null && pdf == null) return;
         _outlineLife = new();
         var token = _outlineLife.Token;
-        _indexTask = Task.Run(() => OutlineIndex.Create(model, token), token);
+        IReadOnlyList<PdfBookmark> bookmarks = [];
+        (int Page, int Index)[] pages = [];
+        _indexTask = Task.Run(async () =>
+        {
+            if (pdf == null) return OutlineIndex.Create(model!, token);
+            bookmarks = await pdf.Book.Bookmarks(token);
+            pages = bookmarks.Select((item, i) => (Page: item.Target?.Page ?? -1, Index: i))
+                .Where(pair => pair.Page >= 0).OrderBy(pair => pair.Page).ToArray();
+            return new OutlineIndex(bookmarks.Select((b, i) => new SectionTitle(b.Title, b.Depth + 1, i)), bookmarks.Count);
+        }, token);
         try
         {
             var tree = await _indexTask;
             if (token.IsCancellationRequested)
                 return;
             _outline = tree;
+            _bookmarks = bookmarks;
+            _chapterPages = pages;
             if (_folds.Count > 0)
                 _folds.IntersectWith(tree.Entries.Select(x => x.Anchor));
             var resume = _resumeChapter is { } key ? tree.ByAnchor(key) : null;
@@ -202,11 +222,27 @@ public partial class ReaderWindow
                 LocateChapter();
             _focusChapters = false;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) { }
+        catch (PdfException)
+        {
+            if (!token.IsCancellationRequested)
+                OutlineHint.Text = T("无法读取书签", "Could not load bookmarks");
+        }
     }
 
     private int CurrentChapter()
     {
+        if (PdfShown is { } pdf)
+        {
+            int lo = 0, hi = _chapterPages.Length;
+            while (lo < hi)
+            {
+                int mid = (hi + lo) / 2;
+                if (_chapterPages[mid].Page <= pdf.Pages.Current) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo == 0 ? -1 : _chapterPages[lo - 1].Index;
+        }
         if (_outline == null || _bound == null || _bound.BlockRoots.Count == 0 || !ReaderView.IsArrangeValid)
             return -1;
         var block = _bound.First + SelectionHit.BlockAt(_bound, 36);
@@ -224,7 +260,8 @@ public partial class ReaderWindow
             _rows.Add(row.Entry.Index, row);
         Chapters.ItemsSource = rows;
         LocateHeading.IsEnabled = rows.Count != 0;
-        OutlineHint.Text = rows.Count == 0 ? T("此文档没有标题", "No headings in this document") : "";
+        OutlineHint.Text = rows.Count != 0 ? "" : PdfShown == null ? T("此文档没有标题", "No headings in this document")
+            : T("此 PDF 没有书签", "No bookmarks in this PDF");
         TrackChapter();
         if (focus.HasValue && _rows.TryGetValue(focus.Value, out var target))
             BrowseTo(target, moveFocus);
@@ -232,7 +269,7 @@ public partial class ReaderWindow
 
     private void TrackChapter()
     {
-        if (_outline == null || Sidebar.Visibility != Visibility.Visible || !ReaderView.IsArrangeValid)
+        if (_outline == null || Sidebar.Visibility != Visibility.Visible || PdfShown == null && !ReaderView.IsArrangeValid)
             return;
         var index = CurrentChapter();
         var visible = _outline.VisibleAncestor(index, _folds, false);
@@ -345,12 +382,38 @@ public partial class ReaderWindow
         BrowseTo((ChapterRow)Chapters.Items[Math.Clamp(i, 0, Chapters.Items.Count - 1)], true);
     }
 
-    private void JumpChapter(OutlineEntry entry)
+    private async void JumpChapter(OutlineEntry entry)
     {
+        if (_outline == null || (uint)entry.Index >= (uint)_outline.Entries.Count ||
+            !ReferenceEquals(entry, _outline.Entries[entry.Index])) return;
+        if (PdfShown is { } pdf)
+        {
+            long request = ++_bookmarkRequest;
+            var movement = _findMovement;
+            var target = _bookmarks[entry.Block].Target;
+            PdfPoint? point = null;
+            try
+            {
+                if (target != null) point = await pdf.Book.Resolve(target, pdf.Lifetime);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (PdfException) { }
+            if (!Alive || PdfShown != pdf || request != _bookmarkRequest || movement != _findMovement) return;
+            if (point == null || target == null)
+            {
+                ShowFeedback("这条书签没有有效的文内位置。", "This bookmark has no valid location in the PDF.");
+                return;
+            }
+            _browsing = _overlay = false;
+            ArrangeOutline();
+            FocusBody();
+            _pdfView!.Navigate(target.Page, point);
+            return;
+        }
         _browsing = false;
         _overlay = false;
         ArrangeOutline();
-        ReaderView.Focus();
+        FocusBody();
         GoToText(new(entry.Block, 0), 24);
     }
 

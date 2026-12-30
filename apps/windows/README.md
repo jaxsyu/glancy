@@ -4,6 +4,9 @@ W3.0 起的 Windows 原生阅读窗。C# / .NET 10 / WPF，一文一窗，只读
 
 ## Windows 开发中 · Unreleased
 
+- Windows 阅读窗口已接入 PDF 连续翻页、Ctrl+G、书签、适宽与适页、文本层查找和复制。保存新版本时先准备目标页，失败保留旧版。受限或无法安全显示的内容会提示原因。
+- The Windows reader now offers continuous PDF scrolling, Ctrl+G, bookmarks, fit modes, text search and copying. Reloads prepare the destination page before replacing the visible edition. Unsupported or restricted content shows a reason.
+
 - 安装目录保留 PDFium 和第三方组件的完整离线声明，可从关于页查看位置。
 - The About page identifies the installation folder containing the complete offline PDFium and third-party notices.
 

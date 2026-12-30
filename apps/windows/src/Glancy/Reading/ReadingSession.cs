@@ -111,15 +111,21 @@ internal sealed class ReadingSession : IDisposable
         {
             DocumentReadStatus.Read => ParseOrFail(path, loadId, decoded.Text, decoded.Status, decoded.Revision),
             DocumentReadStatus.Empty => ParseOrFail(path, loadId, string.Empty, decoded.Status, decoded.Revision),
-            DocumentReadStatus.NotLocal => Fail(loadId, "只能读取已经下载到本机的普通文件。", decoded.Status),
-            DocumentReadStatus.Changed => Changed(loadId),
-            DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。", decoded.Status),
-            DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。", decoded.Status),
-            DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。", decoded.Status),
-            DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。", decoded.Status),
-            _ => Fail(loadId, "无法打开这份文件。"),
+            _ => ReadError(decoded.Status, loadId)
         };
     }
+
+    internal static LoadResult ReadError(DocumentReadStatus status, int loadId) =>
+        status switch
+        {
+            DocumentReadStatus.NotLocal => Fail(loadId, "只能读取已经下载到本机的普通文件。", status),
+            DocumentReadStatus.Changed => Changed(loadId),
+            DocumentReadStatus.DecodeFailed => Fail(loadId, "无法按 UTF-8 读取这份文件。", status),
+            DocumentReadStatus.Missing => Fail(loadId, "找不到这份文件。", status),
+            DocumentReadStatus.NotAFile => Fail(loadId, "这不是一份文件。", status),
+            DocumentReadStatus.AccessDenied => Fail(loadId, "没有读取这份文件的权限。", status),
+            _ => Fail(loadId, "无法打开这份文件。"),
+        };
 
     private static LoadResult ParseOrFail(string path, int loadId, string text, DocumentReadStatus status, FileRevision? revision)
     {

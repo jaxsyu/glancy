@@ -59,7 +59,7 @@ public partial class ReaderWindow
         };
         if (step == int.MinValue)
             return false;
-        ZoomTo(Options.Zoom(_textZoom, step));
+        ChangeZoom(step);
         return true;
     }
 
@@ -76,7 +76,7 @@ public partial class ReaderWindow
         var steps = _zoomWheel / 120;
         _zoomWheel %= 120;
         if (steps != 0)
-            ZoomTo(Options.Zoom(_textZoom, steps));
+            ChangeZoom(steps);
     }
 
     private void TrackSizing(nint hwnd, int message)
@@ -123,7 +123,9 @@ public partial class ReaderWindow
             if (distance > 0)
             {
                 if ((gesture.Flags & 1) != 0 || _pinchScale == 0)
-                    _pinchScale = (double)_textZoom / distance;
+                    _pinchScale = (double)(PdfShown?.Pages.Percent ?? _textZoom) / distance;
+                else if (PdfShown != null)
+                    _pdfView!.Zoom(Pdf.PdfZoom.ManualScale(distance * _pinchScale / 100));
                 else
                     ZoomTo((int)Math.Clamp(Math.Round(distance * _pinchScale), 65, 200));
             }

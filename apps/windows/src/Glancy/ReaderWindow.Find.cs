@@ -96,10 +96,10 @@ public partial class ReaderWindow
         ClearFind.Visibility = Query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FindHint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         PreviousHit.IsEnabled = NextHit.IsEnabled = !pending && count != 0;
-        string message = empty ? "" : pending ? T("正在查找…", "Searching…") :
+        string message = PdfFindStatus() ?? (empty ? "" : pending ? T("正在查找…", "Searching…") :
             count == 0 ? T("无匹配", "No matches") :
             current >= 0 ? $"{current + 1} / {count}" :
-            T($"共 {count} 处", count == 1 ? "1 match" : $"{count} matches");
+            T($"共 {count} 处", count == 1 ? "1 match" : $"{count} matches"));
         if (FindCount.Text != message)
         {
             FindCount.Text = message;
@@ -144,7 +144,9 @@ public partial class ReaderWindow
         }
         if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && Query.SelectionLength == 0)
         {
-            if (_reading != null && CurrentHit is { } hit && !Copy(hit.Text(_reading)))
+            if (PdfShown != null && CurrentHit is { } match)
+                CopyPdf(match, true);
+            else if (_reading != null && CurrentHit is { } hit && !Copy(hit.Text(_reading)))
                 ShowFeedback("未能复制，请重试。");
             // Never pass a stale copy command through to the document.
             return true;
@@ -166,7 +168,7 @@ public partial class ReaderWindow
 
     private void OpenFind(bool useSelection)
     {
-        if (_reading == null)
+        if (_reading == null && PdfShown == null)
             return;
         HideFly();
         if (_overlay)
@@ -177,7 +179,8 @@ public partial class ReaderWindow
         bool wasOpen = Finding;
         Finder.Visibility = Visibility.Visible;
         FindButton.SetResourceReference(BackgroundProperty, "SelectedBrush");
-        var term = useSelection && SelectionRange() is { } range ? SearchResults.ShortTerm(_reading, range) : null;
+        var term = !useSelection ? null : PdfShown != null ? _pdfView!.ShortSelection :
+            SelectionRange() is { } range ? SearchResults.ShortTerm(_reading!, range) : null;
         if (term != null && Query.Text != term)
             Query.Text = term;
         else if (!wasOpen)
@@ -199,7 +202,7 @@ public partial class ReaderWindow
             finally { _settingQuery = false; }
         }
         else
-            ReaderView.Focus();
+            FocusBody();
     }
 
     private void CancelFind()
@@ -209,6 +212,12 @@ public partial class ReaderWindow
         _findJob = null;
         _originalHit = null;
         _waitingFirst = false;
+        _pdfAccess = null;
+        if (PdfShown != null)
+        {
+            ++_pdfCopy;
+            _pdfView!.SetFind([], -1);
+        }
         StopFollowingHit();
         _marks.Current = -1;
         _marks.Matches = [];
@@ -219,6 +228,7 @@ public partial class ReaderWindow
     private void StopFollowingHit()
     {
         _findMovement++;
+        _pdfReveal?.Cancel();
         _firstIntent = false;
         _followingHit = false;
         if (_findPlacement != null && _pending == _findPlacement)
@@ -228,6 +238,11 @@ public partial class ReaderWindow
 
     private async void FindText(ReadingDocument? previous = null)
     {
+        if (PdfShown != null)
+        {
+            FindPdf();
+            return;
+        }
         var restore = previous == null ? null : _originalHit;
         if (previous != null && CurrentHit is { } prior)
             restore = (previous, prior);
@@ -283,7 +298,9 @@ public partial class ReaderWindow
     {
         if (_findJob != null || _marks.Matches.Count == 0)
             return;
-        if (_marks.Current < 0 && _bound != null && _bound.BlockRoots.Count > 0)
+        if (_marks.Current < 0 && PdfShown != null)
+            _marks.Current = SearchResults.FromView(_marks.Matches, new(PdfShown.Pages.Current, 0), backwards);
+        else if (_marks.Current < 0 && _bound != null && _bound.BlockRoots.Count > 0)
         {
             var point = new Point(_bound.Document.PagePadding.Left + 1, 1);
             var top = SelectionHit.Nearest(_bound, point) ??
@@ -301,6 +318,13 @@ public partial class ReaderWindow
     {
         if (CurrentHit is not { } hit)
             return;
+        if (PdfShown != null)
+        {
+            ++_pdfCopy;
+            _pdfView!.SetFind(_marks.Matches, _marks.Current);
+            RevealPdfHit(hit);
+            return;
+        }
         GoToText(hit.Start, (Viewport()?.Height ?? ReaderHost.ActualHeight) * .34);
         _findPlacement = _pending;
         _followingHit = true;

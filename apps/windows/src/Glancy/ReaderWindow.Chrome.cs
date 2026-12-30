@@ -82,7 +82,12 @@ public partial class ReaderWindow
         var screen = new Point((short)(long)lParam, (short)((long)lParam >> 16));
         if (message == 0x020E) // WM_MOUSEHWHEEL is not routed as WPF MouseWheel.
         {
-            if (ReaderView.IsVisible && ReaderHost.IsMouseOver)
+            if (PdfShown != null && ReaderHost.IsMouseOver && _pdfView!.ExtentWidth > _pdfView.ViewportWidth)
+            {
+                _pdfView.SetHorizontalOffset(_pdfView.HorizontalOffset + (short)((long)wParam >> 16));
+                handled = true;
+            }
+            else if (ReaderView.IsVisible && ReaderHost.IsMouseOver)
                 handled = ScrollAcross(ReaderView.PointFromScreen(screen), (short)((long)wParam >> 16));
             return 0;
         }
@@ -107,7 +112,7 @@ public partial class ReaderWindow
                 e.Key is Key.O or Key.F or Key.B or Key.OemComma or Key.R))
                 HideFly();
         }
-        if (FindKey(e))
+        if (PageKey(e) || FindKey(e))
         {
             e.Handled = true;
             return;
@@ -134,7 +139,7 @@ public partial class ReaderWindow
         if (e.Key == Key.Escape && Sidebar.IsKeyboardFocusWithin)
         {
             e.Handled = true;
-            ReaderView.Focus();
+            FocusBody();
             return;
         }
         if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
@@ -167,7 +172,7 @@ public partial class ReaderWindow
         DocumentBar.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         ExitFocus.Visibility = Visibility.Collapsed;
         FitHeader();
-        ReaderView.Focus();
+        FocusBody();
     }
 
     private void OnShellAction(object sender, RoutedEventArgs e) => ShellAction((string)((Button)sender).Tag);
@@ -257,7 +262,8 @@ public partial class ReaderWindow
     private void FitHeader()
     {
         var width = BarContent.ActualWidth > 0 ? BarContent.ActualWidth : Width;
-        var layout = TitleLayout.For(width, pdf: false, empty: !_hasDocument);
+        bool pdf = PdfShown != null;
+        var layout = TitleLayout.For(width, pdf, empty: !_hasDocument);
         Finder.MaxWidth = Math.Max(0, width - 24);
         DocumentBar.Height = layout.Height;
         DockFinder(Finder.VerticalAlignment == VerticalAlignment.Bottom);
@@ -276,7 +282,19 @@ public partial class ReaderWindow
         Handoff.Visibility = Show(layout.External);
         FindButton.Visibility = Show(layout.Find);
         OutlineButton.Visibility = Show(layout.Outline);
-        AppearanceButton.Visibility = Show(layout.Scale);
+        AppearanceButton.Visibility = Show(!pdf && layout.Scale);
+        if ((!layout.Scale && ScaleButton.IsKeyboardFocused) || (!layout.Outline && OutlineButton.IsKeyboardFocused) ||
+            (!layout.Name && FileButton.IsKeyboardFocused))
+            MoreButton.Focus();
+        ScaleButton.Visibility = Show(pdf && layout.Scale);
+        PageTools.Visibility = Show(pdf);
+        if (PdfShown is { } display)
+        {
+            int digits = display.Pages.Count.ToString().Length;
+            PageInput.Width = Math.Max(width <= 430 ? 29 : 34, 12 + 8 * digits);
+            PreviousPage.Width = NextPage.Width = width <= 430 ? 22 : 26;
+            PageTools.Margin = new Thickness(0, 0, width <= 430 ? 3 : 10, 0);
+        }
         LeadingTools.Margin = new Thickness(layout.LeftInset, 0, width > 740 ? 5 : 0, 0);
         var square = width <= 555 ? 30 : 34;
         OutlineButton.Width = BackButton.Width = FindButton.Width = MoreButton.Width = square;

@@ -17,6 +17,10 @@ internal sealed record PagePixels(int Width, int Height, byte[] Bgr32, IReadOnly
 // inside the reader are zero-based. Only the UI and external fragments use 1.
 internal sealed partial class PdfBook : IAsyncDisposable
 {
+    // Only the worker visits the live set. Do not start it on Markdown-only exit.
+    private static volatile bool _requested;
+    private static bool _stopped;
+    private static readonly HashSet<PdfBook> Live = [];
     private GCHandle _snapshot;
     private nint _doc;
     private readonly Lock _lifetime = new();
@@ -32,10 +36,21 @@ internal sealed partial class PdfBook : IAsyncDisposable
         Func<char, PdfMetric?>? measure = null)
     {
         token.ThrowIfCancellationRequested();
+        _requested = true;
         var book = new PdfBook();
+        // Cancelling before the worker starts must not queue a no-op release
+        // behind a slow page in another window.
+        await PdfWorker.Run(PdfPriority.Visible, token, () =>
+        {
+            try { return book.Load(bytes, token); }
+            catch
+            {
+                book.CloseNative();
+                throw;
+            }
+        }).ConfigureAwait(false);
         try
         {
-            await PdfWorker.Run(PdfPriority.Visible, token, () => book.Load(bytes, token)).ConfigureAwait(false);
             for (int first = 0; first < book._sizes.Length; first += 32)
             {
                 var start = first;
@@ -60,14 +75,14 @@ internal sealed partial class PdfBook : IAsyncDisposable
         }
         catch
         {
-            if (book._snapshot.IsAllocated)
-                await book.DisposeAsync().ConfigureAwait(false);
+            await book.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
     private bool Load(byte[] bytes, CancellationToken token)
     {
+        if (_stopped) throw new OperationCanceledException();
         if (bytes.Length < 5 || bytes.AsSpan(0, Math.Min(bytes.Length, 1024)).IndexOf("%PDF-"u8) < 0)
             throw new PdfException(PdfIssue.Invalid);
         if (bytes.AsSpan().LastIndexOf("%%EOF"u8) < 0)
@@ -76,6 +91,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
         {
             EnsureReady();
             _snapshot = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+            Live.Add(this);
             _doc = FPDF_LoadMemDocument64(_snapshot.AddrOfPinnedObject(), (nuint)bytes.Length, 0);
             if (_doc == 0)
                 throw new PdfException((uint)FPDF_GetLastError().Value switch
@@ -176,21 +192,36 @@ internal sealed partial class PdfBook : IAsyncDisposable
         });
     }
 
+    internal static void EndSession()
+    {
+        if (!_requested) return;
+        PdfWorker.Run(PdfPriority.Release, default, () =>
+        {
+            _stopped = true;
+            foreach (var book in Live.ToArray()) book.CloseNative();
+            Shutdown();
+            return true;
+        }).Wait(TimeSpan.FromSeconds(2));
+    }
+
+    private bool CloseNative()
+    {
+        if (_doc != 0)
+        {
+            FPDF_CloseDocument(_doc);
+            _doc = 0;
+        }
+        if (_snapshot.IsAllocated)
+            _snapshot.Free();
+        Live.Remove(this);
+        return true;
+    }
+
     public ValueTask DisposeAsync()
     {
         lock (_lifetime)
         {
-            _closing ??= PdfWorker.Run(PdfPriority.Release, default, () =>
-            {
-                if (_doc != 0)
-                {
-                    FPDF_CloseDocument(_doc);
-                    _doc = 0;
-                }
-                if (_snapshot.IsAllocated)
-                    _snapshot.Free();
-                return true;
-            });
+            _closing ??= PdfWorker.Run(PdfPriority.Release, default, CloseNative);
             return new ValueTask(_closing);
         }
     }

@@ -24,6 +24,17 @@ internal static class InterfaceText
 
     internal static string Message(string original, bool english) => !english ? original : original switch
     {
+        "文件内容不是 PDF。" => "The file contents are not a PDF.",
+        "PDF 文件不完整或已损坏。" => "This PDF is incomplete or damaged.",
+        "这份 PDF 需要密码，请用其他应用打开。" => "This PDF requires a password. Try another app.",
+        "这份 PDF 的保护方式不受支持。" => "The protection used by this PDF is unsupported.",
+        "为保护安全，无法在此打开包含主动操作的 PDF。" => "This PDF contains active actions and cannot be opened safely here.",
+        "无法完整保留这份 PDF 的表单外观，请用其他应用打开。" => "The PDF form cannot be displayed faithfully. Try another app.",
+        "这份 PDF 包含嵌入文件，请用其他应用打开。" => "This PDF contains embedded files. Try another app.",
+        "PDF 阅读组件不可用，请重新安装 Glancy。" => "The PDF reader is unavailable. Reinstall Glancy.",
+        "无法显示此页，请按 F5 重试。" => "Could not display this page. Press F5 to retry.",
+        "无法确认这份 PDF 可以安全显示，请用其他应用打开。" => "This PDF could not be verified for safe viewing. Try another app.",
+        "请选择 Markdown 或 PDF 文件。" => "Choose a Markdown or PDF file.",
         "请选择 Markdown 文件。" => "Choose a Markdown file.",
         "不能打开网络共享上的文件。" => "Network shares are not supported.",
         "只能读取已经下载到本机的普通文件。" => "Choose a regular file already downloaded to this computer.",

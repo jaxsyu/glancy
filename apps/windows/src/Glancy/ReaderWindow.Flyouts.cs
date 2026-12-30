@@ -131,7 +131,7 @@ public partial class ReaderWindow
         if (previous != null && IsVisibleHere(previous))
             Keyboard.Focus(previous);
         else if (_hasDocument)
-            ReaderView.Focus();
+            FocusBody();
         else
             StartButton.Focus();
     }
@@ -178,12 +178,21 @@ public partial class ReaderWindow
             menu.Children.Add(Forward(ChooseAppButton, "external", T("用其他应用打开", "Open with…")));
         menu.Children.Add(Divider());
         if (!OutlineButton.IsVisible)
-            menu.Children.Add(Forward(OutlineButton, "panel", T("目录", "Outline")));
+            menu.Children.Add(Forward(OutlineButton, "panel", PdfShown != null ? T("书签", "Bookmarks") : T("目录", "Outline"), "Ctrl + B"));
         if (!FindButton.IsVisible)
             menu.Children.Add(Forward(FindButton, "search", T("查找", "Find"), "Ctrl + F"));
-        menu.Children.Add(MenuAction("type", T("阅读偏好", "Reading preferences"), "",
-            () => AppearancePanel(AppearanceButton.IsVisible ? AppearanceButton : MoreButton), false));
-        menu.Children.Add(MenuAction("reset", T("还原字号", "Actual text size"), "Ctrl + 0", () => ZoomTo(100)));
+        if (PdfShown != null)
+        {
+            menu.Children.Add(MenuAction("search", T("缩放", "Zoom"), "", () => PdfScale(MoreButton), false));
+            menu.Children.Add(MenuAction("width", T("适合宽度", "Fit width"), "Ctrl + 0", () => ChangeZoom(0)));
+            menu.Children.Add(MenuAction("doc", T("跳转到页…", "Go to page…"), "Ctrl + G", GoToPageInput));
+        }
+        else
+        {
+            menu.Children.Add(MenuAction("type", T("阅读偏好", "Reading preferences"), "",
+                () => AppearancePanel(AppearanceButton.IsVisible ? AppearanceButton : MoreButton), false));
+            menu.Children.Add(MenuAction("reset", T("还原字号", "Actual text size"), "Ctrl + 0", () => ZoomTo(100)));
+        }
         menu.Children.Add(MenuAction("focus", T("专注阅读", "Focus mode"), "F11", ToggleFocus));
         menu.Children.Add(MenuAction("restart", T("回到开头", "Back to top"), "Home", GoToStart));
         menu.Children.Add(Divider());
@@ -202,7 +211,12 @@ public partial class ReaderWindow
 
     private void GoToStart()
     {
-        ReaderView.Focus();
+        FocusBody();
+        if (PdfShown != null)
+        {
+            _pdfView!.Navigate(0);
+            return;
+        }
         UserIntervened();
         ReadingAction();
 #if GLANCY_LONG_READING

@@ -344,6 +344,10 @@ public sealed class SelectionCopyTests
         view.Document.PagePadding = new(0);
         var start = SelectionCopy.PointerAt(table, text.IndexOf("海海"))!;
         var finish = SelectionCopy.PointerAt(table, text.IndexOf("海海") + 44)!;
+        // A TextPointer belongs to one TextContainer. Moving a Table
+        // into the horizontal viewer removes it from that container.
+        var originalRun = Assert.IsType<Run>(start.Parent);
+        Assert.Same(originalRun, finish.Parent);
         double narrow = 0;
         foreach (var width in new[] { 420d, 704d })
         {
@@ -367,9 +371,11 @@ public sealed class SelectionCopyTests
         }
         view.FitBlocks(125, null);
         Assert.IsType<BlockUIContainer>(view.RootAt(0));
-        Assert.Same(start.Parent, SelectionCopy.PointerAt(table, text.IndexOf("海海"))!.Parent);
+        Assert.Same(originalRun, SelectionCopy.PointerAt(table, text.IndexOf("海海"))!.Parent);
+        Assert.Equal(text, SelectionCopy.FromSelection(model, new TextRange(table.ContentStart, table.ContentEnd)));
         view.FitBlocks(600, null);
         Assert.Same(table, view.RootAt(0));
+        Assert.Same(originalRun, SelectionCopy.PointerAt(table, text.IndexOf("海海"))!.Parent);
         Assert.Equal(text, SelectionCopy.FromSelection(model, new TextRange(table.ContentStart, table.ContentEnd)));
     });
 

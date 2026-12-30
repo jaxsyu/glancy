@@ -16,13 +16,16 @@ internal static partial class Program
             var pid = process.Id;
             var anchor = WaitForWindow(process, anchorFile, 0, out _);
             var size = new Size(920, 710);
-            var main = new WatchedWindow(anchor, pid, caption, size);
+            var main = new WatchedWindow(anchor, pid, caption, new Size(555, 710));
             nint second = 0;
             bool closing = false;
             log($"drop pid={pid}");
             try
             {
                 Thread.Sleep(850);
+                Desktop.Check(anchor, pid, caption, size);
+                Desktop.Resize(anchor, pid, 555);
+                Thread.Sleep(360);
                 Attempt(DragDropEffects.Move, DragDropEffects.None);
                 main.Save(root, "01-rejected");
                 Attempt(DragDropEffects.Copy, DragDropEffects.Copy);
@@ -55,6 +58,8 @@ internal static partial class Program
                 main.Save(root, "04-return");
                 Verify(anchorFile, input);
                 main.Check();
+                Desktop.Resize(anchor, pid, size.Width);
+                Desktop.Check(anchor, pid, caption, size);
                 closing = true;
                 Desktop.Close(anchor, process);
                 log("emptyAccepted=True followed=True copyExact=True exit=0");

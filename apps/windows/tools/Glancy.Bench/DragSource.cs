@@ -10,15 +10,19 @@ internal static partial class Desktop
     }
 
     // Exercise the external CF_HDROP path without automating Explorer or
-    // exposing a directory. The entire stroke stays inside the test reader.
+    // exposing a directory. Tile the verified windows inside the original
+    // reader bounds. Windows can keep a nonactivating source behind the
+    // foreground reader even after a successful SetWindowPos.
     internal static DragDropEffects DropFile(nint reader, int pid, string caption, string file,
         DragDropEffects allowed, Action<string> log)
     {
-        var size = new Size(920, 710);
+        var size = new Size(555, 710);
         Check(reader, pid, caption, size);
         var box = Area(reader);
-        var end = new Point(box.Left + 630, box.Top + 430);
-        var bounds = new Rectangle(box.Left + 30, box.Top + 60, 360, 320);
+        var end = new Point(box.Left + 240, box.Top + 320);
+        var bounds = new Rectangle(box.Right, box.Top + 160, 360, 320);
+        if (!Screen.FromHandle(reader).WorkingArea.Contains(bounds))
+            throw new InvalidOperationException("The source must be on the same visible desktop.");
         using var source = new SourceWindow
         {
             Text = "Glancy.Bench",
@@ -35,8 +39,7 @@ internal static partial class Desktop
         source.Show();
         Application.DoEvents();
         nint handle = source.Handle;
-        // Set the final physical rectangle after creation. A tool window
-        // shown without activation may otherwise still be behind the reader.
+        // Set the final physical rectangle after native creation.
         Check(reader, pid, caption, size);
         if (!Owned(handle, own) || !Unchanged(reader, box) ||
             !SetWindowPos(handle, -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x10)) // HWND_TOPMOST, SWP_NOACTIVATE
@@ -45,9 +48,10 @@ internal static partial class Desktop
         Thread.Sleep(350);
         Application.DoEvents();
         var start = new Point(bounds.Left + 180, bounds.Top + 160);
+        var rootAtStart = GetAncestor(WindowFromPoint(start), 2);
         log($"sourceVisible={Owned(handle, own)} readerForeground={GetForegroundWindow() == reader} " +
             $"sourceBounds={Unchanged(handle, bounds)} readerBounds={Unchanged(reader, box)} " +
-            $"startHit={GetAncestor(WindowFromPoint(start), 2) == handle} " +
+            $"startHit={rootAtStart == handle} startReader={rootAtStart == reader} startOurs={Owned(rootAtStart, own)} " +
             $"endHit={GetAncestor(WindowFromPoint(end), 2) == reader} sourceDpi={GetDpiForWindow(handle)}");
         Check(reader, pid, caption, size);
         if (Area(handle) != bounds || !SafeTarget(start, handle) || !SafeTarget(end, reader))
@@ -101,7 +105,8 @@ internal static partial class Desktop
         bool SafeTarget(Point point, nint target)
         {
             var active = GetForegroundWindow();
-            return (active == handle || active == reader) && box.Contains(point) &&
+            return (active == handle || active == reader) &&
+                (target == handle ? bounds.Contains(point) : target == reader && box.Contains(point)) &&
                 Owned(handle, own) && Owned(reader, pid) && Titled(reader, caption) &&
                 GetDpiForWindow(reader) == 96 && GetDpiForWindow(handle) == 96 &&
                 Unchanged(handle, bounds) && Unchanged(reader, box) &&

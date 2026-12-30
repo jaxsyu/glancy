@@ -17,6 +17,7 @@ public sealed class BenchTests
     [InlineData("trace-md", false, true)]
     [InlineData("cycle-pdf", true, false)]
     [InlineData("save-md", true, false)]
+    [InlineData("boundary-md", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("views-md", false, true)]
     [InlineData("cycle", false, false)]
@@ -28,6 +29,20 @@ public sealed class BenchTests
         Assert.False(Timings.ValidArguments(args[1..]));
         Assert.False(Timings.ValidArguments(["test", .. args[1..]]));
         Assert.False(Timings.ValidArguments([.. args, "sample", "extra"]));
+    }
+
+    [Theory]
+    [InlineData(1, 191)]
+    [InlineData(2, 192)]
+    [InlineData(3, 191)]
+    public void LayoutBoundaryChangesOnlyOneParagraphAndTheRevision(int phase, int count)
+    {
+        var model = Reading.MarkdownReader.Parse(Encoding.UTF8.GetString(Timings.Boundary(phase)));
+        Assert.Equal(count, model.Blocks.Count);
+        Assert.True(model.SourceText.Length < 64 * 1024);
+        var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
+        Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
+        Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
     }
 
     [Fact]

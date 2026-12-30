@@ -20,7 +20,7 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md|select-md|trace-md|find-md|views-md pilot|full " +
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|boundary-md|deep-md|select-md|trace-md|find-md|views-md pilot|full " +
                     "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md 方案.md]");
                 return 2;
             }
@@ -38,6 +38,7 @@ internal static partial class Program
             {
                 "find-md" or "views-md" => Verified(FixedPath(args[7]), 3158, Plan),
                 "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
+                "boundary-md" => Timings.Boundary(1),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" => PdfSamples.Journal(50, true),
                 _ => args.Length == 8 ? BaselineCopy(FixedPath(args[7])) : Timings.Markdown()
@@ -50,7 +51,9 @@ internal static partial class Program
             try
             {
                 var series = new Series(exe, root, args[1], input, Log);
-                if (args[1] == "views-md")
+                if (args[1] == "boundary-md")
+                    series.CrossLayoutBoundary(args[2] == "full");
+                else if (args[1] == "views-md")
                     series.Views(args[2] == "full");
                 else if (args[1] == "find-md")
                     series.FindFocus(args[2] == "full");
@@ -243,7 +246,7 @@ internal static partial class Program
 
         // Preserve the first error even if the display or process changed.
         // Never activate a window, cross to an unrelated process, or force exit.
-        private void FailedMeasurement(nint window, Process owner, string file, nint anchor = 0)
+        private void FailedMeasurement(nint window, Process owner, string file, nint anchor = 0, byte[]? expected = null)
         {
             int pid = owner.Id;
             log($"measurementFailure pid={pid} sample={Path.GetFileName(file)}");
@@ -251,7 +254,7 @@ internal static partial class Program
             {
                 if (!Active()) return;
                 ReaderPixels.Save(window, pid, Path.Combine(root, "failure.png"));
-                Verify(file, input);
+                Verify(file, expected ?? input);
                 if (!Active()) return;
                 Desktop.Close(window, owner, anchor);
                 log($"normalClose pid={pid} anchorKept={anchor != 0}");

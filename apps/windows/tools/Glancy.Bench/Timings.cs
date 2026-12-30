@@ -13,13 +13,26 @@ internal static class Timings
         {
             "cold-md" or "warm-md" => true,
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "find-md" or "views-md" => args.Length == 8,
-            "cold-pdf" or "cycle-pdf" or "save-md" => args.Length == 7,
+            "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" => args.Length == 7,
             _ => false
         });
 
     internal static bool ValidReader(string mode, string name) =>
         mode == "trace-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
+
+    internal static byte[] Boundary(int phase)
+    {
+        if (phase is < 1 or > 3) throw new ArgumentOutOfRangeException(nameof(phase));
+        var text = new StringBuilder("# 借阅记录\n\n");
+        if (phase == 2) text.Append("临时前插段落\n\n");
+        for (int i = 1; i <= 190; i++)
+        {
+            if (i == 97) text.Append(CultureInfo.InvariantCulture, $"Revision-{phase} · ");
+            text.Append(CultureInfo.InvariantCulture, $"Coast-{i:D4} · 北岸图书馆每晚九点闭馆，留意沿江末班车。\n\n");
+        }
+        return Encoding.UTF8.GetBytes(text.ToString());
+    }
 
     internal static byte[] Prepend(byte[] previous, int revision)
     {

@@ -50,6 +50,7 @@ internal sealed class SegmentHeights
     private readonly int _leaves = 1;
     private Layout _page, _requested;
     private bool _frozen;
+    private HtmlFolds? _pendingFolds;
 
     public static SegmentHeights? Prepare(ReadingDocument document, CancellationToken token) =>
         SegmentRange.BenefitsFromWindow(document.Blocks.Count, document.SourceText.Length)
@@ -89,6 +90,7 @@ internal sealed class SegmentHeights
     public void ApplyFolds(HtmlFolds folds)
     {
         if (_folds == null) return;
+        if (_frozen) { _pendingFolds = folds; return; }
         foreach (var (i, owner) in _folds)
         {
             var hide = folds.Hidden(owner);
@@ -106,6 +108,11 @@ internal sealed class SegmentHeights
     {
         _frozen = false;
         Apply(_requested);
+        if (_pendingFolds is { } folds)
+        {
+            _pendingFolds = null;
+            ApplyFolds(folds);
+        }
     }
 
     public bool SetWidth(double column, double em = 17, double lineHeight = 17 * 1.79, BodyFace face = BodyFace.System)

@@ -7,6 +7,37 @@ namespace Glancy.Tests;
 
 public sealed class SegmentTests
 {
+    [Fact]
+    public void ConsecutiveHiddenBlocksShareOneRootOnAppendTrimAndPrepend() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("<details><summary>Start</summary>\n\n" +
+            string.Concat(Enumerable.Repeat("hidden\n\n", 200)) + "</details>\n\n## Next\n\nEnd");
+        var folds = new HtmlFolds();
+        var resources = new InlineResources(null, Folds: folds);
+        var bound = SegmentBlocks.CreateRange(model, resources, 0, model.Blocks.Count);
+        var group = model.Blocks[0].Html!.Summary!;
+        Assert.Equal(4, bound.Document.Blocks.Count);
+        Assert.Same(bound.RootAt(1), bound.RootAt(200));
+        SegmentBlocks.SetRange(bound, model, resources, 20, 140);
+        Assert.Single(bound.Document.Blocks.Cast<System.Windows.Documents.Block>());
+        SegmentBlocks.SetRange(bound, model, resources, 0, 202);
+        Assert.Equal(3, bound.Document.Blocks.Count);
+        Assert.Same(bound.RootAt(1), bound.RootAt(200));
+        var title = bound.RootAt(0);
+        folds.Set(group, true);
+        SegmentBlocks.SetRange(bound, model, resources, 0, 21);
+        Assert.True(bound.UpdateVisibility(model, resources));
+        Assert.Equal(21, bound.Document.Blocks.Count);
+        Assert.Same(title, bound.RootAt(0));
+        folds.Set(group, false);
+        Assert.True(bound.UpdateVisibility(model, resources));
+        Assert.Equal(2, bound.Document.Blocks.Count);
+        SegmentBlocks.SetRange(bound, model, resources, 200, 203);
+        Assert.Equal(3, bound.Document.Blocks.Count);
+        SegmentBlocks.SetRange(bound, model, resources, 202, 203);
+        Assert.Single(bound.Document.Blocks.Cast<System.Windows.Documents.Block>());
+    });
+
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(95, 100000, false)]

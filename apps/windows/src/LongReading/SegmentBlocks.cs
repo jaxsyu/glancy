@@ -31,12 +31,12 @@ internal static class SegmentBlocks
         var right = Math.Clamp(limit - bound.First, 0, roots.Count);
         for (var i = roots.Count - 1; i >= right; i--)
         {
-            blocks.Remove(roots[i]);
+            if (i == 0 || roots[i - 1] != roots[i]) blocks.Remove(roots[i]);
         }
         roots.RemoveRange(right, roots.Count - right);
         for (var i = 0; i < left; i++)
         {
-            blocks.Remove(roots[i]);
+            if (i == roots.Count - 1 || roots[i + 1] != roots[i]) blocks.Remove(roots[i]);
         }
         roots.RemoveRange(0, left);
         bound.SizedBlocks.RemoveAll(item => item.Index < first || item.Index >= limit);
@@ -44,10 +44,12 @@ internal static class SegmentBlocks
         if (roots.Count > 0 && first < bound.First)
         {
             var prefix = new Block[bound.First - first];
-            for (var i = 0; i < prefix.Length; i++)
+            var next = roots[0];
+            for (var i = prefix.Length - 1; i >= 0; --i)
             {
-                prefix[i] = BuildRoot(bound, document, images, first + i);
-                blocks.InsertBefore(roots[0], prefix[i]);
+                prefix[i] = BuildRoot(bound, document, images, first + i, next);
+                if (prefix[i] != next) blocks.InsertBefore(next, prefix[i]);
+                next = prefix[i];
             }
             roots.InsertRange(0, prefix);
         }

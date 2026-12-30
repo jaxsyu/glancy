@@ -76,6 +76,23 @@ public sealed class SegmentLayoutTests
     }
 
     [Fact]
+    public void CollapsingDuringThumbDragDoesNotMoveTheDistancesUntilRelease()
+    {
+        var model = MarkdownReader.Parse("<details open><summary>A</summary><p>B</p></details>\n\nC");
+        var heights = new SegmentHeights(model);
+        var initial = heights.Total;
+        heights.Freeze();
+        var folds = new HtmlFolds();
+        folds.Set(model.Blocks[0].Html!.Summary!, false);
+        heights.ApplyFolds(folds);
+        Assert.Equal(initial, heights.Total);
+        Assert.True(heights.Height(1) > 0);
+        heights.Thaw();
+        Assert.True(heights.Total < initial);
+        Assert.Equal(0, heights.Height(1));
+    }
+
+    [Fact]
     public void InvalidSizesDoNotCorruptCumulativeDistances()
     {
         var heights = new SegmentHeights(MarkdownReader.Parse("甲\n\n乙"));

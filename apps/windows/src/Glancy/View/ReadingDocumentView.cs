@@ -28,22 +28,34 @@ internal sealed class BoundReadingView
     // summary in its original text container so keyboard focus survives.
     internal bool UpdateVisibility(ReadingDocument model, InlineResources resources)
     {
-        HashSet<int>? removed = null;
-        for (int index = First; index < Limit; ++index)
+        int index = First;
+        for (; index < Limit; ++index)
         {
-            if (model.Blocks[index].Html?.Owner is not { } group) continue;
+            bool wasHidden = RootAt(index).Tag is Disclosure;
+            if (wasHidden != resources.Folds!.Hidden(model.Blocks[index].Html?.Owner)) break;
+        }
+        if (index == Limit) return false;
+
+        // A sequence of hidden blocks has one physical zero-height root.
+        // Start at its first index when a nested fold splits the sequence.
+        while (index > First && RootAt(index) == RootAt(index - 1)) --index;
+        var blocks = Document.Blocks;
+        for (; index < Limit; ++index)
+        {
             var old = RootAt(index);
-            bool hidden = resources.Folds!.Hidden(group);
-            if (hidden == (old.Tag is Disclosure)) continue;
-            removed ??= [];
-            if (hidden) removed.Add(index);
-            var replacement = ReadingDocumentView.BuildRoot(this, model, resources, index);
-            Document.Blocks.InsertBefore(old, replacement);
-            Document.Blocks.Remove(old);
+            if (old.Tag is not Disclosure && !resources.Folds!.Hidden(model.Blocks[index].Html?.Owner)) continue;
+            if (old.Parent != null) blocks.Remove(old);
+            var previous = index > First ? RootAt(index - 1) : null;
+            var replacement = ReadingDocumentView.BuildRoot(this, model, resources, index, previous);
+            if (replacement != previous)
+            {
+                if (previous != null) blocks.InsertAfter(previous, replacement);
+                else if (blocks.FirstBlock != null) blocks.InsertBefore(blocks.FirstBlock, replacement);
+                else blocks.Add(replacement);
+            }
             BlockRoots[index - First] = replacement;
         }
-        if (removed == null) return false;
-        if (removed.Count != 0) SizedBlocks.RemoveAll(item => removed.Contains(item.Index));
+        SizedBlocks.RemoveAll(item => RootAt(item.Index).Tag is Disclosure);
         return true;
     }
 
@@ -205,11 +217,11 @@ internal static class ReadingDocumentView
     }
 
     internal static Block BuildRoot(BoundReadingView bound, ReadingDocument document,
-        InlineResources? images, int index)
+        InlineResources? images, int index, Block? neighbor = null)
     {
         var block = document.Blocks[index];
         if (block.Html?.Owner is { } group && (images?.Folds?.Hidden(group) ?? group.InitiallyHidden))
-            return new BlockUIContainer(new Border { Height = 0 })
+            return neighbor?.Tag is Disclosure ? neighbor : new BlockUIContainer(new Border { Height = 0 })
             {
                 Tag = group, Margin = new(0), Padding = new(0), LineHeight = 1,
             };
@@ -228,9 +240,10 @@ internal static class ReadingDocumentView
     {
         for (var i = bound.Limit; i < limit; i++)
         {
-            var element = BuildRoot(bound, document, images, i);
+            var previous = bound.BlockRoots.LastOrDefault();
+            var element = BuildRoot(bound, document, images, i, previous);
             bound.BlockRoots.Add(element);
-            bound.Document.Blocks.Add(element);
+            if (element != previous) bound.Document.Blocks.Add(element);
         }
     }
 

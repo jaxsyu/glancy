@@ -37,6 +37,19 @@ public sealed class PictureSizeTests
     }
 
     [Fact]
+    public void WaitingPicturesReserveTheColumnWithoutCreatingATallInlineRow()
+    {
+        Assert.Equal(new PictureSize(704, 212), PictureSize.Fit(Image, ReadingBlockKind.Image, 704, 17, null));
+        Assert.Equal(new PictureSize(320, 160), PictureSize.Fit(Image, ReadingBlockKind.Image, 320, 17, null));
+        Assert.Equal(new PictureSize(140, 70), PictureSize.Fit(Image with { Width = 140 },
+            ReadingBlockKind.Image, 704, 17, null));
+        Assert.Equal(new PictureSize(220, 320), PictureSize.Fit(Image with { Width = 220, Height = 450 },
+            ReadingBlockKind.Image, 320, 17, null));
+        Assert.Equal(42, PictureSize.Fit(Image, ReadingBlockKind.Table, 704, 17, null).Height);
+        Assert.Equal(42, PictureSize.Fit(Image, ReadingBlockKind.Paragraph, 320, 17, null).Height);
+    }
+
+    [Fact]
     public void ReservesSpaceWithNoPixelsAndNeverRequestsInventedDetail()
     {
         var small = Photo with { Width = 64, Height = 32 };

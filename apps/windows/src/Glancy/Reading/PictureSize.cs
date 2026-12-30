@@ -10,6 +10,14 @@ internal readonly record struct PictureSize(double Width, double Height)
         var table = kind == ReadingBlockKind.Table;
         var block = kind == ReadingBlockKind.Image;
         double limit = Math.Max(1, table ? Math.Min(9 * em, column) : column);
+        if (source == null && block)
+        {
+            var reserved = Math.Min(limit, span.Width ?? limit);
+            return new(reserved, Math.Min(limit, span.Height ?? Math.Min(212, reserved / 2)));
+        }
+        if (source == null && (table || span.Height == null))
+            return new(Math.Min(limit, span.Width ?? 8 * em), 42);
+
         double height = table ? 1.65 * em : 720;
         double w, h;
         if (source is { } info)
@@ -24,8 +32,8 @@ internal readonly record struct PictureSize(double Width, double Height)
         }
         else
         {
-            w = span.Width ?? (block ? Math.Min(limit, 360) : Math.Min(limit, 8 * em));
-            h = span.Height ?? (block ? 120 : 1.4 * em);
+            w = span.Width ?? Math.Min(limit, 8 * em);
+            h = span.Height.GetValueOrDefault(42);
         }
         double fit = Math.Min(1, Math.Min(limit / Math.Max(1, w), height / Math.Max(1, h)));
         return new(Math.Max(1, w * fit), Math.Max(1, h * fit));

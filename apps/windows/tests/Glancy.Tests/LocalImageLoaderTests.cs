@@ -78,6 +78,35 @@ public sealed class LocalImageLoaderTests
     });
 
     [Fact]
+    public void MissingThumbnailKeepsItsReasonSeparateAndUnclippedInsideTheTable() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("| 图件 |\n| --- |\n| ![备用底片](missing.png) |");
+        ImageSite? slot = null;
+        var bound = ReadingDocumentView.Build(model, new(null, (span, mark) =>
+            slot = new ImageSite(span, mark, @"D:\book\plan.md", _ => { })));
+        var (_, text, _) = Assert.Single(bound.SizedBlocks);
+        Assert.NotNull(slot);
+        Assert.Equal(42, slot.Height);
+        foreach (var status in new[] { PictureState.Missing, PictureState.Off, PictureState.Permission })
+        {
+            slot.SizeFor(320, 15, null, status);
+            slot.Show(null, status);
+            TableLayout.For(text)!.Measure(text);
+            Assert.True(slot.DesiredSize.Height >= 84);
+            Assert.True(slot.DesiredSize.Width >= 150);
+            var frame = Assert.Single(slot.Children.OfType<Border>());
+            var body = Assert.IsType<DockPanel>(frame.Child);
+            var title = Assert.IsType<TextBlock>(body.Children[0]);
+            var reason = Assert.IsType<TextBlock>(body.Children[1]);
+            Assert.Equal("备用底片", title.Text);
+            Assert.NotEmpty(reason.Text);
+            Assert.Equal(System.Windows.TextTrimming.None, reason.TextTrimming);
+            Assert.Equal(System.Windows.TextWrapping.Wrap, reason.TextWrapping);
+            Assert.Equal(status != PictureState.Off, slot.Children.OfType<Button>().Any());
+        }
+    });
+
+    [Fact]
     public void RetryAndImageShareTheSameLogicalAltAndLink() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("[![湖畔](../lake.jpg \"照片\")](next.md)");

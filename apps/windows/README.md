@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 图片等待区按版心和声明尺寸预留空间。文件缺失或网络图片关闭时，原位置分行显示图名与原因，表格不再把说明裁成缩略图大小。
+- Image placeholders reserve space for the column and declared dimensions. Missing and disabled images show a separate description and reason, including inside tables.
+
 - 冷启动打开单个本地 Markdown 时，主进程在加载界面资源的同时读取正文。
 - When opening one local Markdown document, the primary process starts reading while the interface loads.
 

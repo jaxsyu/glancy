@@ -135,8 +135,9 @@ public partial class ReaderWindow
 
     private void ImagePreferences(Options options)
     {
+        bool changed = _allowRemote != options.RemoteImages;
         _allowRemote = options.RemoteImages;
-        if (!_allowRemote)
+        if (changed)
         {
             _aheadStarted = false;
             foreach (var remote in _pictures.Values.Where(p => p.Address.Origin == ImageOrigin.Remote).ToArray())
@@ -185,15 +186,13 @@ public partial class ReaderWindow
             foreach (var site in wanted)
             {
                 _nearby.Add(site);
-                if (site.Address.Origin == ImageOrigin.Invalid || !_allowRemote && site.Address.Origin == ImageOrigin.Remote)
-                {
-                    site.Show(null, !_allowRemote && site.Address.Origin == ImageOrigin.Remote
-                        ? PictureState.Off : PictureState.Blocked);
-                    continue;
-                }
                 if (!_pictures.TryGetValue(site.Address, out var picture))
                     _pictures.Add(site.Address, picture = new Picture(site.Address));
                 picture.Ahead = false;
+                // Changes to a disabled or blocked slot must use the same
+                // viewport anchor and table sizing as completed downloads.
+                if (site.Address.Origin == ImageOrigin.Invalid) picture.State = PictureState.Blocked;
+                else if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote) picture.State = PictureState.Off;
                 if (picture.Sites.Add(site)) Arrived(picture);
             }
             foreach (var picture in _pictures.Values) RequestPicture(picture);
@@ -260,7 +259,7 @@ public partial class ReaderWindow
     private async void RequestPicture(Picture picture)
     {
         var remote = picture.Address.Origin == ImageOrigin.Remote;
-        if (remote && !_allowRemote || picture.Work != null ||
+        if (picture.Address.Origin == ImageOrigin.Invalid || remote && !_allowRemote || picture.Work != null ||
             picture.Sites.Count == 0 && (!picture.Ahead || picture.Held != null) ||
             picture.State is not (PictureState.Waiting or PictureState.Ready) ||
             picture.Frame != null && picture.Info != null && picture.Detail >= DetailFor(picture, picture.Info))

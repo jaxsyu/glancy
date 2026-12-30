@@ -53,8 +53,8 @@ internal sealed class ImageSite : Grid
         var (w, h) = PictureSize.Fit(_span, _kind, column, em, _info);
         if (failed)
         {
-            w = Math.Max(w, Math.Min(96, column));
-            h = Math.Max(h, 23);
+            w = Math.Max(w, Math.Min(_kind == ReadingBlockKind.Table ? 166 : 212, column));
+            h = 84;
         }
         if (Math.Abs(w - Width) < .1 && Math.Abs(h - Height) < .1) return false;
         Width = w;
@@ -78,6 +78,9 @@ internal sealed class ImageSite : Grid
         {
             var image = new Image { Source = bitmap, Stretch = Stretch.Uniform, IsHitTestVisible = false };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            if (_kind == ReadingBlockKind.Image)
+                image.SizeChanged += static (sender, args) =>
+                    ((Image)sender).Clip = new RectangleGeometry(new Rect(args.NewSize), 8, 8);
             Children.Add(image);
             ToolTip = _span.Title ?? _span.Text;
             AutomationProperties.SetHelpText(this, _span.Title ?? "");
@@ -86,7 +89,7 @@ internal sealed class ImageSite : Grid
         var reason = status switch
         {
             PictureState.Blocked => T("图片地址不可用", "Address blocked"),
-            PictureState.Off => T("远程图片已关闭", "Remote images off"),
+            PictureState.Off => T("已关闭远程图片加载", "Remote images are off"),
             PictureState.Missing => T("找不到图片", "Image missing"),
             PictureState.Permission => T("没有读取权限", "Permission required"),
             PictureState.Changed => T("图片已变更", "Image changed"),
@@ -97,23 +100,39 @@ internal sealed class ImageSite : Grid
         var label = _span.Text.Length != 0 ? _span.Text : reason;
         ToolTip = label == reason ? reason : label + "\n" + reason;
         AutomationProperties.SetHelpText(this, reason);
-        var note = new TextBlock
+        bool waiting = status == PictureState.Waiting;
+        bool canRetry = status is not (PictureState.Waiting or PictureState.Blocked or PictureState.Off);
+        var body = new DockPanel
         {
-            Text = status == PictureState.Waiting || label == reason ? label : label + " · " + reason,
-            FontSize = 13, FontWeight = FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            IsHitTestVisible = false
+            IsHitTestVisible = false, LastChildFill = true,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = waiting ? new Thickness(4, 0, 4, 0) : new Thickness(16, 0, canRetry ? 32 : 16, 0)
         };
-        note.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        if (status is PictureState.Waiting or PictureState.Blocked or PictureState.Off)
-            Children.Add(note);
-        else
+        if (waiting)
+        {
+            var icon = new Glyph("picture", 16) { Margin = new Thickness(0, 0, 6, 0) };
+            DockPanel.SetDock(icon, Dock.Left);
+            body.Children.Add(icon);
+        }
+        else if (label != reason)
+        {
+            var title = Label(label, 13, _span.Link == null ? "InkBrush" : "AccentBrush", bold: true);
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.Margin = new Thickness(0, 0, 0, 3);
+            title.TextAlignment = TextAlignment.Center;
+            DockPanel.SetDock(title, Dock.Top);
+            body.Children.Add(title);
+        }
+        var note = Label(waiting ? label : reason, 13, "MutedBrush");
+        note.FontWeight = FontWeights.Normal;
+        note.TextWrapping = waiting ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        note.TextTrimming = waiting ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+        note.TextAlignment = TextAlignment.Center;
+        body.Children.Add(note);
+        if (canRetry)
         {
             var action = status == PictureState.Permission ? T("选择原图…", "Choose original…") : T("重试", "Retry");
-            // Keep the alt text and its link reachable when the file is
-            // missing. Only the trailing icon activates the retry action.
-            note.Margin = new Thickness(2, 0, 27, 0);
-            if (_span.Link != null) note.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            // The trailing action never activates the link surrounding a picture.
             var retry = new Button
             {
                 Content = new Glyph(status == PictureState.Permission ? "folder" : "reset", 14),
@@ -125,7 +144,13 @@ internal sealed class ImageSite : Grid
             AutomationProperties.SetName(retry, action + " " + label);
             retry.Click += (_, _) => Retry();
             Children.Add(retry);
-            Children.Add(note);
         }
+        var frame = new Border
+        {
+            IsHitTestVisible = false, Child = body, CornerRadius = new CornerRadius(waiting ? 8 : 12),
+        };
+        if (!waiting || Height > 42) frame.SetResourceReference(Border.BackgroundProperty, ReadingTheme.Soft.Key);
+        SetZIndex(frame, -1);
+        Children.Add(frame);
     }
 }

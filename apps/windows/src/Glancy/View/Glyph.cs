@@ -26,6 +26,7 @@ public sealed class Glyph : Viewbox
         ["restore"] = "M8.5 8.5v-4h11v11h-4M4.5 8.5h11v11h-11Z",
         ["x"] = "M5 5l14 14M19 5 5 19",
         ["folder"] = "M3 18V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v2M3 18l2.4-7h16.1l-2.3 7.3a1 1 0 0 1-1 .7H4a1 1 0 0 1-1-1Z",
+        ["picture"] = "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l6-6 5 5 3-3 4 4M16 8.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z",
         ["doc"] = "M6 3h8l5 5v13H5V3ZM14 3v5h5M9 12h6m-6 4h5",
         ["copy"] = "M9 8h10a1 1 0 0 1 1 1v11H9ZM5 16H4V4h11v1",
         ["locate"] = "M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM12 2v4m0 12v4M2 12h4m12 0h4m-11 0h2",

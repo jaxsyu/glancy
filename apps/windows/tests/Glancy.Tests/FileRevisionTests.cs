@@ -7,6 +7,33 @@ namespace Glancy.Tests;
 public class FileRevisionTests
 {
     [Fact]
+    public void AttachmentCheckDoesNotFollowAReplacementWithMatchingTimestamp()
+    {
+        var folder = Directory.CreateTempSubdirectory("glancy-attachment-");
+        var path = Path.Combine(folder.FullName, "会议 (1).txt");
+        var other = Path.Combine(folder.FullName, "next.txt");
+        try
+        {
+            File.WriteAllText(path, "old");
+            File.WriteAllText(other, "new");
+            File.SetLastWriteTimeUtc(other, File.GetLastWriteTimeUtc(path));
+            var expected = Utf8DocumentReader.ReadText(path).Revision!.Value;
+            Assert.Equal(AttachmentAction.Open, LocalAttachment.Inspect(path, expected, default).Action);
+            File.Move(other, path, true);
+            Assert.Throws<IOException>(() => LocalAttachment.Inspect(path, expected, default));
+            Assert.False(DocumentMonitor.Matches(path, expected));
+            Assert.Throws<OperationCanceledException>(() => LocalAttachment.Inspect(path, expected, new(true)));
+            Assert.Equal("new", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(other);
+            folder.Delete();
+        }
+    }
+
+    [Fact]
     public void ReplacingWithEqualLengthAndTimeStillChangesIdentity()
     {
         var folder = Directory.CreateTempSubdirectory("glancy-doc-");

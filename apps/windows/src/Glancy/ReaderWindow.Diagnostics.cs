@@ -41,6 +41,8 @@ public partial class ReaderWindow
         public bool Finished;
     }
 
+    private string _linkState = "none";
+    partial void DiagLink(string state) => _linkState = state;
     private string _commitSource = "none";
     private bool _captureHit;
     private ReadingAnchor? _diagTarget;
@@ -298,6 +300,7 @@ public partial class ReaderWindow
             "previousLoad=" + _previousLoad,
             "version=" + _position.Version,
             "user=" + _position.UserSequence,
+            "linkState=" + _linkState,
             "commitSource=" + _commitSource,
             "captureMs=" + _captureMs,
             "captureHit=" + _captureHit,

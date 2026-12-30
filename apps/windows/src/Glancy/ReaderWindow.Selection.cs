@@ -109,31 +109,29 @@ public partial class ReaderWindow
         return null;
     }
 
-    private void BeginDrag(MouseButtonEventArgs e, FlowDocumentScrollViewer clicked)
+    private void BeginDrag(MouseButtonEventArgs e, FlowDocumentScrollViewer clicked,
+        Point point, bool pinned, ReadingMark? mark)
     {
         StopDrag();
         ForgetJoined();
         if (e.ClickCount != 1 || Keyboard.Modifiers != ModifierKeys.None)
             return;
-        _dragStart = DragPoint(clicked, e.GetPosition(ReaderView));
+        _dragStart = DragPoint(clicked, point);
         _dragSource = clicked;
-        var point = e.GetPosition(ReaderView);
-        var local = ReaderView.TranslatePoint(point, clicked);
-        var source = TableLayout.SourcePoint(clicked, local);
-        if (source != local)
-        {
-            e.Handled = true;
-            clicked.Focus();
-            if (clicked.Selection is { } selection)
-            {
-                var target = _dragStart is { } start && clicked.Document?.Blocks.FirstBlock is { } text
-                    ? SelectionHit.Boundary(text, start.Offset, false) : selection.Start;
-                selection.Select(target, target);
-            }
-            _pinnedDrag = Mouse.Capture(ReaderHost);
-        }
-        if (LinkHit(point) is { } link && (link.Link != null || SummaryAt(link.BlockIndex) != null))
+        var link = pinned ? mark : LinkHit(point);
+        if (link != null && (link.Link != null || SummaryAt(link.BlockIndex) != null))
             _linkPress = (link, point);
+        if (!pinned) return;
+
+        // The live glyph is outside the horizontal clip. Giving the
+        // concealed editor a caret before mouse-up lets WPF move focus
+        // or start its own selection beneath the projected column.
+        if (clicked.Selection is { IsEmpty: false } selection)
+            selection.Select(selection.Start, selection.Start);
+        if (mark == null) clicked.Focus();
+        _pinnedDrag = Mouse.Capture(ReaderHost);
+        DiagLink(_pinnedDrag ? mark == null ? "blank" : "press" : "capture-lost");
+        if (!_pinnedDrag) StopDrag();
     }
 
     private void ExtendDrag(object sender, MouseEventArgs e)
@@ -244,9 +242,15 @@ public partial class ReaderWindow
             if (same) retry.Retry();
             return;
         }
+        if (_pinnedDrag)
+        {
+            e.Handled = true;
+            DiagLink(_joining ? "drag" : _linkPress == null ? "none" : "miss");
+        }
         if (!_joining && _linkPress is { } press && StillClick(point) &&
             Keyboard.Modifiers == ModifierKeys.None && ReferenceEquals(LinkHit(point), press.Mark))
         {
+            DiagLink("release");
             if (press.Mark.Link is { } link) QueueLink(link, mouse: true);
             else if (SummaryAt(press.Mark.BlockIndex) is { } group) ClickSummary(group);
         }

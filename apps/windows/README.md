@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 宽表横滚后，按下和松开鼠标都按固定首列的原文字形判断链接，仍可跨列拖选。
+- Link presses and releases on a pinned column use the original glyphs after horizontal scrolling. Dragging still selects across columns.
+
 - 查找滚动时将原先的手选范围随正文一起绘制，防止旧选区盖在别处。等宽代码补充系统表情和符号字体。
 - Finding text keeps the manual selection on its original characters as the page scrolls. Monospace code can fall back to system emoji and symbol fonts.
 

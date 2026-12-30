@@ -68,6 +68,8 @@ public partial class ReaderWindow
         Math.Abs(point.X - press.Location.X) < SystemParameters.MinimumHorizontalDragDistance &&
         Math.Abs(point.Y - press.Location.Y) < SystemParameters.MinimumVerticalDragDistance;
 
+    partial void DiagLink(string state);
+
     private void QueueLink(string value, bool mouse)
     {
         if (_documentPath == null) return;
@@ -76,6 +78,7 @@ public partial class ReaderWindow
         // Finish native selection and release capture before changing focus.
         Dispatcher.InvokeAsync(() =>
         {
+            DiagLink(!origin.Current ? "stale" : !IsActive ? "inactive" : mouse && HasSelection ? "selected" : "follow");
             if (origin.Current && IsActive && !(mouse && HasSelection))
                 Follow(DocumentLink.Parse(origin.Path, value), origin);
         }, DispatcherPriority.Input);

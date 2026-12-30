@@ -755,8 +755,9 @@ public partial class ReaderWindow : Window
 
     private void OnUserPointerInput(object sender, MouseButtonEventArgs e)
     {
-        var clicked = ViewerAt(e.GetPosition(ReaderView), out var bar);
-        var location = e.GetPosition(clicked);
+        var point = e.GetPosition(ReaderView);
+        var clicked = ViewerAt(point, out var bar);
+        var location = ReaderView.TranslatePoint(point, clicked);
         var source = TableLayout.SourcePoint(clicked, location);
         bool fixedColumn = location != source && bar == null;
         var hit = fixedColumn ? clicked.InputHitTest(source) : e.OriginalSource;
@@ -789,8 +790,11 @@ public partial class ReaderWindow : Window
         }
         if (bar == null && e.ChangedButton == MouseButton.Left)
         {
-            if (!clicked.IsKeyboardFocusWithin) clicked.Focus();
-            BeginDrag(e, clicked);
+            // Resolve projected glyphs before focus, caret movement or
+            // capture can invalidate the embedded viewer's arrangement.
+            var mark = fixedColumn ? TextMarks.FixedLink(clicked, source) : null;
+            if (!fixedColumn && !clicked.IsKeyboardFocusWithin) clicked.Focus();
+            BeginDrag(e, clicked, point, fixedColumn, mark);
         }
 
         if (bar == null)

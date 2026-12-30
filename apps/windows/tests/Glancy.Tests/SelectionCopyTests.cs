@@ -568,6 +568,15 @@ public sealed class SelectionCopyTests
         var point = new Point(rect.X + rect.Width / 2 + host.HorizontalOffset, rect.Y + rect.Height / 2);
         Assert.Same(run.Tag, TextMarks.FixedLink(viewer, TableLayout.SourcePoint(viewer, point)));
         Assert.Null(TextMarks.FixedLink(viewer, new Point(2, point.Y)));
+        // Both halves of a projected click must identify the very same
+        // link, even when the real glyph has scrolled out of the clip.
+        var down = TextMarks.FixedLink(viewer, TableLayout.SourcePoint(viewer, point));
+        Assert.NotNull(down);
+        Assert.Equal("#返程记录", down.Link);
+        var edge = SelectionHit.DragPoint(viewer, TableLayout.SourcePoint(viewer, point), true);
+        Assert.NotNull(edge);
+        Assert.Same(down, TextMarks.FixedLink(viewer, TableLayout.SourcePoint(viewer, point + new Vector(1, 0))));
+        Assert.Null(TextMarks.FixedLink(viewer, TableLayout.SourcePoint(viewer, new(host.HorizontalOffset + 2, point.Y))));
     });
 
     [Theory]

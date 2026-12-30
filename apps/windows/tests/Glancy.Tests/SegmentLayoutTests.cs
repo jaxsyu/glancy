@@ -36,6 +36,38 @@ public sealed class SegmentLayoutTests
     }
 
     [Fact]
+    public void SearchFromEitherEndHasRoomToPlaceTheHitAtTheSameY()
+    {
+        const int count = 300;
+        const double viewport = 658;
+        var document = MarkdownReader.Parse(string.Concat(Enumerable.Range(1, count)
+            .Select(i => $"Coast-{i:D3} 早潮\n\n")));
+        var heights = new SegmentHeights(document);
+        var start = SegmentRange.Around(heights, count, 0, viewport);
+        var end = SegmentRange.Around(heights, count, count - 1, viewport);
+        Assert.Equal(251, end.First);
+        Assert.Equal(49, start.Limit);
+        const double y = .34 * viewport;
+        const double padding = 24;
+        foreach (int index in new[] { 47, 252 })
+        {
+            double Place(SegmentRange range)
+            {
+                var next = range.ForNavigation(heights, count, index, viewport);
+                double top = heights.Top(next.First);
+                double at = heights.Top(index) - top + padding;
+                double max = heights.Top(next.Limit) - top + 2 * padding - viewport;
+                return at - (ReadingPosition.NextOffset(0, 0, max, viewport, at - y) ?? 0);
+            }
+            Assert.Equal(y, Place(start), 5);
+            Assert.Equal(y, Place(end), 5);
+        }
+        // A nearby hit with enough context reuses the existing document.
+        Assert.Equal(start, start.ForNavigation(heights, count, 4, viewport));
+        Assert.Equal(end, end.ForNavigation(heights, count, count - 4, viewport));
+    }
+
+    [Fact]
     public void FrozenDragAppliesOnlyLatestReadingTypeOnRelease()
     {
         var heights = new SegmentHeights(MarkdownReader.Parse(new string('黄', 100) + "\n\n乙"));

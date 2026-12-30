@@ -415,8 +415,12 @@ public partial class ReaderWindow
         UserIntervened();
         ReadingAction();
 #if GLANCY_LONG_READING
-        if (Segmented && !_bound.Contains(at.Block))
-            Mount(WindowAround(at.Block));
+        if (Segmented)
+        {
+            var range = _segments.Range.ForNavigation(_segments.Heights, _reading.Blocks.Count,
+                at.Block, ReaderHost.ActualHeight);
+            if (range != _segments.Range) Mount(range);
+        }
 #endif
         var anchor = LocationMatcher.Capture(_reading, _position.Version, at.Block, at.Offset, y, _type.LineHeight);
         Schedule(new RestoreRequest(_position, Destination.Character, anchor));

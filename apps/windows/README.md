@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 长文独立候选从文首或文末查找及跳转时，若目标靠近已排版范围边缘，先补足上下文，避免同一句停在不同高度。
+- In the long-reading candidate, searches and heading jumps now prepare enough text around a target near the edge of the rendered range to keep its position consistent from either direction.
+
 - 在代码复制按钮、公式或折叠按钮上使用 Shift+F10，菜单现在贴近焦点显示。
 - Shift+F10 now opens the menu beside the focused code copy button, formula or disclosure control.
 

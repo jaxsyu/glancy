@@ -48,20 +48,27 @@ public partial class ReaderWindow
 
     private bool ZoomKey(KeyEventArgs e)
     {
-        if (!_hasDocument || Keyboard.FocusedElement is TextBoxBase ||
-            Keyboard.Modifiers is not (ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift)))
+        if (!_hasDocument || _composing || _fly != Fly.None ||
+            DocumentZoom(e.Key, Keyboard.Modifiers, Keyboard.FocusedElement, Query) is not { } step)
             return false;
-        var step = e.Key switch
+        ChangeZoom(step);
+        return true;
+    }
+
+    // The find editor belongs to the document. Numeric preference and
+    // page editors keep their editing keys and composition undisturbed.
+    internal static int? DocumentZoom(Key key, ModifierKeys modifiers, IInputElement? focus, TextBoxBase query)
+    {
+        if (focus is TextBoxBase && focus != query ||
+            modifiers is not (ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift)))
+            return null;
+        return key switch
         {
             Key.Add or Key.OemPlus => 1,
             Key.Subtract or Key.OemMinus => -1,
             Key.D0 or Key.NumPad0 => 0,
-            _ => int.MinValue,
+            _ => null,
         };
-        if (step == int.MinValue)
-            return false;
-        ChangeZoom(step);
-        return true;
     }
 
     private void ZoomTo(int zoom)

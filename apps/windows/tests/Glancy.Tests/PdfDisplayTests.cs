@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Glancy.Pdf;
@@ -10,6 +12,24 @@ namespace Glancy.Tests;
 
 public sealed class PdfDisplayTests
 {
+    [Fact]
+    public void FindEditorAcceptsDocumentZoomWithoutTakingOverNumericEditors()
+    {
+        StaTest.RunSta(() =>
+        {
+            var query = new TextBox { Text = "Budget" };
+            query.Select(3, 1);
+            Assert.Equal(0, ReaderWindow.DocumentZoom(Key.D0, ModifierKeys.Control, query, query));
+            Assert.Equal(0, ReaderWindow.DocumentZoom(Key.NumPad0, ModifierKeys.Control, query, query));
+            Assert.Equal(1, ReaderWindow.DocumentZoom(Key.OemPlus, ModifierKeys.Control | ModifierKeys.Shift, query, query));
+            Assert.Equal(-1, ReaderWindow.DocumentZoom(Key.Subtract, ModifierKeys.Control, query, query));
+            Assert.Null(ReaderWindow.DocumentZoom(Key.D0, ModifierKeys.None, query, query));
+            Assert.Null(ReaderWindow.DocumentZoom(Key.D0, ModifierKeys.Control, new TextBox(), query));
+            Assert.Null(ReaderWindow.DocumentZoom(Key.ImeProcessed, ModifierKeys.Control, query, query));
+            Assert.Equal("g", query.SelectedText);
+        });
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]

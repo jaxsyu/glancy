@@ -290,9 +290,11 @@ public partial class ReaderWindow
             MoreButton.Focus();
         ScaleButton.Visibility = Show(pdf && layout.Scale);
         PageTools.Visibility = Show(pdf);
+        HandoffDivider.Margin = pdf ? new Thickness(8, 0, 9, 0) : new Thickness(13, 0, 13, 0);
         if (PdfShown is { } display)
         {
             int digits = display.Pages.Count.ToString().Length;
+            PageCount.Margin = width > 850 ? new Thickness(5, 0, 3, 0) : new Thickness(3, 0, 2, 0);
             PageInput.Width = Math.Max(width <= 430 ? 29 : 34, 12 + 8 * digits);
             PreviousPage.Width = NextPage.Width = width <= 430 ? 22 : 26;
             PageTools.Margin = new Thickness(0, 0, width <= 430 ? 3 : 10, 0);

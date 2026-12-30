@@ -86,7 +86,7 @@
                                 ToolTip="选择其他应用">
                             <view:Glyph Symbol="down" Width="13" Height="13"/>
                         </Button>
-                        <Border Width="1" Height="15" Margin="13,0" Background="{DynamicResource RuleBrush}"/>
+                        <Border x:Name="HandoffDivider" Width="1" Height="15" Margin="13,0" Background="{DynamicResource RuleBrush}"/>
                     </StackPanel>
                     <Button x:Name="AppearanceButton" Style="{StaticResource AaButton}" Click="ShowAppearanceMenu"
                             PreviewMouseLeftButtonDown="RememberMenuFocus"

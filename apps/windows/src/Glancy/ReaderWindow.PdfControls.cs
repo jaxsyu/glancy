@@ -114,7 +114,9 @@ public partial class ReaderWindow
             _pdfView!.Navigate(number - 1);
         }
         PageInput.Text = (display.Pages.Current + 1).ToString();
-        if (_returnToQuery && Finding) Query.Focus();
+        // Cancel the page edit one level at a time, including after the
+        // user clicked a match or selected PDF text with the finder open.
+        if (Finding && (_returnToQuery || e.Key == Key.Escape)) Query.Focus();
         else FocusBody();
         HideFeedback();
         return true;

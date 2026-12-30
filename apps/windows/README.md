@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 查找框内也能用 Ctrl+0 恢复 PDF 适宽，取消跳页回到当前查找框。微调宽窗 PDF 顶栏间距。
+- Ctrl+0 also restores fit width from Find. Esc from page editing returns to the open search field. Adjusted PDF toolbar spacing in wide windows.
+
 - 注释、CDATA 和原始文本中的结束标签不再提前暴露隐藏图片。首图预读预算用尽时不再发起预读。
 - End tags inside comments, CDATA and raw text no longer expose hidden pictures. Speculative downloads stop when their storage budget is full.
 

@@ -111,10 +111,11 @@ public partial class ReaderWindow : Window
         return RequestOpen(path, keepExistingOnFailure: _hasDocument, expected: expected);
     }
 
-    internal void SetCaption((string Window, string Header) label)
+    internal void SetCaption((string Window, string Header, int Difference) label)
     {
         RefreshBack();
-        if (_headerLabel == label.Header) return;
+        if (_headerLabel == label.Header && _headerDifference == label.Difference) return;
+        _headerDifference = label.Difference;
         _headerLabel = label.Header;
         Title = label.Window + " — Glancy";
         AutomationProperties.SetName(this, Title);

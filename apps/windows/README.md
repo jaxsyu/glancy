@@ -4,8 +4,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
-- 打开两份同名文档时，顶栏和读屏会补充足以区分它们的文件夹名。关掉另一份后恢复为文件名。
-- When two documents have the same name, the title bar and screen reader include the distinguishing folders. Closing the other copy restores the plain file name.
+- 打开两份同名文档时，顶栏和读屏会补充足以区分它们的文件夹名。窄窗优先保留路径中的区别和扩展名。关掉另一份后恢复为文件名。
+- When two documents have the same name, the title bar and screen reader include the distinguishing folders. Narrow windows give priority to the distinguishing text and extension. Closing the other copy restores the plain file name.
 
 - 长文独立候选从文首或文末查找及跳转时，若目标靠近已排版范围边缘，先补足上下文，避免同一句停在不同高度。
 - In the long-reading candidate, searches and heading jumps now prepare enough text around a target near the edge of the rendered range to keep its position consistent from either direction.

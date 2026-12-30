@@ -20,6 +20,14 @@ public sealed class FileNameLabelTests
     }
 
     [Fact]
+    public void NarrowCaptionsAlsoHandleNamesWithoutAnExtension()
+    {
+        const string name = "北岸/计划";
+        for (int width = 1; width <= name.Length; width++)
+            Assert.InRange(FileNameLabel.Fit(name, width, s => s.Length, 1).Length, 1, width);
+    }
+
+    [Fact]
     public void UsesMeasuredWidthWithBoundedWork()
     {
         var calls = 0;

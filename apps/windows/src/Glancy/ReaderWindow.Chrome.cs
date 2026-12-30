@@ -14,6 +14,7 @@ public partial class ReaderWindow
 {
     private readonly ReaderAppearance _appearance;
     private string _fileName = string.Empty, _headerLabel = string.Empty;
+    private int _headerDifference = -1;
     private WeakReference<IInputElement>? _beforeMenu;
 
     private bool _focusMode;
@@ -332,7 +333,7 @@ public partial class ReaderWindow
         SystemButtons.Measure(space);
         var room = width - LeadingTools.DesiredSize.Width - Tools.DesiredSize.Width -
             SystemButtons.DesiredSize.Width - (layout.Arrow ? 19 : 0) - 20;
-        TitleLabel.Text = FileNameLabel.Fit(_headerLabel, Math.Floor(room), Measure);
+        TitleLabel.Text = FileNameLabel.Fit(_headerLabel, Math.Floor(room), Measure, _headerDifference);
     }
 
     private void RememberMenuFocus(object sender, MouseButtonEventArgs e)

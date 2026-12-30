@@ -71,29 +71,41 @@ internal static class DocumentPaths
     internal static string[] Ordered(IEnumerable<string> paths) =>
         paths.Where(path => !string.IsNullOrWhiteSpace(path)).Reverse().Distinct(Comparer).Reverse().ToArray();
 
-    internal static (string Window, string Header) Label(string path, IEnumerable<string> others)
+    internal static (string Window, string Header, int Difference) Label(string path, IEnumerable<string> others)
     {
         var name = Path.GetFileName(path);
-        var matching = others.Where(p => !Comparer.Equals(path, p) && Comparer.Equals(Path.GetFileName(p), name))
-            .ToArray();
-        if (matching.Length == 0)
-            return (name, name);
-        var parent = Path.GetDirectoryName(path) ?? "";
         var separator = Path.DirectorySeparatorChar;
-        var parts = parent.Split(separator, StringSplitOptions.RemoveEmptyEntries);
-        for (var i = parts.Length - 1; i >= 0; --i)
-        {
-            var suffix = string.Join(separator, parts.AsSpan(i));
-            if (!matching.Any(other =>
-                (separator + (Path.GetDirectoryName(other) ?? "").TrimEnd(separator))
-                    .EndsWith(separator + suffix, StringComparison.OrdinalIgnoreCase)))
-                return WithFolder(suffix);
-        }
-        return WithFolder(parent);
+        string[] Folders(string p) => (Path.GetDirectoryName(p) ?? "")
+            .Split(separator, StringSplitOptions.RemoveEmptyEntries);
+        var matching = others.Where(p => !Comparer.Equals(path, p) && Comparer.Equals(Path.GetFileName(p), name))
+            .Select(Folders).ToArray();
+        if (matching.Length == 0)
+            return (name, name, -1);
 
-        // Keep the file first in the system switcher. In our own narrow
-        // title bar put the distinguishing part first and the extension last.
-        (string, string) WithFolder(string folder) =>
-            ($"{name} — {folder}", folder.TrimEnd(separator) + separator + name);
+        // The first folder beyond the common suffix distinguishes this file.
+        // Keep the differing text element even if the folder itself is long.
+        var parts = Folders(path);
+        int depth = 0, difference = 0;
+        foreach (var other in matching)
+        {
+            int shared = 0;
+            while (shared < Math.Min(parts.Length, other.Length) &&
+                Comparer.Equals(parts[^(shared + 1)], other[^(shared + 1)]))
+                shared++;
+            if (shared + 1 < depth) continue;
+            if (shared + 1 > depth) difference = 0;
+            depth = shared + 1;
+            if (depth > parts.Length || depth > other.Length) continue;
+            var first = parts[^depth];
+            var second = other[^depth];
+            int start = 0;
+            while (start < Math.Min(first.Length, second.Length) &&
+                char.ToUpperInvariant(first[start]) == char.ToUpperInvariant(second[start]))
+                start++;
+            difference = Math.Max(difference, Math.Min(first.Length - 1, start));
+        }
+        var folder = depth > parts.Length ? Path.GetDirectoryName(path) ?? "" :
+            string.Join(separator, parts.AsSpan(parts.Length - depth));
+        return ($"{name} — {folder}", folder.TrimEnd(separator) + separator + name, difference);
     }
 }

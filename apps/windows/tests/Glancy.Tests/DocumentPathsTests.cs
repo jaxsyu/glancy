@@ -53,6 +53,37 @@ public class DocumentPathsTests
             DocumentPaths.Label(other, [first, other]).Header);
     }
 
+    [Theory]
+    [InlineData("项目归档一", "项目归档二", "一", "二")]
+    [InlineData("年度2026报告", "年度2027报告", "6", "7")]
+    [InlineData("目录👩‍💻版", "目录👩‍🔬版", "👩‍💻", "👩‍🔬")]
+    [InlineData("春季档案e\u0301", "春季档案e\u0308", "e\u0301", "e\u0308")]
+    public void NarrowCaptionsKeepTheDistinguishingTextElement(
+        string first, string other, string expected, string different)
+    {
+        var a = System.IO.Path.GetFullPath(first + "/资料/阅读笔记第二季度.pdf");
+        var b = System.IO.Path.GetFullPath(other + "/资料/阅读笔记第二季度.pdf");
+        static double Width(string s) => System.Globalization.StringInfo.ParseCombiningCharacters(s).Length;
+        string Narrow(string path)
+        {
+            var label = DocumentPaths.Label(path, [a, b]);
+            return View.FileNameLabel.Fit(label.Header, 10, Width, label.Difference);
+        }
+        Assert.Contains(expected, Narrow(a));
+        Assert.Contains(different, Narrow(b));
+        Assert.NotEqual(Narrow(a), Narrow(b));
+        Assert.EndsWith(".pdf", Narrow(a));
+        Assert.InRange(Width(Narrow(a)), 1, 10);
+        var caption = DocumentPaths.Label(a, [a, b]);
+        for (int room = 7; room <= Width(caption.Header); room++)
+        {
+            string visible = View.FileNameLabel.Fit(caption.Header, room, Width, caption.Difference);
+            Assert.Contains(expected, visible);
+            Assert.EndsWith(".pdf", visible);
+            Assert.InRange(Width(visible), 1, room);
+        }
+    }
+
     [Fact]
     public void NarrowIdenticalNamesRetainDifferentParentsAndTheExtension()
     {

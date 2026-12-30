@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 确认期间普通处理程序被替换时终止交接。位图附件需能读取首帧像素。
+- Handoff stops if the confirmed desktop program changes. Bitmap attachments must have a readable first frame.
+
 - 点击相对附件链接后，确认具体应用和原路径才会交接已核验的文本、配置、源码、位图、plist 和简单 RTF。网页、Office、复杂 RTF、疑似含公式的表格、体积超限或无可核验应用时只可确认后在资源管理器选中。脚本、快捷方式与未知格式不交接。
 - Activated relative attachment links ask before opening verified text, configuration, source, raster images, property lists or simple RTF in a named app. Markup, Office files, complex RTF, possible spreadsheet formulas, oversized files and missing verified apps offer selection in Explorer only. Scripts, shortcuts and unknown types are refused.
 

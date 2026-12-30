@@ -173,7 +173,7 @@ public partial class ReaderWindow
                 ShowFeedback("无法确认附件类型，未打开文件。", "Could not verify the attachment type. File not opened.");
                 return;
             }
-            OpenApplication? app = null;
+            AttachmentApp? app = null;
             if (action == AttachmentAction.Open)
             {
                 try { app = await ShellApplications.AttachmentHandler(path, stamp, token); }

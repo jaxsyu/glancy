@@ -110,6 +110,8 @@ public sealed class LocalImageLoaderTests
         Assert.Equal(Files.AttachmentAction.CheckImage, Files.LocalAttachment.Evaluate(extension, bytes.Length, bytes));
         Assert.Equal(Files.AttachmentAction.Open, await RasterDecoder.CheckAttachment(extension, bytes, default));
         Assert.Equal(Files.AttachmentAction.Reject, await RasterDecoder.CheckAttachment(extension, bytes[..12], default));
+        if (extension == ".bmp")
+            Assert.Equal(Files.AttachmentAction.Reject, await RasterDecoder.CheckAttachment(extension, bytes[..^8], default));
     }
 
     [Fact]

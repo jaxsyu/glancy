@@ -5,6 +5,8 @@ using Glancy.Files;
 
 namespace Glancy;
 
+internal sealed record AttachmentApp(string Id, string Name, FileRevision? Revision);
+
 internal static partial class ShellApplications
 {
     // The system's current open association must correspond to an enumerated
@@ -33,27 +35,39 @@ internal static partial class ShellApplications
             Handoff.AttachmentApplication(key, name) && accept(handler, key, name));
     }
 
-    internal static Task<OpenApplication?> AttachmentHandler(string path, FileRevision stamp, CancellationToken token) =>
+    internal static Task<AttachmentApp?> AttachmentHandler(string path, FileRevision stamp, CancellationToken token) =>
         ShellThread.Run(() =>
         {
-            OpenApplication? application = null;
-            VisitAttachment(path, token, (_, key, name) =>
+            AttachmentApp? application = null;
+            VisitAttachment(path, token, (handler, key, name) =>
             {
-                application = new(key, name, null);
+                // A packaged app has a Shell-managed identity. For ordinary
+                // programs also remember the executable that was confirmed.
+                bool file = LocalFile.ValidPath(key);
+                using var program = file ? LocalFile.Open(key, out _) : null;
+                if (file && program == null) return false;
+                application = new(key, name, program == null ? null : LocalFile.Revision(program));
                 return true;
             });
             if (!DocumentMonitor.Matches(path, stamp)) throw new IOException("The attachment changed.");
             return application;
         }, token);
 
-    internal static Task<bool> SendAttachment(string path, FileRevision stamp, OpenApplication? confirmed,
+    internal static Task<bool> SendAttachment(string path, FileRevision stamp, AttachmentApp? confirmed,
         CancellationToken token) => ShellThread.Run(() =>
     {
         if (!LocalAttachment.Supports(path)) return false;
         if (confirmed != null)
             return VisitAttachment(path, token, (handler, key, name) =>
-                StringComparer.OrdinalIgnoreCase.Equals(confirmed.Id, key) && confirmed.Name == name &&
-                Invoke(handler, path, stamp, token, attachment: true));
+            {
+                if (!StringComparer.OrdinalIgnoreCase.Equals(confirmed.Id, key) || confirmed.Name != name)
+                    return false;
+                using var program = confirmed.Revision == null ? null :
+                    LocalFile.Open(key, out _, share: FileShare.Read);
+                if (confirmed.Revision != null && (program == null || LocalFile.Revision(program) != confirmed.Revision))
+                    return false;
+                return Invoke(handler, path, stamp, token, attachment: true);
+            });
 
         using var lease = LocalFile.Open(path, out _, share: FileShare.Read);
         if (lease == null || stamp != LocalFile.Revision(lease)) return false;

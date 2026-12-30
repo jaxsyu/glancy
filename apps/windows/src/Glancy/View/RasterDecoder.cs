@@ -32,11 +32,15 @@ internal static class RasterDecoder
                 ? AttachmentAction.Open : AttachmentAction.Reject;
         }
         // An installed Windows codec must recognize the expected container.
-        // Read only the first frame's metadata, with no URI or disk cache.
+        // Consume the entire first frame in bounded strips. A valid header
+        // and dimensions alone do not establish that the pixels survived.
         await Slots.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
+            if (extension == ".bmp" && (bytes.Length < 26 ||
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(2)) != bytes.Length))
+                return AttachmentAction.Reject;
             using var stream = new MemoryStream(bytes, writable: false);
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile |
                 BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
@@ -44,7 +48,17 @@ internal static class RasterDecoder
                     extension.Equals(s.Trim(), StringComparison.OrdinalIgnoreCase)) != true ||
                 decoder.Frames.Count == 0) return AttachmentAction.Reject;
             var first = decoder.Frames[0];
-            return RasterInfo.Fits(first.PixelWidth, first.PixelHeight) ? AttachmentAction.Open : AttachmentAction.Reveal;
+            int w = first.PixelWidth, h = first.PixelHeight;
+            if (!RasterInfo.Fits(w, h) || first.Format.BitsPerPixel is < 1 or > 128) return AttachmentAction.Reveal;
+            int stride = (w * first.Format.BitsPerPixel + 7) / 8;
+            int rows = Math.Min(h, 2 * 1024 * 1024 / stride);
+            var buffer = new byte[stride * rows];
+            for (int top = 0; top < h; top += rows)
+            {
+                token.ThrowIfCancellationRequested();
+                first.CopyPixels(new Int32Rect(0, top, w, Math.Min(h - top, rows)), buffer, stride, 0);
+            }
+            return AttachmentAction.Open;
         }
         catch (NotSupportedException) when (extension is ".heic" or ".webp") { return AttachmentAction.Reveal; }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or

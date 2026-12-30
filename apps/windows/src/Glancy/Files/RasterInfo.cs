@@ -5,7 +5,7 @@ namespace Glancy.Files;
 internal enum RasterFormat { Png, Jpeg, Gif, Webp }
 
 internal sealed record RasterInfo(RasterFormat Format, int Width, int Height, int Left, int Top,
-    int FrameWidth, int FrameHeight, int Start = 0, int End = 0)
+    int FrameWidth, int FrameHeight, int Start = 0, int End = 0, int Orientation = 1)
 {
     internal const int MaxBytes = 20 * 1024 * 1024, DecodeEdge = 1800;
 
@@ -19,6 +19,16 @@ internal sealed record RasterInfo(RasterFormat Format, int Width, int Height, in
         var target = Math.Clamp(pixels, 1, Math.Min(edge, DecodeEdge));
         return (Math.Max(1, (Width * target + edge / 2) / edge),
             Math.Max(1, (Height * target + edge / 2) / edge));
+    }
+
+    internal (int Width, int Height) DisplaySize => Orientation >= 5 ? (Height, Width) : (Width, Height);
+
+    internal (int X, int Y, int W, int H) FrameBox(int width, int height)
+    {
+        int x = Left * width / Width, y = Top * height / Height;
+        // Use the same rounding at both boundaries, including a flush far edge.
+        return (x, y, Math.Max(1, (Left + FrameWidth) * width / Width - x),
+            Math.Max(1, (Top + FrameHeight) * height / Height - y));
     }
 
     private static RasterInfo? Full(RasterFormat kind, int w, int h) =>
@@ -42,7 +52,7 @@ internal sealed record RasterInfo(RasterFormat Format, int Width, int Height, in
 
     private static RasterInfo? Jpeg(ReadOnlySpan<byte> data, CancellationToken token)
     {
-        int at = 2;
+        int at = 2, orientation = 1;
         RasterInfo? image = null;
         bool scanned = false;
         while (at < data.Length - 1)
@@ -58,7 +68,8 @@ internal sealed record RasterInfo(RasterFormat Format, int Width, int Height, in
             while (at < data.Length && data[at] == 0xff) ++at;
             if (at >= data.Length) return null;
             byte type = data[at++];
-            if (type == 0xd9) return scanned && at == data.Length ? image : null;
+            if (type == 0xd9)
+                return scanned && at == data.Length && image != null ? image with { Orientation = orientation } : null;
             if (type is 0 or >= 0xd0 and <= 0xd7)
             {
                 if (!scanned) return null;
@@ -67,6 +78,8 @@ internal sealed record RasterInfo(RasterFormat Format, int Width, int Height, in
             if (type == 0xd8 || at > data.Length - 2) return null;
             var length = ReadUInt16BigEndian(data[at..]);
             if (length < 2 || at + length > data.Length) return null;
+            if (type == 0xe1 && !scanned && length >= 16 && data.Slice(at + 2, 6).SequenceEqual("Exif\0\0"u8))
+                orientation = PhotoOrientation.Read(data.Slice(at + 8, length - 8));
             if (type is 0xc0 or 0xc1 or 0xc2)
             {
                 if (length < 11 || image != null || data[at + 2] != 8) return null;

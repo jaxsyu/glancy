@@ -28,9 +28,7 @@ internal static class RasterDecoder
         try
         {
             var (width, height) = info.Scaled(pixels);
-            int x = info.Left * width / info.Width, y = info.Top * height / info.Height;
-            int fw = Math.Max(1, info.FrameWidth * width / info.Width);
-            int fh = Math.Max(1, info.FrameHeight * height / info.Height);
+            var (x, y, fw, fh) = info.FrameBox(width, height);
             var first = info.FirstFrame(bytes);
             token.ThrowIfCancellationRequested();
             byte[]? frame;
@@ -64,6 +62,8 @@ internal static class RasterDecoder
                 for (int row = 0; row < fh; row++)
                     Buffer.BlockCopy(frame, row * fw * 4, data, ((y + row) * width + x) * 4, fw * 4);
             }
+            data = PhotoOrientation.Apply(data, width, height, info.Orientation, token);
+            if (info.Orientation >= 5) (width, height) = (height, width);
             var result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, data, width * 4);
             result.Freeze();
             return result;

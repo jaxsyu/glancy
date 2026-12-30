@@ -99,6 +99,47 @@ public sealed class RasterTests
         Assert.Null(RasterInfo.Read(gif));
     }
 
+    [Theory]
+    [InlineData(1, "123456")]
+    [InlineData(2, "321654")]
+    [InlineData(3, "654321")]
+    [InlineData(4, "456123")]
+    [InlineData(5, "142536")]
+    [InlineData(6, "415263")]
+    [InlineData(7, "635241")]
+    [InlineData(8, "362514")]
+    public void JpegOrientationUsesTheFullColorPixelAndFlipsAspect(byte orientation, string expected)
+    {
+        byte[] exif = [.. "II"u8, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0];
+        byte[] jpeg = [255, 216, 255, 225, 0, 30, .. "Exif\0\0"u8, .. exif,
+            255, 192, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 255, 218, 0, 8, 1, 1, 0, 0, 63, 0, 1, 255, 217];
+        var info = Assert.IsType<RasterInfo>(RasterInfo.Read(jpeg));
+        Assert.Equal(orientation, info.Orientation);
+        Assert.Equal(orientation >= 5 ? (2, 3) : (3, 2), info.DisplaySize);
+        static byte[] Pixel(int color) => [(byte)color, (byte)(6 - color), (byte)(color * 20), 255];
+        var frame = Enumerable.Range(1, 6).SelectMany(Pixel).ToArray();
+        var actual = PhotoOrientation.Apply(frame, 3, 2, info.Orientation, default);
+        Assert.Equal(expected.SelectMany(c => Pixel(c - '0')), actual);
+    }
+
+    [Fact]
+    public void ExifReadsBigEndianAndIgnoresCorruptedOffsets()
+    {
+        byte[] exif = [.. "MM"u8, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0];
+        Assert.Equal(8, PhotoOrientation.Read(exif));
+        for (var length = 0; length < exif.Length; length++)
+            Assert.Equal(1, PhotoOrientation.Read(exif.AsSpan(0, length)));
+        exif[4] = 0x7f;
+        Assert.Equal(1, PhotoOrientation.Read(exif));
+    }
+
+    [Fact]
+    public void DownscaledOffsetFrameKeepsTheLastRowAndColumn()
+    {
+        var gif = new RasterInfo(RasterFormat.Gif, 16, 16, 3, 3, 13, 13);
+        Assert.Equal((1, 1, 7, 7), gif.FrameBox(8, 8));
+    }
+
     [Fact]
     public void InspectsJpegBoundsAndRejectsTruncatedData()
     {

@@ -37,7 +37,7 @@ internal readonly record struct ImageAddress(ImageOrigin Origin, string Value)
         }
         if (source.Contains('\\'))
         {
-            if (file || !Drive(source)) return default;
+            if (file || source.StartsWith('\\')) return default;
             source = source.Replace('\\', '/');
         }
         if (!DocumentLink.Decode(source, out var path) || path.Length == 0 ||

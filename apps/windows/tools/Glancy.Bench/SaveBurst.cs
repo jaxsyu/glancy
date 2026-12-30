@@ -21,10 +21,12 @@ internal static partial class Program
             var revisions = Enumerable.Range(1, 6).Select(i => Timings.Markdown(i)).ToArray();
             var file = Write(index);
             using var owner = Start(file, out _);
-            var window = WaitForWindow(owner, file, 0, out _);
             int pid = owner.Id;
+            log($"{operation} started pid={pid}");
+            nint window = 0;
             try
             {
+                window = WaitForWindow(owner, file, 0, out _);
                 using var pixels = new ReaderPixels(window, finder: true);
                 pixels.PointAtDocument(window, pid);
                 Thread.Sleep(900);
@@ -64,15 +66,17 @@ internal static partial class Program
                     previous = next;
                 }
 
-                var (stable, frames) = pixels.WatchSaves(window, pid, before, saved);
+                var (stable, frames, finalBody) = pixels.WatchSaves(window, pid, before, saved);
                 observer.Stop();
                 Capture("after");
+                pixels.RequireUnchanged(window, pid, finalBody);
                 double duration = Ms(saved, stable);
                 log($"{operation} window={pixels.Window.Width}x{pixels.Window.Height} dpi={pixels.Dpi} " +
                     $"stableMs={duration:F2} changes={frames} maxGapMs={pixels.Gap:F2} " +
                     $"maxMessageMs={observer.MaxResponse:F2} messageN={observer.Heartbeats} " +
                     $"withinSecond={duration <= 1000} finalSha256={Convert.ToHexString(SHA256.HashData(previous))}");
 
+                CopyMatch(window, pid, "Field note 0300");
                 // An intact caret appends to the original, lower-case query.
                 // Only copying the original hit can return the expected casing.
                 Desktop.Type(window, pid, " ·");
@@ -89,7 +93,8 @@ internal static partial class Program
             }
             catch
             {
-                if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid))
+                log($"{operation} stopped pid={pid} stillRunning={!owner.HasExited} foreground={window != 0 && Desktop.GetForegroundWindow() == window}");
+                if (window != 0 && Desktop.GetForegroundWindow() == window && Desktop.Owned(window, pid))
                     Capture("failure");
                 throw;
             }

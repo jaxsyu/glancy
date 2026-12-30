@@ -80,7 +80,7 @@ internal sealed class ReaderPixels : IDisposable
 
     // Track the last change, not the first invalidation. The caller also
     // checks the final revision in the external clipboard and saved frames.
-    internal (long Stable, int Changes) WatchSaves(nint window, int pid, int[] before, long saved)
+    internal (long Stable, int Changes, int[] FinalBody) WatchSaves(nint window, int pid, int[] before, long saved)
     {
         int changes = 0;
         long previous = saved, last = saved;
@@ -102,12 +102,19 @@ internal sealed class ReaderPixels : IDisposable
                 !before.AsSpan().SequenceEqual(frame))
             {
                 RequireContent(frame);
-                return (last, changes);
+                return (last, changes, frame);
             }
             if (elapsed.TotalSeconds > 8)
                 throw new TimeoutException("No stable revision visible near the original paragraph.");
             Thread.Sleep(10);
         }
+    }
+
+    internal void RequireUnchanged(nint window, int pid, int[] body)
+    {
+        Read(window, pid);
+        if (!_pixels.AsSpan().SequenceEqual(body))
+            throw new InvalidOperationException("The timed body changed during the evidence capture.");
     }
 
     private static void RequireContent(int[] image)

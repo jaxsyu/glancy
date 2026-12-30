@@ -214,7 +214,7 @@ internal sealed class TextMarks : FrameworkElement
                         bool painted = false;
                         if (ink != null && brush != null)
                         {
-                            if (inline is Run)
+                            if (CanRepaint(inline))
                             {
                                 var glyphs = owner == Reader ? outerInk ??= new(owner, local) : innerInk ??= new(owner, local);
                                 painted = glyphs.Paint(context, rect, shift, centerY, brush, ink);
@@ -239,6 +239,11 @@ internal sealed class TextMarks : FrameworkElement
             }
         }
     }
+
+    // Underlines and strike-throughs are separate WPF drawings. Preserve
+    // these and raised/lowered baselines by outlining the match in place.
+    internal static bool CanRepaint(Inline inline) =>
+        inline is Run { TextDecorations: not { Count: > 0 }, BaselineAlignment: BaselineAlignment.Baseline };
 
     internal static int FirstMatch(IReadOnlyList<ReadingRange> matches, ReadingPoint edge)
     {

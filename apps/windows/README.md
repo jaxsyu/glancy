@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 带删除线、下划线或上下标的命中只描边，搜索时仍能看出原文的标注。
+- Outlined matches preserve strike-throughs, underlines and raised or lowered text.
+
 - Markdown 查找在彩色单元格和深色主题下沿用原字形，命中文字与底色分开绘制。选区覆盖时保留当前项底线。
 - Markdown search keeps the original glyph positions and paints contrasting text on each match, including coloured cells and dark mode. The current underline remains visible through selections.
 

@@ -261,6 +261,21 @@ public sealed class SelectionCopyTests
         Assert.NotSame(host, SourcePanel.Horizontal(bound.RootAt(1)));
     });
 
+    [Fact]
+    public void MatchesKeepTheDifferenceBetweenRevokedAndCurrentText() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("~~作废报价~~ 作废报价");
+        Assert.Equal(2, Glancy.Reading.TextSearch.Find(model, "作废报价").Count);
+        var paragraph = Assert.IsType<Paragraph>(ReadingDocumentView.Create(model, null).RootAt(0));
+        var runs = paragraph.Inlines.OfType<Run>().Where(r => r.Text.Contains("作废报价")).ToArray();
+        Assert.Equal(2, runs.Length);
+        Assert.Contains(runs[0].TextDecorations, d => d.Location == TextDecorationLocation.Strikethrough);
+        Assert.False(TextMarks.CanRepaint(runs[0]));
+        Assert.True(TextMarks.CanRepaint(runs[1]));
+        Assert.False(TextMarks.CanRepaint(new Run("下划线") { TextDecorations = TextDecorations.Underline }));
+        Assert.False(TextMarks.CanRepaint(new Run("2") { BaselineAlignment = BaselineAlignment.Superscript }));
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

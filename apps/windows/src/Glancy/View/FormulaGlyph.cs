@@ -82,6 +82,31 @@ internal sealed class InlineEquation(Run literal, string source)
     internal bool Showing => Attachment?.Parent != null;
     internal double Size { get; private set; }
 
+    // A site may outlive its entry in the bounded geometry cache. A
+    // narrow column must not request the same rejected layout repeatedly.
+    private double _measured;
+    internal bool Fits(double em, double column) => _measured * em <= column;
+    internal void Measure(FormulaDrawing ink) => _measured = ink.Width * ink.Scale(1);
+
+    // A single paragraph can cover many viewports. Only prepare equations
+    // around the visible lines. Keep the last preceding one for wrapped runs.
+    internal static int LowerBound(List<InlineEquation> sites, double y)
+    {
+        int lo = 0, hi = sites.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            var site = sites[mid];
+            TextPointer at = site.Showing ? site.Attachment!.ContentStart : site.Start;
+            if (at.HasValidLayout && at.GetCharacterRect(LogicalDirection.Forward).Top < y)
+                lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private TextPointer Start => literal.ContentStart;
+
     internal void Present(Paragraph paragraph, FormulaDrawing? drawing, double em)
     {
         if (drawing == null)

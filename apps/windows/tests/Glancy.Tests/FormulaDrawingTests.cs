@@ -61,6 +61,32 @@ public sealed class FormulaDrawingTests
     });
 
     [Fact]
+    public void NarrowColumnStopsRequeueingEvenAfterAllDrawingsAreEvicted() => StaTest.RunSta(() =>
+    {
+        var symbols = new string('x', 100);
+        var model = MarkdownReader.Parse(string.Join(" ", Enumerable.Range(0, 129)
+            .Select(i => "$" + symbols + i + "$")));
+        var paragraph = Assert.IsType<Paragraph>(ReadingDocumentView.Create(model, null).RootAt(0));
+        var sites = paragraph.Inlines.OfType<Run>().Where(r => r.Text.StartsWith('$'))
+            .Select(r => new InlineEquation(r, r.Text[1..^1])).ToList();
+        Assert.Equal(129, sites.Select(s => s.Source).Distinct().Count());
+        var drawing = FormulaDrawing.Create(sites[0].Source, false);
+        Assert.NotNull(drawing);
+        int requests = 0;
+        for (int tick = 0; tick < 300; tick++)
+        {
+            var next = sites.FirstOrDefault(s => s.Fits(17, 320));
+            if (next == null) break;
+            ++requests;
+            next.Measure(drawing);
+        }
+        Assert.Equal(129, requests);
+        Assert.DoesNotContain(sites, s => s.Fits(17, 320));
+        Assert.All(sites, s => Assert.True(s.Fits(17, drawing.Width * drawing.Scale(17) + 1)));
+        Assert.All(sites, s => Assert.True(s.Fits(8, drawing.Width * drawing.Scale(10))));
+    });
+
+    [Fact]
     public async Task ProducesFrozenVectorsForInlineAndBlockFormulasOnAWorker()
     {
         var model = FormulaMarkupTests.Sample();

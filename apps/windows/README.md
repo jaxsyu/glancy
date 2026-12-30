@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 长段只为近屏公式准备图形，过宽的行内式保留原文。放宽或调小字号后再检查能否排入。
+- Long paragraphs prepare nearby equations only. Oversize inline formulas stay literal until a wider column or smaller font can fit them.
+
 - 公式保留跨段和长属性的 HTML 边界，封闭内容里的图片、链接继续保持原文。多矩阵共享行数、格数限制。
 - Math preserves HTML boundaries across paragraphs and long attributes. Images and links in unsupported wrappers remain inert. Matrix limits apply across the entire expression.
 

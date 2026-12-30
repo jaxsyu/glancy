@@ -165,18 +165,33 @@ public partial class ReaderWindow
                 !session.Runs.TryGetValue(paragraph, out var sites)) return;
             double em = paragraph.FontSize;
             double limit = bound.InnerWidth(index, bound.Document.ColumnWidth);
-            foreach (var site in sites)
+            int from = 0, stop = sites.Count;
+            if (sites.Count > 64)
             {
-                if (site.Invalid) continue;
+                double h = ReaderView.ActualHeight;
+                from = Math.Max(0, InlineEquation.LowerBound(sites, -.65 * h) - 1);
+                stop = Math.Min(stop, InlineEquation.LowerBound(sites, 1.65 * h) + 1);
+            }
+            for (int s = from; s < stop; s++)
+            {
+                var site = sites[s];
+                if (site.Invalid || !site.Showing && !site.Fits(em, limit)) continue;
                 var mark = site.Mark;
                 int hit = TextMarks.FirstMatch(_marks.Matches, new(index, mark.Offset));
                 bool reveal = hit < _marks.Matches.Count && _marks.Matches[hit].Start.CompareTo(
                     new(index, mark.Offset + mark.Length)) < 0;
                 var ink = site.Glyph?.Drawing;
-                if (reveal) ink = null;
-                else if (ink == null && !Known(session, new(site.Source, false), out ink)) continue;
-                if (ink == null && !reveal) site.Invalid = true;
-                if (ink != null && ink.Width * ink.Scale(em) > limit) ink = null;
+                if (reveal || !site.Fits(em, limit)) ink = null;
+                else if (ink == null)
+                {
+                    if (!Known(session, new(site.Source, false), out ink)) continue;
+                    if (ink == null) site.Invalid = true;
+                    else
+                    {
+                        site.Measure(ink);
+                        if (!site.Fits(em, limit)) ink = null;
+                    }
+                }
                 if (ink != null) (near ??= []).Add(site);
                 if (ink == null ? !site.Showing : site.Showing && site.Size == em && site.Glyph?.Drawing == ink)
                     continue;
@@ -193,8 +208,8 @@ public partial class ReaderWindow
 
     private bool Known(Equations session, EquationKey key, out FormulaDrawing? drawing)
     {
-        if (session.Cache.TryGetValue(key, out drawing)) return true;
-        if (key.Text.Length > FormulaSyntax.ByteLimit) return true;
+        drawing = null;
+        if (key.Text.Length > FormulaSyntax.ByteLimit || session.Cache.TryGetValue(key, out drawing)) return true;
         if (session.Pending == null) Typeset(session, key);
         return false;
     }

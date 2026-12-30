@@ -261,6 +261,58 @@ public sealed class SelectionCopyTests
         Assert.NotSame(host, SourcePanel.Horizontal(bound.RootAt(1)));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SearchReusesTheVisibleLineInsteadOfTintingWhiteTableText(bool dark) => StaTest.RunSta(() =>
+    {
+        var theme = ReaderAppearance.Palette(dark, false);
+        var background = Assert.IsType<SolidColorBrush>(theme["PickBrush"]);
+        var foreground = Assert.IsType<SolidColorBrush>(theme["PickInkBrush"]);
+        Assert.Equal(Color.FromRgb(0x23, 0x18, 0x0b), foreground.Color);
+        var view = new FlowDocumentScrollViewer
+        {
+            Document = new FlowDocument(new Paragraph(new Run("S-208") { Foreground = Brushes.White }))
+            {
+                FontFamily = ReadingTheme.BodyFont, FontSize = 17,
+                Background = Brushes.Maroon, PagePadding = new Thickness(12)
+            },
+            IsToolBarVisible = false
+        };
+        view.Measure(new(320, 140));
+        view.Arrange(new(0, 0, 320, 140));
+        view.UpdateLayout();
+        var run = Assert.IsType<Run>(((Paragraph)view.Document.Blocks.FirstBlock!).Inlines.FirstInline);
+        var box = Assert.Single(TextMarks.LineBoxes(run, 0, 5, 0, 140));
+        var bitmap = new RenderTargetBitmap(320, 140, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var ink = new MatchInk(view, new(0, 0, 320, 140));
+        var overlay = new DrawingVisual();
+        using (var dc = overlay.RenderOpen())
+        {
+            var target = Rect.Offset(box, 25, 17);
+            Assert.True(ink.Paint(dc, target, new(25, 17), box.Top + box.Height / 2, background, foreground));
+            Assert.False(ink.Paint(dc, new(0, 0, 300, 20), default, 10, background, foreground));
+            Assert.False(ink.Paint(dc, new(0, 110, 300, 20), default, 120, background, foreground));
+        }
+        var output = new RenderTargetBitmap(320, 140, 96, 96, PixelFormats.Pbgra32);
+        output.Render(overlay);
+        var pixels = new byte[320 * 140 * 4];
+        output.CopyPixels(pixels, 320 * 4, 0);
+        int letters = 0, fill = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] < 250) continue;
+            if (pixels[i + 2] < 120) letters++;
+            if (pixels[i + 2] > 245) fill++;
+        }
+        Assert.True(letters >= 20 && fill >= 120, $"letters={letters}, fill={fill}");
+        Assert.Equal("S-208", run.Text);
+        Assert.Same(Brushes.White, run.Foreground);
+        Assert.Equal(box, Assert.Single(TextMarks.LineBoxes(run, 0, 5, 0, 140)));
+        Assert.Same(SystemColors.HighlightTextBrush, ReaderAppearance.Palette(dark, true)["PickInkBrush"]);
+    });
+
     [Fact]
     public void DecodedHtmlHitStartsAfterMarkupAndCoversTheVisibleAmpersand() => StaTest.RunSta(() =>
     {

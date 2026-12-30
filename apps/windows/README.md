@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- Markdown 查找在彩色单元格和深色主题下沿用原字形，命中文字与底色分开绘制。选区覆盖时保留当前项底线。
+- Markdown search keeps the original glyph positions and paints contrasting text on each match, including coloured cells and dark mode. The current underline remains visible through selections.
+
 - 超宽表格超出 256 列时，坏图说明只撑开当前行，保留其他行的正常间距。
 - In tables wider than 256 columns, missing-image messages expand just the row they belong to.
 

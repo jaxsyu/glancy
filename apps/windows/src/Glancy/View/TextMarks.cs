@@ -45,8 +45,12 @@ internal sealed class TextMarks : FrameworkElement
         var highlight = HasMarks;
         var projected = Selection();
         var manual = projected ?? Manual?.Invoke();
-        var accent = (Brush)FindResource("AccentBrush");
-        var underline = new Pen(accent, 2);
+        var contrast = SystemParameters.HighContrast;
+        var underline = new Pen((Brush)FindResource("PickLineBrush"), contrast ? 2 : 1.5);
+        var outline = new Pen((Brush)FindResource("AccentBrush"), contrast ? 2 : 1);
+        var foundInk = (Brush)FindResource("FoundInkBrush");
+        var pickedInk = (Brush)FindResource("PickInkBrush");
+        MatchInk? outerInk = null;
         var found = (Brush)FindResource("FoundBrush");
         var picked = (Brush)FindResource("PickBrush");
         var selection = (Brush)FindResource("SelectionBrush");
@@ -117,6 +121,7 @@ internal sealed class TextMarks : FrameworkElement
                     context.DrawRectangle((Brush)FindResource("TableEdgeRight"), null, new Rect(clip.Right - width, y, width, height));
             }
             if (!highlight) continue;
+            MatchInk? innerInk = null;
             var local = clip;
             local.Offset(-offset.X, -offset.Y);
             if (pin > 0) local.Union(new Rect(0, local.Top, pin, local.Height));
@@ -150,7 +155,7 @@ internal sealed class TextMarks : FrameworkElement
                 if (a >= b)
                     continue;
                 if (projected.HasValue && start < b && end > a)
-                    Draw(Math.Max(a, start), Math.Min(b, end), selection, .36, false);
+                    Draw(Math.Max(a, start), Math.Min(b, end), selection, null, false);
                 for (int m = FirstMatch(Matches, new(index, a)); m < Matches.Count; m++)
                 {
                     var hit = Matches[m];
@@ -160,19 +165,19 @@ internal sealed class TextMarks : FrameworkElement
                     int right = Math.Min(hit.End.Offset, b);
                     bool current = m == Current;
                     var brush = current ? picked : found;
-                    var rule = current || SystemParameters.HighContrast;
+                    var ink = current ? pickedInk : foundInk;
                     if (left >= end || right <= start)
-                        Draw(left, right, brush, .53, rule);
+                        Draw(left, right, brush, ink, current);
                     else
                     {
-                        Draw(left, Math.Min(start, right), brush, .53, rule);
-                        if (rule)
-                            Draw(Math.Max(left, start), Math.Min(end, right), null, 0, true);
-                        Draw(Math.Max(left, end), right, brush, .53, rule);
+                        Draw(left, Math.Min(start, right), brush, ink, current);
+                        if (current)
+                            Draw(Math.Max(left, start), Math.Min(end, right), null, null, true);
+                        Draw(Math.Max(left, end), right, brush, ink, current);
                     }
                 }
 
-                void Draw(int from, int to, Brush? brush, double opacity, bool rule)
+                void Draw(int from, int to, Brush? brush, Brush? ink, bool current)
                 {
                     if (to <= from)
                         return;
@@ -189,10 +194,16 @@ internal sealed class TextMarks : FrameworkElement
                     }
                     void Fill(Rect rect)
                     {
+                        double centerY = rect.Top + rect.Height / 2 - offset.Y;
+                        var shift = (Vector)offset;
                         if (pin > 0)
                         {
                             bool fixedCell = rect.Left < offset.X + pin;
-                            if (fixedCell) rect.Offset(edge - offset.X, 0);
+                            if (fixedCell)
+                            {
+                                rect.Offset(edge - offset.X, 0);
+                                shift.X = edge;
+                            }
                             var strip = fixedCell ? new Rect(edge, clip.Top, pin, clip.Height) :
                                 new Rect(edge + pin, clip.Top, Math.Max(0, clip.Right - edge - pin), clip.Height);
                             rect.Intersect(strip);
@@ -200,14 +211,29 @@ internal sealed class TextMarks : FrameworkElement
                         rect.Intersect(clip);
                         if (rect.IsEmpty || rect.Width < .5 || rect.Height <= 0)
                             return;
-                        if (brush != null)
+                        bool painted = false;
+                        if (ink != null && brush != null)
                         {
-                            context.PushOpacity(opacity);
+                            if (inline is Run)
+                            {
+                                var glyphs = owner == Reader ? outerInk ??= new(owner, local) : innerInk ??= new(owner, local);
+                                painted = glyphs.Paint(context, rect, shift, centerY, brush, ink);
+                            }
+                            if (!painted || contrast)
+                                context.DrawRoundedRectangle(null, outline, rect, 3, 3);
+                        }
+                        else if (brush != null)
+                        {
+                            context.PushOpacity(.36);
                             context.DrawRectangle(brush, null, rect);
                             context.Pop();
                         }
-                        if (rule)
-                            context.DrawLine(underline, rect.BottomLeft, rect.BottomRight);
+                        if (current)
+                        {
+                            var line = painted ? underline : outline;
+                            var y = rect.Bottom - line.Thickness / 2;
+                            context.DrawLine(line, new(rect.Left, y), new(rect.Right, y));
+                        }
                     }
                 }
             }

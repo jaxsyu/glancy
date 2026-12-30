@@ -44,6 +44,23 @@ public sealed class SelectionCopyTests
         Assert.Equal(2, created);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectionFollowsTheMovingEndpointAcrossTheViewport(bool reverse) => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("中文开始 Alpha\n\n~~~\nif (ok) {\n    return 42;\n}\n~~~\n\nBeta 中文结束");
+        var bound = ReadingDocumentView.Create(model, null);
+        // RichTextBox exposes the moving endpoint of the same native
+        // TextSelection used by a FlowDocumentScrollViewer.
+        var editor = new RichTextBox(bound.Document) { IsReadOnly = true };
+        var first = SelectionCopy.PointerAt(bound.RootAt(0), 1)!;
+        var last = SelectionCopy.PointerAt(bound.RootAt(2), 5)!;
+        SelectionHit.Select(editor.Selection, first, last, reverse);
+        Assert.Equal(0, editor.CaretPosition.CompareTo(reverse ? first : last));
+        Assert.Equal("文开始 Alpha\nif (ok) {\n    return 42;\n}\nBeta ", SelectionCopy.FromSelection(model, editor.Selection));
+    });
+
     [Fact]
     public void WideTextInterceptsFocusAndInactiveCaretRequestsBeforeTheScrollHost() => StaTest.RunSta(() =>
     {

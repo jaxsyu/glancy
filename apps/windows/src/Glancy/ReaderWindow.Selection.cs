@@ -17,6 +17,7 @@ public partial class ReaderWindow
     private ReadingRange? _joined;
     private bool _projecting;
     private bool _joining;
+    private bool _reverseSelection;
     private DispatcherOperation? _deferredSelection;
     private readonly DispatcherTimer _selectionScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
 
@@ -203,6 +204,7 @@ public partial class ReaderWindow
         if (_joined == range)
             return;
         var previous = _joined;
+        _reverseSelection = _dragStart is { } origin && origin == range.End && !range.IsEmpty;
         _joined = range;
         ProjectSelection(previous);
         CommandManager.InvalidateRequerySuggested();
@@ -223,7 +225,7 @@ public partial class ReaderWindow
         try
         {
             ReaderView.IsInactiveSelectionHighlightEnabled = true;
-            if (!SelectionHit.Paint(ReaderView, _bound, range, previous) && retry && _deferredSelection == null)
+            if (!SelectionHit.Paint(ReaderView, _bound, range, previous, _reverseSelection) && retry && _deferredSelection == null)
             {
                 var current = _bound;
                 _deferredSelection = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
@@ -245,6 +247,7 @@ public partial class ReaderWindow
         _joined = default(ReadingRange);
         ProjectSelection(retry: false);
         _joined = null;
+        _reverseSelection = false;
     }
 
     private void SelectWhole()

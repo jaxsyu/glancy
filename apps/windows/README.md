@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 向上跨屏拖选时，原生选区跟随移动中的指针，避免滚动位置被拖动起点拉回。
+- When dragging up across the viewport, the native selection follows the moving end so the original anchor does not pull the page back.
+
 - 大段折叠正文共用一个不可见占位，减少长文滚动的控件数量。拖动滚动条时，折叠引起的距离变化会等到松手再应用。
 - A collapsed run of paragraphs uses one invisible placeholder. Scroll distances stay fixed while the scrollbar is being dragged.
 

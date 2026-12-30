@@ -169,7 +169,7 @@ internal static class SelectionHit
     // Only render the intersection with mounted text. Native selections on
     // different TextContainers are never joined using TextPointer.CompareTo.
     public static bool Paint(FlowDocumentScrollViewer reader, BoundReadingView bound, ReadingRange range,
-        ReadingRange? previous = null)
+        ReadingRange? previous = null, bool reverse = false)
     {
         if (bound.BlockRoots.Count == 0 || reader.Document != bound.Document)
             return true;
@@ -188,7 +188,7 @@ internal static class SelectionHit
             var b = to is BlockUIContainer && to.Tag is ReadingMark mark && visible.End.Offset < mark.Length
                 ? to.ElementStart : Boundary(to, visible.End.Offset, true);
             if (a.CompareTo(b) < 0)
-                reader.Selection?.Select(a, b);
+                Select(reader.Selection, a, b, reverse);
             else
                 Clear(reader);
         }
@@ -234,8 +234,17 @@ internal static class SelectionHit
                 return;
             }
             viewer.IsInactiveSelectionHighlightEnabled = true;
-            viewer.Selection.Select(Boundary(text, part.Start.Offset, false), Boundary(text, part.End.Offset, true));
+            Select(viewer.Selection, Boundary(text, part.Start.Offset, false), Boundary(text, part.End.Offset, true), reverse);
         }
+    }
+
+    // WPF follows the moving end of a selection when the caret is
+    // brought into view. A sorted range alone points at the old anchor
+    // during a reverse drag and can undo an upward auto-scroll.
+    internal static void Select(TextSelection? selection, TextPointer first, TextPointer last, bool reverse)
+    {
+        if (reverse) selection?.Select(last, first);
+        else selection?.Select(first, last);
     }
 
     private static void Clear(FlowDocumentScrollViewer viewer)

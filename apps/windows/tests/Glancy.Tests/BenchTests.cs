@@ -27,6 +27,7 @@ public sealed class BenchTests
     [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
+    [InlineData("shell-md", false, false)]
     [InlineData("explorer-md", false, true)]
     [InlineData("seed-md", false, false)]
     [InlineData("resume-md", false, false)]
@@ -120,6 +121,18 @@ public sealed class BenchTests
         var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
         Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
+    }
+
+    [Fact]
+    public void ShellTrialRequiresExplicitSyntheticUpgrade()
+    {
+        string[] args = ["--isolated-desktop", "shell-md", "full", "app", "exe", "dll", "folder"];
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-history"]));
+        Assert.True(Timings.ValidArguments([.. args, "--synthetic-upgrade"]));
+        Assert.True(Timings.ValidReader("shell-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("shell-md", "Glancy.Diag.exe"));
+        args[2] = "pilot";
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-upgrade"]));
     }
 
     [Theory]

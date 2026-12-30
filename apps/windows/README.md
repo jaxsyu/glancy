@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 用 Tab 移到 Aa 的「恢复默认排版」时，完整显示按钮顶边的焦点框。
+- In the Aa panel, the Reset layout button now shows the full focus outline when tabbing to it.
+
 - 语言、打开方式和右键菜单支持 Home 和 End，直接聚焦第一个或最后一个可用选项。
 - In the language, app and context menus, Home and End move focus to the first and last available items.
 

@@ -25,7 +25,8 @@ public partial class ReaderWindow
         reset.Content = Row(new Glyph("reset", 16) { Margin = new Thickness(0, 0, 4, 0) },
             Label((string)reset.Content, 12.5, "AccentBrush"));
         var heading = Pair(Label(T("阅读偏好", "Reading"), 15, bold: true), reset, 29);
-        heading.Margin = new Thickness(0, -3, 0, 9);
+        // Keep the entire Reset focus ring inside the scrolling viewport.
+        heading.Margin = new Thickness(0, 0, 0, 9);
         controls.Children.Add(heading);
         controls.Children.Add(ThemeOptions());
         var rule = Divider(0);
@@ -80,7 +81,7 @@ public partial class ReaderWindow
                 MeasureColumn();
             }
         };
-        ShowFly(Fly.Appearance, trigger, 312, panel, new Thickness(13, 16, 13, 12));
+        ShowFly(Fly.Appearance, trigger, 312, panel, new Thickness(13, 13, 13, 12));
         _original = hold;
         _refreshFly = MeasureColumn;
         panel.Loaded += (_, _) => { MeasureColumn(); Host.SettingsChanged += MeasureColumn; };

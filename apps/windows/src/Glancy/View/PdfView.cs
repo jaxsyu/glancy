@@ -21,15 +21,18 @@ public sealed partial class PdfView : FrameworkElement, IScrollInfo
     private PdfLayout? Layout => _display?.Pages;
     internal PdfDisplay? Display => _display;
     internal ReadingRange Selection { get; private set; }
-    internal string? ShortSelection => _display?.Text(Selection.Start.Block) is { } text ?
-        PdfSelection.ShortTerm(text, Selection) : null;
+    internal string? ShortSelection { get; private set; }
     internal Action<bool>? Moved { get; set; }
     internal Action? SelectionChanged { get; set; }
     internal Action<PdfException>? LoadError { get; set; }
     internal Action<int>? ZoomWheel { get; set; }
 
+    private static readonly DependencyProperty BackdropProperty = DependencyProperty.Register(
+        "Backdrop", typeof(Brush), typeof(PdfView), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public PdfView()
     {
+        SetResourceReference(BackdropProperty, "AsideBrush");
         ClipToBounds = true;
         Focusable = true;
         FocusVisualStyle = null;
@@ -49,6 +52,7 @@ public sealed partial class PdfView : FrameworkElement, IScrollInfo
         }
         _display = display;
         Selection = default;
+        ShortSelection = null;
         SetFind([], -1);
         if (display != null)
         {

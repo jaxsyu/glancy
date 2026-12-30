@@ -25,7 +25,6 @@ internal sealed class PdfLayout
     internal const double Margin = 19, Gap = 18;
     private readonly IReadOnlyList<PageSize> _sizes;
     private readonly double[] _prefix;
-    private readonly double _widest;
     internal int Count => _sizes.Count;
     internal PdfZoom Zoom { get; private set; }
     internal double Scale { get; private set; } = 1;
@@ -35,7 +34,7 @@ internal sealed class PdfLayout
     internal int Current { get; private set; }
     internal double X { get; private set; }
     internal double Y { get; private set; }
-    internal double ExtentWidth => Math.Max(Width, _widest * Scale + 2 * Margin);
+    internal double ExtentWidth => Math.Max(Width, _sizes[Current].Width * Scale + 2 * Margin);
     internal double ExtentHeight => Math.Max(Height, Top(Count) + Margin - Gap);
     internal double MaxX => ExtentWidth - Width;
     internal double MaxY => ExtentHeight - Height;
@@ -47,10 +46,7 @@ internal sealed class PdfLayout
         _sizes = sizes;
         _prefix = new double[Count + 1];
         for (int i = 0; i < Count; i++)
-        {
             _prefix[i + 1] = _prefix[i] + sizes[i].Height;
-            _widest = Math.Max(_widest, sizes[i].Width);
-        }
     }
 
     private double Top(int index) => Margin + Gap * index + _prefix[index] * Scale;
@@ -132,7 +128,7 @@ internal sealed class PdfLayout
             double span = prior.Width + 2 * Margin - Width;
             double progress = span > 0 ? Math.Clamp((X - prior.Left + Margin) / span, 0, 1) : .5;
             double nextSpan = old.Width + 2 * Margin - Width;
-            X = Math.Clamp(nextSpan > 0 ? old.Left - Margin + nextSpan * progress : MaxX / 2, 0, MaxX);
+            X = Math.Clamp(nextSpan > 0 ? nextSpan * progress : 0, 0, MaxX);
             return;
         }
         // Keep the incoming page under the same viewport point while changing

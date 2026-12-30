@@ -73,6 +73,20 @@ public sealed class PdfLayoutTests
     }
 
     [Fact]
+    public void HorizontalBarTracksCurrentPageEvenWhenOtherPagesAreWider()
+    {
+        var pages = new PdfLayout([new(1200, 800), new(600, 800)]);
+        pages.Place(PdfLocation.Start(1, PdfZoom.ManualScale(4)), 800, 600);
+        foreach (var x in new[] { 0, pages.MaxX })
+        {
+            pages.Scroll(x, pages.Y);
+            Assert.NotEmpty(PdfTile.Visible(1, pages.Sheet(1), pages.Viewport, 1));
+        }
+        pages.Place(PdfLocation.Start(1, new(PageMode.Width)), 800, 600);
+        Assert.Equal(0d, pages.MaxX, 5);
+    }
+
+    [Fact]
     public void RevealsFullRotatedFindRangeWhenItFits()
     {
         var pages = new PdfLayout(Mixed);

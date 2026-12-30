@@ -69,6 +69,7 @@ public sealed class PdfSelectionTests
         PdfPoint At(double t) => new(b.Left + b.Width * t, b.Top + b.Height * t);
         Assert.Equal(0, PdfSelection.Offset(text, At(turn < 180 ? .25 : .75), false));
         Assert.Equal(1, PdfSelection.Offset(text, At(turn < 180 ? .75 : .25), false));
+        Assert.Equal(0, PdfSelection.Offset(text, At(turn < 180 ? .75 : .25), false, insertion: false));
         Assert.Null(PdfSelection.Offset(text, default, false));
         Assert.Equal("Alpha", PdfSelection.ShortTerm(text, new(default, new(0, 5))));
         Assert.Single(PdfSelection.Lines(text, 0, 5));

@@ -66,7 +66,7 @@ internal sealed partial class PdfBook
 
 internal static class PdfSelection
 {
-    internal static int? Offset(PdfText page, PdfPoint point, bool nearest)
+    internal static int? Offset(PdfText page, PdfPoint point, bool nearest, bool insertion = true)
     {
         int? result = null;
         double best = nearest ? double.MaxValue : 1;
@@ -86,7 +86,7 @@ internal static class PdfSelection
                 3 => point.Y <= center.Y,
                 _ => point.X >= center.X
             };
-            result = after ? glyph.End : glyph.Start;
+            result = insertion && after ? glyph.End : glyph.Start;
             if (distance == 0) break;
         }
         return result;

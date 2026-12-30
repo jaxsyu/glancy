@@ -27,20 +27,21 @@ public sealed partial class PdfView
     {
         if (Selection == range) return;
         Selection = range;
+        ShortSelection = _display?.Text(range.Start.Block) is { } page ? PdfSelection.ShortTerm(page, range) : null;
         _action++;
         SelectionChanged?.Invoke();
         InvalidateVisual();
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private ReadingPoint? Hit(Point p, bool closest)
+    private ReadingPoint? Hit(Point p, bool closest, bool insertion = true)
     {
         if (_display is not { Book.CanCopy: true } display) return null;
         var pages = display.Pages;
         int index = pages.At(p.Y + pages.Y);
         if (display.Text(index) is not { Access: TextAccess.Available } text) return null;
         var local = pages.Local(index, p.X, p.Y);
-        if (PdfSelection.Offset(text, local, closest) is not { } offset) return null;
+        if (PdfSelection.Offset(text, local, closest, insertion) is not { } offset) return null;
         return new(index, offset);
     }
 
@@ -57,7 +58,7 @@ public sealed partial class PdfView
         _mouse = e.GetPosition(this);
         e.Handled = true;
         ++_action;
-        if (Hit(_mouse, false) is not { } at)
+        if (Hit(_mouse, false, insertion: e.ClickCount == 1) is not { } at)
         {
             SetSelection(default);
             return;
@@ -148,7 +149,7 @@ public sealed partial class PdfView
     {
         if (_display is not { } display) return;
         var pages = display.Pages;
-        dc.DrawRectangle((Brush)FindResource("AsideBrush"), null, new Rect(RenderSize));
+        dc.DrawRectangle((Brush)GetValue(BackdropProperty), null, new Rect(RenderSize));
         var edge = new Pen((Brush)FindResource("RuleBrush"), 1);
         for (int i = pages.At(pages.Y); i <= pages.At(pages.Y + ActualHeight); i++)
         {

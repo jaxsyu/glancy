@@ -23,7 +23,7 @@ internal static class MarkdownReader
         var ast = Markdown.Parse(source, Pipeline);
         var blocks = new List<ReadingBlock>();
         CollectBlocks(ast, blocks, quoteDepth: 0, listLevel: 0);
-        return new ReadingDocument(source, blocks);
+        return new ReadingDocument(source, HtmlBoundaries.Group(source, blocks));
     }
 
     private static void CollectBlocks(
@@ -264,6 +264,10 @@ internal static class MarkdownReader
         }
 
         Walk(root, InlineStyle.None, spans);
+        if (spans.Any(s => (s.Style & InlineStyle.Markup) != 0))
+            for (int i = 0; i < spans.Count; ++i)
+                if (spans[i].ImageUrl != null || spans[i].Link != null)
+                    spans[i] = spans[i] with { ImageUrl = null, Link = null };
         return spans;
     }
 
@@ -286,7 +290,7 @@ internal static class MarkdownReader
                     tag.Equals("<br/>", StringComparison.OrdinalIgnoreCase) ||
                     tag.Equals("<br />", StringComparison.OrdinalIgnoreCase))
                     tag = "\n";
-                spans.Add(new InlineSpan(tag, style, RangeOf(html)));
+                spans.Add(new InlineSpan(tag, tag == "\n" ? style : style | InlineStyle.Markup, RangeOf(html)));
                 break;
             case HtmlEntityInline entity:
                 spans.Add(new InlineSpan(entity.Transcoded.ToString(), style, RangeOf(entity)));

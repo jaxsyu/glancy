@@ -12,6 +12,8 @@ internal sealed record FirstPicture(int Block, ImageAddress Address)
         for (int index = 0; index < document.Blocks.Count; index++)
         {
             var block = document.Blocks[index];
+            if (block.Kind == ReadingBlockKind.Html && block.Literal?.Contains("//", StringComparison.Ordinal) == true)
+                return null;
             foreach (var span in block.Inlines)
             {
                 if (span.ImageUrl is not { } raw) continue;

@@ -1,0 +1,48 @@
+using Glancy.Reading;
+using Xunit;
+
+namespace Glancy.Tests;
+
+public sealed class HtmlBoundaryTests
+{
+    [Theory]
+    [InlineData("<div onclick='x'>", "</div>")]
+    [InlineData("<div><script>bad</script>", "</div>")]
+    [InlineData("<details open onclick='x'><summary>secret</summary>", "</details>")]
+    [InlineData("<div title='</div>' onclick='x'>", "</div>")]
+    [InlineData("<div>", "</span>")]
+    public void BlankLinesAndCodeCannotExposeActionsFromAnInvalidWrapper(string open, string close)
+    {
+        string source = open + "\n\n~~~html\n</div>\n~~~\n\n[local](note.md) ![net](https://img.example.com/a)\n\n"
+            + close + "\n\n## Outside\n\n[normal](safe.md)";
+        var doc = MarkdownReader.Parse(source);
+        var first = doc.Blocks[0];
+        Assert.Equal(ReadingBlockKind.Html, first.Kind);
+        Assert.Contains("![net]", first.Literal);
+        Assert.Contains("[local]", first.Literal);
+        Assert.Empty(first.Inlines);
+        Assert.Null(FirstPicture.Find(doc));
+        Assert.Equal("safe.md", doc.Blocks[^1].Inlines.Single().Link);
+    }
+
+    [Fact]
+    public void HiddenFirstReferenceDoesNotAdvanceToTheNextNormalImage()
+    {
+        var doc = MarkdownReader.Parse("<details><summary>摘要</summary>\n\n![图](https://img.example.com/a)" +
+            "\n\n</details>\n\n![后](https://img.example.com/b)");
+        Assert.Null(FirstPicture.Find(doc));
+        Assert.Equal("https://img.example.com/b", doc.Blocks[^1].Inlines.Single().ImageUrl);
+    }
+
+    [Fact]
+    public void RejectedInlineMarkupCannotKeepAnActiveChild()
+    {
+        var doc = MarkdownReader.Parse("text <span style='bad'>[![a](https://img.example.com/a)](target.md)</span>");
+        Assert.Null(FirstPicture.Find(doc));
+        Assert.All(doc.Blocks.SelectMany(b => b.Inlines), span =>
+        {
+            Assert.Null(span.ImageUrl);
+            Assert.Null(span.Link);
+        });
+    }
+}

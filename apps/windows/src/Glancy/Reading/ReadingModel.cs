@@ -23,6 +23,7 @@ internal enum InlineStyle
     Strong = 2,
     Code = 4,
     Strikethrough = 8,
+    Markup = 16,
 }
 
 internal readonly record struct SourceRange(int Start, int End)

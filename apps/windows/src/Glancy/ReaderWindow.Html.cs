@@ -1,4 +1,10 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using static Glancy.View.Ui;
 using System.Windows.Threading;
 using Glancy.Reading;
 using Glancy.View;
@@ -94,6 +100,96 @@ public partial class ReaderWindow
             WatchSegmentFrame();
         }
 #endif
+    }
+
+    private ReadingPoint? ContentPoint(bool keyboard)
+    {
+        if (_bound == null || _reading == null || _bound.BlockRoots.Count == 0 ||
+            !ReaderView.IsVisible || !ReaderView.IsArrangeValid) return null;
+        if (keyboard)
+        {
+            if (Keyboard.FocusedElement is DisclosureButton summary) return new(summary.Group.Summary, 0);
+            if (Keyboard.FocusedElement is Inline { Tag: ReadingMark mark }) return new(mark.BlockIndex, mark.Offset);
+            if (SelectionRange()?.Visible(_reading, _resources?.Folds) is { IsEmpty: false } selection)
+                return selection.Start;
+            if (CurrentHit is { } match) return match.Start;
+            if (ActiveSelection() is { } caret && SelectionCopy.TryMap(caret.Start, out var start))
+                return new(start.BlockIndex, start.Offset);
+            return null;
+        }
+
+        var point = Mouse.GetPosition(ReaderView);
+        if (LinkHit(point) is { } clicked) return new(clicked.BlockIndex, clicked.Offset);
+        var viewer = ViewerAt(point, out var bar);
+        return bar == null ? DragPoint(viewer, point) : null;
+    }
+
+    private void AddSourceMenu(ContextMenu menu, bool keyboard)
+    {
+        if (_reading is not { } model || ContentPoint(keyboard) is not { } at ||
+            (uint)at.Block >= (uint)model.Blocks.Count) return;
+        var block = model.Blocks[at.Block];
+        bool code = block.Kind is ReadingBlockKind.FencedCode or ReadingBlockKind.IndentedCode;
+        var range = HtmlContent.Original(block, at.Offset);
+        if (!code && range == null) return;
+        menu.Items.Add(new Separator());
+        if (code) Add(T("复制代码", "Copy code"), () => CopyText(block.Literal ?? ""));
+        if (range is not { } source) return;
+        string Original() => model.SourceText.Substring(source.Start, source.Length);
+        Add(T("查看原始 HTML", "View original HTML"), () => ShowHtml(Original()));
+        Add(T("复制原始 HTML", "Copy original HTML"), () => CopyText(Original()));
+
+        void CopyText(string text)
+        {
+            if (!Copy(text)) ShowFeedback("未能复制，请重试。", "Could not copy. Try again.");
+        }
+        void Add(string label, Action action)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) =>
+            {
+                if (Alive && ReferenceEquals(model, _reading)) action();
+            };
+            menu.Items.Add(item);
+        }
+    }
+
+    private void ShowHtml(string source)
+    {
+        var title = T("原始 HTML", "Original HTML");
+        var dialog = new Window
+        {
+            Owner = this, Title = title + " · Glancy", ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = Math.Clamp(ActualWidth - 64, 360, 820), Height = Math.Clamp(ActualHeight - 72, 280, 580),
+            MinWidth = 320, MinHeight = 200, FontFamily = ReadingTheme.BodyFont
+        };
+        Host.Appearance.Watch(dialog);
+        dialog.SetResourceReference(BackgroundProperty, "PaperBrush");
+        var content = new DockPanel { Margin = new Thickness(16) };
+        var text = new TextBox
+        {
+            Text = source, FontFamily = ReadingTheme.MonoFont, FontSize = 14,
+            IsReadOnly = true, IsUndoEnabled = false, AcceptsReturn = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            BorderThickness = new Thickness(0), Background = Brushes.Transparent, TextWrapping = TextWrapping.NoWrap
+        };
+        AutomationProperties.SetName(text, title);
+        text.SetResourceReference(ForegroundProperty, "BodyBrush");
+        var copy = Ui.Button(T("复制全部", "Copy all"), T("复制全部", "Copy all"));
+        copy.Click += (_, _) => copy.Content = Copy(source) ? T("已复制", "Copied") : T("重试复制", "Retry copy");
+        var close = Ui.Button(T("关闭", "Close"), T("关闭", "Close"));
+        close.IsCancel = true;
+        close.Width = copy.Width = 104;
+        var actions = Row(copy, close);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        actions.Margin = new Thickness(0, 12, 0, 0);
+        DockPanel.SetDock(actions, Dock.Bottom);
+        content.Children.Add(actions);
+        content.Children.Add(text);
+        dialog.Content = content;
+        dialog.Loaded += (_, _) => text.Focus();
+        dialog.ShowDialog();
     }
 
     private void ClickSummary(Disclosure group)

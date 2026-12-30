@@ -301,6 +301,7 @@ public partial class ReaderWindow
         var all = new MenuItem { Header = Ui.T("全选", "Select all"), InputGestureText = "Ctrl+A" };
         all.Click += (_, _) => SelectWhole();
         menu.Items.Add(all);
+        AddSourceMenu(menu, keyboard);
         menu.IsOpen = true;
     }
 }

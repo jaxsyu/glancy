@@ -110,6 +110,21 @@ public sealed class HtmlContentTests
     }
 
     [Fact]
+    public void ContextMenuTargetsOneInlineFragmentOrTheCompleteBlock()
+    {
+        const string raw = "外<kbd>甲</kbd>隔<mark>乙</mark>\r\n\r\n<p title='123'> &amp; </p>";
+        var model = MarkdownReader.Parse(raw);
+        string? Source(int index, int offset) => HtmlContent.Original(model.Blocks[index], offset)
+            is { } range ? raw.Substring(range.Start, range.Length) : null;
+        Assert.Null(Source(0, 0));
+        Assert.Equal("<kbd>甲</kbd>", Source(0, 1));
+        Assert.Null(Source(0, 2));
+        Assert.Equal("<mark>乙</mark>", Source(0, 3));
+        Assert.Null(Source(0, 4));
+        Assert.Equal("<p title='123'> &amp; </p>", Source(1, 0));
+    }
+
+    [Fact]
     public void MarkdownInCellKeepsBreakOffsetsAndSurroundingLinks()
     {
         var doc = MarkdownReader.Parse("| A | B |\n|---|---|\n| 1 | <b>X</b><br>Y [Z](test.md) |");

@@ -9,6 +9,18 @@ internal sealed class HtmlContent(SourceRange range, int offset)
 {
     private readonly List<ReadingBlock> _result = [];
 
+    internal static SourceRange? Original(ReadingBlock block, int offset)
+    {
+        if (block.Html is { } html) return html.Original;
+        if (offset < 0) return null;
+        foreach (var span in block.Inlines)
+        {
+            if (offset < span.Text.Length) return span.Html?.Original;
+            offset -= span.Text.Length;
+        }
+        return null;
+    }
+
     internal static void Append(string source, List<ReadingBlock> blocks, int first, int last, List<ReadingBlock> result)
     {
         var range = new SourceRange(blocks[first].Source.Start, blocks[last].Source.End);

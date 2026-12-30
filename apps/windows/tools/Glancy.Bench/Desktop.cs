@@ -98,6 +98,23 @@ internal static class Desktop
         Check(window, pid);
     }
 
+    // Only the 580 DIP Markdown toolbar at the reference scale. Verify the
+    // hit window again after moving the pointer and before pressing a button.
+    internal static void ClickFind(nint window, int pid)
+    {
+        Check(window, pid);
+        var box = Area(window);
+        if (box.Size != new Size(580, 710) || GetDpiForWindow(window) != 96 ||
+            !Screen.FromHandle(window).WorkingArea.Contains(box))
+            throw new InvalidOperationException("Unexpected find button geometry.");
+        var point = new Point(box.Left + 381, box.Top + 26);
+        Cursor.Position = point;
+        Thread.Sleep(100);
+        if (Cursor.Position != point || GetAncestor(WindowFromPoint(point), 2) != window || Area(window) != box)
+            throw new InvalidOperationException("Find button is not reachable.");
+        Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }]);
+    }
+
     internal static void DragToSeventyPercent(nint window, int pid)
     {
         Check(window, pid);

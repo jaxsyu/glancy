@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md or required cycle-md/deep-md sample.md]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|cycle-md|cycle-pdf|save-md|deep-md|find-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, cycle-md/deep-md sample.md or find-md 方案.md]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -36,6 +36,7 @@ internal static partial class Program
             byte[]? trail = null;
             var input = args[1] switch
             {
+                "find-md" => Verified(FixedPath(args[7]), 3158, Plan),
                 "cycle-md" or "deep-md" => ReadLong(FixedPath(args[7]), out trail),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" => PdfSamples.Journal(50, true),
@@ -49,7 +50,9 @@ internal static partial class Program
             try
             {
                 var series = new Series(exe, root, args[1], input, Log);
-                if (args[1] == "deep-md")
+                if (args[1] == "find-md")
+                    series.FindFocus(args[2] == "full");
+                else if (args[1] == "deep-md")
                     series.DeepRead(trail!, args[2] == "full");
                 else if (args[1] is "cycle-md" or "cycle-pdf")
                     series.Cycle(args[2] == "full" ? 20 : 2, trail);

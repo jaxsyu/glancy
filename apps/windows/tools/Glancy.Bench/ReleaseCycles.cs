@@ -9,18 +9,19 @@ internal static partial class Program
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
 
+    private static byte[] Verified(string path, long size, string hash)
+    {
+        using var source = File.OpenRead(path);
+        if (source.Length != size) throw new InvalidDataException("Unexpected fixture length.");
+        var bytes = new byte[size];
+        source.ReadExactly(bytes);
+        if (Convert.ToHexString(SHA256.HashData(bytes)) != hash)
+            throw new InvalidDataException("Unexpected fixture digest.");
+        return bytes;
+    }
+
     private static byte[] ReadLong(string file, out byte[] trail)
     {
-        static byte[] Verified(string path, long size, string hash)
-        {
-            using var source = File.OpenRead(path);
-            if (source.Length != size) throw new InvalidDataException("Unexpected long-read fixture length.");
-            var bytes = new byte[size];
-            source.ReadExactly(bytes);
-            if (Convert.ToHexString(SHA256.HashData(bytes)) != hash)
-                throw new InvalidDataException("Unexpected long-read fixture digest.");
-            return bytes;
-        }
         trail = Verified(Path.Combine(Path.GetDirectoryName(file)!, "trail.png"), 516,
             "9A75BE728BE228D8FAE6E4C89B3ED7385CFF6B5C73DE13B110AD2F83DFF679C4");
         return Verified(file, 5242948, "AE21E6734F399A1A77EA976F6867ECEBDBAC74DC85CF72BE937BF2F57420B393");

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 隔离桌面 `keyboard-md` / `keyboard-pdf` 使用原样方案、报告的副本，检查目录或书签的键盘浏览、页码、中文查找、外读复制与关窗。`full` 增加环绕、缩放、翻页和专注，保留原图。输入 Unicode 不计入输入法组词验证。
+- `keyboard-md` and `keyboard-pdf` check outline navigation, page entry, Chinese find, clipboard output and close on verified sample copies. `full` adds wraparound, zoom, paging and focus mode. Unicode keystrokes do not exercise IME composition.
+
 - 用 Tab 移到 Aa 的「恢复默认排版」时，完整显示按钮顶边的焦点框。
 - In the Aa panel, the Reset layout button now shows the full focus outline when tabbing to it.
 

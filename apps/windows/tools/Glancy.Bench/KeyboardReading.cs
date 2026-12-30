@@ -1,0 +1,145 @@
+using System.Windows.Automation;
+
+namespace Glancy.Bench;
+
+internal static partial class Program
+{
+    private sealed partial class Series
+    {
+        internal void KeyboardReading(bool full)
+        {
+            bool pdf = mode == "keyboard-pdf";
+            var title = pdf ? "报告.pdf" : "方案.md";
+            var file = Path.Combine(root, title);
+            using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
+            using var reader = Start(file, out _);
+            int pid = reader.Id;
+            var window = WaitForWindow(reader, file, 0, out _);
+            var main = new WatchedWindow(window, pid, title, new Size(920, 710));
+            var narrow = new WatchedWindow(window, pid, title, new Size(580, 710));
+            const string query = "在文档中查找", page = "页码，共 44 页", term = "维护成本";
+            bool closing = false;
+            try
+            {
+                Thread.Sleep(1250);
+                main.Check();
+                log($"keyboard pid={pid} title={title} dpi=96");
+                // Only the test fixture width is set externally. All navigation,
+                // disclosure and reading operations below are real key sequences.
+                Desktop.Resize(window, pid, 580);
+                Thread.Sleep(420);
+                narrow.Key(Keys.ControlKey, Keys.B);
+                narrow.Key(Keys.Home);
+                var first = pdf ? "晚间开放评估报告" : "北岸图书馆夜读计划";
+                narrow.RequireFocus(first);
+                narrow.Key(Keys.Left);
+                narrow.RequireFocus(first);
+                narrow.Save(root, "01-collapsed");
+                narrow.Key(Keys.Right);
+                narrow.Key(Keys.Down);
+                var next = pdf ? "调研概览" : "开放时间";
+                narrow.RequireFocus(next);
+                narrow.Save(root, "02-browse");
+                narrow.Key(Keys.Enter);
+                narrow.RequireFocusElsewhere(first, next);
+                narrow.Save(root, "03-jump");
+                log($"first={first} next={next} enterLeftOutline=True");
+                Desktop.Resize(window, pid, 920);
+                Thread.Sleep(450);
+                if (pdf)
+                {
+                    main.Key(Keys.ControlKey, Keys.G);
+                    Type(page, "４５");
+                    main.Key(Keys.Enter);
+                    main.RequireFocus(page);
+                    main.Save(root, "04-out-of-range");
+                    Type(page, " ４２ ");
+                    main.Key(Keys.Enter);
+                    Thread.Sleep(450);
+                    Page42();
+                    main.Save(root, "05-page");
+                }
+                main.Key(Keys.ControlKey, Keys.F);
+                Type(query, term);
+                Thread.Sleep(680);
+                Hit("06-first", pdf ? null : "1 / 2");
+                if (full)
+                {
+                    main.Key(Keys.F3);
+                    Hit("07-next", pdf ? null : "2 / 2");
+                    main.Key(Keys.ShiftKey, Keys.F3);
+                    Hit("08-back", pdf ? null : "1 / 2");
+                    main.Key(Keys.ShiftKey, Keys.Enter);
+                    Hit("09-wrap", pdf ? null : "2 / 2");
+                    main.Key(Keys.Enter);
+                    Hit("10-forward", pdf ? null : "1 / 2");
+                    if (pdf)
+                    {
+                        main.Key(Keys.ControlKey, Keys.G);
+                        Type(page, "17");
+                        main.Key(Keys.Escape);
+                        Page42();
+                        main.RequireFocus(query);
+                        main.Save(root, "11-cancel-page");
+                    }
+                }
+                main.Key(Keys.Escape);
+                main.RequireFocusElsewhere(page, query);
+                if (full)
+                {
+                    main.Key(Keys.ControlKey, Keys.Oemplus);
+                    main.Save(root, "12-larger");
+                    main.Key(Keys.ControlKey, Keys.OemMinus);
+                    main.Key(Keys.ControlKey, Keys.D0);
+                    main.Save(root, "13-reset");
+                    main.Key(Keys.PageDown);
+                    main.Save(root, "14-paged");
+                    main.Key(Keys.PageUp);
+                    main.Save(root, "15-back");
+                    main.Key(Keys.F11);
+                    main.Save(root, "16-focus");
+                    main.Key(Keys.Escape);
+                    main.Save(root, "17-return");
+                }
+                main.Check();
+                Verify(file, input);
+                closing = true;
+                Desktop.Keys(window, pid, Keys.ControlKey, Keys.W);
+                if (!reader.WaitForExit(8000) || reader.ExitCode != 0)
+                    throw new InvalidOperationException("Ctrl+W did not exit normally.");
+            }
+            catch
+            {
+                FailedMeasurement(window, reader, file, alreadyClosing: closing);
+                throw;
+            }
+            Verify(file, input);
+            File.Delete(file);
+            log("ctrlWExit=0 sampleUnchanged=True");
+
+            void Type(string label, string text)
+            {
+                main.RequireFocus(label);
+                Desktop.Type(window, pid, text);
+                Thread.Sleep(320);
+            }
+
+            void Page42()
+            {
+                var field = main.Named(page, ControlType.Edit);
+                if (field.GetCurrentPattern(ValuePattern.Pattern) is not ValuePattern value || value.Current.Value != "42")
+                    throw new InvalidDataException("Expected page 42.");
+                log("page=42");
+            }
+
+            void Hit(string name, string? count)
+            {
+                main.RequireFocus(query);
+                main.Save(root, name);
+                if (count != null) main.RequireText(count);
+                CopyMatch(window, pid, term, pdf);
+                log($"copied={term} action={name} count={count ?? "see-png"}");
+            }
+        }
+    }
+}

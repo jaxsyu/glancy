@@ -30,6 +30,8 @@ public sealed class BenchTests
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
     [InlineData("find-md", false, true)]
+    [InlineData("keyboard-md", false, true)]
+    [InlineData("keyboard-pdf", false, true)]
     [InlineData("views-md", false, true)]
     [InlineData("language-md", false, true)]
     [InlineData("hold-md", false, true)]

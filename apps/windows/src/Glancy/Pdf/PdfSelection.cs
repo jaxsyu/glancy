@@ -30,8 +30,10 @@ internal sealed partial class PdfBook
             if (text.Access != TextAccess.Available) continue;
             if (access == TextAccess.Empty) access = TextAccess.Available;
             if (i == start && index >= 0) current = result.Count;
+            bool notify = index < 0 && result.Count == 0;
             if (!result.Append(i, text.Value, term, token, 4_000_000))
                 throw new PdfException(PdfIssue.Unsupported);
+            if (notify && result.Count != 0) first?.Invoke(result[0]);
         }
         token.ThrowIfCancellationRequested();
         return new(access, result, result.Count == 0 ? -1 : Math.Max(0, current));

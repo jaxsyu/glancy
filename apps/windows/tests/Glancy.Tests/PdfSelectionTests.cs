@@ -39,7 +39,12 @@ public sealed class PdfSelectionTests
         Assert.Equal(TextAccess.Empty, (await scan.Find("SCAN", 0, default)).Access);
         Assert.Null(await scan.SelectedText(scan.AllText, default));
         await using var mixed = await PdfBook.Open(PdfSamples.Booklet(true, true), default);
-        var hits = await mixed.Find("budget", 0, default);
+        var first = new List<ReadingRange>();
+        var hits = await mixed.Find("budget", 0, default, first.Add);
+        Assert.Equal(hits.Matches[0], Assert.Single(first));
+        using var abandon = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            mixed.Find("budget", 0, abandon.Token, _ => abandon.Cancel()));
         Assert.Equal(4, hits.Matches.Count);
         Assert.Equal(1, hits.Matches[hits.Current].Start.Block);
         using var stop = new CancellationTokenSource();

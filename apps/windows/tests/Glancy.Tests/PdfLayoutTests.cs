@@ -56,6 +56,32 @@ public sealed class PdfLayoutTests
         Assert.Equal(0, pages.Y);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ManualZoomCannotScrollOffTheSideOfANarrowerPage(int edge)
+    {
+        var pages = new PdfLayout([new(1200, 800), new(600, 800)]);
+        pages.Place(PdfLocation.Start(0, PdfZoom.ManualScale(4)), 800, 600);
+        pages.GoTo(0);
+        pages.Scroll(edge * pages.MaxX, 0);
+        pages.Scroll(pages.X, pages.Sheet(1).Top);
+        Assert.Equal(1, pages.Current);
+        Assert.NotEmpty(PdfTile.Visible(1, pages.Sheet(1), pages.Viewport, 1));
+        Assert.Equal(edge == 0 ? 19 : 800 - 19,
+            (edge == 0 ? pages.Sheet(1).Left : pages.Sheet(1).Right) - pages.X, 4);
+    }
+
+    [Fact]
+    public void RevealsFullRotatedFindRangeWhenItFits()
+    {
+        var pages = new PdfLayout(Mixed);
+        pages.Place(PdfLocation.Start(1, PdfZoom.ManualScale(4)), 800, 600);
+        pages.Reveal(1, new(180, 220, 208, 345));
+        Assert.True(pages.Viewport.Contains(pages.Sheet(1).Left + 180 * 4, pages.Sheet(1).Top + 220 * 4));
+        Assert.True(pages.Viewport.Contains(pages.Sheet(1).Left + 208 * 4, pages.Sheet(1).Top + 345 * 4));
+    }
+
     [Fact]
     public void AtBoundsAndIncomingLandscapePageStayStable()
     {

@@ -144,7 +144,7 @@ internal sealed partial class PdfBook : IAsyncDisposable
     }
 
     internal Task<PagePixels> Render(PdfTile tile, CancellationToken token,
-        PdfPriority priority = PdfPriority.Visible)
+        PdfPriority priority = PdfPriority.Visible, bool overlays = true)
     {
         var (index, fullWidth, fullHeight, x, y, width, height) = tile;
         if (fullWidth is < 1 or > 1048576 || fullHeight is < 1 or > 1048576 ||
@@ -166,8 +166,9 @@ internal sealed partial class PdfBook : IAsyncDisposable
                         throw new PdfException(PdfIssue.Render);
                     // Omit FPDF_ANNOT. Only validated passive overlays may draw.
                     FPDF_RenderPageBitmap(surface, page, -x, -y, fullWidth, fullHeight, 0, 0);
-                    return new PagePixels(width, height, bytes, _overlays.DisplayMarks(index, page, _sizes[index]),
-                        _overlays.Fields.GetValueOrDefault(index) ?? []);
+                    return new PagePixels(width, height, bytes,
+                        overlays ? _overlays.DisplayMarks(index, page, _sizes[index]) : [],
+                        overlays ? _overlays.Fields.GetValueOrDefault(index) ?? [] : []);
                 }
                 finally { FPDFBitmap_Destroy(surface); }
             }

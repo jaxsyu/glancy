@@ -123,9 +123,18 @@ internal sealed class PdfLayout
         int next = Y <= 0 ? 0 : Y >= MaxY ? Count - 1 : At(Y + Height * .35);
         if (next == Current) return;
         var old = Sheet(next);
+        var prior = Sheet(Current);
         var sameSize = _sizes[next] == _sizes[Current];
         Current = next;
-        if (Zoom.Mode == PageMode.Custom || sameSize) return;
+        if (sameSize) return;
+        if (Zoom.Mode == PageMode.Custom)
+        {
+            double span = prior.Width + 2 * Margin - Width;
+            double progress = span > 0 ? Math.Clamp((X - prior.Left + Margin) / span, 0, 1) : .5;
+            double nextSpan = old.Width + 2 * Margin - Width;
+            X = Math.Clamp(nextSpan > 0 ? old.Left - Margin + nextSpan * progress : MaxX / 2, 0, MaxX);
+            return;
+        }
         // Keep the incoming page under the same viewport point while changing
         // the fit factor. A resize uses the same invariant in Place().
         var oldScale = Scale;
@@ -145,7 +154,8 @@ internal sealed class PdfLayout
         var y = sheet.Top + hit.Top * Scale;
         if (x < X + 14 || x + hit.Width * Scale > X + Width - 14)
             X = Math.Clamp(x - Math.Max(14, (Width - hit.Width * Scale) / 2), 0, MaxX);
-        Y = Math.Clamp(y - Height * .34, 0, MaxY);
+        double lead = Math.Min(Height * .34, Math.Max(12, Height - hit.Height * Scale - 12));
+        Y = Math.Clamp(y - lead, 0, MaxY);
     }
 
     internal PdfPoint Local(int page, double x, double y)

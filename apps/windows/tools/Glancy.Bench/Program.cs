@@ -1,0 +1,207 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using Glancy.Tests;
+
+namespace Glancy.Bench;
+
+internal static class Program
+{
+    private sealed record Sample(double Open, double Wheel, double Reverse);
+    private const string Baseline = "39C457CB2551BF80E10108182560BF65C9B6AD38E466B07E07E3EF8C225A34D5";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            if (args.Length is not (7 or 8) || args[0] != "--isolated-desktop" ||
+                args[1] is not ("cold-md" or "warm-md" or "cold-pdf") ||
+                args[2] is not ("pilot" or "full") || args.Length == 8 && args[1] == "cold-pdf")
+            {
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf pilot|full " +
+                    "<Glancy.exe> <exe SHA256> <Glancy.dll SHA256> <new output> [A0 mix-100k.md]");
+                return 2;
+            }
+            if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
+                throw new InvalidOperationException("Interactive x64 desktop required.");
+            string exe = Path.GetFullPath(args[3]), root = Path.GetFullPath(args[6]);
+            if (Path.GetFileName(exe) != "Glancy.exe" || !Matches(exe, args[4]) ||
+                !Matches(Path.ChangeExtension(exe, ".dll"), args[5]))
+                throw new InvalidDataException("Verify the approved ordinary executable and assembly hashes.");
+            if (Path.Exists(root)) throw new IOException("Use a fresh output directory.");
+            NoOtherReaders();
+            var input = args.Length == 8 ? BaselineCopy(args[7]) :
+                args[1] == "cold-pdf" ? PdfSamples.Journal(50, true) : Timings.Markdown();
+            Directory.CreateDirectory(root);
+            using var log = new StreamWriter(Path.Combine(root, "trial.txt")) { AutoFlush = true };
+            void Log(string line) { log.WriteLine(line); Console.WriteLine(line); }
+            Log($"mode={args[1]} run={args[2]} os={Environment.OSVersion.Version} exe={args[4]} dll={args[5]}");
+            Log($"bytes={input.Length} sha256={Convert.ToHexString(SHA256.HashData(input))} utc={DateTime.UtcNow:O}");
+            var series = new Series(exe, root, args[1], input, Log);
+            series.Measure(args[2] == "full" ? Timings.FullCount : 3);
+            Log($"cleanExit utc={DateTime.UtcNow:O}");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"STOP {error.GetType().Name} {error.Message}");
+            return 1;
+        }
+    }
+
+    private static bool Matches(string path, string hash)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static byte[] BaselineCopy(string file)
+    {
+        if (new FileInfo(file).Length != 102400) throw new InvalidDataException("Expected the A0 fixture.");
+        var data = File.ReadAllBytes(file);
+        if (Convert.ToHexString(SHA256.HashData(data)) != Baseline)
+            throw new InvalidDataException("Unexpected A0 digest.");
+        return data;
+    }
+
+    private static void NoOtherReaders()
+    {
+        using var current = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcessesByName("Glancy"))
+            using (p)
+                if (current.SessionId == p.SessionId)
+                    throw new InvalidOperationException("Close readers in this test session first.");
+    }
+
+    private sealed class Series(string exe, string root, string mode, byte[] input, Action<string> log)
+    {
+        private static double Ms(long a, long b) => Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
+
+        private string Write(int index)
+        {
+            string ext = mode == "cold-pdf" ? "pdf" : "md";
+            var file = Path.Combine(root, $"海图 ({index:D2}).{ext}");
+            using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Write(input);
+            return file;
+        }
+
+        private void RemoveCopy(string file)
+        {
+            if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(input))
+                throw new InvalidDataException("Changed sample after close.");
+            File.Delete(file);
+        }
+
+        private Process Start(string file, out long start)
+        {
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { file } };
+            start = Stopwatch.GetTimestamp();
+            return Process.Start(info) ?? throw new InvalidOperationException("Unable to deliver file.");
+        }
+
+        private static nint WaitForWindow(Process owner, string file, nint excluded, out long visible)
+        {
+            long t = Stopwatch.GetTimestamp();
+            visible = 0;
+            while (Stopwatch.GetElapsedTime(t).TotalSeconds < 15)
+            {
+                if (owner.HasExited) throw new InvalidOperationException("Reader exited before showing the document.");
+                var active = Desktop.GetForegroundWindow();
+                if (visible == 0 && active != 0 && active != excluded && Desktop.Owned(active, owner.Id))
+                    visible = Stopwatch.GetTimestamp();
+                var window = Desktop.Candidate(owner.Id, excluded, Path.GetFileName(file));
+                if (window != 0)
+                {
+                    if (visible == 0) visible = Stopwatch.GetTimestamp();
+                    return window;
+                }
+                Thread.Sleep(1);
+            }
+            throw new TimeoutException("No foreground window titled for the requested sample.");
+        }
+
+        internal void Measure(int count)
+        {
+            bool warm = mode == "warm-md";
+            var first = Write(0);
+            using var calibration = Start(first, out _);
+            nint window = WaitForWindow(calibration, first, 0, out _);
+            using var pixels = new ReaderPixels(window);
+            pixels.Calibrate(window, calibration.Id, root);
+            log($"control={pixels.Window.Width}x{pixels.Window.Height} dpi={pixels.Dpi} wheelLines={SystemInformation.MouseWheelScrollLines}");
+            if (!warm) Desktop.Close(window, calibration, true);
+            var rows = new List<Sample>(count);
+            log("n,visibleMs,captionMs,bodyMs,firstMs,reverseMs,peakPrivate,peakWS,idlePrivate,idleWS,handles,cpuMs,maxMessageMs,messageN,closeMs");
+            for (int i = 1; i <= count; i++)
+            {
+                var file = Write(i);
+                rows.Add(MeasureOne(i, pixels, file, warm ? calibration : null, warm ? window : 0));
+                RemoveCopy(file);
+            }
+            if (warm) Desktop.Close(window, calibration, true);
+            RemoveCopy(first);
+            NoOtherReaders();
+            log($"n={rows.Count} maxCaptureIntervalMs={pixels.Gap:F2}");
+            if (rows.Count != Timings.FullCount) return;
+            Report("open", rows.Select(r => r.Open));
+            Report("first", rows.Select(r => r.Wheel));
+            Report("reverse", rows.Select(r => r.Reverse));
+
+            void Report(string name, IEnumerable<double> values)
+            {
+                var (p95, max) = Timings.Summary(values);
+                log($"{name} p95={p95:F2} max={max:F2}");
+            }
+        }
+
+        private Sample MeasureOne(int index, ReaderPixels pixels, string file, Process? anchor, nint excluded)
+        {
+            var cpuBefore = anchor?.TotalProcessorTime ?? TimeSpan.Zero;
+            using var sender = Start(file, out long start);
+            var owner = anchor ?? sender;
+            using var observation = new Observer(owner.Id);
+            observation.Start();
+            var window = WaitForWindow(owner, file, excluded, out long visible);
+            long caption = Stopwatch.GetTimestamp();
+            observation.Follow(window);
+            long body, down, back, first, reverse;
+            try
+            {
+                pixels.PointAtDocument(window, owner.Id);
+                body = pixels.Await(window, owner.Id, pixels.Top, "open");
+                down = Stopwatch.GetTimestamp();
+                Desktop.Wheel(window, owner.Id, -120);
+                first = pixels.Await(window, owner.Id, pixels.Below, "wheel");
+                back = Stopwatch.GetTimestamp();
+                Desktop.Wheel(window, owner.Id, 120);
+                reverse = pixels.Await(window, owner.Id, pixels.Top, "reverse");
+                Thread.Sleep(680);
+                pixels.Await(window, owner.Id, pixels.Top, "settled");
+                if (index == 1) ReaderPixels.Save(window, owner.Id, Path.Combine(root, "first-return.png"));
+            }
+            catch
+            {
+                if (Desktop.GetForegroundWindow() == window && Desktop.Owned(window, owner.Id))
+                    ReaderPixels.Save(window, owner.Id, Path.Combine(root, "failure.png"));
+                throw;
+            }
+            observation.Stop();
+            if (anchor != null && (!sender.WaitForExit(5000) || sender.ExitCode != 0))
+                throw new InvalidOperationException("Warm submission did not exit successfully.");
+            owner.Refresh();
+            var cpu = (owner.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+            var row = new Sample(Ms(start, body), Ms(down, first), Ms(back, reverse));
+            string metrics = $"{index},{Ms(start, visible):F2},{Ms(start, caption):F2},{row.Open:F2}," +
+                $"{row.Wheel:F2},{row.Reverse:F2},{observation.PeakPrivate},{observation.PeakWorkingSet}," +
+                $"{owner.PrivateMemorySize64},{owner.WorkingSet64},{owner.HandleCount},{cpu:F2}," +
+                $"{observation.MaxResponse:F2},{observation.Heartbeats}";
+            long close = Stopwatch.GetTimestamp();
+            Desktop.Close(window, owner, anchor == null);
+            log($"{metrics},{Stopwatch.GetElapsedTime(close).TotalMilliseconds:F2}");
+            return row;
+        }
+    }
+}

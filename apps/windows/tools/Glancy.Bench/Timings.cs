@@ -1,0 +1,43 @@
+using System.Globalization;
+using System.Text;
+
+namespace Glancy.Bench;
+
+internal static class Timings
+{
+    internal const int FullCount = 30;
+
+    internal static (double P95, double Max) Summary(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        if (sorted.Length != FullCount || sorted.Any(x => !double.IsFinite(x) || x <= 0))
+            throw new ArgumentException("P95 requires all 30 successful measurements.");
+        return (sorted[28], sorted[^1]);
+    }
+
+    // Stop on a UTF-8 boundary. A short final line makes the byte count
+    // exact and keeps the final marker searchable.
+    internal static byte[] Markdown()
+    {
+        const int size = 100 * 1024;
+        var result = new byte[size];
+        var end = "\r\n\r\nCoast-100-END\r\n"u8;
+        int used = Encoding.UTF8.GetBytes("# 北岸海图 · Coastal notes\r\n\r\n", result);
+        for (int i = 1; ; i++)
+        {
+            var marker = i.ToString("D4", CultureInfo.InvariantCulture);
+            var heading = i % 12 == 1 ? $"## 观测区段 {marker}\r\n\r\n" : "";
+            var paragraph = heading + $"第 {marker} 站 ｜ At low tide the old quay opens to a stretch of sand. " +
+                "沿石堤向北，先经过白色灯塔，再回望岸边的小船。记录风向、时间和泊位，核对当天的测量结果。" +
+                $" Field note {marker} · Blue hour, cafe\u0301.\r\n\r\n";
+            if (used + Encoding.UTF8.GetByteCount(paragraph) + end.Length > size)
+                break;
+            used += Encoding.UTF8.GetBytes(paragraph, result.AsSpan(used));
+        }
+        var rest = result.AsSpan(used, size - used - end.Length);
+        var tail = "North coast, low water. "u8;
+        for (int i = 0; i < rest.Length; i++) rest[i] = tail[i % tail.Length];
+        end.CopyTo(result.AsSpan(size - end.Length));
+        return result;
+    }
+}

@@ -1,0 +1,108 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Glancy.Bench;
+
+// All input and capture stay outside the product. Fail closed on focus,
+// geometry or session changes. Never activate an unrelated window.
+internal static class Desktop
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { internal int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    private struct Input
+    {
+        [FieldOffset(0)] internal uint Type;
+        [FieldOffset(8)] internal ushort Key;
+        [FieldOffset(12)] internal uint KeyFlags;
+        [FieldOffset(16)] internal int Delta;
+        [FieldOffset(20)] internal uint MouseFlags;
+    }
+
+    [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect area);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint kind);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(nint hwnd, StringBuilder value, int length);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    internal static bool Owned(nint window, int process)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        return pid == process && IsWindowVisible(window) && !IsIconic(window);
+    }
+
+    internal static nint Candidate(int pid, nint excluded, string file)
+    {
+        nint window = GetForegroundWindow();
+        if (window == 0 || window == excluded || !Owned(window, pid)) return 0;
+        var caption = new StringBuilder(512);
+        GetWindowText(window, caption, caption.Capacity);
+        return caption.ToString().Contains(file, StringComparison.Ordinal) ? window : 0;
+    }
+
+    internal static Rectangle Area(nint window)
+    {
+        if (!GetWindowRect(window, out var box)) throw new InvalidOperationException("Reader bounds unavailable.");
+        var rect = Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom);
+        if (rect.Width < 360 || rect.Height < 320 || !Screen.FromHandle(window).Bounds.Contains(rect))
+            throw new InvalidOperationException("A complete visible window is required.");
+        return rect;
+    }
+
+    internal static void Check(nint window, int pid)
+    {
+        if (GetForegroundWindow() != window || !Owned(window, pid))
+            throw new InvalidOperationException("Lost the test reader. Stopping input.");
+    }
+
+    private static void Send(nint window, int pid, Input[] inputs)
+    {
+        Check(window, pid);
+        foreach (var key in new[] { 1, 2, 4, 16, 17, 18, 91, 92 })
+            if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Mouse button or modifier held.");
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
+            throw new Win32Exception();
+    }
+
+    internal static void Wheel(nint window, int pid, int delta)
+    {
+        if (GetAncestor(WindowFromPoint(Cursor.Position), 2) != window)
+            throw new InvalidOperationException("Pointer is outside the reading window.");
+        Send(window, pid, [new Input { Delta = delta, MouseFlags = 0x0800 }]);
+    }
+
+    internal static void Keys(nint window, int pid, params Keys[] keys)
+    {
+        var press = keys.Select(k => new Input { Type = 1, Key = (ushort)k });
+        var release = keys.Reverse().Select(k => new Input { Type = 1, Key = (ushort)k, KeyFlags = 2 });
+        Send(window, pid, [.. press, .. release]);
+    }
+
+    internal static void Close(nint window, Process reader, bool last)
+    {
+        Keys(window, reader.Id, System.Windows.Forms.Keys.Menu, System.Windows.Forms.Keys.F4);
+        var time = Stopwatch.StartNew();
+        if (last)
+        {
+            if (!reader.WaitForExit(8000) || reader.ExitCode != 0)
+                throw new InvalidOperationException("The reader did not exit normally.");
+        }
+        else
+        {
+            while (Owned(window, reader.Id) && time.ElapsedMilliseconds < 5000) Thread.Sleep(10);
+            if (Owned(window, reader.Id) || reader.HasExited)
+                throw new InvalidOperationException("The second reader did not close independently.");
+        }
+    }
+}

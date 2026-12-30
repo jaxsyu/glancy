@@ -395,6 +395,20 @@ PNG、JPEG、GIF 走 Windows 图像解码。WebP 使用 [libwebp 1.6.0](https://
 
 长文定位与选区验收可另编 `tools/Glancy.Diag`（定义 `GLANCY_DIAG`，首窗管道 `glancy-w31-<pid>`，后续按创建次序加 `-2`、`-3`，关窗后不复用编号）。该构建复用同一阅读路径，不进入正式发布目录。
 
+### 普通版打开与首滚计时
+
+`tools/Glancy.Bench` 是单独的前台验证工具。只在隔离测试账户、没有其他 Glancy 进程、固定系统和电源模式、当前屏完整可见且无遮挡的桌面运行。开始前将阅读位置关闭，使用相同窗口尺寸、缩放、字体、语言和最近设置。记录测试机、显示与系统版本。不要在日常账户运行，测试会投递文件、移动指针、发送滚轮及关窗键，并在隔离账户留下最近记录。失焦或窗口变化时停止该组并检查现场。
+
+```powershell
+dotnet build tools/Glancy.Bench -c Release
+$tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
+& $tool --isolated-desktop cold-md pilot $exe $exeSha256 $dllSha256 $newOutput
+```
+
+从核对过的候选清单传入普通版 `Glancy.exe` 路径、该文件及同目录 `Glancy.dll` 的 SHA-256 和不存在的本地结果目录。模式为 `cold-md`、`warm-md`、`cold-pdf`。每组先用独立路径校准一次，核对 `reference.png` 与 `reference-down.png` 的正文、位移方向和清晰度。热开保留该窗，再用另一个进程投递不同路径。冷开每次完整退出。默认 Markdown 样本含 416 段中英对照，共 102400 字节，SHA-256 为 `3C9ABFFDCA60B0D1B9DD0E59A1C2B4CCB91127AF155DBC8CCC6DD934AEA813C9`。末尾可追加已核对摘要的 A0 自制 100 KiB 基线文件路径。PDF 与下文 survey-50 相同。样本写在新目录，成功关闭、按字节复核后只移除工具创建的样本副本。
+
+`pilot` 各测 3 次排查工具问题，不报 P95。正式用 `full`，每组另用新目录，30 次成功才按第 29 个值汇总。计时从系统创建进程前到新前台阅读窗标题正确且正文中央大块像素与校准参考逐像素一致。紧接着输入一格滚轮并反滚，报告输入到首次匹配位移后画面的时延，是首个位移的保守上界。可见窗口及标题时间仅供分解。另记抓屏最大间隔、约 45 ms 间隔采样的进程私有字节与工作集峰值、反滚后约 680 ms 的用量、句柄、阅读进程 CPU 增量、关窗时间和 WM_NULL 最长应答。应答采样不能覆盖所有 UI 停顿。结合 `trial.txt`、进程退出码、原图及失败输出复核，不混合环境或自动剔除慢值。
+
 ### PDF 验证样本
 
 在仓库外创建一个空目录 `$fresh`，运行 `dotnet run --project tests/Glancy.Sample -c Release -- --pdf $fresh`。只在隔离账户中打开样本。生成器使用独占新建，逐份打印大小及 SHA-256。读取失败样本和扫描样本应分别提示提取失败和没有可搜索文字。保护样本另见 [Fixtures](tests/Glancy.Tests/Fixtures/README.md)。

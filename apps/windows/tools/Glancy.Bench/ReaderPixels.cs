@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Glancy.Bench;
+
+// Reference pixels come from this executable, document and machine after
+// settling. Match a large interior area, excluding chrome and scrollbars.
+// A blank shell, a spinner or a low-resolution page cannot be a hit.
+internal sealed class ReaderPixels : IDisposable
+{
+    private readonly Rectangle _body;
+    private readonly Bitmap _bitmap;
+    private readonly Graphics _graphics;
+    private readonly int[] _pixels;
+    internal Size Window { get; }
+    internal uint Dpi { get; }
+    internal int[] Top { get; private set; } = [];
+    internal int[] Below { get; private set; } = [];
+    internal double Gap { get; private set; }
+
+    internal ReaderPixels(nint window)
+    {
+        Window = Desktop.Area(window).Size;
+        Dpi = Desktop.GetDpiForWindow(window);
+        int Scale(int x) => (int)Math.Round(x * Dpi / 96d);
+        int width = Math.Min(Window.Width - Scale(64), Scale(588));
+        _body = new Rectangle((Window.Width - width) / 2, Scale(78), width,
+            Math.Min(Window.Height - Scale(122), Scale(494)));
+        _bitmap = new Bitmap(_body.Width, _body.Height, PixelFormat.Format32bppRgb);
+        _graphics = Graphics.FromImage(_bitmap);
+        _pixels = new int[_body.Width * _body.Height];
+    }
+
+    internal void PointAtDocument(nint window, int pid)
+    {
+        Desktop.Check(window, pid);
+        var area = Desktop.Area(window);
+        if (area.Size != Window || Desktop.GetDpiForWindow(window) != Dpi)
+            throw new InvalidOperationException("Geometry or scale changed during the series.");
+        Cursor.Position = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+    }
+
+    private void Read(nint window, int pid)
+    {
+        Desktop.Check(window, pid);
+        var area = Desktop.Area(window);
+        if (area.Size != Window) throw new InvalidOperationException("Reader resized.");
+        _graphics.CopyFromScreen(area.Left + _body.Left, area.Top + _body.Top, 0, 0, _body.Size);
+        var data = _bitmap.LockBits(new Rectangle(Point.Empty, _body.Size),
+            ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        try { Marshal.Copy(data.Scan0, _pixels, 0, _pixels.Length); }
+        finally { _bitmap.UnlockBits(data); }
+        Desktop.Check(window, pid);
+    }
+
+    internal static void Save(nint window, int pid, string path)
+    {
+        Desktop.Check(window, pid);
+        var box = Desktop.Area(window);
+        using var full = new Bitmap(box.Width, box.Height);
+        using (var g = Graphics.FromImage(full))
+            g.CopyFromScreen(box.Location, Point.Empty, box.Size);
+        Desktop.Check(window, pid);
+        full.Save(path, ImageFormat.Png);
+    }
+
+    internal void Calibrate(nint window, int pid, string output)
+    {
+        PointAtDocument(window, pid);
+        Thread.Sleep(1400);
+        Save(window, pid, Path.Combine(output, "reference.png"));
+        Read(window, pid);
+        Top = (int[])_pixels.Clone();
+        // Reject empty and near-empty backgrounds before attempting input.
+        int background = Top[0] & 255;
+        if (Top.Count(p => Math.Abs((p & 255) - background) > 45) < Top.Length / 100)
+            throw new InvalidOperationException("Reference lacks visible text.");
+        Thread.Sleep(200);
+        Read(window, pid);
+        if (!Top.AsSpan().SequenceEqual(_pixels))
+            throw new InvalidOperationException("Reference did not settle.");
+        Desktop.Wheel(window, pid, -120);
+        Thread.Sleep(660);
+        Save(window, pid, Path.Combine(output, "reference-down.png"));
+        Read(window, pid);
+        Below = (int[])_pixels.Clone();
+        if (Top.AsSpan().SequenceEqual(Below)) throw new InvalidOperationException("No scroll on calibration.");
+        Desktop.Wheel(window, pid, 120);
+        Await(window, pid, Top, "return");
+        Gap = 0;
+    }
+
+    internal long Await(nint window, int pid, int[] expected, string phase)
+    {
+        long began = Stopwatch.GetTimestamp(), previous = began;
+        while (true)
+        {
+            Read(window, pid);
+            long now = Stopwatch.GetTimestamp();
+            Gap = Math.Max(Gap, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+            if (_pixels.AsSpan().SequenceEqual(expected)) return now;
+            if (Stopwatch.GetElapsedTime(began, now).TotalSeconds > 8)
+                throw new TimeoutException("No matching frame at " + phase);
+            previous = now;
+            Thread.Yield();
+        }
+    }
+
+    public void Dispose()
+    {
+        _graphics.Dispose();
+        _bitmap.Dispose();
+    }
+}

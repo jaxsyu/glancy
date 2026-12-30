@@ -28,9 +28,9 @@ internal static partial class Program
             var acl = Access();
             var initial = acl.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
             acl.AddAccessRule(deny);
-            directory.SetAccessControl(acl);
             try
             {
+                directory.SetAccessControl(acl);
                 Denied(Path.Combine(directory.FullName, "create.test"), FileMode.CreateNew);
                 Denied(file, FileMode.Open);
                 log("folderCreateDenied=True fileWriteDenied=True");

@@ -100,8 +100,19 @@ internal static partial class Program
                 copied = fresh && Clipboard.GetText() == "借阅台前排着七个人";
                 log($"copy=first changed={fresh} exact={copied}");
                 Guard();
-                Desktop.Press(window, pid, size, new Point(685, 416), () => Shot("17-original"));
+                bool warm = Paper(0xFCF7EC), original = false;
+                Desktop.Press(window, pid, size, new Point(685, 416), () =>
+                {
+                    original = Paper(0xFFFFFF);
+                    Shot("17-original");
+                });
+                var release = Stopwatch.StartNew();
+                while (!Paper(0xFCF7EC) && release.ElapsedMilliseconds < 1350) Thread.Sleep(20);
+                Thread.Sleep(180);
+                var restored = Paper(0xFCF7EC);
                 Shot("18-restored");
+                log($"warm={warm} heldLight={original} restored={restored} afterMs={release.ElapsedMilliseconds}");
+                copied &= warm && original && restored;
                 Key(Keys.Escape);
                 Shot("19-warm");
                 Key(Keys.PageDown);
@@ -117,7 +128,18 @@ internal static partial class Program
             Verify(file, input);
             File.Delete(file);
             log("readerExit=0 sampleUnchanged=True");
-            if (!copied) throw new InvalidDataException("Check the first copy after changing theme.");
+            if (!copied) throw new InvalidDataException("Check the first copy and theme preview.");
+
+            bool Paper(int rgb)
+            {
+                Guard();
+                var area = Desktop.Area(window);
+                using var strip = new Bitmap(6, 1);
+                using (var g = Graphics.FromImage(strip))
+                    g.CopyFromScreen(area.Left + 32, area.Top + 128, 0, 0, strip.Size);
+                Guard();
+                return Enumerable.Range(0, strip.Width).All(i => (strip.GetPixel(i, 0).ToArgb() & 0xffffff) == rgb);
+            }
 
             static void Check(nint target, int process, string caption, Size expected)
             {

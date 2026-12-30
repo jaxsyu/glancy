@@ -286,8 +286,19 @@ public partial class ReaderWindow
         UpdateFindStatus();
         try
         {
-            if (previous == null && model.SourceText.Length > 64 * 1024)
-                await Task.Delay(65, token);
+            if (previous == null)
+            {
+                if (model.SourceText.Length > 64 * 1024)
+                    await Task.Delay(65, token);
+                else
+                {
+                    // Drain queued keystrokes before a short query can start
+                    // navigating, mounting tables and expanding disclosures.
+                    // A single key needs no fixed delay. Reloads never wait.
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    if (token.IsCancellationRequested) return;
+                }
+            }
             var (matches, index) = await Task.Run(() =>
             {
                 var result = SearchResults.Find(model, term, token);

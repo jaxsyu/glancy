@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 快速键入时先接收排队的按键，再定位最新词，避免在文中逐个跳向中间词。
+- Find lets queued input finish before navigating to a match, avoiding jumps to partial queries during fast typing.
+
 - 键盘返回查找时阻止停留在工具栏的指针弹出遮挡提示。主动悬停的按钮提示避开上方查找框。
 - A parked pointer no longer triggers a toolbar hint on keyboard return to Find. Hover hints leave room for the search field.
 

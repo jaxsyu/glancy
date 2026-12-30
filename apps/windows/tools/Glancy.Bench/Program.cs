@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|tables-md|architecture-md|quotes-md|colors-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/frame-md/size-md/keyboard-md/compact-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md --synthetic-history]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|resume-md|tables-md|architecture-md|quotes-md|colors-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/frame-md/size-md/keyboard-md/compact-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/resume-md --synthetic-history]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -37,6 +37,7 @@ internal static partial class Program
             var input = args[1] switch
             {
                 "find-md" or "views-md" or "language-md" or "fresh-md" or "handler-md" or "hold-md" or "matches-md" or "picker-md" or "multi-md" or "drop-md" or "relocate-md" or "frame-md" or "size-md" or "keyboard-md" or "compact-md" => Verified(FixedPath(args[7]), 3158, Plan),
+                "seed-md" or "resume-md" => Verified(UpgradePlan(root), 3158, Plan),
                 "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "chapters-md" => Timings.Chapters(1),
                 "arrivals-md" or "panels-md" => SlowImage.Markdown(),
@@ -65,7 +66,9 @@ internal static partial class Program
             try
             {
                 var series = new Series(exe, root, args[1], input, Log);
-                if (args[1] is "privacy-md" or "positions-md")
+                if (args[1] is "seed-md" or "resume-md")
+                    series.InstalledReading(UpgradePlan(root), args[1] == "resume-md");
+                else if (args[1] is "privacy-md" or "positions-md")
                     series.Privacy(args[2] == "full");
                 else if (args[1] is "tables-md" or "architecture-md" or "quotes-md" or "colors-md")
                     series.TableViews(seats, args[2] == "full");

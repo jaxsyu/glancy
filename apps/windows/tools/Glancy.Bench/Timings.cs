@@ -19,7 +19,7 @@ internal static class Timings
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
             "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
-            "positions-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
+            "positions-md" or "seed-md" or "resume-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
             "privacy-md" => args.Length == 8 && args[7] == "--synthetic-history",
             "cycle-md" or "deep-md" or "select-md" or "trace-md" or "wheel-md" or "find-md" or "views-md" or "picker-md" or "keyboard-md" or "keyboard-pdf" or "fresh-md" or "language-md" or "hold-md" or "matches-md" or "tables-md" or "architecture-md" or "quotes-md" or "colors-md" => args.Length == 8,
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" or "arrivals-md" or "panels-md" => args.Length == 7,
@@ -36,7 +36,7 @@ internal static class Timings
         mode is "trace-md" or "wheel-md" ? name == "Glancy.Diag.exe" :
         name == "Glancy.exe" || (mode is "deep-md" or "select-md") && name == "Glancy.LongRead.exe";
 
-    internal static bool BenchCopy(string path, string output)
+    internal static bool BenchCopy(string path, string output, bool installed = false)
     {
         if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
             !Path.IsPathFullyQualified(output) || Path.GetFullPath(output) != output ||
@@ -47,7 +47,8 @@ internal static class Timings
         var run = Directory.GetParent(path);
         return family?.Parent != null && run?.Parent?.Parent is { } scope &&
             string.Equals(scope.FullName, family.FullName, StringComparison.OrdinalIgnoreCase) &&
-            run.Parent.Name.StartsWith('G') && run.Parent.Name.Length is >= 2 and <= 4 &&
+            (run.Parent.Name.StartsWith('G') || installed && run.Parent.Name.StartsWith('H')) &&
+            run.Parent.Name.Length is >= 2 and <= 4 &&
             run.Parent.Name.AsSpan(1).IndexOfAnyExceptInRange('0', '9') == -1;
     }
 

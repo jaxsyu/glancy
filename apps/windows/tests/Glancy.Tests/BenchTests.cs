@@ -27,6 +27,8 @@ public sealed class BenchTests
     [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
+    [InlineData("seed-md", false, false)]
+    [InlineData("resume-md", false, false)]
     [InlineData("tables-md", false, true)]
     [InlineData("architecture-md", false, true)]
     [InlineData("quotes-md", false, true)]
@@ -113,6 +115,28 @@ public sealed class BenchTests
         var text = model.Blocks.Select(Reading.ReadingPlain.BlockText).ToArray();
         Assert.Single(text, s => s.StartsWith("Coast-0096", StringComparison.Ordinal));
         Assert.StartsWith($"Revision-{phase} · Coast-0097", text[count - 94]);
+    }
+
+    [Theory]
+    [InlineData("seed-md")]
+    [InlineData("resume-md")]
+    public void UpgradeRequiresSyntheticProfileAndOrdinaryReader(string mode)
+    {
+        string[] args = ["--isolated-desktop", mode, "full", "app", "exe", "dll", "folder", "--synthetic-history"];
+        Assert.True(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidArguments([.. args[..7], "--coastal"]));
+        Assert.True(Timings.ValidReader(mode, "Glancy.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+        args[2] = "pilot";
+        Assert.False(Timings.ValidArguments(args));
+        var scope = Path.Combine(Path.GetTempPath(), "bench");
+        var output = Path.Combine(scope, "H2", "open");
+        var previous = Path.Combine(scope, "H1", "cold", "trial.md");
+        Assert.False(Timings.BenchCopy(previous, output));
+        Assert.True(Timings.BenchCopy(previous, output, true));
+        Assert.False(Timings.BenchCopy(previous.Replace("H1", "Home"), output, true));
+        Assert.False(Timings.BenchCopy(Path.Combine(scope, "H1", "..", "open", "notes.md"), output, true));
     }
 
     [Fact]

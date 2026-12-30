@@ -220,6 +220,10 @@ internal sealed class WatchedWindow(nint handle, int pid, string title, Size siz
             throw new InvalidDataException("Preview still has keyboard focus.");
     }
 
+    // The caller must wait for and check the new document geometry.
+    internal void OpenRecent(string path) =>
+        Desktop.Press(handle, pid, size, Offset(path, ControlType.Button));
+
     internal void Click(string label, ControlType? type = null)
     {
         Desktop.Press(handle, pid, size, Offset(label, type ?? ControlType.Button));

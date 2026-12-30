@@ -22,6 +22,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Glancy.Sample/SyntaxSamples.cs" Link="SyntaxSamples.cs" />
     <Compile Include="../Glancy.Sample/PdfSamples.cs" Link="PdfSamples.cs" />
     <None Update="Fixtures/*.pdf" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\LongReading\SegmentBlocks.cs;..\..\src\LongReading\SegmentHeights.cs;..\..\src\LongReading\SegmentRange.cs" />

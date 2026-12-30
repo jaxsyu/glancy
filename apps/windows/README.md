@@ -243,6 +243,8 @@ PNG、JPEG、GIF 走 Windows 图像解码。WebP 使用 [libwebp 1.6.0](https://
 
 渲染器仅包含仓库内的 Prism 1.30.0、Tokenizer 和 Mermaid 13.0.0 固定程序，编译前校验脚本和依赖压缩包的 SHA-256。构建与发布核对随包程序和主程序内记录的指纹。许可收录在关于页。升级时同步检查压缩包、程序摘要、运行时声明、离线能力和样本，受影响的本地编译缓存需重新生成。
 
+离线辅助进程延迟启动，启动前只读锁定程序并和主程序内置的摘要比较。每次只处理一个任务，最多等待 24 个，空闲约 2 秒退出。作业对象限制进程数和内存。匿名共享内存和两个事件只传本次请求或响应，取消与超时会关闭作业。渲染不把正文或路径放入参数或文件，不提供文件、网络、命令或模块加载接口。运行 `dotnet run --project tests/Glancy.Sample -c Release -- --syntax $fresh` 可在已有空目录中创建含 30 组代码的 `syntax.md`，只用于人工验收。
+
 ### PDFium 依赖
 
 首次构建使用系统 tar 和固定的 [pdfium-binaries chromium/8244](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8244)。离线构建可先把同一原包放在 `apps/windows/artifacts/pdfium/8244/pdfium-win-x64.tgz`。不提交下载物。构建时先核对压缩包再提取，并校验 DLL。应用运行时不下载 PDF 组件。

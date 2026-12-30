@@ -11,6 +11,8 @@ public partial class App : Application
     internal PersonalState<PositionList> Positions { get; } =
         new("positions.bin", PositionList.Default, v => v.Valid(), v => !v.Enabled);
     internal RemoteImages Images { get; } = new(new ImageNetwork());
+    private Rendering.RenderWorker? _renderer;
+    internal Rendering.RenderWorker Renderer => _renderer ??= new();
     private long _requestOrder;
     internal event Action? PrivacyChanged;
     internal Preferences Preferences { get; private set; } = null!;
@@ -28,6 +30,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _renderer?.Dispose();
         Images.Enable(false);
         Pdf.PdfBook.EndSession();
 #if !GLANCY_DIAG

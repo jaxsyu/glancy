@@ -7,6 +7,11 @@ using System.Security.Cryptography;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 const string end = "文末独句仅此一次ζ-W20-END-NEVER-REPEAT", image = "![山间小路](trail.png)";
 const string hash = "AE21E6734F399A1A77EA976F6867ECEBDBAC74DC85CF72BE937BF2F57420B393";
+if (args is ["--syntax", var syntax] && Directory.Exists(syntax))
+{
+    Glancy.Tests.SyntaxSamples.Write(syntax);
+    return;
+}
 if (args is ["--pdf", var folder] && Directory.Exists(folder))
 {
     Glancy.Tests.PdfSamples.Write(folder);

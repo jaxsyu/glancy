@@ -1,9 +1,11 @@
 using System.IO;
 using Xunit;
 using Glancy.Files;
+using Glancy.Pdf;
 
 namespace Glancy.Tests;
 
+[Collection(nameof(ProcessDeadlines))]
 public class OpenDeliveryTests
 {
     [Fact]
@@ -103,6 +105,42 @@ public class OpenDeliveryTests
                 Assert.Equal(2, item.Paths.Length);
                 Assert.Equal(item.Paths[0], item.Paths[1]);
             });
+        }
+    }
+
+    [Fact]
+    public async Task ABlockedPdfPageCannotPreventAnotherWindowFromAcceptingDelivery()
+    {
+        using var owner = new OpenDelivery();
+        var received = new TaskCompletionSource<LaunchBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Receive(LaunchBatch batch, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            received.SetResult(batch);
+            return Task.CompletedTask;
+        }
+
+        Assert.Equal(DeliveryStatus.Listening, await owner.Start([], Receive));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim();
+        var page = PdfWorker.Run(PdfPriority.Visible, default, () =>
+        {
+            entered.SetResult();
+            return gate.Wait(TimeSpan.FromSeconds(8));
+        });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var sender = new OpenDelivery();
+            var path = Path.GetFullPath("独立.md");
+            Assert.Equal(DeliveryStatus.Delivered, await sender.Start([path], Receive));
+            Assert.Equal(path, Assert.Single((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Paths));
+            Assert.False(page.IsCompleted);
+        }
+        finally
+        {
+            gate.Set();
+            Assert.True(await page);
         }
     }
 

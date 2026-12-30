@@ -5,6 +5,13 @@ using Xunit;
 
 namespace Glancy.Tests;
 
+// These fixtures intentionally hold the process-wide PDF queue or wait on
+// named kernel objects. Keep unrelated STA joins and CPU stress tests out
+// of the timed intervals. The races within each test still run concurrently.
+[CollectionDefinition(nameof(ProcessDeadlines), DisableParallelization = true)]
+public sealed class ProcessDeadlines { }
+
+[Collection(nameof(ProcessDeadlines))]
 public sealed class PdfBookTests
 {
     [Theory]

@@ -19,6 +19,7 @@ internal static partial class Program
             nint window = WaitForWindow(owner, file, 0, out _);
             try
             {
+                Guard();
                 using var pixels = new ReaderPixels(window, finder: true);
                 pixels.PointAtDocument(window, pid);
                 Thread.Sleep(850);
@@ -55,8 +56,10 @@ internal static partial class Program
             void Guard()
             {
                 Desktop.Check(window, pid);
+                var box = Desktop.Area(window);
                 if (!Desktop.Titled(window, Path.GetFileName(file)) ||
-                    Desktop.Area(window).Size != new Size(920, 710) || Desktop.GetDpiForWindow(window) != 96)
+                    box.Size != new Size(920, 710) || Desktop.GetDpiForWindow(window) != 96 ||
+                    !Screen.FromHandle(window).WorkingArea.Contains(box))
                     throw new InvalidOperationException("Unexpected title or geometry.");
             }
 

@@ -295,8 +295,13 @@ internal static partial class Program
                 pixels.Await(window, owner.Id, pixels.Top, "settled");
                 if (index == 1) ReaderPixels.Save(window, owner.Id, Path.Combine(root, "first-return.png"));
             }
-            catch
+            catch (Exception original)
             {
+                log($"measurement={original.GetType().Name} {original.Message}");
+                // End polling before closing the reader. An observer error
+                // during teardown must not replace the first frame failure.
+                try { observation.Stop(); }
+                catch (Exception error) { log($"polling={error.GetType().Name} {error.Message}"); }
                 FailedMeasurement(window, owner, file, excluded);
                 throw;
             }

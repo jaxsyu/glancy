@@ -75,7 +75,8 @@
                             <view:Glyph Symbol="next" Width="15" Height="15"/>
                         </Button>
                     </StackPanel>
-                    <StackPanel x:Name="Handoff" Orientation="Horizontal">
+                    <StackPanel x:Name="Handoff" Orientation="Horizontal"
+                                PreviewMouseLeftButtonDown="RememberMenuFocus">
                         <Button x:Name="ExternalButton" Style="{StaticResource IconButton}" Width="29"
                                 Tag="external" Click="OnShellAction" AutomationProperties.Name="用其他应用打开"
                                 ToolTip="用其他应用打开">

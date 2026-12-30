@@ -146,18 +146,21 @@ public partial class ReaderWindow
         _flyTrigger?.ClearValue(BackgroundProperty);
         _flyTrigger = null;
         _fly = Fly.None;
-        FlyShade.Visibility = Visibility.Collapsed;
-        FlyScroll.Content = null;
         var previous = _returnFocus;
         _returnFocus = null;
-        if (!restore || !IsActive)
-            return;
-        if (previous != null && IsVisibleHere(previous))
-            Keyboard.Focus(previous);
-        else if (_hasDocument)
-            FocusBody();
-        else
-            StartButton.Focus();
+        // Move focus before detaching the focused subtree. Otherwise WPF
+        // can traverse to the first enabled toolbar item as it disappears.
+        if (restore && IsActive)
+        {
+            if (previous != null && IsVisibleHere(previous))
+                Keyboard.Focus(previous);
+            else if (_hasDocument)
+                FocusBody();
+            else
+                StartButton.Focus();
+        }
+        FlyShade.Visibility = Visibility.Collapsed;
+        FlyScroll.Content = null;
     }
 
     private bool IsVisibleHere(IInputElement input) =>

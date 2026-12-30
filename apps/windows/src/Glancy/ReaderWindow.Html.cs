@@ -105,6 +105,8 @@ public partial class ReaderWindow
 #endif
     }
 
+    private ReadingPoint? _contextPoint;
+
     private ReadingPoint? ContentPoint(bool keyboard)
     {
         if (_bound == null || _reading == null || _bound.BlockRoots.Count == 0 ||
@@ -116,6 +118,7 @@ public partial class ReaderWindow
             if (SelectionRange()?.Visible(_reading, _resources?.Folds) is { IsEmpty: false } selection)
                 return selection.Start;
             if (_followingHit && CurrentHit is { } match) return match.Start;
+            if (_contextPoint is { } press && _bound.Contains(press.Block)) return press;
             if (ActiveSelection() is { } caret && SelectionCopy.TryMap(caret.Start, out var start))
                 return new(start.BlockIndex, start.Offset);
             return null;
@@ -199,7 +202,12 @@ public partial class ReaderWindow
     {
         Dispatcher.InvokeAsync(() =>
         {
-            if (IsActive && !HasSelection && _bound?.Contains(group.Summary) == true) ToggleSummary(group);
+            if (!IsActive || HasSelection || _bound?.Contains(group.Summary) != true ||
+                SummaryAt(group.Summary) != group) return;
+            if (_bound.RootAt(group.Summary) is Paragraph
+                { Inlines.FirstInline: InlineUIContainer { Child: DisclosureButton button } })
+                button.Focus();
+            ToggleSummary(group);
         }, DispatcherPriority.Input);
     }
 }

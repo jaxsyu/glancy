@@ -390,6 +390,7 @@ public partial class ReaderWindow : Window
         _hasDocument = true;
         _documentPath = session.Path;
         var previousModel = _reading;
+        _contextPoint = null;
         _reading = session.Document;
         if (!samePath)
         {
@@ -782,17 +783,23 @@ public partial class ReaderWindow : Window
             return;
         }
         if (bar == null && e.ChangedButton == MouseButton.Left)
+        {
+            if (!clicked.IsKeyboardFocusWithin) clicked.Focus();
             BeginDrag(e, clicked);
+        }
 
         if (bar == null)
             SetSelectionOwner(clicked);
         else
             ReadingAction();
         UserIntervened();
+        if (bar == null && e.ChangedButton == MouseButton.Left)
+            _contextPoint = _dragStart;
     }
 
     private void OnUserKeyInput(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.Left or Key.Right or Key.Tab) _contextPoint = null;
         if (e.OriginalSource is DisclosureButton && e.Key is Key.Enter or Key.Space) return;
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
             e.OriginalSource is Inline { Tag: ReadingMark { Link: { } link } })
@@ -859,6 +866,7 @@ public partial class ReaderWindow : Window
 
     private void UserIntervened()
     {
+        _contextPoint = null;
         StopFollowingHit();
         StopRestore();
         _position.Intervene();

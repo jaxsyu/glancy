@@ -112,6 +112,15 @@ public partial class ReaderWindow
                 e.Key is Key.O or Key.F or Key.B or Key.OemComma or Key.R))
                 HideFly();
         }
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_fly == Fly.None && ReaderHost.IsKeyboardFocusWithin &&
+            (key == Key.Apps || key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift) &&
+            (_reading != null || PdfShown?.Book.CanCopy == true))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) OpenCopyMenu(keyboard: true);
+            return;
+        }
         if (PageKey(e) || FindKey(e))
         {
             e.Handled = true;

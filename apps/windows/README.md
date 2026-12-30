@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从查找框打开应用选择或阅读偏好后返回原焦点。点击折叠标题后可直接按空格或回车，正文支持 Shift+F10 和菜单键操作当前内容。
+- Restore focus after choosing an app or inspecting reading preferences. A clicked disclosure label accepts Space and Enter. Shift+F10 and the Menu key target the current reading position.
+
 - 修复右键查看 HTML 或复制代码时，菜单分隔线误用菜单项样式导致的闪退。
 - Fixed a crash on opening the HTML or code context menu. Its separators now retain their native style.
 

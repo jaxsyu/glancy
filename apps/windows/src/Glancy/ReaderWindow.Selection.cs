@@ -99,14 +99,6 @@ public partial class ReaderWindow
         // A local null suppresses WPF's editor fallback (including English
         // labels in a Chinese reader on an English installation).
         ReaderView.ContextMenu = null;
-        ReaderHost.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Apps && !(e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
-                return;
-            if (_reading == null && PdfShown?.Book.CanCopy != true) return;
-            e.Handled = true;
-            OpenCopyMenu(keyboard: true);
-        };
     }
 
     private ImageSite? RetryAt(object? hit)

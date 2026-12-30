@@ -188,6 +188,7 @@ public partial class ReaderWindow
         }
         bool wasOpen = Finding;
         Finder.Visibility = Visibility.Visible;
+        SyncExitFocus();
         FindButton.SetResourceReference(BackgroundProperty, "SelectedBrush");
         var term = !useSelection ? null : PdfShown != null ? _pdfView!.ShortSelection :
             SelectionRange() is { } range ? SearchResults.ShortTerm(_reading!, range, _resources?.Folds) : null;
@@ -390,6 +391,7 @@ public partial class ReaderWindow
     private void DockFinder(bool below)
     {
         Finder.VerticalAlignment = below ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        SyncExitFocus();
         Finder.Margin = new Thickness(10, below ? 0 : _focusMode ? 8 : 53 - DocumentBar.Height, 14, below ? 10 : 0);
     }
 

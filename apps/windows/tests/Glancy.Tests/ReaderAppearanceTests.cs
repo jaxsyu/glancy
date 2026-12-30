@@ -120,6 +120,9 @@ public sealed class ReaderAppearanceTests
         var light = ReaderAppearance.Palette(false, false);
         var dark = ReaderAppearance.Palette(true, false);
         var contrast = ReaderAppearance.Palette(true, true);
+        Assert.Equal(.1, Assert.IsType<double>(light["ExitRestOpacity"]));
+        Assert.Equal(.1, Assert.IsType<double>(dark["ExitRestOpacity"]));
+        Assert.Equal(1.0, Assert.IsType<double>(contrast["ExitRestOpacity"]));
         Assert.Equal(Colors.White, Assert.IsType<SolidColorBrush>(light["PaperBrush"]).Color);
         Assert.Equal(Color.FromRgb(0x29, 0x2C, 0x32), Assert.IsType<SolidColorBrush>(light["BodyBrush"]).Color);
         Assert.Equal(Color.FromRgb(0x20, 0x22, 0x25), Assert.IsType<SolidColorBrush>(dark["PaperBrush"]).Color);

@@ -50,7 +50,7 @@ public partial class ReaderWindow : Window
         HookUpdates();
         HookHistory();
         DpiChanged += (_, _) => FitHeader();
-        _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _feedbackTimer = new DispatcherTimer();
         _feedbackTimer.Tick += (_, _) => HideFeedback();
         _captureTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         _captureTimer.Tick += (_, _) =>
@@ -1383,7 +1383,7 @@ public partial class ReaderWindow : Window
 
     private static bool Near(double a, double b) => Math.Abs(a - b) < 0.5;
 
-    private void ShowFeedback(string message, string? english = null)
+    private void ShowFeedback(string message, string? english = null, int milliseconds = 4000)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
@@ -1400,6 +1400,7 @@ public partial class ReaderWindow : Window
             UIElementAutomationPeer.CreatePeerForElement(FeedbackText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
         _feedbackTimer.Stop();
+        _feedbackTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
         _feedbackTimer.Start();
     }
 

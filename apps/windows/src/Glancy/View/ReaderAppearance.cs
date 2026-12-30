@@ -137,6 +137,7 @@ internal sealed class ReaderAppearance
             ["PaperBrush"] = Tone(0xFFFFFF, 0x202225, 0xFCF7EC, paper),
             ["InkBrush"] = Tone(0x20232A, 0xECEEF0, 0x392F26, ink),
             ["MutedBrush"] = Tone(0x626771, 0xAFB5BE, 0x756856, ink),
+            ["ExitRestOpacity"] = highContrast ? 1.0 : .1,
             ["PanelBrush"] = Tone(0xFBFCFD, 0x2A2D31, 0xFFFAF1, paper),
             ["AsideBrush"] = Tone(0xF4F6F9, 0x292C30, 0xF4EDDF, paper),
             ["TileBrush"] = Tone(0xFFFFFF, 0x393C41, 0xFFFCF5, paper),

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 按 F11 进入专注后会短暂提示退出键。指针移动或键盘聚焦时，右上角的退出按钮会显现。高对比度下保持清晰。
+- Entering focus mode briefly shows the exit shortcut. The exit button brightens with pointer movement or keyboard focus and stays clear in high contrast.
+
 - 打开标题栏浮层或窄窗目录时，查找框暂时让开。关闭浮层后保留原查询、插入点和选区。进入专注会收起临时目录，宽窗目录偏好保持不变。
 - The Find bar steps aside for toolbar panels and the compact outline. Dismissing them preserves the query, caret and selection. Focus mode dismisses the temporary outline without changing the wide-window preference.
 

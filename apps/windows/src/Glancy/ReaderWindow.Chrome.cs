@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using Glancy.View;
 
 namespace Glancy;
@@ -17,7 +18,10 @@ public partial class ReaderWindow
     private int _headerDifference = -1;
     private WeakReference<IInputElement>? _beforeMenu;
 
+    private const string FocusHint = "按 Esc 退出专注阅读";
     private bool _focusMode;
+    private DispatcherTimer? _dimExit;
+    private long _dimAt;
     private readonly WindowChrome _frame = new()
     {
         ResizeBorderThickness = new Thickness(5),
@@ -51,11 +55,16 @@ public partial class ReaderWindow
             e.Handled = true;
             OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
         };
-        PreviewMouseMove += (_, e) =>
+        PreviewMouseMove += (_, _) =>
         {
-            if (_focusMode)
-                ExitFocus.Visibility = e.GetPosition(this).Y < 55 ? Visibility.Visible : Visibility.Collapsed;
+            if (!_focusMode || !ExitFocus.IsVisible) return;
+            _dimAt = Environment.TickCount64 + 1600;
+            if (_dimExit != null) return;
+            ExitFocus.Opacity = 1;
+            _dimExit = new DispatcherTimer(TimeSpan.FromMilliseconds(1600),
+                DispatcherPriority.Background, OnDimExit, Dispatcher);
         };
+        Closed += (_, _) => StopDimExit();
         HookOutline();
         HookHandoff();
         FitHeader();
@@ -108,6 +117,11 @@ public partial class ReaderWindow
 
     private void ShellKey(object sender, KeyEventArgs e)
     {
+        if (e.IsRepeat && e.Key is Key.Escape or Key.F11)
+        {
+            e.Handled = true;
+            return;
+        }
         if (Prompt.Handle(e)) return;
         if (e.Key == Key.ImeProcessed || _composing && Query.IsKeyboardFocused)
             return;
@@ -186,9 +200,32 @@ public partial class ReaderWindow
         _focusMode = !_focusMode;
         ArrangeOutline();
         DocumentBar.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
-        ExitFocus.Visibility = Visibility.Collapsed;
+        StopDimExit();
         FitHeader();
         FocusBody();
+        if (_focusMode && FeedbackBar.Visibility != Visibility.Visible)
+            ShowFeedback(FocusHint, "Press Esc to leave focus mode", 2200);
+        else if (!_focusMode && _feedback == FocusHint)
+            HideFeedback();
+    }
+
+    private void SyncExitFocus() =>
+        ExitFocus.Visibility = _focusMode && (!Finding || Finder.VerticalAlignment == VerticalAlignment.Bottom)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnDimExit(object? sender, EventArgs e)
+    {
+        if (_dimExit == null) return;
+        long remaining = _dimAt - Environment.TickCount64;
+        if (remaining > 0) _dimExit.Interval = TimeSpan.FromMilliseconds(remaining);
+        else StopDimExit();
+    }
+
+    private void StopDimExit()
+    {
+        _dimExit?.Stop();
+        _dimExit = null;
+        ExitFocus.ClearValue(OpacityProperty);
     }
 
     private void OnShellAction(object sender, RoutedEventArgs e) => ShellAction((string)((Button)sender).Tag);

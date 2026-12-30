@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 宽表只在还可横滚的一侧淡出，提示被截断的列。固定首列时保留分隔线，高对比度下不淡化文字。
+- Wide tables fade at edges with more columns to reveal. A pinned column keeps its divider. High contrast keeps the text fully opaque.
+
 - 新窗口在创建界面时并行读取所请求的 Markdown。提交正文前仍检查文件身份、换版和取消状态。
 - New windows read the requested Markdown while the interface is being created. They still check file identity, revisions and cancellation before displaying the text.
 

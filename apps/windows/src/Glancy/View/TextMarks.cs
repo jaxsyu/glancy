@@ -103,6 +103,19 @@ internal sealed class TextMarks : FrameworkElement
                         area.TopRight, area.BottomRight);
                 }
             }
+            if (scroll is { ScrollableWidth: > 1 } && TableLayout.For(paragraph) != null &&
+                !SystemParameters.HighContrast)
+            {
+                // Keep the scrollbar, pinned column and current hit untouched.
+                var (left, right) = TableColumns.HiddenEdges(scroll.HorizontalOffset, scroll.ScrollableWidth, pin);
+                double width = Math.Min(19, clip.Width / 2);
+                double y = Math.Max(clip.Top, offset.Y);
+                double height = Math.Min(clip.Bottom, offset.Y + owner.ActualHeight) - y;
+                if (height > 0 && left)
+                    context.DrawRectangle((Brush)FindResource("TableEdgeLeft"), null, new Rect(clip.Left, y, width, height));
+                if (height > 0 && right)
+                    context.DrawRectangle((Brush)FindResource("TableEdgeRight"), null, new Rect(clip.Right - width, y, width, height));
+            }
             if (!highlight) continue;
             var local = clip;
             local.Offset(-offset.X, -offset.Y);

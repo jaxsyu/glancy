@@ -82,6 +82,9 @@ internal sealed class TableColumns(int count)
         }
     }
 
+    internal static (bool Left, bool Right) HiddenEdges(double offset, double maximum, double pinned) =>
+        (pinned <= 0 && offset > 1, maximum - offset > 1);
+
     internal static double Pinned(double first, double total, double viewport) =>
         total - viewport > 1 && viewport >= 480 && first <= viewport / 3 ? first : 0;
 }

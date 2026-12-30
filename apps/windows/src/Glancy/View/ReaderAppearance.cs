@@ -162,6 +162,15 @@ internal sealed class ReaderAppearance
             ["FeedbackFillBrush"] = Tone(0xFFF8EA, 0x423622, 0xF7ECD8, paper),
             ["FeedbackInkBrush"] = Tone(0x824900, 0xFFE1AD, 0x754219, ink),
         };
+        var page = ((SolidColorBrush)resources["PaperBrush"]).Color;
+        var clear = Color.FromArgb(0, page.R, page.G, page.B);
+        var edge = Color.FromArgb(235, page.R, page.G, page.B);
+        foreach (bool left in new[] { true, false })
+        {
+            var fade = new LinearGradientBrush(edge, clear, new Point(left ? 0 : 1, 0), new Point(left ? 1 : 0, 0));
+            fade.Freeze();
+            resources[left ? "TableEdgeLeft" : "TableEdgeRight"] = fade;
+        }
         static int Rgb(Color c) => c.R << 16 | c.G << 8 | c.B;
         resources[Reading.DiagramPalette.Key] = highContrast
             ? Reading.DiagramPalette.SystemContrast(Rgb(paper.Color), Rgb(ink.Color))

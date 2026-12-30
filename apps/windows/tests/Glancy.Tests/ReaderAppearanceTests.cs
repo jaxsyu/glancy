@@ -144,6 +144,24 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void HorizontalCuesFadeToTheCurrentPaperAtOppositeEdges() => StaTest.RunSta(() =>
+    {
+        foreach (var (dark, warm) in new[] { (false, false), (false, true), (true, false) })
+        {
+            var colors = ReaderAppearance.Palette(dark, false, warm);
+            var paper = Assert.IsType<SolidColorBrush>(colors["PaperBrush"]).Color;
+            foreach (bool left in new[] { true, false })
+            {
+                var brush = Assert.IsType<LinearGradientBrush>(colors[left ? "TableEdgeLeft" : "TableEdgeRight"]);
+                Assert.True(brush.IsFrozen);
+                Assert.Equal(left, brush.StartPoint.X < brush.EndPoint.X);
+                Assert.Equal(Color.FromArgb(235, paper.R, paper.G, paper.B), brush.GradientStops[0].Color);
+                Assert.Equal(0, brush.GradientStops[1].Color.A);
+            }
+        }
+    });
+
+    [Fact]
     public void DiagramZoomKeepsPointerFocusAndClampsToScaledBounds()
     {
         var zoom = new DiagramZoom();

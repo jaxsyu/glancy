@@ -62,6 +62,16 @@ public class TableColumnsTests
     }
 
     [Theory]
+    [InlineData(0, 200, 0, false, true)]
+    [InlineData(89, 200, 0, true, true)]
+    [InlineData(89, 200, 108, false, true)]
+    [InlineData(200, 200, 108, false, false)]
+    [InlineData(199.2, 200, 0, true, false)]
+    [InlineData(.3, 1, 0, false, false)]
+    public void IndicateOnlyClippedTableEdges(double offset, double maximum, double pin, bool left, bool right) =>
+        Assert.Equal((left, right), TableColumns.HiddenEdges(offset, maximum, pin));
+
+    [Theory]
     [InlineData(160, 482, 480, 160)]
     [InlineData(160.01, 482, 480, 0)]
     [InlineData(60, 920, 479.9, 0)]

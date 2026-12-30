@@ -134,6 +134,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid x:Name="Header" Height="63">
                 <TextBlock x:Name="Heading" FontSize="14" FontWeight="SemiBold" Margin="22,0,0,0"
@@ -152,6 +153,16 @@
                 </ScrollViewer.Resources>
                 <StackPanel x:Name="PageBody" Margin="22,6,22,19"/>
             </ScrollViewer>
+            <Border x:Name="StorageWarning" Grid.Row="2" Margin="14,0,14,12" Padding="12,8"
+                    CornerRadius="8" Visibility="Collapsed" Background="{DynamicResource PanelBrush}"
+                    BorderBrush="{DynamicResource SettingsEdgeBrush}" BorderThickness="1">
+                <DockPanel>
+                    <Button x:Name="RetrySave" DockPanel.Dock="Right" VerticalAlignment="Center"
+                            Style="{StaticResource CancelButton}" Padding="12,0" Height="30" Margin="10,0,0,0"/>
+                    <TextBlock x:Name="StorageMessage" FontSize="13" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+            </Border>
         </Grid>
     </Border>
     </view:Confirmation>

@@ -14,14 +14,16 @@ internal sealed class Preferences
     private Options? _writing;
     public Options Current { get; private set; } = new();
     internal bool Unavailable { get; private set; }
-    internal event Action? Failed;
+    internal bool CanRetry => Unavailable && _path != null;
+    internal event Action? StorageChanged;
 
-    internal Preferences()
+    internal Preferences(string? folder = null)
     {
 #if !GLANCY_DIAG
         try
         {
-            var path = UserFile.PathFor("preferences.json");
+            var path = folder == null ? UserFile.PathFor("preferences.json") :
+                System.IO.Path.Combine(folder, "preferences.json");
             if (UserFile.Read(path, 512 * 1024) is { } bytes)
                 Current = Options.FromStorage(bytes);
             _path = path;
@@ -43,11 +45,27 @@ internal sealed class Preferences
     {
         if (next == Current || !next.Valid())
             return;
+        bool privacy = next.RemoteImages != Current.RemoteImages;
         Current = next;
         if (_path == null)
             return;
         _timer.Stop();
-        _timer.Start();
+        if (_write != null) return;
+        if (Current == _saved) Report(false);
+        else if (privacy) Save();
+        else _timer.Start();
+    }
+
+    internal void Retry()
+    {
+        if (CanRetry) Save();
+    }
+
+    private void Report(bool failed)
+    {
+        if (!failed && !Unavailable) return;
+        Unavailable = failed;
+        StorageChanged?.Invoke();
     }
 
     private bool Persist(Options value)
@@ -72,13 +90,13 @@ internal sealed class Preferences
             return;
         _write = null;
         _writing = null;
-        Unavailable = !ok;
-        if (ok)
-            _saved = snapshot;
-        else
-            Failed?.Invoke();
-        if (snapshot != Current)
-            _timer.Start();
+        if (ok) _saved = snapshot;
+        Report(!ok && Current != _saved);
+        if (snapshot != Current && Current != _saved)
+        {
+            if (Current.RemoteImages != _saved.RemoteImages) Save();
+            else _timer.Start();
+        }
     }
 
     internal void Flush()
@@ -89,7 +107,8 @@ internal sealed class Preferences
         if (_write?.GetAwaiter().GetResult() == true)
             _saved = _writing!;
         _write = null;
-        if (_saved != Current)
-            Unavailable = !Persist(Current);
+        _writing = null;
+        if (_saved != Current && Persist(Current)) _saved = Current;
+        Unavailable = _saved != Current;
     }
 }

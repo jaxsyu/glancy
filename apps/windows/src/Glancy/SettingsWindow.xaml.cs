@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -99,6 +100,8 @@ internal partial class SettingsWindow : Window
             AdjustHeader();
         };
         host.SettingsChanged += Changed;
+        host.Preferences.StorageChanged += UpdateStorage;
+        RetrySave.Click += (_, _) => host.Preferences.Retry();
         host.PrivacyChanged += PrivateDataChanged;
         host.ApplicationIconsChanged += IconChanged;
         PreviewKeyDown += (_, e) =>
@@ -131,6 +134,7 @@ internal partial class SettingsWindow : Window
             _closing = true;
             _preview?.Cancel();
             host.SettingsChanged -= Changed;
+            host.Preferences.StorageChanged -= UpdateStorage;
             host.PrivacyChanged -= PrivateDataChanged;
             host.ApplicationIconsChanged -= IconChanged;
             _reader.DetachSettings(true);
@@ -187,8 +191,32 @@ internal partial class SettingsWindow : Window
 
     private void PrivateDataChanged() => _privacyStatus?.Invoke();
 
+    private void UpdateStorage()
+    {
+        var preferences = _host.Preferences;
+        if (!preferences.Unavailable)
+        {
+            if (RetrySave.IsKeyboardFocused && IsActive && !Prompt.Showing && _tabs.Count != 0)
+                _tabs[(int)_section].Focus();
+            StorageWarning.Visibility = Visibility.Collapsed;
+            return;
+        }
+        RetrySave.Visibility = preferences.CanRetry ? Visibility.Visible : Visibility.Collapsed;
+        RetrySave.Content = T("重试", "Retry");
+        StorageMessage.Text = preferences.CanRetry
+            ? T("未能保存偏好。下次启动时仍会使用原设置。",
+                "Couldn’t save preferences. Previous settings will apply on restart.")
+            : T("无法读取已存偏好。更改只在本次使用时有效。",
+                "Couldn’t read preferences. Changes last until you quit.");
+        StorageWarning.Visibility = Visibility.Visible;
+        if (IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(StorageMessage)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
     private void SetTabs()
     {
+        UpdateStorage();
         Title = T("设置", "Settings") + " — Glancy";
         Heading.Text = T("设置", "Settings");
         Done.ToolTip = T("关闭", "Close");

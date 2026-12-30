@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 设置窗口会就地显示偏好读写问题。自动加载远图的更改立即开始保存，写入失败可直接重试。读取失败时保留原文件并说明更改仅在本次使用时有效。
+- Settings now shows preference errors where you made the change. Remote image choices start saving immediately. Retry a failed write directly, or keep working for this session if the previous file can’t be read.
+
 - 已有偏好缺少版本、远图开关或存在重复字段时，保留文件并暂停自动加载远程图片，避免意外联网。全新安装的默认选项不变。
 - Glancy keeps incomplete or ambiguous preferences intact and pauses remote images when a stored version or image choice is missing or a setting repeats. New installations keep the usual default.
 

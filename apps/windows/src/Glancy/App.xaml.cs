@@ -91,7 +91,7 @@ public partial class App : Application
         Taskbar = TaskbarHistory.Attach(Recents, OnPrivateDataChanged);
 #endif
         Preferences = new Preferences();
-        Preferences.Failed += NotifyPreferenceFailure;
+        Preferences.StorageChanged += NotifyPreferenceFailure;
         Images.Enable(Settings.RemoteImages);
         Ui.Language(Settings.Language);
         Appearance = new ReaderAppearance(this);
@@ -118,8 +118,11 @@ public partial class App : Application
             Dispatcher.InvokeAsync(() => PrivacyChanged?.Invoke());
     }
 
-    private void NotifyPreferenceFailure() =>
-        (Readers.FirstOrDefault(w => w.IsActive) ?? Readers.FirstOrDefault())?.PreferenceFailure();
+    private void NotifyPreferenceFailure()
+    {
+        if (Preferences.Unavailable && _panel is not { IsVisible: true })
+            (Readers.FirstOrDefault(w => w.IsActive) ?? Readers.FirstOrDefault())?.PreferenceFailure();
+    }
 
     internal void ApplyOptions(Options next, ReaderWindow? resetZoom = null)
     {

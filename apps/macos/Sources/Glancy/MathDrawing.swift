@@ -1,5 +1,11 @@
 import AppKit
 
+struct MathRun {
+    let block: Int
+    var range: NSRange
+    let request: MathRequest
+}
+
 final class MathDrawing {
     private let mask: CGImage
     private let descent: CGFloat

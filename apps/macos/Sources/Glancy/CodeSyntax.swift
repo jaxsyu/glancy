@@ -45,13 +45,12 @@ struct SyntaxInput {
     }
 }
 
-private extension ScriptWorker {
-    func tokenize(_ request: SyntaxInput) -> [SyntaxRun] {
+extension SyntaxInput {
+    func runs(_ data: Data) -> [SyntaxRun] {
         do {
-            let data = try self.request([request.language, request.source], limit: 32768)
             let values = try JSONDecoder().decode([Int].self, from: data)
             guard values.count <= 1536 * 3, values.count % 3 == 0 else { return [] }
-            let length = request.source.utf16.count
+            let length = source.utf16.count
             var runs: [SyntaxRun] = []
             var previous = 0
             for i in stride(from: 0, to: values.count, by: 3) {
@@ -62,9 +61,15 @@ private extension ScriptWorker {
                 previous = start + size
             }
             return runs
-        } catch {
-            return []
-        }
+        } catch { return [] }
+    }
+}
+
+#if !GLANCY_PREVIEW
+private extension ScriptWorker {
+    func tokenize(_ request: SyntaxInput) -> [SyntaxRun] {
+        guard let data = try? self.request([request.language, request.source], limit: 32768) else { return [] }
+        return request.runs(data)
     }
 }
 
@@ -123,3 +128,4 @@ final class CodeSyntax {
         }
     }
 }
+#endif

@@ -14,7 +14,7 @@ final class Illustration {
     let standalone: Bool
     private(set) var label: String
 
-    init(_ result: MarkdownImages.Bitmap?, alt: String, options: ImageOptions,
+    init(_ result: Result<DecodedPicture, ImageFailure>?, alt: String, options: ImageOptions,
          inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
         self.alt = alt
         self.standalone = standalone
@@ -46,6 +46,13 @@ final class Illustration {
         attachment.image?.accessibilityDescription = title
         label = options.title ?? title
         return self
+    }
+
+    func tableImage(for size: NSSize) -> NSImage? {
+        if let card = (attachment as? PictureAttachment)?.card, size != attachment.bounds.size {
+            return card.image(size: size)
+        }
+        return attachment.image
     }
 
     func tableSize(width: CGFloat) -> CGSize {
@@ -266,6 +273,7 @@ private struct ImageNotice {
     }
 }
 
+#if !GLANCY_PREVIEW
 extension LinkedText {
     func handleImageChoice(_ event: NSEvent) -> Bool {
         handleImageChoice(at: convert(event.locationInWindow, from: nil))
@@ -322,3 +330,4 @@ extension LinkedText {
         return nil
     }
 }
+#endif

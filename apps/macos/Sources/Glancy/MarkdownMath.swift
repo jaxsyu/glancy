@@ -1,12 +1,6 @@
 import AppKit
 import ReaderCore
 
-struct MathRun {
-    let block: Int
-    var range: NSRange
-    let request: MathRequest
-}
-
 // One outstanding request per visible document. Re-evaluate the viewport
 // after every reply, including after a jump, resize or replacement.
 final class MarkdownMath {

@@ -404,3 +404,62 @@ extension TableLayout {
         return (r == 0 ? 0 : rowBottoms[r - 1]) + 10
     }
 }
+
+extension TableLayout {
+    func paintRows(in rect: NSRect, block: Block?) {
+        guard let first = rowBottoms.first else { return }
+        let rows = rowBottoms
+        if let background = block?.html?.box?.background {
+            MarkdownStyle.htmlFill(background).setFill()
+            rect.fill(using: .sourceOver)
+        } else if block?.hasTableHeader == true {
+            MarkdownStyle.surface.setFill()
+            NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
+        }
+        let backgrounds = block?.html?.cellBackgrounds
+        for index in row(at: rect.minY)...row(at: rect.maxY) {
+            let y = rows[index]
+            let top = index == 0 ? 0 : rows[index - 1]
+            if top > rect.maxY { break }
+            if let cells = backgrounds?[index] {
+                let row = CGRect(x: 0, y: top, width: width, height: y - top)
+                for cell in cells {
+                    let area = cellRect(column: cell.column, row: row)
+                    guard area.intersects(rect) else { continue }
+                    MarkdownStyle.htmlFill(cell.color).setFill()
+                    area.fill(using: .sourceOver)
+                }
+            }
+            MarkdownStyle.divider.setFill()
+            NSRect(x: rect.minX, y: y - 1, width: rect.width, height: 1).fill(using: .sourceOver)
+        }
+    }
+}
+
+extension TableLayout.Line {
+    func draw(_ run: CTLine, context: CGContext) {
+        context.saveGState()
+        context.translateBy(x: frame.minX, y: baseline)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        CTLineDraw(run, context)
+        context.restoreGState()
+    }
+
+    func paint(_ glyphs: CTLine, text: NSAttributedString, context: CGContext) {
+        text.enumerateAttributes(in: range) { attrs, span, _ in
+            if let color = attrs[.backgroundColor] as? NSColor {
+                color.setFill()
+                rect(for: span, glyphs: glyphs).fill(using: .sourceOver)
+            }
+            if attrs[.strikethroughStyle] != nil || attrs[.underlineStyle] != nil {
+                let rect = rect(for: span, glyphs: glyphs)
+                let y = attrs[.strikethroughStyle] != nil ? rect.midY : baseline + 2
+                (attrs[.foregroundColor] as? NSColor ?? MarkdownStyle.ink).setFill()
+                CGRect(x: rect.minX, y: y, width: rect.width, height: 1).fill(using: .sourceOver)
+            }
+        }
+        draw(glyphs, context: context)
+    }
+}

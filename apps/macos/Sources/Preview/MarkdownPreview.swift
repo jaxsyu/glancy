@@ -1,179 +1,126 @@
 import AppKit
 import ReaderCore
 
-/// The system supplies the document URL. No link activation, application
-/// state, helper processes or network access is involved.
-enum MarkdownPreview {
-    private static let body = NSFont.systemFont(ofSize: 17)
-    private static let mono = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
-    private static let limit = 1024 * 1024
+/// A request owns all its work, including decoded images. Whole-block parsing
+/// is independent of viewport layout and expensive rendering starts later.
+final class MarkdownPreview {
+    static let byteLimit = 2 * 1024 * 1024
+    static let lineLimit = 32768
+    let model: ReadingDocument
+    let style = MarkdownStyle(ReadingPreferences.Layout())
+    let source: NSMutableAttributedString
+    let resources: PreviewResources
+    var pictures: [Int: Illustration]
+    var formulas: [Int: InlineMath] = [:]
+    let work: [PreviewJob]
+    var finished = IndexSet()
 
-    static func read(_ url: URL, task: Operation) throws -> NSAttributedString {
+    static func read(_ url: URL, task: Operation) throws -> MarkdownPreview {
         guard !task.isCancelled else { throw CancellationError() }
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
-              ["md", "markdown"].contains(url.pathExtension.lowercased()) else { throw CocoaError(.fileReadUnsupportedScheme) }
+              ["md", "markdown"].contains(url.pathExtension.lowercased()),
+              LocalMounts()?.allows(url.path) == true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let (info, file) = try LocalFile.readOnly(url.path)
         defer { try? file.close() }
-        let bytes = try file.read(upToCount: limit + 1) ?? Data()
-        guard !bytes.contains(0), bytes.count == min(info.st_size, off_t(limit + 1)) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        func decode(_ count: Int) throws -> String {
-            var end = count
-            if end < bytes.count {
-                while end > max(0, count - 3), bytes[end] & 0xC0 == 0x80 { end -= 1 }
-            }
-            guard let text = String(data: bytes.prefix(end), encoding: .utf8) else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            return text
-        }
-        guard !task.isCancelled else { throw CancellationError() }
-        var lines = 0, end = min(bytes.count, 256 * 1024)
+        let bytes = try file.read(upToCount: byteLimit + 1) ?? Data()
+        guard !bytes.contains(0), bytes.count == min(info.st_size, off_t(byteLimit + 1)),
+              PreviewImages.unchanged(url.path, info) else { throw CocoaError(.fileReadCorruptFile) }
+        var lines = 0, end = min(bytes.count, byteLimit)
         for i in 0..<end where bytes[i] == 10 || (bytes[i] == 13 && (i + 1 == end || bytes[i + 1] != 10)) {
             lines += 1
-            if lines > 4096 { end = i; break }
+            if lines > lineLimit { end = i; break }
         }
-        let partial = end < bytes.count
-        let document = ReadingDocument(markdown: try decode(end), defaultSummary: NSLocalizedString("preview.detail", comment: ""),
-                                       incompleteTail: partial)
-        guard !task.isCancelled else { throw CancellationError() }
-        if partial, document.blocks.isEmpty {
-            // One giant block cannot be safely presented as complete Markdown.
-            let result = notice("preview.source")
-            result.append(NSAttributedString(string: try decode(min(bytes.count, limit)),
-                                             attributes: [.font: mono, .foregroundColor: MarkdownBase.ink]))
-            return result
-        }
-        var images = PreviewImages(url, task: task)
-        let result = partial ? notice("preview.truncated") : NSMutableAttributedString()
-        for (index, block) in document.blocks.enumerated() {
+        while true {
             guard !task.isCancelled else { throw CancellationError() }
-            if block.kind == .table {
-                appendTable(block, to: result)
-            } else {
-                result.append(paragraph(block, first: index == 0, pictures: &images))
+            let partial = end < bytes.count
+            if partial {
+                let minimum = max(0, end - 3)
+                while end > minimum, bytes[end] & 0xc0 == 0x80 { end -= 1 }
             }
+            guard let text = String(data: bytes.prefix(end), encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+            let model = ReadingDocument(markdown: text, defaultSummary: L10n.text("preview.detail"), incompleteTail: partial)
+            if fits(model) { return try MarkdownPreview(url, model: model, partial: partial, text: text, task: task) }
+            // A small file can still contain thousands of tiny image names or
+            // very dense grids. Reparse a shorter, whole-subtree prefix *before*
+            // allocating attachment objects or laying out the table.
+            end /= 2
         }
-        return result.length == 0 ? notice("preview.empty") : result
     }
 
-    private static func notice(_ key: String) -> NSMutableAttributedString {
+    private static func fits(_ model: ReadingDocument) -> Bool {
+        var attachments = 0, cells = 0
+        for block in model.blocks {
+            attachments += (block.embedded ? 1 : 0) + block.inlineMath.count
+            for (_, style) in block.spans {
+                if case .image = style { attachments += 1 }
+            }
+            if block.kind == .table {
+                cells += block.text.utf8.reduce(1) { $1 == 9 || $1 == 10 ? $0 + 1 : $0 }
+            }
+            if attachments > 2048 || cells > 16384 { return false }
+        }
+        return true
+    }
+
+    private init(_ url: URL, model: ReadingDocument, partial: Bool, text: String, task: Operation) throws {
+        self.model = model
+        resources = PreviewResources(url, task: task)
+        guard !task.isCancelled else { throw CancellationError() }
+        let content = try style.render(model, task: task)
+        source = NSMutableAttributedString(attributedString: content.text)
+        pictures = content.inlineImages
+        if partial, model.blocks.isEmpty {
+            // One unfinished first subtree. Never pass it back to Markdown.
+            source.append(Self.notice("preview.source"))
+            source.append(NSAttributedString(string: text, attributes: [.font: style.inlineFont, .foregroundColor: MarkdownStyle.ink]))
+        } else if partial {
+            source.append(Self.notice("preview.truncated"))
+        } else if source.length == 0 {
+            source.append(Self.notice("preview.empty"))
+        }
+        var jobs: [PreviewJob] = []
+        for (relative, targets) in content.targets {
+            for target in targets {
+                jobs.append(PreviewJob(offset: target.offset, kind: .picture(relative, target.cell)))
+            }
+        }
+        for run in content.math { jobs.append(PreviewJob(offset: run.range.location, kind: .formula(run))) }
+        for block in model.blocks where block.kind == .code && block.displayMath == nil {
+            guard !task.isCancelled else { throw CancellationError() }
+            if block.isMermaid {
+                jobs.append(PreviewJob(offset: block.range.location, kind: .diagram(block.text)))
+            } else if let input = SyntaxInput(block.language, block.text) {
+                jobs.append(PreviewJob(offset: block.range.location, kind: .syntax(input)))
+            }
+        }
+        work = jobs.sorted { $0.offset < $1.offset }
+    }
+
+    private static func notice(_ key: String) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = 14
         style.minimumLineHeight = 19
-        return NSMutableAttributedString(string: NSLocalizedString(key, comment: "") + "\n",
+        return NSAttributedString(string: L10n.text(key) + "\n",
             attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: MarkdownBase.secondary, .paragraphStyle: style])
     }
 
-    private static func frame() -> NSTextTableBlock {
-        let table = NSTextTable()
-        table.numberOfColumns = 1
-        table.layoutAlgorithm = .fixedLayoutAlgorithm
-        return NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: 0, columnSpan: 1)
+    func next(in visible: Range<Int>, map: MathProjection) -> Int? {
+        var lo = 0, hi = work.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if work[mid].offset < visible.lowerBound { lo = mid + 1 } else { hi = mid }
+        }
+        for index in lo..<work.count {
+            let offset = work[index].offset
+            if offset >= visible.upperBound { break }
+            if !finished.contains(index), !map.isHidden(offset) { return index }
+        }
+        return nil
     }
 
-    private static func paragraph(_ block: Block, first: Bool, pictures: inout PreviewImages) -> NSAttributedString {
-        let kind = block.presentation
-        var attrs = MarkdownBase.attributes(for: kind, bodyFont: body, lineHeight: body.pointSize * 1.7,
-                                            gap: block.list == nil ? body.pointSize * 0.8 : 4)
-        let style = attrs[.paragraphStyle] as! NSMutableParagraphStyle
-        if block.isRule {
-            style.alignment = .center
-            attrs[.foregroundColor] = MarkdownBase.divider
-        } else {
-            switch kind {
-            case .heading(let level):
-                let spacing = MarkdownBase.levels[level - 1]
-                style.paragraphSpacingBefore = first ? 0 : max(0, spacing.before - body.pointSize * 0.8)
-                style.paragraphSpacing = spacing.after
-            case .quote:
-                let box = frame()
-                box.setWidth(2, type: .absoluteValueType, for: .padding)
-                box.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
-                box.setBorderColor(MarkdownBase.divider)
-                style.firstLineHeadIndent = 13
-                style.headIndent = 13
-                style.textBlocks = [box]
-            case .code:
-                attrs[.font] = mono
-                let box = frame()
-                box.backgroundColor = MarkdownBase.surface
-                box.setWidth(11, type: .absoluteValueType, for: .padding)
-                style.textBlocks = [box]
-                style.minimumLineHeight = 22
-                style.paragraphSpacing = 0
-                box.setWidth(14, type: .absoluteValueType, for: .margin, edge: .maxY)
-            default: break
-            }
-        }
-        if let list = block.list {
-            style.headIndent += CGFloat(min(list.depth, 5) * 20 + 18)
-        }
-        // The paragraph already supplies the terminating line break.
-        let text = kind == .code && block.text.hasSuffix("\n") ? String(block.text.dropLast()) : block.text
-        let line = NSMutableAttributedString(string: text + "\n", attributes: attrs)
-        var images: [(NSRange, String)] = []
-        for (range, span) in block.spans {
-            guard range.length > 0, NSMaxRange(range) < line.length else { continue }
-            switch span {
-            case .image(let source, let alt, let options):
-                let label = alt.isEmpty ? NSLocalizedString("preview.image", comment: "") : alt
-                if let image = pictures.attachment(source, alt: label, options: options) {
-                    line.addAttribute(.attachment, value: image, range: range)
-                } else {
-                    images.append((range, label))
-                }
-            case .mono, .key:
-                line.addAttributes([.font: mono, .backgroundColor: MarkdownBase.inlineCode], range: range)
-            case .bold:
-                let size = (attrs[.font] as? NSFont)?.pointSize ?? body.pointSize
-                line.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: size), range: range)
-            case .emphasis: line.addAttribute(.obliqueness, value: 0.18, range: range)
-            case .link: line.addAttribute(.foregroundColor, value: MarkdownBase.link, range: range)
-            case .strikethrough: line.addAttribute(.strikethroughStyle, value: 1, range: range)
-            case .underline: line.addAttribute(.underlineStyle, value: 1, range: range)
-            case .listMarker: line.addAttribute(.foregroundColor, value: MarkdownBase.secondary, range: range)
-            default: break
-            }
-        }
-        for (range, alt) in images.reversed() { line.replaceCharacters(in: range, with: alt) }
-        return line
-    }
-
-    private static func appendTable(_ block: Block, to output: NSMutableAttributedString) {
-        let value = block.plainText(in: NSRange(location: 0, length: block.text.utf16.count))
-        let rows = value.components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
-        let columns = block.alignments.count
-        guard (1...8).contains(columns), rows.count * columns <= 512, rows.allSatisfy({ $0.count == columns }) else {
-            let source = value.replacingOccurrences(of: "\t", with: "  |  ") + "\n"
-            output.append(NSAttributedString(string: source, attributes: [.font: mono, .foregroundColor: MarkdownBase.ink]))
-            return
-        }
-        let table = NSTextTable()
-        table.numberOfColumns = columns
-        table.collapsesBorders = true
-        table.layoutAlgorithm = .fixedLayoutAlgorithm
-        for (row, values) in rows.enumerated() {
-            for (column, text) in values.enumerated() {
-                let cell = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
-                cell.setWidth(7, type: .absoluteValueType, for: .padding)
-                cell.setWidth(1, type: .absoluteValueType, for: .border)
-                cell.setBorderColor(MarkdownBase.divider)
-                if row == 0 { cell.backgroundColor = MarkdownBase.surface }
-                let style = NSMutableParagraphStyle()
-                style.textBlocks = [cell]
-                switch block.alignments[column] {
-                case .left: style.alignment = .left
-                case .right: style.alignment = .right
-                case .center: style.alignment = .center
-                }
-                let font = NSFont.systemFont(ofSize: 15, weight: row == 0 ? .semibold : .regular)
-                output.append(NSAttributedString(string: text + "\n", attributes: [
-                    .font: font, .foregroundColor: MarkdownBase.ink, .paragraphStyle: style
-                ]))
-            }
-        }
-        output.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 10)]))
+    func block(at offset: Int) -> BlockAttachment? {
+        source.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment
     }
 }

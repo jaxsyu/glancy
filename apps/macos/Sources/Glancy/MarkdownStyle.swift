@@ -57,8 +57,11 @@ struct MarkdownStyle {
         var remote: [String: [Target]] = [:]
         var remoteOrder: [(String, Target)] = []
         func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target, standalone: Bool = false) -> Illustration {
-            let result: MarkdownImages.Bitmap?
+            let result: Result<DecodedPicture, ImageFailure>?
             switch source {
+            #if GLANCY_PREVIEW
+            case .remote: result = .failure(.disabled)
+            #else
             case .remote(let address):
                 if ImageEndpoint.validURL(address) {
                     remoteOrder.append((address, target))
@@ -67,6 +70,7 @@ struct MarkdownStyle {
                 } else {
                     result = .failure(.remote)
                 }
+            #endif
             case .invalid: result = .failure(.invalid)
             case .local(let relative):
                 // Even canonicalization and link resolution can block on disk.
@@ -276,6 +280,7 @@ struct MarkdownStyle {
         line.removeAttribute(backdrop, range: body)
     }
 
+    #if !GLANCY_PREVIEW
     // Keep characters, attachment identity, links and image grants. Apply one edit
     // per run of ordinary paragraphs and only rebuild the exceptional spans.
     func restyle(_ document: ReadingDocument, in storage: NSTextStorage, map: MathProjection = MathProjection(),
@@ -312,6 +317,7 @@ struct MarkdownStyle {
             }
         }
     }
+    #endif
 
     private static let levels = MarkdownBase.levels
 

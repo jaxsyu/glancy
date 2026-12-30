@@ -1,13 +1,6 @@
 import AppKit
 import ReaderCore
 
-extension Block {
-    var isMermaid: Bool {
-        guard let label = language, label.utf8.count == 7 else { return false }
-        return label.lowercased() == "mermaid"
-    }
-}
-
 // Lightweight state belongs to the attachment, not the temporary provider.
 // Only a mounted canvas (or a separate window) holds a decoded drawing.
 final class DiagramBlock {

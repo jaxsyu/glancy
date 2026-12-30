@@ -11,9 +11,14 @@ from build_version import read_info
 
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
 PREVIEW = "PlugIns/GlancyPreview.appex/Contents"
+ENGINE = "XPCServices/GlancyPreviewEngine.xpc/Contents"
+ENGINE_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreviewEngine",
+                "Resources/mathFonts.bundle/latinmodern-math.otf", "Resources/mathFonts.bundle/latinmodern-math.plist")
 PREVIEW_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreview",
-                 "Resources/en.lproj/Localizable.strings", "Resources/zh-Hans.lproj/Localizable.strings")
-EXECUTABLES = ("MacOS/Glancy", *(f"Helpers/{name}" for name in sorted(HELPERS)), f"{PREVIEW}/MacOS/GlancyPreview")
+                 "Resources/en.lproj/Localizable.strings", "Resources/zh-Hans.lproj/Localizable.strings",
+                 *(f"{ENGINE}/{item}" for item in ENGINE_FILES))
+EXECUTABLES = ("MacOS/Glancy", *(f"Helpers/{name}" for name in sorted(HELPERS)), f"{PREVIEW}/MacOS/GlancyPreview",
+               f"{PREVIEW}/{ENGINE}/MacOS/GlancyPreviewEngine")
 RESOURCES = (
     "Glancy.icns",
     "en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings",
@@ -187,10 +192,7 @@ def preview_identity(plist, host):
     return info
 
 
-def check_preview(contents, host):
-    root = contents / PREVIEW
-    info = preview_identity(root / "Info.plist", host)
-    plugin = root.parent
+def sandboxed(plugin, info):
     tool("codesign", "--verify", "--strict", plugin)
     signature = tool("codesign", "-dv", plugin).splitlines()
     if "Signature=adhoc" not in signature or "Identifier=" + info["CFBundleIdentifier"] not in signature:
@@ -199,6 +201,28 @@ def check_preview(contents, host):
                                   stderr=subprocess.DEVNULL)
     if plistlib.loads(raw) != {"com.apple.security.app-sandbox": True}:
         raise ValueError(f"{plugin}: unexpected preview permissions")
+
+
+def check_preview(contents, host):
+    root = contents / PREVIEW
+    info = preview_identity(root / "Info.plist", host)
+    sandboxed(root.parent, info)
+    engine = root / ENGINE
+    service = read_info(engine / "Info.plist")
+    expected = dict(CFBundleExecutable="GlancyPreviewEngine", CFBundleIdentifier="org.glancy.reader.preview.render",
+                    CFBundleName="GlancyPreviewEngine", CFBundlePackageType="XPC!",
+                    XPCService=dict(ServiceType="Application", RunLoopType="NSRunLoop"))
+    for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+        expected[key] = host[key]
+    if service != expected:
+        raise ValueError(f"{engine}: unexpected rendering service configuration")
+    sandboxed(engine.parent, service)
+    worker = engine / "MacOS/GlancyPreviewEngine"
+    binary(worker, host["LSMinimumSystemVersion"])
+    for filename in ("latinmodern-math.otf", "latinmodern-math.plist"):
+        relative = "Resources/mathFonts.bundle/" + filename
+        if (engine / relative).read_bytes() != (contents / relative).read_bytes():
+            raise ValueError(f"{engine}: unexpected font data")
     for language in ("en", "zh-Hans"):
         tool("plutil", "-lint", root / "Resources" / (language + ".lproj") / "Localizable.strings")
     executable = root / "MacOS/GlancyPreview"
@@ -206,11 +230,19 @@ def check_preview(contents, host):
     symbols = tool("nm", executable)
     markers = tool("strings", executable)
     if "_NSExtensionMain" not in symbols or "GlancyPreviewController" not in markers:
-        raise ValueError(f"{plugin}: missing preview entry point")
+        raise ValueError(f"{root}: missing preview entry point")
+    if "org.glancy.reader.preview.render" not in markers:
+        raise ValueError(f"{executable}: missing private service")
+    service_symbols = tool("nm", worker)
+    service_markers = tool("strings", worker)
+    for token in ("JSContext", "MTTypesetter", "GlancyPreviewRendering", "_setitimer"):
+        if token not in service_symbols and token not in service_markers:
+            raise ValueError(f"{worker}: missing {token}")
     for token in ("GLANCY_BENCH", "Glancy5Probe", "org.glancy.reader.recents", "noteNewRecentDocumentURL:",
-                  "SecItemCopyMatching", "NSURLSession", "NSWorkspace", "WKWebView", "CGEventCreateMouseEvent"):
-        if token in symbols or token in markers:
-            raise ValueError(f"{plugin}: unexpected {token}")
+                  "SecItemCopyMatching", "NSURLSession", "NSWorkspace", "WKWebView", "CGEventCreateMouseEvent",
+                  "NSTask", "_posix_spawn", "GLANCY_PREVIEW_CHECKS"):
+        if token in symbols or token in markers or token in service_symbols or token in service_markers:
+            raise ValueError(f"{root}: unexpected {token}")
 
 
 def check(app, bench=False):

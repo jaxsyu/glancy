@@ -764,35 +764,6 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
         return y < first && owner?.block.hasTableHeader == true ? MarkdownStyle.surface : MarkdownStyle.paper
     }
 
-    private func paintRows(in rect: NSRect) {
-        guard let table, let first = table.rowBottoms.first else { return }
-        let rows = table.rowBottoms
-        if let background = owner?.block.html?.box?.background {
-            MarkdownStyle.htmlFill(background).setFill()
-            rect.fill(using: .sourceOver)
-        } else if owner?.block.hasTableHeader == true {
-            MarkdownStyle.surface.setFill()
-            NSRect(x: rect.minX, y: 0, width: rect.width, height: first).fill(using: .sourceOver)
-        }
-        let backgrounds = owner?.block.html?.cellBackgrounds
-        for index in table.row(at: rect.minY)...table.row(at: rect.maxY) {
-            let y = rows[index]
-            let top = index == 0 ? 0 : rows[index - 1]
-            if top > rect.maxY { break }
-            if let cells = backgrounds?[index] {
-                let row = CGRect(x: 0, y: top, width: bounds.width, height: y - top)
-                for cell in cells {
-                    let area = table.cellRect(column: cell.column, row: row)
-                    guard area.intersects(rect) else { continue }
-                    MarkdownStyle.htmlFill(cell.color).setFill()
-                    area.fill(using: .sourceOver)
-                }
-            }
-            MarkdownStyle.divider.setFill()
-            NSRect(x: rect.minX, y: y - 1, width: rect.width, height: 1).fill(using: .sourceOver)
-        }
-    }
-
     func drawTable(in rect: NSRect) {
         #if GLANCY_BENCH
         let begin = ScrollProbe.active?.start()
@@ -804,7 +775,7 @@ final class BlockText: LinkedText, NSTextLayoutManagerDelegate {
         context.clip(to: rect)
         MarkdownStyle.paper.setFill()
         rect.fill(using: .sourceOver)
-        paintRows(in: rect)
+        table?.paintRows(in: rect, block: owner?.block)
         drawCells(in: rect)
     }
 

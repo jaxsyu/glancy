@@ -28,6 +28,8 @@ def symbolicate(binary, dwarf):
     } if binary.name == "Glancy" else {f"Sources/{binary.name.removeprefix('Glancy')}/": "_main"}
     if binary.name == "GlancyPreview":
         targets = {"Sources/Preview/": "_$s13GlancyPreview", "Sources/ReaderCore/": "_$s10ReaderCore"}
+    if binary.name == "GlancyPreviewEngine":
+        targets = {"Sources/PreviewEngine/": "_main", "Sources/Math/": "_$s19GlancyPreviewEngine7typeset"}
     symbols = re.findall(r"^([0-9a-fA-F]+) [tT] (\S+)", tool("nm", "-n", binary), re.M)
     for label, prefix in targets.items():
         starts = [int(addr, 16) for addr, name in symbols if name.startswith(prefix)]

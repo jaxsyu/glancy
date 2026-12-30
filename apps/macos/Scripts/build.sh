@@ -113,7 +113,8 @@ fi
     head -n 1 ThirdParty/Prism/README.md
     head -n 1 ThirdParty/Mermaid/README.md
     shasum -a 256 Scripts/build{,_syntax,_diagram,_math}.sh ThirdParty/{Prism,Mermaid,SwiftMath}/SHA256SUMS \
-        Sources/Syntax/{main.swift,Tokenizer.js} Sources/{Diagram,Math}/main.swift Sources/Glancy/MathRaster.swift
+        Sources/Syntax/{main.swift,Tokenizer.js} Sources/Diagram/main.swift Sources/Math/*.swift \
+        Sources/Glancy/MathRaster.swift Sources/PreviewEngine/*.swift
 ) >> "$work/inputs"
 
 # Only the dependencies and signed helpers are shared. Always compile the
@@ -129,7 +130,7 @@ helpers_executable() {
         [[ ! -L $1/$helper && -f $1/$helper && -x $1/$helper ]] || return 1
     done
 }
-cached=("${objects[@]}" Markdown.{o,swiftmodule,swiftdoc,swiftsourceinfo} "${helpers[@]}")
+cached=("${objects[@]}" Markdown.{o,swiftmodule,swiftdoc,swiftsourceinfo} "${helpers[@]}" GlancyPreviewEngine)
 if [[ $clean == 0 ]] && cmp -s inputs "$modules/inputs" && helpers_executable "$release" &&
     (cd "$release" && shasum -a 256 "${cached[@]}" | cmp -s - outputs); then
     echo "Reusing Markdown, cmark and helpers"
@@ -145,13 +146,13 @@ else
     mkdir "$modules"
     touch "$modules/.glancy"
     (cd "$root"; build_syntax; build_diagram; build_math)
-    for helper in "${helpers[@]}"; do
+    for helper in "${helpers[@]}" GlancyPreviewEngine; do
         if [[ $archive == 1 ]]; then xcrun strip -S "$helper"; fi
         codesign --force --sign - "$helper"
     done
     "$clang" "${cflags[@]}" -c "${sources[@]}"
 fi
-for helper in "${helpers[@]}"; do codesign --verify --strict "$helper"; done
+for helper in "${helpers[@]}" GlancyPreviewEngine; do codesign --verify --strict "$helper"; done
 cat > module.modulemap <<EOF
 module cmark_gfm_extensions { header "$cm/extensions/include/cmark-gfm-core-extensions.h" export * }
 module CAtomic { header "$md/CAtomic/include/CAtomic.h" export * }
@@ -204,24 +205,35 @@ build_app() (
     else
         plugin=PlugIns/GlancyPreview.appex
         preview=$app/Contents/$plugin
-        "$swiftc" "${flags[@]}" -module-name GlancyPreview -parse-as-library -application-extension \
+        shared=()
+        while read -r source; do shared+=("$root/Sources/Glancy/$source.swift"); done < "$root/Preview/Sources.txt"
+        "$swiftc" "${flags[@]}" -D GLANCY_PREVIEW -module-name GlancyPreview -parse-as-library -application-extension \
             -Xlinker -e -Xlinker _NSExtensionMain "$root"/Sources/Preview/*.swift \
-            "$root"/Sources/Glancy/{MarkdownBase,LocalFile,ImageThumbnail}.swift -L . -lReader -o GlancyPreview
+            "$root/Sources/PreviewEngine/Interface.swift" "${shared[@]}" -L . -lReader -o GlancyPreview
         mkdir -p "$preview/Contents/"{MacOS,Resources}
         cp GlancyPreview "$preview/Contents/MacOS/"
         if [[ $archive == 1 ]]; then xcrun strip -S "$preview/Contents/MacOS/GlancyPreview"; fi
         cp "$root"/Preview/Info.plist "$preview/Contents/"
+        service=Contents/XPCServices/GlancyPreviewEngine.xpc
+        engine=$preview/$service
+        mkdir -p "$engine/Contents/"{MacOS,Resources/mathFonts.bundle}
+        cp GlancyPreviewEngine "$engine/Contents/MacOS/"
+        cp "$resources"/mathFonts.bundle/latinmodern-math.{otf,plist} "$engine/Contents/Resources/mathFonts.bundle/"
+        cp "$root/Preview/Engine.plist" "$engine/Contents/Info.plist"
         for field in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do
             value=$(plutil -extract "$field" raw "$app/Contents/Info.plist")
             plutil -insert "$field" -string "$value" "$preview/Contents/Info.plist"
+            plutil -insert "$field" -string "$value" "$engine/Contents/Info.plist"
         done
+        codesign --force --sign - --entitlements "$root/Preview/Preview.entitlements" "$engine"
+        codesign --verify --strict "$engine"
         for language in en zh-Hans; do
             mkdir "$preview/Contents/Resources/$language.lproj"
             cp "$root/Preview/$language.lproj/Localizable.strings" "$preview/Contents/Resources/$language.lproj/"
         done
         codesign --force --sign - --entitlements "$root/Preview/Preview.entitlements" "$preview"
         codesign --verify --strict "$preview"
-        binaries+=("$plugin/Contents/MacOS/GlancyPreview")
+        binaries+=("$plugin/Contents/MacOS/GlancyPreview" "$plugin/$service/Contents/MacOS/GlancyPreviewEngine")
     fi
     cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
     codesign --force --sign - "$app"
@@ -246,7 +258,7 @@ if [[ $archive == 1 ]]; then
     ./Checks
     "$root/Scripts/check_release.sh" --staged "$work"
     mkdir -m 700 archive
-    mv Glancy.app Glancy.build-info Glancy.dSYM GlancyPreview.dSYM "${helpers[@]/%/.dSYM}" archive/
+    mv Glancy.app Glancy.build-info Glancy.dSYM GlancyPreview.dSYM GlancyPreviewEngine.dSYM "${helpers[@]/%/.dSYM}" archive/
     /usr/bin/python3 -B "$root/Scripts/check_archive.py" archive --publish "$root/out/archives"
     exit 0
 fi

@@ -1,11 +1,19 @@
 import AppKit
 import ReaderCore
 
+extension Block {
+    var isMermaid: Bool {
+        guard let label = language, label.utf8.count == 7 else { return false }
+        return label.lowercased() == "mermaid"
+    }
+}
+
 /// TextKit asks for the height before mounting the inner view.
 struct BlockLayout {
     let bodySize: CGFloat
     var codeSize: CGFloat { bodySize * 14.5 / 17 }
     var codeLine: CGFloat { codeSize * 1.65 }
+    static let mathBar: CGFloat = 26
     static let codeBar: CGFloat = 40
     static let diagramBar: CGFloat = 66
     private(set) var barHeight = codeBar
@@ -26,7 +34,7 @@ struct BlockLayout {
             // A terminal newline belongs to the clipboard, not another visible row.
             let lines = block.text.utf8.reduce(block.text.hasSuffix("\n") ? 0 : 1) { $1 == 10 ? $0 + 1 : $0 }
             if block.isMermaid { barHeight = Self.diagramBar }
-            if block.displayMath != nil { barHeight = MathBlock.bar }
+            if block.displayMath != nil { barHeight = Self.mathBar }
             codeHeight = barHeight + 2 + CGFloat(max(1, lines)) * codeLine + 16
         }
     }

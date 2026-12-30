@@ -27,7 +27,8 @@ for bundle in "$products"/Glancy{,Bench}.app; do
     record=$records/$(basename "$bundle" .app).build-info
     binaries=(MacOS/Glancy Helpers/GlancyDiagram Helpers/GlancyMath Helpers/GlancySyntax)
     if [[ $bundle == "$app" ]]; then
-        binaries+=(PlugIns/GlancyPreview.appex/Contents/MacOS/GlancyPreview)
+        preview=PlugIns/GlancyPreview.appex/Contents
+        binaries+=("$preview/MacOS/GlancyPreview" "$preview/XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine")
     fi
     (cd "$bundle/Contents" && shasum -a 256 "${binaries[@]}") |
         cmp -s - <(tail -n "${#binaries[@]}" "$record") || fail "executable hashes differ from $record"
@@ -54,5 +55,6 @@ diff -r "$app/Contents/Resources" "$products"/GlancyBench.app/Contents/Resources
 fonts="$app/Contents/Resources/mathFonts.bundle"
 for file in latinmodern-math.otf latinmodern-math.plist; do
     cmp ".build/SwiftMath/Sources/SwiftMath/mathFonts.bundle/$file" "$fonts/$file"
+    cmp "$fonts/$file" "$app/Contents/$preview/XPCServices/GlancyPreviewEngine.xpc/Contents/Resources/mathFonts.bundle/$file"
 done
 diff -r "$app/Contents/Helpers" "$products"/GlancyBench.app/Contents/Helpers

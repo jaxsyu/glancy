@@ -1,31 +1,54 @@
-"""Check the extension's native layout and file boundary without registering a bundle."""
+"""Check the native preview and its signed private renderer without installing an extension."""
 import argparse
+import json
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
 
+from check_bundle import ENGINE, PREVIEW, check
 from clean import locked
+from syntax import CASES
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--render", action="store_true", help="also render light and dark test views on a Mac desktop")
 args = parser.parse_args()
+app = root / "out/Glancy.app"
+check(app)
 with locked() as tests, tempfile.TemporaryDirectory(prefix="preview-", dir=tests) as tmp:
-    binary = Path(tmp) / "PreviewChecks"
-    # The command-line test bundle otherwise draws raw localization keys.
-    shutil.copyfile(root / "Preview/zh-Hans.lproj/Localizable.strings", Path(tmp) / "Localizable.strings")
+    # A disposable host exercises NSXPCConnection with the actual service.
+    # It declares no document types, extension, network or recent items.
+    folder = Path(tmp).resolve()
+    contents = folder / "PreviewChecks.app/Contents"
+    binary = contents / "MacOS/PreviewChecks"
+    binary.parent.mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    (contents / "Info.plist").write_bytes(plistlib.dumps(dict(
+        CFBundleExecutable=binary.name, CFBundlePackageType="APPL",
+        CFBundleIdentifier="org.glancy.preview.checks", LSUIElement=True)))
+    shutil.copyfile(root / "Preview/zh-Hans.lproj/Localizable.strings", contents / "Resources/Localizable.strings")
+    service = (app / "Contents" / PREVIEW / ENGINE).parent
+    shutil.copytree(service, contents / "XPCServices" / service.name)
+    shared = (root / "Preview/Sources.txt").read_text().split()
     subprocess.run(["swiftc", "-O", "-whole-module-optimization", "-module-cache-path", ".build/modules",
-                    "-I", ".build/release", "-I", ".build/swift-cmark/src/include",
-                    "-L", ".build/release", "-lReader", "Sources/Glancy/LocalFile.swift",
-                    "Sources/Glancy/MarkdownBase.swift", "Sources/Glancy/ImageThumbnail.swift",
+                    "-D", "GLANCY_PREVIEW", "-I", ".build/release", "-I", ".build/swift-cmark/src/include",
+                    "-L", ".build/release", "-lReader", "Sources/PreviewEngine/Interface.swift",
+                    *(root / "Sources/Glancy" / (name + ".swift") for name in shared),
                     *sorted((root / "Sources/Preview").glob("*.swift")),
                     "Tests/PreviewChecks/main.swift", "-o", binary], check=True, cwd=root)
-    command = [binary, Path(tmp).resolve()]
+    subprocess.run(["codesign", "--force", "--sign", "-", contents.parent], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", "--deep", contents.parent], check=True)
+    (folder / "syntax.json").write_text(json.dumps(CASES))
+    samples = root.parents[1] / "docs/design/samples"
+    for name in ("Mermaid 综合测试.md", "数学公式综合测试.md", "HTML 综合测试.md", "表格综合测试.md"):
+        shutil.copyfile(samples / name, folder / name)
+    command = [binary, folder]
     if args.render:
         output = tests / "preview"
         if output.is_symlink():
             raise SystemExit("unexpected preview output symlink")
         output.mkdir(exist_ok=True)
         command.append(output.resolve())
-    subprocess.run(command, check=True, cwd=root, timeout=40)
+    subprocess.run(command, check=True, cwd=root, timeout=60)

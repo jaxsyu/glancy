@@ -62,6 +62,7 @@ enum ReadingPreferences {
         }
     }
 
+    #if !GLANCY_PREVIEW
     // Only the main thread owns the live settings. Background loads receive a value snapshot.
     private static var layoutKey: String { key("layout") }
 
@@ -215,4 +216,5 @@ enum ReadingPreferences {
         get { UserDefaults.standard.string(forKey: themeKey).flatMap(Theme.init(rawValue:)) ?? .system }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: themeKey) }
     }
+    #endif
 }

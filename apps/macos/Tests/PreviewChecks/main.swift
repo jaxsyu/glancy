@@ -1,4 +1,15 @@
 import AppKit
+import ReaderCore
+
+setbuf(stdout, nil)
+
+func check(_ condition: @autoclosure () -> Bool, _ message: @autoclosure () -> String = "",
+           line: Int = #line) {
+    guard condition() else {
+        print("FAIL PreviewChecks line", line, message())
+        exit(1)
+    }
+}
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let sample = """
@@ -31,7 +42,7 @@ func fixture(_ name: String, _ text: String) throws -> URL {
     try Data(text.utf8).write(to: url)
     return url
 }
-func render(_ url: URL) throws -> NSAttributedString {
+func render(_ url: URL) throws -> MarkdownPreview {
     try MarkdownPreview.read(url, task: Operation())
 }
 func refuse(_ url: URL) {
@@ -40,59 +51,73 @@ func refuse(_ url: URL) {
 }
 let md = try fixture("中文 空格.md", "\u{feff}" + sample)
 let second = try fixture("another.MARKDOWN", "# Another\n\n" + String(repeating: "Second paragraph.\n\n", count: 120))
-let first = try render(md)
+let front = try render(md)
+let first = front.source
 let text = first.string as NSString
-for value in ["海岸手记", "Field notes", "六点", "路线", "weather.txt", "•", "☑", "风从海上来",
-              "灯塔", "3 m/s", "Harbour", "print(dawn)", "远景", "近景", "$a+b$"] {
-    precondition(text.contains(value), "missing \(value)")
+for value in ["海岸手记", "Field notes", "六点", "路线", "weather.txt", "•", "☑", "风从海上来", "$a+b$"] {
+    check(text.contains(value), "missing \(value)")
 }
-for token in ["# ", "**", "guide.md", "example.invalid", "photo.jpg", "\u{fffc}"] {
-    precondition(!text.contains(token), "unexpected \(token)")
+for token in ["# ", "**", "guide.md", "example.invalid", "photo.jpg"] {
+    check(!text.contains(token), "unexpected \(token)")
 }
 first.enumerateAttributes(in: NSRange(location: 0, length: first.length)) { attributes, _, _ in
-    precondition(attributes[.link] == nil && attributes[.attachment] == nil)
+    check(attributes[.link] == nil)
+    if let item = attributes[.attachment] { check(item is BlockAttachment || item is NSTextAttachment) }
 }
 func attribute<T>(_ key: NSAttributedString.Key, _ value: String) -> T {
     first.attribute(key, at: text.range(of: value).location, effectiveRange: nil) as! T
 }
 let heading: NSFont = attribute(.font, "海岸手记")
-let code: NSFont = attribute(.font, "print(dawn)")
 let quote: NSParagraphStyle = attribute(.paragraphStyle, "风从海上来")
-let cell: NSParagraphStyle = attribute(.paragraphStyle, "3 m/s")
-precondition(heading.pointSize == 30 && code.isFixedPitch)
-precondition(text.contains("let dawn = \"05:48\"\nprint(dawn)\n"))
-let codeStyle: NSParagraphStyle = attribute(.paragraphStyle, "print(dawn)")
-precondition(codeStyle.textBlocks.first?.backgroundColor == MarkdownBase.surface)
-precondition(quote.textBlocks.first?.borderColor(for: .minX) == MarkdownBase.divider)
-precondition(quote.headIndent == 13 && quote.textBlocks.count == 1)
-precondition(cell.alignment == .right && (cell.textBlocks.first as? NSTextTableBlock)?.table.numberOfColumns == 3)
+check(heading.pointSize == 30 && quote.headIndent == 19 && quote.minimumLineHeight == 28.9)
+let tableBlock = front.model.blocks.first { $0.kind == .table }!
+let table = front.block(at: tableBlock.range.location)!
+table.metrics.fitTable(tableBlock, images: table.images, width: 726, mounted: true)
+let cells = table.metrics.table!
+check(cells.rows.count == 3 && cells.rows[0].count == 3 && cells.rows[1][1].alignment == .right &&
+             cells.rows[1][2].alignment == .center && cells.rows[2][0].alignment == .left)
+for word in ["灯塔", "3 m/s", "Harbour"] { check(cells.text.string.contains(word)) }
+let code = front.model.blocks.first { $0.language == "swift" }!
+let listing = front.block(at: code.range.location)!.metrics.code(code.text)
+check((listing.attribute(.font, at: 0, effectiveRange: nil) as! NSFont).isFixedPitch &&
+             listing.string == "let dawn = \"05:48\"\nprint(dawn)\n")
+check(Set(front.pictures.values.map(\.alt)) == ["近景", "远景"])
+check(front.pictures.values.first { $0.alt == "远景" }?.failure == .disabled)
 let other = try render(second)
-precondition(other.string.hasPrefix("Another") && !other.string.contains("海岸手记"))
-let complex = try render(fixture("complex.md", "```mermaid\ngraph TD\nA-->B\n```\n\n<script>noop()</script>"))
-precondition(complex.string.contains("graph TD") && complex.string.contains("noop()"))
+check(other.source.string.hasPrefix("Another") && !other.source.string.contains("海岸手记"))
+let complex = try render(fixture("complex.md", "~~~mermaid\ngraph TD\nA-->B\n~~~\n\n<script>noop()</script>"))
+check(complex.source.string.contains("noop()") && !complex.source.string.contains("graph TD"))
 let empty = try render(fixture("empty.md", ""))
-precondition(empty.length > 0)
+check(empty.source.length > 0)
 let capped = try render(fixture("large.md", String(repeating: "中文", count: 180000)))
-precondition(capped.length < 360000 && capped.length > 349000 && !capped.string.contains("�"))
+check(capped.source.length == 360001 && !capped.source.string.contains("�"))
 let long = try render(fixture("long.md", String(repeating: "# Text\n", count: 5000)))
-precondition(long.string.hasSuffix("Text\n") && !long.string.contains("# Text"))
-precondition(long.string.split(separator: "\n").filter { $0 == "Text" }.count == 4096)
-let lastFont = long.attribute(.font, at: long.length - 3, effectiveRange: nil) as! NSFont
-precondition(lastFont.pointSize == 30)
+check(long.source.string.hasSuffix("Text\n") && !long.source.string.contains("# Text"))
+check(long.source.string.split(separator: "\n").filter { $0 == "Text" }.count == 5000)
+let lastFont = long.source.attribute(.font, at: long.source.length - 3, effectiveRange: nil) as! NSFont
+check(lastFont.pointSize == 30)
 let singleBlock = try render(fixture("single.md", "~~~\n" + String(repeating: "line\n", count: 5000) + "# Text\n"))
-precondition(singleBlock.string.hasSuffix("# Text\n"))
+check(singleBlock.model.blocks.last!.text.hasSuffix("# Text\n"))
 let complete = "# 保留标题\n\n~~~swift\nprint(42)\n~~~\n\n| X | Y |\n| --- | --- |\n| 1 | 2 |\n\n"
+let count = MarkdownPreview.lineLimit + 1
 for (index, tail) in [
-    "~~~text\n" + String(repeating: "未完行\n\n", count: 3200),
-    "| 未完表 | 第二列 |\n| --- | --- |\n" + String(repeating: "| 1 | 2 |\n", count: 4800),
-    "未完段" + String(repeating: "🙂中文", count: 60000),
-    "~~~text\r\n" + String(repeating: "未完 CRLF\r\n", count: 4500)
+    "~~~text\n" + String(repeating: "未完行\n\n", count: count / 2),
+    "| 未完表 | 第二列 |\n| --- | --- |\n" + String(repeating: "| 1 | 2 |\n", count: count),
+    "未完段" + String(repeating: "🙂中文", count: MarkdownPreview.byteLimit / 10 + 2),
+    "~~~text\r\n" + String(repeating: "未完 CRLF\r\n", count: count),
+    "$$\n" + String(repeating: "未完 a+b\n", count: count)
 ].enumerated() {
     let prefix = try render(fixture("partial\(index).md", complete + tail))
-    precondition(prefix.string.contains("仅预览开头") && prefix.string.contains("保留标题"))
-    precondition(prefix.string.contains("print(42)") && prefix.string.contains("X\nY\n1\n2\n"))
-    precondition(!prefix.string.contains("未完") && !prefix.string.contains("�") && prefix.length < 200)
+    check(prefix.source.string.contains("仅预览开头") && prefix.source.string.contains("保留标题"))
+    check(prefix.model.blocks.contains { $0.text.contains("print(42)") } &&
+                 prefix.model.blocks.contains { $0.text.contains("X\tY\n1\t2") })
+    check(!prefix.source.string.contains("未完") && !prefix.source.string.contains("�") && prefix.source.length < 200)
 }
+let giant = try render(fixture("giant.md", "~~~\n" + String(repeating: "🙂\n", count: count)))
+check(giant.source.string.hasPrefix("首段过长") && !giant.source.string.contains("�"))
+let dense = try render(fixture("dense.md", complete + String(repeating: "![图](a.png)", count: 2050)))
+check(dense.source.string.contains("仅预览开头") && dense.source.string.contains("保留标题") && dense.pictures.isEmpty)
+print("PASS long headings, complete UTF-8, fence, table, formula and attachment boundaries")
 
 // Custom tide chart. The extension is allowed to read this sibling only
 // when the current sandbox already grants access.
@@ -118,29 +143,80 @@ let lead = "# 海岸手记 · Field notes\n\n清晨 **六点**，潮水退去。
 let illustrated = lead + "![潮位变化](潮位%20图.png)\n\n## 观测记录" + sample.components(separatedBy: "## 观测记录")[1]
 let preview = try fixture("观测手册.markdown", illustrated + "\n\n" + String(repeating: "沿岸记录 · Coastal observations.\n\n", count: 5600))
 let began = Date()
-let previewText = try render(preview)
+let previewPage = try render(preview)
+let previewText = previewPage.source
 let position = (previewText.string as NSString).range(of: "\u{fffc}").location
-precondition(position != NSNotFound && !previewText.string.contains("潮位%20图.png"))
-let picture = previewText.attribute(.attachment, at: position, effectiveRange: nil) as? NSTextAttachment
-precondition(picture?.image?.accessibilityDescription == "潮位变化" && picture!.image!.size.width <= 750)
-print("PASS formatted long prefix", previewText.length, "UTF-16 units", Date().timeIntervalSince(began), "seconds")
+check(position != NSNotFound && !previewText.string.contains("潮位%20图.png"))
+check(previewPage.pictures[position]?.loading == true && previewPage.finished.isEmpty)
+print("PASS lazy full document", previewText.length, "UTF-16 units", Date().timeIntervalSince(began), "seconds")
 let imageAlias = root.appendingPathComponent("alias.png")
 try FileManager.default.createSymbolicLink(at: imageAlias, withDestinationURL: chart)
 try png.write(to: root.appendingPathComponent("chart.png"))
-try Data(repeating: 0, count: 4 * 1024 * 1024 + 1).write(to: root.appendingPathComponent("large.png"))
-for path in ["alias.png", "../chart.png", "missing.png", "large.png", "https://example.invalid/chart.png",
-             "file://" + root.path + "/chart.png", root.path + "/chart.png", "%2e%2e/chart.png"] {
-    let alt = try render(fixture("fallback.md", "![替代说明](\(path))"))
-    precondition(alt.string == "替代说明\n", path)
+try Data(repeating: 0, count: 20 * 1024 * 1024 + 1).write(to: root.appendingPathComponent("large.png"))
+let images = PreviewImages(md, task: Operation())
+let pipeImage = root.appendingPathComponent("pipe.png")
+check(mkfifo(pipeImage.path, 0o600) == 0)
+for path in ["alias.png", "../chart.png", "missing.png", "large.png", "https://example.invalid/chart.png", "pipe.png",
+             "file://" + root.path + "/chart.png", root.path + "/chart.png", "%2e%2e/chart.png", "../a/../chart.png",
+             "../../outside/secret.png", ".//chart.png", "sub/../chart.png", "%2Fchart.png", "bad%00png", "a%0Ab"] {
+    do { _ = try images.picture(ImageSource(path)); fatalError("unexpected \(path)") }
+    catch let reason as ImageFailure {
+        check(!reason.message.isEmpty && !reason.message.hasPrefix("preview."))
+        if path == "missing.png" { check(reason == .missing) }
+        if path == "large.png" { check(reason == .limit) }
+        if path.hasPrefix("https") { check(reason == .disabled) }
+        let alt = Illustration(.failure(reason), alt: "替代说明", options: ImageOptions())
+        check(alt.label.contains("替代说明") && alt.label.contains(reason.message))
+    }
 }
+let nested = root.appendingPathComponent("图件 区/层")
+let docs = root.appendingPathComponent("docs")
+for target in [nested, docs] { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true) }
+try png.write(to: nested.appendingPathComponent("潮位 图.png"))
+try png.write(to: docs.appendingPathComponent("%20.png"))
+let sibling = PreviewImages(docs.appendingPathComponent("report.md"), task: Operation())
+let decoded = try sibling.picture(ImageSource("../图件%20区/层/%E6%BD%AE%E4%BD%8D%20图.png"))
+let small = Illustration(.success(decoded), alt: "潮位变化", options: ImageOptions(width: 90))
+let big = Illustration(.success(try sibling.picture(ImageSource("%2e%2e/图件 区/层/潮位 图.png"))),
+                       alt: "潮位变化", options: ImageOptions(width: 420))
+check(small.attachment.bounds.width == 90 && abs(big.attachment.bounds.width - 420) <= CGFloat(420).ulp &&
+             abs(big.attachment.bounds.height - 420 * 320 / 1240.0) < 0.01 &&
+             big.attachment.image?.accessibilityDescription == "潮位变化")
+check(decoded.original.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == 1240)
+let once = try sibling.picture(ImageSource("%2520.png"))
+check(once.original.size.width == 750)
+try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("redirect"), withDestinationURL: nested)
+check((try? sibling.picture(ImageSource("../redirect/潮位 图.png"))) == nil)
+let target = root.appendingPathComponent("replace.png")
+try png.write(to: target)
+let (info, open) = try LocalFile.readOnly(target.path)
+try FileManager.default.removeItem(at: target)
+try FileManager.default.createSymbolicLink(at: target, withDestinationURL: chart)
+check(!PreviewImages.unchanged(target.path, info) && (try? images.picture(.local("replace.png"))) == nil)
+try open.close()
+let bitmap = NSBitmapImageRep(cgImage: canvas.makeImage()!)
+for (type, ext) in [(NSBitmapImageRep.FileType.jpeg, "jpg"), (.gif, "gif")] {
+    try bitmap.representation(using: type, properties: [:])!.write(to: root.appendingPathComponent("raster." + ext))
+    let value = try images.picture(.local("raster." + ext))
+    check(value.original.size.width == 750)
+}
+try Data(base64Encoded: "UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA")!.write(to: root.appendingPathComponent("tiny.webp"))
+let web = try images.picture(.local("tiny.webp"))
+check(web.original.size == NSSize(width: 1, height: 1))
 let many = try render(fixture("many.md", (0..<10).map { i in
     try png.write(to: root.appendingPathComponent("chart\(i).png"))
     return "![图\(i)](chart\(i).png)"
 }.joined(separator: "\n\n")))
-precondition(many.string.filter { $0 == "\u{fffc}" }.count == 8 && many.string.contains("图9"))
 let repeated = try render(fixture("repeat.md", String(repeating: "![重复](chart.png)\n\n", count: 20)))
-precondition(repeated.string.filter { $0 == "\u{fffc}" }.count == 16 &&
-             repeated.string.components(separatedBy: "重复").count == 5)
+for page in [many, repeated] {
+    check(page.work.count == (page === many ? 10 : 20))
+    for job in page.work {
+        guard case .picture(.success(let value)) = page.resources.prepare(job, scale: 2, dark: false, contrast: false)
+        else { fatalError("missing image") }
+        check(value.original.size.width == 750)
+    }
+}
+print("PASS sibling directories, encoded names, replacement, special files, 4 raster types, reuse and image limits")
 refuse(try fixture("not.pdf", sample))
 refuse(try fixture("binary.md", "hello\0world"))
 let invalid = root.appendingPathComponent("invalid.md")
@@ -151,13 +227,85 @@ let alias = root.appendingPathComponent("alias.md")
 try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: md)
 refuse(alias)
 let pipe = root.appendingPathComponent("pipe.md")
-precondition(mkfifo(pipe.path, 0o600) == 0)
+check(mkfifo(pipe.path, 0o600) == 0)
 refuse(pipe)
 let cancelled = Operation()
 cancelled.cancel()
 do { _ = try MarkdownPreview.read(md, task: cancelled); fatalError("cancelled preview") }
 catch is CancellationError {}
 print("PASS native Markdown, inert links, source, alt text, input bounds, local files and cancellation")
+
+func prepared(_ page: MarkdownPreview, _ job: PreviewJob) -> PreviewJob.Output {
+    page.resources.prepare(job, scale: 2, dark: false, contrast: false)
+}
+let diagramPage = try render(root.appendingPathComponent("Mermaid 综合测试.md"))
+let diagrams = diagramPage.work.filter { if case .diagram = $0.kind { return true }; return false }
+check(diagrams.count == 23)
+for (i, job) in diagrams.enumerated() {
+    guard case .diagram(let diagram) = prepared(diagramPage, job) else { fatalError("diagram \(i) failed") }
+    check(diagram.size.width > 40 && diagram.size.height > 20)
+    for dark in [false, true] {
+        check(diagram.image(dark: dark, contrast: false)?.representations.isEmpty == false)
+    }
+}
+for input in ["flowchart TD\nX{bad -->[", "flowchart LR\nA-->B\nclick A \"https://example.invalid/\"", String(repeating: "a", count: 16385)] {
+    guard case .failed = prepared(complex, PreviewJob(offset: 0, kind: .diagram(input))) else { fatalError("unsafe diagram") }
+}
+guard case .diagram = prepared(complex, complex.work[0]) else { fatalError("diagram recovery") }
+check(DiagramSVG("<svg><script>alert(1)</script></svg>") == nil)
+print("PASS signed service · Mermaid 23 cases, 11 families, palettes, refusal and recovery")
+let formulas = try render(root.appendingPathComponent("数学公式综合测试.md"))
+var success = 0, rejected = 0
+for job in formulas.work {
+    guard case let .formula(run) = job.kind else { continue }
+    let tex = run.request.tex
+    check(!tex.contains("not_math") && !tex.contains("价格") && !tex.contains("5 和"))
+    let bad = ["\\input", "\\unknown", "\\frac{x}", "\\sqrt{a"].contains { tex.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix($0) }
+    if case .formula(let value) = prepared(formulas, job) {
+        check(!bad && value.bounds(17).width > 0 && value.bounds(17).height > 0)
+        success += 1
+    } else {
+        check(bad, "valid math rejected \(tex)")
+        rejected += 1
+    }
+}
+check(success > 22 && rejected == 4)
+print("PASS signed service · math", success, "rendered", rejected, "safe fallbacks")
+let pathological = String(repeating: String(repeating: "x", count: 500) + "\n", count: 30)
+let watchdog = Date()
+let guarded = try PreviewWorker(kind: .syntax).request(["typescript", pathological])
+check(guarded == Data("[]".utf8))
+let recovery = try PreviewWorker(kind: .syntax).request(["swift", "let n = 1"])
+check(!SyntaxInput("swift", "let n = 1")!.runs(recovery).isEmpty && Date().timeIntervalSince(watchdog) < 3.5)
+let languages = try JSONDecoder().decode([[String]].self, from: Data(contentsOf: root.appendingPathComponent("syntax.json")))
+check(languages.count == 30)
+var aliases = 0
+for item in languages {
+    var first: [[Int]]?
+    for alias in item[0].split(separator: " ") {
+        let input = SyntaxInput(alias.uppercased(), item[1])!
+        guard case .syntax(let runs) = prepared(front, PreviewJob(offset: 0, kind: .syntax(input))) else { fatalError("syntax failure") }
+        let values = runs.map { [$0.range.location, $0.range.length, $0.kind.rawValue] }
+        if first == nil { first = values }
+        check(!values.isEmpty && values == first, "alias \(alias)")
+        aliases += 1
+    }
+}
+check(SyntaxInput("unknown", "echo 1") == nil && SyntaxInput("js", String(repeating: "a", count: 513)) == nil)
+print("PASS signed service ·", languages.count, "language groups,", aliases, "spellings")
+for name in ["HTML 综合测试.md", "表格综合测试.md"] {
+    let page = try render(root.appendingPathComponent(name))
+    let tables = page.model.blocks.filter { $0.kind == .table }
+    check(!tables.isEmpty)
+    for table in tables {
+        let item = page.block(at: table.range.location)!
+        item.metrics.fitTable(table, images: item.images, width: 310, mounted: true)
+        let grid = item.metrics.table!
+        check(grid.edges.last! >= 309 && grid.rows.allSatisfy { !$0.isEmpty } && !grid.rowBottoms.isEmpty)
+        grid.text.enumerateAttribute(.link, in: NSRange(location: 0, length: grid.text.length)) { link, _, _ in check(link == nil) }
+    }
+    print("PASS", name, tables.count, "rich tables")
+}
 
 if CommandLine.arguments.count == 3 {
     let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
@@ -167,38 +315,58 @@ if CommandLine.arguments.count == 3 {
                           styleMask: [.borderless], backing: .buffered, defer: false)
     let scroll = controller.view as! NSScrollView
     window.contentView!.addSubview(scroll)
-    let view = scroll.documentView as! NSTextView
-    precondition(!view.isEditable && !view.isAutomaticLinkDetectionEnabled && !view.isAutomaticDataDetectionEnabled)
+    window.orderBack(nil)
+    let view = scroll.documentView as! ReadingText
+    check(!view.isEditable && !view.isAutomaticLinkDetectionEnabled && !view.isAutomaticDataDetectionEnabled)
     func waitFor(_ complete: @autoclosure () -> Bool) {
         let deadline = Date().addingTimeInterval(6)
         while !complete() && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
-        precondition(complete(), "timed out")
+        check(complete(), "timed out")
+    }
+    func settle() {
+        window.contentView?.layoutSubtreeIfNeeded()
+        view.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        controller.schedule()
+        func ready() -> Bool {
+            guard let page = controller.page, let range = view.sync() else { return false }
+            return page.next(in: range, map: view.mathMap) == nil
+        }
+        waitFor(ready())
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        check(ready())
+        for surface in view.mounted.values {
+            surface.layoutSubtreeIfNeeded()
+            check(surface.frame.intersects(view.visibleRect.insetBy(dx: 0, dy: -80)) && !surface.subviews.isEmpty)
+        }
     }
     var callbacks = [String]()
     controller.preparePreviewOfFile(at: preview) { error in
-        precondition((error as? CocoaError)?.code == .userCancelled)
+        check((error as? CocoaError)?.code == .userCancelled)
         callbacks.append("cancelled")
     }
     controller.preparePreviewOfFile(at: second) { error in
-        precondition(error == nil)
+        check(error == nil)
         callbacks.append("second")
     }
     waitFor(callbacks.count == 2)
-    precondition(callbacks == ["cancelled", "second"] && view.string == other.string)
-    view.layoutManager?.ensureLayout(for: view.textContainer!)
+    check(callbacks == ["cancelled", "second"] && view.string == other.source.string)
+    view.textLayoutManager?.textViewportLayoutController.layoutViewport()
     view.scrollToEndOfDocument(nil)
-    precondition(scroll.contentView.bounds.minY > 100)
+    check(scroll.contentView.bounds.minY > 100)
     controller.preparePreviewOfFile(at: md) { error in
-        precondition(error == nil)
+        check(error == nil)
         callbacks.append("first")
     }
     waitFor(callbacks.count == 3)
-    precondition(view.string == first.string && scroll.contentView.bounds.minY == 0)
+    check(view.string == first.string && scroll.contentView.bounds.minY == 0)
     for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
         window.appearance = NSAppearance(named: appearance)
         window.setContentSize(NSSize(width: 780, height: 720))
         scroll.layoutSubtreeIfNeeded()
-        view.layoutManager?.ensureLayout(for: view.textContainer!)
+        settle()
+        check(view.mounted[tableBlock.range.location]?.item.metrics.table?.rows.count == 3)
+        check(view.mounted[code.range.location]?.item.syntax.isEmpty == false)
         let bitmap = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds)!
         scroll.cacheDisplay(in: scroll.bounds, to: bitmap)
         let png = bitmap.representation(using: .png, properties: [:])!
@@ -207,10 +375,13 @@ if CommandLine.arguments.count == 3 {
     }
     var illustratedReady = false
     controller.preparePreviewOfFile(at: preview) { error in
-        precondition(error == nil)
+        check(error == nil)
         illustratedReady = true
     }
     waitFor(illustratedReady)
+    waitFor(controller.page?.pictures[position]?.loading == false)
+    let picture = controller.page?.pictures[position]?.attachment
+    check(picture?.image?.accessibilityDescription == "潮位变化" && picture!.image!.size.width <= 750)
     for (name, appearance, width) in [("long-light", NSAppearance.Name.aqua, 780), ("long-dark", .darkAqua, 360)] {
         window.appearance = NSAppearance(named: appearance)
         window.setContentSize(NSSize(width: width, height: 720))
@@ -218,20 +389,77 @@ if CommandLine.arguments.count == 3 {
         scroll.setFrameSize(NSSize(width: width, height: 720))
         controller.viewDidLayout()
         scroll.layoutSubtreeIfNeeded()
-        precondition(Int(scroll.bounds.width) == width)
-        view.layoutManager?.ensureLayout(for: view.textContainer!)
+        check(Int(scroll.bounds.width) == width)
+        view.textLayoutManager?.textViewportLayoutController.layoutViewport()
         view.scrollToBeginningOfDocument(nil)
-        precondition(view.layoutManager!.usedRect(for: view.textContainer!).width <= scroll.contentSize.width)
+        settle()
+        check(view.textContainer!.containerSize.width <= scroll.contentSize.width)
+        check(view.mounted.values.contains { $0.item.block.kind == .table && $0.frame.width <= CGFloat(width) })
         let bitmap = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds)!
         scroll.cacheDisplay(in: scroll.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
         print("rendered", name, Int(scroll.bounds.width), Int(scroll.bounds.height))
     }
+    func openPage(_ name: String, _ body: String) throws {
+        var complete = false
+        controller.preparePreviewOfFile(at: try fixture(name, body)) { error in
+            check(error == nil)
+            complete = true
+        }
+        waitFor(complete)
+        settle()
+    }
+    try openPage("fold.md", """
+    <details>
+    <summary>航程</summary>
+    <p>折叠内容</p>
+    </details>
+
+    时间 $x^2$ 和 $a+b$ · 末行
+
+    ~~~mermaid
+    flowchart LR
+    A[启航] --> B[到达]
+    ~~~
+    """)
+    check(controller.page?.formulas.count == 2 && !view.string.contains("折叠内容"))
+    let selection = (view.string as NSString).range(of: "末行")
+    view.setSelectedRange(selection)
+    for open in [true, false] {
+        let button = controller.disclosures!.buttons.values.first!
+        button.performClick(nil)
+        settle()
+        check(view.string.contains("折叠内容") == open && (view.string as NSString).substring(with: view.selectedRange()) == "末行")
+    }
+    let diagram = view.mounted.values.first { $0.item.diagram != nil }!
+    let canvas = diagram.subviews.compactMap { $0 as? DiagramCanvas }.first!
+    canvas.scale(400)
+    check(canvas.percent == 400 && canvas.move(dx: 75, dy: 0))
+    canvas.step(0)
+    check(canvas.percent == 100 && canvas.zoom.pan == .zero)
+    let row = "| **A** | B | C | D | E | F | G | H |"
+    try openPage("wide.md", row + "\n|" + String(repeating: " --- |", count: 8) +
+        "\n| ![潮位](chart.png) | 2 | 3 | 4 | 5 | 6 | 7 | LAST |\n\n~~~unknown\n" + String(repeating: "ab  ", count: 60) + "END\n~~~")
+    check(view.mounted.count == 2)
+    for surface in view.mounted.values {
+        let strip = surface.subviews.compactMap { $0 as? NSScrollView }.first!
+        let width = strip.documentView!.bounds.width
+        check(width > strip.bounds.width)
+        strip.contentView.scroll(to: NSPoint(x: width - strip.bounds.width, y: 0))
+        check(abs(strip.contentView.bounds.maxX - width) < 1)
+        if let grid = surface.item.metrics.table {
+            check(grid.text.string.contains("LAST") && !grid.imageFrames.isEmpty &&
+                  surface.item.images.values.first?.attachment.image?.accessibilityDescription == "潮位")
+        } else {
+            check((strip.documentView as? NSTextView)?.string.hasSuffix("END") == true)
+        }
+    }
+    print("PASS mounted views, selections, details, diagram zoom/pan, horizontal table and code, table image")
     controller.preparePreviewOfFile(at: second) { error in
-        precondition((error as? CocoaError)?.code == .userCancelled)
+        check((error as? CocoaError)?.code == .userCancelled)
         callbacks.append("closed")
     }
     controller.viewDidDisappear()
-    precondition(callbacks.last == "closed")
+    check(callbacks.last == "closed")
     print("PASS switching, scrolling, read-only, light/dark and closing")
 }

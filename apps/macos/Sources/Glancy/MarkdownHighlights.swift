@@ -220,28 +220,7 @@ extension BlockText {
             for cell in table.rows[r] {
                 for line in cell.lines where line.range.length > 0 && line.frame.intersects(dirty) {
                     let glyphs = line.shape(in: text)
-                    func draw(_ run: CTLine) {
-                        context.saveGState()
-                        context.translateBy(x: line.frame.minX, y: line.baseline)
-                        context.scaleBy(x: 1, y: -1)
-                        context.textMatrix = .identity
-                        context.textPosition = .zero
-                        CTLineDraw(run, context)
-                        context.restoreGState()
-                    }
-                    text.enumerateAttributes(in: line.range) { attrs, span, _ in
-                        if let color = attrs[.backgroundColor] as? NSColor {
-                            color.setFill()
-                            line.rect(for: span, glyphs: glyphs).fill(using: .sourceOver)
-                        }
-                        if attrs[.strikethroughStyle] != nil || attrs[.underlineStyle] != nil {
-                            let rect = line.rect(for: span, glyphs: glyphs)
-                            let y = attrs[.strikethroughStyle] != nil ? rect.midY : line.baseline + 2
-                            (attrs[.foregroundColor] as? NSColor ?? MarkdownStyle.ink).setFill()
-                            CGRect(x: rect.minX, y: y, width: rect.width, height: 1).fill(using: .sourceOver)
-                        }
-                    }
-                    draw(glyphs)
+                    line.paint(glyphs, text: text, context: context)
                     func paint(_ rect: CGRect, fill: NSColor, ink: NSColor, radius: CGFloat) {
                         context.saveGState()
                         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
@@ -254,7 +233,7 @@ extension BlockText {
                         let all = NSRange(location: 0, length: marked.length)
                         marked.removeAttribute(.backgroundColor, range: all)
                         marked.addAttribute(.foregroundColor, value: ink, range: all)
-                        draw(CTLineCreateWithAttributedString(marked))
+                        line.draw(CTLineCreateWithAttributedString(marked), context: context)
                         if strong && radius > 0 { ink.setStroke(); path.lineWidth = 2; path.stroke() }
                         context.restoreGState()
                     }

@@ -52,7 +52,11 @@ extension MarkdownStyle {
                 guard let ink = foreground.usingColorSpace(.sRGB), ink.alphaComponent > 0,
                       let fill = background.usingColorSpace(.sRGB) else { return }
                 // AppKit may resolve a high-contrast appearance as plain Aqua.
+                #if GLANCY_PREVIEW
+                let high = appearance.previewContrast
+                #else
                 var high = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+                #endif
                 #if GLANCY_BENCH
                 high = high || Probe.shared?.simulateContrast == true
                 #endif

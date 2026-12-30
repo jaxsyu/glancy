@@ -3,7 +3,7 @@ import AppKit
 // Source choice belongs to the block and survives provider recycling.
 // A search can reveal it temporarily without overwriting that choice.
 final class MathBlock {
-    static let bar: CGFloat = 26
+    static let bar = BlockLayout.mathBar
     var drawing: MathDrawing? {
         didSet { if let drawing { measure(drawing) } }
     }

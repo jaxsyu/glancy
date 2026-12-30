@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Glancy.Reading;
 using Glancy.View;
@@ -62,8 +63,8 @@ public partial class ReaderWindow
             }
             if (!_codeHeaders.TryGetValue(i, out var header))
             {
-                int index = i;
-                _codeHeaders[index] = header = new CodeHeader(model.Blocks[i], item => CopyCode(index, item));
+                _codeHeaders[i] = header = new CodeHeader(model.Blocks[i], i, CopyCode);
+                header.PreviewKeyDown += HeaderKey;
                 _headerLayer.Children.Add(header);
             }
             box.Offset(origin.X, origin.Y);
@@ -77,8 +78,22 @@ public partial class ReaderWindow
         }
     }
 
-    private void CopyCode(int index, CodeHeader header)
+    private void HeaderKey(object sender, KeyEventArgs e)
     {
+        if (e.Key is not (Key.PageDown or Key.PageUp or Key.Home or Key.End) ||
+            Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Control)) return;
+        FocusBody();
+        OnUserKeyInput(sender, e);
+        if (!e.Handled && e.Key is Key.Home or Key.End && Viewport() is { } view)
+        {
+            view.MoveTo(e.Key == Key.Home ? 0 : view.Maximum);
+            e.Handled = true;
+        }
+    }
+
+    private void CopyCode(CodeHeader header)
+    {
+        int index = header.Index;
         if (!Alive || _bound == null || _reading == null || !_bound.Contains(index) ||
             !ReferenceEquals(_reading.Blocks[index], header.Block) ||
             _codeHeaders.GetValueOrDefault(index) != header || _bound.RootAt(index).Tag is Disclosure) return;
@@ -98,6 +113,9 @@ public partial class ReaderWindow
     {
         SetResourceReference(SyntaxPalette, SyntaxPaint.Key);
         SetResourceReference(ChartPalette, DiagramPalette.Key);
+        // Moving a capped column may leave the ScrollViewer extent and
+        // viewport unchanged. Re-anchor headers after the outer resize.
+        ReaderView.SizeChanged += (_, _) => QueueCodeHeaders();
         ReaderView.IsVisibleChanged += (_, _) =>
         {
             if (ReaderView.IsVisible) QueueFences();

@@ -130,6 +130,9 @@ public partial class ReaderWindow
             !ReaderView.IsVisible || !ReaderView.IsArrangeValid) return null;
         if (keyboard)
         {
+            if (Keyboard.FocusedElement is Button { Tag: CodeHeader code })
+                return _bound.Contains(code.Index) && _codeHeaders.GetValueOrDefault(code.Index) == code
+                    ? new(code.Index, 0) : null;
             if (Keyboard.FocusedElement is FormulaGlyph { Tag: ReadingMark math }) return new(math.BlockIndex, math.Offset);
             if (_math != null && FormulaPanel.From(Keyboard.FocusedElement) is { } formula) return new(formula.Index, 0);
             if (Keyboard.FocusedElement is DisclosureButton summary) return new(summary.Group.Summary, 0);

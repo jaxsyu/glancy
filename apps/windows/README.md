@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 调整宽窗或展开目录时，代码栏跟随居中文字列。复制按钮上可翻页，菜单键指向当前代码块。
+- Code headers track the centered column on wide-window and outline changes. Page keys work on Copy, and the menu key targets that block.
+
 - 代码块采用圆角底板，块头显示语言和整段复制按钮。横移时按钮仍可用，只为屏幕内的块头创建控件。
 - Code blocks have a rounded background, a language label and a Copy button that stays in place during horizontal scrolling. Only visible headers create controls.
 

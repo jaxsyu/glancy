@@ -11,15 +11,18 @@ namespace Glancy.View;
 internal sealed class CodeHeader : DockPanel
 {
     internal ReadingBlock Block { get; }
+    internal int Index { get; }
     private readonly Button _copy;
     private readonly TextBlock _language;
     private int _feedback;
 
-    internal CodeHeader(ReadingBlock block, Action<CodeHeader> copy)
+    internal CodeHeader(ReadingBlock block, int index, Action<CodeHeader> copy)
     {
         Block = block;
+        Index = index;
         Height = 28;
         _copy = Icon("copy", "", () => copy(this), 15);
+        _copy.Tag = this;
         SetDock(_copy, Dock.Right);
         Children.Add(_copy);
         _language = Label("", 12, "MutedBrush");

@@ -66,7 +66,7 @@ public sealed class PdfStructureTests
     [Fact]
     public async Task ComparesFractionalPageDimensionsAtNativePrecisionWithoutIgnoringCrop()
     {
-        static byte[] A4(string crop) => PdfBookTests.Assemble(
+        static byte[] A4(string crop) => PdfSamples.Assemble(
             "<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /Fit] >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 595.28 841.89] >>",
             $"<< /Type /Page /Parent 2 0 R /CropBox [0 0 {crop}] >>");
@@ -93,7 +93,7 @@ public sealed class PdfStructureTests
     [InlineData("/OpenAction 6 0 R")]
     public async Task OnlyInertInitialPageIsAccepted(string entry)
     {
-        var bytes = PdfBookTests.Single("BT (/AA /AcroForm) Tj ET", catalog: entry,
+        var bytes = PdfSamples.Single("BT (/AA /AcroForm) Tj ET", catalog: entry,
             extra: ["<< /S /Named /N /FirstPage >>"]);
         var original = bytes.ToArray();
         await using var book = await PdfBook.Open(bytes, default);
@@ -112,7 +112,7 @@ public sealed class PdfStructureTests
     [InlineData("", "/Annots [<< /Subtype /Widget /FT /Tx >>]")]
     public async Task BlocksUnverifiedActionsWidgetsOrAttachments(string catalog, string page)
     {
-        var data = PdfBookTests.Single("", catalog: catalog, page: page, extra: ["<< /Java#53cript << >> >>"]);
+        var data = PdfSamples.Single("", catalog: catalog, page: page, extra: ["<< /Java#53cript << >> >>"]);
         var issue = await Assert.ThrowsAsync<PdfException>(() => PdfBook.Open(data, default));
         Assert.Contains(issue.Issue, new[] { PdfIssue.Attachments, PdfIssue.Actions, PdfIssue.Forms });
     }
@@ -125,7 +125,7 @@ public sealed class PdfStructureTests
     [InlineData("/OC << /Type /OCG /Name (Layer) >>", 0)]
     public async Task OnlyStaticHighlightsSurvive(string attributes, int expected)
     {
-        var data = PdfBookTests.Single("", 90, page: "/Annots [6 0 R]", extra: [
+        var data = PdfSamples.Single("", 90, page: "/Annots [6 0 R]", extra: [
             "<< /Subtype /Highlight /Rect [50 610 220 640] /C [1 1 0] " +
             "/QuadPoints [50 640 220 640 50 610 220 610] " + attributes + " >>"]);
         await using var book = await PdfBook.Open(data, default);

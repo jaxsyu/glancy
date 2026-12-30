@@ -1,5 +1,5 @@
 using System.IO;
-using System.Text;
+using static Glancy.Tests.PdfSamples;
 using Glancy.Pdf;
 using Xunit;
 
@@ -7,29 +7,6 @@ namespace Glancy.Tests;
 
 public sealed class PdfBookTests
 {
-    internal static byte[] Assemble(params string[] objects)
-    {
-        var pdf = new StringBuilder("%PDF-1.4\n");
-        var table = new StringBuilder($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
-        for (var i = 0; i < objects.Length; i++)
-        {
-            table.Append($"{pdf.Length:D10} 00000 n \n");
-            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
-        }
-        var offset = pdf.Length;
-        pdf.Append(table).Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
-        return Encoding.Latin1.GetBytes(pdf.ToString());
-    }
-
-    internal static byte[] Single(string content, int rotation = 0, string catalog = "",
-        string page = "", params string[] extra) => Assemble([
-        $"<< /Type /Catalog /Pages 2 0 R {catalog} >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        $"<< /Type /Page /MediaBox [0 0 612 792] /Rotate {rotation} /Parent 2 0 R /Contents 4 0 R " +
-            $"/Resources << /Font << /F1 5 0 R >> >> {page} >>",
-        $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", .. extra]);
-
     [Theory]
     [InlineData("报告.pdf", 44)]
     [InlineData("报告-40页.pdf", 40)]

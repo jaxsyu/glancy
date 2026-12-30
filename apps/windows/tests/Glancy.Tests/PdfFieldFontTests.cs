@@ -12,7 +12,7 @@ public sealed class PdfFieldFontTests
     public async Task ValidatedSystemGlyphsCanBeDrawnWithoutClipping(string text, bool supplied)
     {
         var fonts = new PdfFieldFonts();
-        await using var book = await PdfBook.Open(PdfFieldTests.Simple(text, supplied: supplied), default, fonts.Measure);
+        await using var book = await PdfBook.Open(PdfSamples.Simple(text, supplied: supplied), default, fonts.Measure);
         var page = await book.Render(0, 612, 792, default);
         var field = Assert.Single(page.Fields);
         var drawing = fonts.Draw(field);

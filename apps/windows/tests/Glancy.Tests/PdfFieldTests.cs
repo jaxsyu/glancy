@@ -1,4 +1,4 @@
-using System.Text;
+using static Glancy.Tests.PdfSamples;
 using Glancy.Pdf;
 using Xunit;
 
@@ -6,22 +6,6 @@ namespace Glancy.Tests;
 
 public sealed class PdfFieldTests
 {
-    internal static byte[] Simple(string value, string attributes = "", bool supplied = false,
-        string appearance = "0.1 0.3 0.6 rg 1 0 0 1 84 10 Tm (6400) Tj", string placement = "/P 3 0 R")
-    {
-        var text = "<FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value)) + ">";
-        var ink = "/Tx BMC q 0 0 200 30 re W n BT /Helv 14 Tf " + appearance + " ET Q EMC";
-        var generate = supplied ? "" : "/NeedAppearances true";
-        var ap = supplied ? "/AP << /N 7 0 R >>" : "";
-        return PdfBookTests.Single("BT /F1 20 Tf 40 700 Td (Budget) Tj ET",
-            catalog: "/AcroForm << /Fields [6 0 R] /DR << /Font << /F1 5 0 R >> >> /DA (/F1 12 Tf 0 g) " + generate + " >>",
-            page: "/Annots [6 0 R]", extra: [
-                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Amount) /V " + text +
-                    $" /Rect [60 490 260 520] {placement} /F 4 {attributes} {ap} >>",
-                "<< /Type /XObject /Subtype /Form /BBox [0 0 200 30] /Resources << /Font << /Helv 5 0 R >> >>" +
-                    $" /Length {ink.Length} >>\nstream\n{ink}\nendstream"]);
-    }
-
     private static PdfMetric? Metric(char c) =>
         new(c > 255 ? 1 : .56, .8, .2, c == ' ' ? default : new(0, -.7, c > 255 ? .95 : .53, .12));
 

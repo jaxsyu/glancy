@@ -12,7 +12,7 @@ public sealed class PdfBookmarkTests
     [InlineData(270, 492, 432)]
     public async Task FitRectangleUsesTheDisplayedTopLeft(int rotation, double x, double y)
     {
-        var bytes = PdfBookTests.Single("", rotation, "/Outlines 6 0 R", extra: [
+        var bytes = PdfSamples.Single("", rotation, "/Outlines 6 0 R", extra: [
             "<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>",
             "<< /Parent 6 0 R /Title (Region) /Dest [3 0 R /FitR 60 100 180 300] >>"]);
         await using var book = await PdfBook.Open(bytes, default);
@@ -23,7 +23,7 @@ public sealed class PdfBookmarkTests
     [Fact]
     public async Task OnlyLocalDestinationsOfThisEditionCanNavigate()
     {
-        var data = PdfBookTests.Single("", catalog: "/Outlines 6 0 R", extra: [
+        var data = PdfSamples.Single("", catalog: "/Outlines 6 0 R", extra: [
             "<< /Type /Outlines /First 7 0 R /Last 12 0 R /Count 6 >>",
             "<< /Parent 6 0 R /Title (Part) /Dest [3 0 R /Fit] /First 8 0 R /Last 8 0 R /Next 9 0 R >>",
             "<< /Parent 7 0 R /Title <FEFF7AE08282> /Dest [3 0 R /XYZ null 540 2] >>",
@@ -42,7 +42,7 @@ public sealed class PdfBookmarkTests
         Assert.Equal(new PdfPoint(0, 760), await book.Resolve(nodes[3].Target!, default));
         Assert.Null(await book.Resolve(nodes[4].Target!, default));
         Assert.Null(nodes[5].Target);
-        await using var revised = await PdfBook.Open(PdfBookTests.Single(""), default);
+        await using var revised = await PdfBook.Open(PdfSamples.Single(""), default);
         Assert.Empty(await revised.Bookmarks(default));
         Assert.Null(await revised.Resolve(nodes[1].Target!, default));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => book.Bookmarks(new CancellationToken(true)));

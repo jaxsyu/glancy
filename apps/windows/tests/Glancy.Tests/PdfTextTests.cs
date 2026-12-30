@@ -32,7 +32,7 @@ public sealed class PdfTextTests
     [InlineData(270, 155, 538)]
     public async Task GlyphPositionsMatchInkAfterRotation(int turn, double x, double y)
     {
-        var data = PdfBookTests.Single("BT /F1 20 Tf 60 620 Td (Budget 72846) Tj ET", turn);
+        var data = PdfSamples.Single("BT /F1 20 Tf 60 620 Td (Budget 72846) Tj ET", turn);
         await using var book = await PdfBook.Open(data, default);
         var sheet = await book.Text(0, true, default);
         Assert.Equal("Budget 72846", sheet.Value);
@@ -48,7 +48,7 @@ public sealed class PdfTextTests
     [Fact]
     public async Task DrawingWithoutTextDoesNotProduceSelectableText()
     {
-        await using var art = await PdfBook.Open(PdfBookTests.Single("10 10 100 100 re f"), default);
+        await using var art = await PdfBook.Open(PdfSamples.Single("10 10 100 100 re f"), default);
         Assert.Equal(PdfText.Empty, await art.Text(0, true, default));
     }
 }

@@ -9,6 +9,24 @@ namespace Glancy.Tests;
 public sealed class FormulaDrawingTests
 {
     [Fact]
+    public void ManuallyShowingSourceSurvivesTheEndOfATemporarySearch()
+    {
+        var mode = new FormulaState { Temporary = true };
+        Assert.True(mode.ShowCode);
+        mode.Toggle();
+        Assert.False(mode.ShowCode);
+        Assert.False(mode.Temporary);
+        mode.Toggle();
+        mode.Temporary = false;
+        Assert.True(mode.Manual);
+        Assert.True(mode.ShowCode);
+        mode.Toggle();
+        Assert.False(mode.ShowCode);
+        mode.Failed = true;
+        Assert.True(mode.ShowCode);
+    }
+
+    [Fact]
     public void OneInlineObjectCopiesWithDelimitersAndRestoresSearchableSource() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("🙂 质能关系为 $E = mc^2$。");

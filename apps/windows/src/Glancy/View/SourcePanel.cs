@@ -27,11 +27,13 @@ internal class SourcePanel : DockPanel
     internal static ScrollViewer? Horizontal(Block root) => (root as BlockUIContainer)?.Child switch
     {
         ScrollViewer host => host,
-        SourcePanel panel => panel.Source,
+        SourcePanel panel => panel.ScrollSurface,
         _ => null
     };
 
-    internal void Fit(double column, double em)
+    internal virtual ScrollViewer? ScrollSurface => Source;
+
+    internal virtual void Fit(double column, double em)
     {
         if (column > 0 && double.IsFinite(column) && column != Width)
             Width = _column = column;

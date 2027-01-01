@@ -14,7 +14,7 @@ internal static partial class Program
             var file = Path.Combine(root, "方案.md");
             using (var stream = new FileStream(file, FileMode.CreateNew)) stream.Write(input);
             Visit(false);
-            if (full && mode is "language-md" or "fresh-md" or "handler-md") Visit(true);
+            if (full && mode is "language-md" or "pointer-language-md" or "fresh-md" or "handler-md") Visit(true);
             RemoveCopy(file);
             if (mode == "handler-md") Directory.Delete(Path.GetDirectoryName(file)!);
 
@@ -29,9 +29,10 @@ internal static partial class Program
                 try
                 {
                     Thread.Sleep(1050);
-                    if (mode == "fresh-md")
+                    if (mode is "fresh-md" or "pointer-language-md")
                     {
-                        if (!reopen) FirstUse();
+                        if (!reopen && mode == "pointer-language-md") PointerLanguage();
+                        else if (!reopen) FirstUse();
                         else
                         {
                             main.Named("更多", ControlType.Button);
@@ -160,7 +161,44 @@ internal static partial class Program
                     panel.Click("Settings General", ControlType.RadioButton);
                     panel.Click("Appearance Light", ControlType.RadioButton);
                     ExpectAppearance("Appearance Light");
-                    panel.Click("Language System default");
+                    ChooseChinese();
+                    Back();
+                    main.Named("更多", ControlType.Button);
+                    log("chinese=True lightChosen=True remoteOff=True");
+                }
+
+                void PointerLanguage()
+                {
+                    if (System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "en")
+                        throw new InvalidOperationException("Expected an English Windows desktop.");
+                    Settings(false);
+                    panel!.Named("语言 简体中文", ControlType.Button);
+                    ExpectAppearance("外观 浅色");
+                    panel.Save(root, "01-before");
+                    var expected = Cards();
+                    panel.Click("语言 简体中文");
+                    panel.Key(Keys.Home);
+                    panel.RequireMenuFocus("跟随系统", new Point(468, 260));
+                    panel.Key(Keys.Enter);
+                    panel = SettingsPanel(panel.Handle, true);
+                    panel.Named("Language System default", ControlType.Button);
+                    panel.Save(root, "02-system");
+                    ChooseChinese();
+                    var early = Cards() == expected;
+                    Thread.Sleep(1200);
+                    panel.Save(root, "05b-settled");
+                    var settled = Cards() == expected;
+                    log($"pointerChinese=True earlyCards={early} settledCards={settled}");
+                    Back();
+                    main.Named("更多", ControlType.Button);
+                    if (!early || !settled) throw new InvalidDataException("Settings appearance rows changed after the round trip.");
+
+                    string Cards() => ReaderPixels.PreviewRows(panel!.Handle, hwnd, pid, Path.GetFileName(file));
+                }
+
+                void ChooseChinese()
+                {
+                    panel!.Click("Language System default");
                     panel.Key(Keys.Home);
                     panel.Key(Keys.Down);
                     panel.Save(root, "04-choose");
@@ -171,9 +209,6 @@ internal static partial class Program
                     panel = SettingsPanel(panel.Handle, false);
                     panel.Named("语言 简体中文", ControlType.Button);
                     panel.Save(root, "05-chinese");
-                    Back();
-                    main.Named("更多", ControlType.Button);
-                    log("chinese=True lightChosen=True remoteOff=True");
                 }
 
                 void Handlers()

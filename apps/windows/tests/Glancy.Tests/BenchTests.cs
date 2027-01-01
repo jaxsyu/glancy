@@ -63,6 +63,7 @@ public sealed class BenchTests
     [InlineData("fresh-md", false, true)]
     [InlineData("handler-md", false, true)]
     [InlineData("language-md", false, true)]
+    [InlineData("pointer-language-md", false, true)]
     [InlineData("hold-md", false, true)]
     [InlineData("cycle", false, false)]
     public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
@@ -157,7 +158,7 @@ public sealed class BenchTests
         args[1] = "drop-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
-        foreach (var mode in new[] { "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
+        foreach (var mode in new[] { "pointer-language-md", "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
         {
             args[1] = mode;
             Assert.False(Timings.ValidArguments(args));

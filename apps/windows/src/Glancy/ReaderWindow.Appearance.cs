@@ -32,7 +32,7 @@ public partial class ReaderWindow
         var rule = Divider(0);
         rule.Margin = new Thickness(0, 14, 0, 8);
         controls.Children.Add(rule);
-        controls.Children.Add(new LayoutEditor(Host, compact: true));
+        controls.Children.Add(new LayoutEditor(Host, this, compact: true));
         panel.Children.Add(controls);
         var width = Label("", 12, "MutedBrush");
         var hold = new HoldButton();

@@ -11,6 +11,7 @@ namespace Glancy.View;
 internal sealed class LayoutEditor : StackPanel
 {
     private readonly App _host;
+    private readonly ReaderWindow _reader;
     private readonly TextBox _size, _width;
     private readonly Button _minus, _plus;
     private readonly Slider _measure;
@@ -18,9 +19,10 @@ internal sealed class LayoutEditor : StackPanel
     private readonly TextBlock _inputError;
     private bool _updating;
 
-    internal LayoutEditor(App host, bool compact, bool narrow = false)
+    internal LayoutEditor(App host, ReaderWindow reader, bool compact, bool narrow = false)
     {
         _host = host;
+        _reader = reader;
         var width = compact ? 184 : narrow ? 174 : 216;
         var row = compact ? 46 : 53;
         var font = !compact ? T("正文字体", "Typeface") : T("字体", "Font");
@@ -104,7 +106,7 @@ internal sealed class LayoutEditor : StackPanel
     private void Change(Options options)
     {
         if (!_updating)
-            _host.ApplyOptions(options);
+            _host.ApplyOptions(options, options.Size == _host.Settings.Size ? null : _reader);
     }
 
     private void Refresh()
@@ -132,14 +134,25 @@ internal sealed class LayoutEditor : StackPanel
         };
         AutomationProperties.SetName(input, label);
         AutomationProperties.SetHelpText(input, $"{minimum}–{maximum}");
-        void Revert()
+        string initial = "";
+        void Restore()
         {
-            input.Text = current().ToString();
+            initial = current().ToString();
+            input.Text = initial;
             input.ClearValue(Control.BorderBrushProperty);
             _inputError.Visibility = Visibility.Collapsed;
         }
         input.PreviewKeyDown += (_, e) =>
         {
+            if (e.Key is Key.Up or Key.Down && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                var basis = Options.TryNumber(input.Text, minimum, maximum, out var typed) ? typed : current();
+                set(Math.Clamp(basis + (e.Key == Key.Up ? 1 : -1), minimum, maximum));
+                Restore();
+                input.SelectAll();
+                return;
+            }
             if (e.Key is not (Key.Escape or Key.Enter))
                 return;
             if (e.Key == Key.Escape && input.Text == current().ToString() && !_inputError.IsVisible)
@@ -159,11 +172,24 @@ internal sealed class LayoutEditor : StackPanel
                 }
                 set(number);
             }
-            Revert();
+            Restore();
             input.SelectAll();
         };
-        input.GotKeyboardFocus += (_, _) => input.SelectAll();
-        input.LostKeyboardFocus += (_, _) => Revert();
+        input.GotKeyboardFocus += (_, _) =>
+        {
+            initial = input.Text;
+            input.SelectAll();
+        };
+        input.LostKeyboardFocus += (_, e) =>
+        {
+            // A Tab or click within the editor's window finishes an edit. Never
+            // replay an untouched, potentially stale value when the panel leaves.
+            if (input.IsVisible && input.Text != initial && e.NewFocus is DependencyObject next &&
+                Window.GetWindow(input) is { } owner && Window.GetWindow(next) == owner &&
+                Options.TryNumber(input.Text, minimum, maximum, out var number))
+                set(number);
+            Restore();
+        };
         return input;
     }
 

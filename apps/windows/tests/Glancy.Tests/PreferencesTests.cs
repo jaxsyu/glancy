@@ -91,6 +91,34 @@ public class PreferencesTests
     }
 
     [Fact]
+    public void ResetAvailabilityIgnoresOtherPreferencesAndIncludesOnlyTheReadersOwnZoom()
+    {
+        var basis = new Options { FitPage = true, Theme = AppearanceChoice.Dark, RemoteImages = false };
+        Assert.False(basis.CanResetLayout(100));
+        Assert.True(basis.CanResetLayout(110));
+        Assert.True(basis.CanResetLayout(65));
+        foreach (var changed in new[] { basis with { Size = 18 }, basis with { Width = 630 },
+            basis with { Spacing = 2.02 }, basis with { Face = BodyFace.Kai } })
+        {
+            Assert.True(changed.CanResetLayout(100));
+            Assert.False(changed.ResetLayout().CanResetLayout(100));
+        }
+    }
+
+    [Theory]
+    [InlineData("６３０", 630)]
+    [InlineData(" ４20 ", 420)]
+    [InlineData("900", 900)]
+    [InlineData("419", 0)]
+    [InlineData("901", 0)]
+    [InlineData("630.1", 0)]
+    public void ReadingWidthAcceptsOnlyWholeNumbersInRange(string text, int expected)
+    {
+        Assert.Equal(expected != 0, Options.TryNumber(text, 420, 900, out var number));
+        if (expected != 0) Assert.Equal(expected, number);
+    }
+
+    [Fact]
     public void AtomicReplacementRoundTripsAndLeavesNoIntermediateFile()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-options-");

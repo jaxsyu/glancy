@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 在 Aa 或设置里调整字号和列宽，按 Enter、Tab 或点击窗口内的其他控件都能保留有效输入。上下键每次调整 1，Esc 撤销未提交的输入。改默认字号会清除当前窗口的临时字号缩放，其他窗口保留各自的缩放。设置页只在有可恢复的排版或缩放时启用恢复按钮。
+- In Aa and Settings, Enter, Tab or a click on another control in the same window commits valid font sizes and widths. Up and Down adjust by one. Escape cancels a pending edit. Changing the default font size clears temporary text zoom in this window only. Settings enables Reset layout when the layout or zoom has changed.
+
 - PDF 缩放、滚动和恢复位置时，按屏幕物理像素对齐页面，减少文字边缘发虚。非整数显示缩放下，相邻图块共用同一套像素坐标。查找、选取和静态字段使用同一位置。
 - PDF pages now align with screen pixels during zooming, scrolling and position recovery to keep text sharp. Adjacent tiles share a pixel grid at fractional display scales. Search highlights, selection and static fields follow the same page bounds.
 

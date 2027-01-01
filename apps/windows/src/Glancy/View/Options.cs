@@ -66,6 +66,8 @@ internal sealed record Options
         };
     }
 
+    internal bool CanResetLayout(int zoom) => zoom != 100 || this != ResetLayout();
+
     internal Options ResetLayout() => this with
     {
         Face = BodyFace.System, Size = 17, Spacing = 1.79, Width = 704

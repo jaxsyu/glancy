@@ -15,6 +15,8 @@ public partial class ReaderWindow
     private bool _sized;
     private readonly ReaderPinch _pinch = new();
 
+    internal bool CanResetLayout => Host.Settings.CanResetLayout(_textZoom);
+
     internal void PreferenceFailure() => ShowFeedback("偏好暂时无法保存，原有设置已保留。");
 
     internal void ApplyOptions(Options options, bool resetZoom)
@@ -22,7 +24,10 @@ public partial class ReaderWindow
         ImagePreferences(Host.Settings);
         LanguageChanged();
         if (resetZoom)
+        {
             _textZoom = 100;
+            _zoomWheel = 0;
+        }
         var type = new ReadingType(options.Face, options.Size * _textZoom / 100.0, options.Spacing, options.Width);
         if (type == _type)
             return;

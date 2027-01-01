@@ -128,7 +128,14 @@ internal partial class SettingsWindow
         reset.Content = Row(new Glyph("reset", 15) { Margin = new Thickness(0, 0, 4, 0) },
             Label((string)reset.Content, 12.5, "AccentBrush"));
         TitleRow("Markdown", reset);
-        var editor = new LayoutEditor(_host, compact: false, narrow: _small);
+        _sync += () =>
+        {
+            var enabled = _reader.CanResetLayout;
+            if (!enabled && reset.IsKeyboardFocused)
+                _tabs[(int)Section.Reading].Focus();
+            reset.IsEnabled = enabled;
+        };
+        var editor = new LayoutEditor(_host, _reader, compact: false, narrow: _small);
         if (_reader.HasText)
         {
             _preview = new HoldButton { Height = 32, MinWidth = 118, HorizontalAlignment = HorizontalAlignment.Center,

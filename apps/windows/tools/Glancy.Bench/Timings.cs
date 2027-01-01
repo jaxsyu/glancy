@@ -9,6 +9,9 @@ internal static class Timings
     internal const int FullCount = 30;
     internal const string PickerFile = "北岸 (Cafe\u0301) 方案.MarkDown";
 
+    internal static string LongDocument(string root) => Path.Combine(root,
+        "夜间开放 " + new string('北', 118), "第 42 页 " + new string('岸', 118), PickerFile);
+
     internal static bool ValidArguments(string[] args) =>
         args.Length is 7 or 8 && args[0] == "--isolated-desktop" && args[2] is "pilot" or "full" &&
         (args.Length < 8 || args[7] != "--coastal" || args[1] == "startup-md" ||
@@ -18,7 +21,7 @@ internal static class Timings
             "cold-md" or "warm-md" => true,
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
-            "pointer-language-md" or "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "relocate-load-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
+            "long-path-md" or "pointer-language-md" or "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "relocate-load-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
             "gaps-md" or "overlays-pdf" => args[2] == "full" && args.Length == 7,
             "pair-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-pair",
             "shell-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-upgrade",

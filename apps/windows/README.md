@@ -199,6 +199,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 | `frame-md full` | 方案.md | 96 DPI 点击最大化与还原，左右留白各滚一格后返回，比对正文像素和窗口边界 |
 | `size-md full` | 方案.md | 96 DPI 拖动边框，双向核对新 MD 和 PDF 窗口、松手立即退出后重开。最后拖回 920 × 710。中断后先核实实际尺寸再做依赖固定窗口的试验 |
 | `compact-md full`、`compact-pdf full` | 分别为方案.md、资料/报告.pdf | 在各收纳宽度检查顶栏和更多入口，Markdown 使用长文件名，PDF 在第 42 页实际切换书签、缩窄后跳页再放宽 |
+| `long-path-md full` | 方案.md | 工具在独立输出目录新建多级中文路径，含空格、括号、组合字符和混写后缀，总长超过 260。命令行打开，路径面板 Ctrl+C 核对完整原文，再做键盘组，关窗检查原件不变 |
 | `keyboard-md`、`keyboard-pdf` | 分别为方案.md、资料/报告.pdf | Ctrl+B 浏览目录或书签、页码、中文查找、复制和关窗。`full` 补环绕查找、缩放、翻页、专注。Unicode 输入不计为输入法组词 |
 | `quotes-md`、`colors-md` | 分别为引用与分隔线.md、HTML 颜色.md | 回顶、折叠命中、Esc 恢复与复制。引用组另对照 Aa 悬停与查找。`full` 补 16/630、580 和 360 深色与复位 |
 

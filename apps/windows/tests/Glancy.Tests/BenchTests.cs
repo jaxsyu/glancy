@@ -56,6 +56,7 @@ public sealed class BenchTests
     [InlineData("multi-md", false, true)]
     [InlineData("drop-md", false, true)]
     [InlineData("keyboard-md", false, true)]
+    [InlineData("long-path-md", false, true)]
     [InlineData("keyboard-pdf", false, true)]
     [InlineData("compact-md", false, true)]
     [InlineData("compact-pdf", false, true)]
@@ -136,6 +137,19 @@ public sealed class BenchTests
     }
 
     [Fact]
+    public void LongDocumentSpansSeveralValidComponentsInsideTheFixture()
+    {
+        var file = Timings.LongDocument("test");
+        Assert.True(file.Length > 260);
+        Assert.Equal(Timings.PickerFile, Path.GetFileName(file));
+        var folder = Path.GetDirectoryName(file)!;
+        Assert.Equal("test", Path.GetDirectoryName(Path.GetDirectoryName(folder)));
+        Assert.All(file.Split(Path.DirectorySeparatorChar), name => Assert.InRange(name.Length, 1, 255));
+        Assert.True(Timings.ValidReader("long-path-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("long-path-md", "Glancy.Diag.exe"));
+    }
+
+    [Fact]
     public void HandlerTrialRequiresAnExplicitFullRun()
     {
         string[] args = ["--isolated-desktop", "handler-md", "pilot", "app", "exe", "dll", "folder", "sample"];
@@ -158,7 +172,7 @@ public sealed class BenchTests
         args[1] = "drop-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
-        foreach (var mode in new[] { "pointer-language-md", "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
+        foreach (var mode in new[] { "long-path-md", "pointer-language-md", "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
         {
             args[1] = mode;
             Assert.False(Timings.ValidArguments(args));

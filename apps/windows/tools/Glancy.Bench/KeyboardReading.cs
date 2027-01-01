@@ -9,8 +9,14 @@ internal static partial class Program
         internal void KeyboardReading(bool full)
         {
             bool pdf = mode == "keyboard-pdf";
-            var title = pdf ? "报告.pdf" : "方案.md";
-            var file = Path.Combine(root, title);
+            bool longPath = mode == "long-path-md";
+            var file = longPath ? Timings.LongDocument(root) : Path.Combine(root, pdf ? "报告.pdf" : "方案.md");
+            var title = Path.GetFileName(file);
+            if (longPath)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                log($"pathUnits={file.Length}");
+            }
             using (var writer = new FileStream(file, FileMode.CreateNew)) writer.Write(input);
             using var reader = Start(file, out _);
             int pid = reader.Id;
@@ -24,6 +30,18 @@ internal static partial class Program
                 Thread.Sleep(1250);
                 main.Check();
                 log($"keyboard pid={pid} title={title} dpi=96");
+                if (longPath)
+                {
+                    main.Click(title + "，查看文件路径");
+                    main.Save(root, "00-long-path");
+                    var previous = GetClipboardSequenceNumber();
+                    main.Key(Keys.ControlKey, Keys.C);
+                    main.Check();
+                    if (GetClipboardSequenceNumber() == previous || Clipboard.GetText() != file)
+                        throw new InvalidDataException("Long document path not copied exactly.");
+                    main.Key(Keys.Escape);
+                    log("fullPathExact=True");
+                }
                 // Only the test fixture width is set externally. All navigation,
                 // disclosure and reading operations below are real key sequences.
                 Desktop.Resize(window, pid, 580);
@@ -124,6 +142,12 @@ internal static partial class Program
             }
             Verify(file, input);
             File.Delete(file);
+            if (longPath)
+            {
+                var folder = Path.GetDirectoryName(file)!;
+                Directory.Delete(folder);
+                Directory.Delete(Path.GetDirectoryName(folder)!);
+            }
             log("ctrlWExit=0 sampleUnchanged=True");
 
             void Type(string label, string text)

@@ -164,6 +164,10 @@ let giant = try render(fixture("giant.md", "~~~\n" + String(repeating: "🙂\n",
 check(giant.source.string.hasPrefix("首段过长") && !giant.source.string.contains("�"))
 let dense = try render(fixture("dense.md", complete + String(repeating: "![图](a.png)", count: 2050)))
 check(dense.source.string.contains("仅预览开头") && dense.source.string.contains("保留标题") && dense.pictures.isEmpty)
+check(!long.measureAhead && !singleBlock.measureAhead && !dense.measureAhead)
+let largeGrid = try render(fixture("large-grid.md", "| A | B |\n| - | - |\n" +
+    String(repeating: "| A | B |\n", count: 72)))
+check(!largeGrid.measureAhead, "a dense grid is not a cheap one-character block")
 print("PASS long headings, complete UTF-8, fence, table, formula and attachment boundaries")
 
 // Custom tide chart. The extension is allowed to read this sibling only
@@ -198,6 +202,24 @@ check(previewPage.pictures[position]?.loading == true && previewPage.finished.is
 print("PASS lazy full document", previewText.length, "UTF-16 units", Date().timeIntervalSince(began), "seconds")
 do {
     let picture = "![coast](chart.png)\n\n"
+    let sizing = try render(fixture("sizing.md", "Start\n\n" + String(repeating: picture, count: 12) +
+        String(repeating: "~~~mermaid\nflowchart TD\nA-->B\n~~~\n\n", count: 4) +
+        String(repeating: "$$\nx^2\n$$\n\n", count: 6) +
+        "| Place |\n| - |\n| ![bay](chart.png) |\n"))
+    var hidden = MathProjection()
+    hidden.fold([NSRange(location: sizing.work[0].offset, length: 1)])
+    var headers = 0, charts = 0, equations = 0
+    while let (job, index) = sizing.nextJob(in: 0..<1, map: hidden, lookAhead: false) {
+        check(!hidden.isHidden(job.offset))
+        switch job.kind {
+        case .dimensions: headers += 1; check(index == nil)
+        case .diagram: charts += 1; check(index != nil)
+        case .formula: equations += 1; check(index != nil)
+        default: fatalError("unexpected early render")
+        }
+    }
+    check(headers == 7 && charts == 2 && equations == 4 && sizing.finished.isEmpty)
+    check(previewPage.nextJob(in: 0..<1, map: MathProjection(), lookAhead: false) == nil)
     let ahead = try render(fixture("ahead.md", "Start\n\n" + String(repeating: picture, count: 6)))
     var map = MathProjection()
     let top = 0..<ahead.work[0].offset
@@ -246,6 +268,9 @@ for path in ["alias.png", "../chart.png", "missing.png", "large.png", "https://e
              "../../outside/secret.png", ".//chart.png", "sub/../chart.png", "%2Fchart.png", "bad%00png", "a%0Ab"] {
     do { _ = try images.picture(ImageSource(path)); fatalError("unexpected \(path)") }
     catch let reason as ImageFailure {
+        if case .local(let relative) = ImageSource(path) {
+            check((try? images.dimensions(relative)) == nil, "header accepted an unsafe or missing path")
+        }
         check(!reason.message.isEmpty && !reason.message.hasPrefix("preview."))
         if path == "missing.png" { check(reason == .missing) }
         if path == "large.png" { check(reason == .limit) }
@@ -260,7 +285,9 @@ for target in [nested, docs] { try FileManager.default.createDirectory(at: targe
 try png.write(to: nested.appendingPathComponent("潮位 图.png"))
 try png.write(to: docs.appendingPathComponent("%20.png"))
 let sibling = PreviewImages(docs.appendingPathComponent("report.md"), task: Operation())
+let headerSize = try sibling.dimensions("../图件 区/层/潮位 图.png")
 let decoded = try sibling.picture(ImageSource("../图件%20区/层/%E6%BD%AE%E4%BD%8D%20图.png"))
+check(headerSize == decoded.original.size)
 check(decoded.rounded == nil, "preview must not cache a second bitmap for rounded corners")
 let small = Illustration(.success(decoded), alt: "潮位变化", options: ImageOptions(width: 90))
 let big = Illustration(.success(try sibling.picture(ImageSource("%2e%2e/图件 区/层/潮位 图.png"))),
@@ -704,6 +731,45 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     check(controller.page?.pictures[upcoming[1]]?.loading == true && view.pictures.isEmpty)
     check(y > 0 && abs(scroll.contentView.bounds.minY - y) < 1 && view.selectedRange() == selected)
     print("PASS prepared a nearby bitmap without mounting distant views, moving text or changing the selection")
+    do {
+        let listing = "~~~text\n" + String(repeating: "Tides and currents\n", count: 16) + "~~~\n\n"
+        let graphics = "~~~mermaid\nflowchart TD\nA-->B-->C-->D\n~~~\n\n$$\nx^2\n$$\n\n"
+        try openPage("extent.md", lines + listing + "![近岸](chart.png)\n\n" +
+            "<img src=\"chart.png\" width=\"170\" alt=\"远岸\">\n\n" + lines + graphics + lines + "最后一行")
+        let page = controller.page!
+        waitFor(page.finished.count == 2)
+        settle()
+        check(page.pictures.count == 2 && page.pictures.values.allSatisfy(\.loading) && view.pictures.isEmpty)
+        check(page.model.blocks.contains { $0.isMermaid && page.block(at: $0.range.location)?.diagram != nil })
+        let clip = scroll.contentView
+        let extent = view.frame.height
+        let bar = scroll.verticalScroller!
+        let fraction = bar.knobProportion
+        check(extent > clip.bounds.height * 4 && abs(fraction * extent - clip.bounds.height) < 1)
+        view.setSelectedRange(selected)
+        var progress = bar.doubleValue
+        for step in stride(from: CGFloat(0), to: extent, by: 180) {
+            let target = min(step, extent - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: 0, y: target))
+            scroll.reflectScrolledClipView(clip)
+            settle()
+            check(abs(view.frame.height - extent) < 1 && abs(clip.bounds.minY - target) < 1,
+                  "scrolling or resolving an image changed the document extent")
+            check(bar.doubleValue >= progress && abs(bar.knobProportion - fraction) < 0.001,
+                  "the native thumb moved backwards or changed length")
+            progress = bar.doubleValue
+            if progress == 1 { break }
+        }
+        check(progress == 1 && view.selectedRange() == selected && page.pictures.values.allSatisfy { $0.pixels != nil })
+        let last = (view.string as NSString).range(of: "最后一行")
+        check(last.location != NSNotFound)
+        let end = view.convert(window.convertFromScreen(view.firstRect(forCharacterRange: last, actualRange: nil)), from: nil)
+        check(end.height > 0 && view.visibleRect.contains(end))
+        view.scrollToBeginningOfDocument(nil)
+        settle()
+        check(clip.bounds.minY == 0 && abs(view.frame.height - extent) < 1)
+        print("PASS stable native preview thumb, deferred images, final line and return to top", extent)
+    }
     try openPage("fold.md", """
     <details>
     <summary>航程</summary>

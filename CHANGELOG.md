@@ -68,7 +68,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Improved
 
-- In Finder, scrolling through a Markdown document now gives the preview a head start on nearby local images, code highlighting, diagrams and formulas. This reduces late redraws and layout shifts while keeping the initial preview lightweight.
+- Finder previews now estimate the length of shorter Markdown documents and measure them in small batches. Reserving space for images, diagrams and formulas reduces jumps in the text and keeps the scroll thumb steadier as you read. Large files still use on-demand layout. Nearby images and code highlighting are prepared as you scroll.
 
 - Closing Quick Look or switching files releases the previous preview’s table images, diagram data and formula drawings even if macOS keeps the text layout in memory.
 

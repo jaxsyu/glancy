@@ -93,6 +93,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
                        viewport.viewportRange != nil {
                         viewport.layoutViewport()
                     }
+                    self.text.estimateHeight(in: page)
                     callback(nil)
                     self.schedule()
                 case .failure:
@@ -121,15 +122,16 @@ final class PreviewController: NSViewController, QLPreviewingController {
     // Re-evaluate the viewport after each result. Never enqueue the rest of
     // a file, including after a jump, a width change or closing a disclosure.
     private func advance() {
-        guard let page, let token = lifetime, let visible = text.sync() else { return }
+        guard let page, let token = lifetime else { return }
+        if page.measureAhead, text.measureNext(in: page) { schedule() }
+        guard let visible = text.sync() else { return }
         page.web?.advance(visible, text: text, queue: queue, images: page.resources.images) { [weak self] target, result in
             guard let self, self.lifetime === token, let page = self.page else { return }
             self.display(result, at: target.offset, cell: target.cell, page: page)
             self.schedule()
         }
-        guard !running, let index = page.next(in: visible, map: text.mathMap,
-                                             lookAhead: text.visibleRect.minY > 0) else { return }
-        let job = page.work[index]
+        guard !running, let (job, index) = page.nextJob(in: visible, map: text.mathMap,
+                                                       lookAhead: text.visibleRect.minY > 0) else { return }
         let scale = view.window?.backingScaleFactor ?? 2
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let contrast = view.effectiveAppearance.previewContrast
@@ -142,7 +144,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
                 guard let self, self.lifetime === token, let page = self.page else { return }
                 self.running = false
                 if !self.text.mathMap.isHidden(job.offset) {
-                    page.finished.insert(index)
+                    if let index { page.finished.insert(index) }
                     self.apply(result, job, page)
                 }
                 self.schedule()
@@ -169,13 +171,17 @@ final class PreviewController: NSViewController, QLPreviewingController {
         let offset = job.offset
         let block = page.block(at: offset)
         switch (job.kind, result) {
+        case (.dimensions, .dimensions(let size)):
+            guard let picture = page.pictures[offset], picture.loading else { return }
+            picture.reserve(size)
+        case (.dimensions, _): return
         case (.picture(_, let cell), .picture(let bitmap)):
             display(bitmap, at: offset, cell: cell, page: page)
             return
         case (.formula(let run), .formula(let drawing)) where !run.request.display:
             let item = InlineMath(run, drawing: drawing, size: page.style.settings.bodySize)
             let original = text.mathMap.display(run.range)
-            text.preservingPosition {
+            text.preservingPosition(changing: offset) {
                 page.formulas[offset] = item
                 text.mathMap.replace([], with: [item])
                 text.textStorage?.replaceCharacters(in: original, with: inline(item, page))

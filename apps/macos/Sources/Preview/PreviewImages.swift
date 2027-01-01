@@ -2,7 +2,7 @@ import AppKit
 import ReaderCore
 
 /// The signed extension can read more than the document URL grants. Only
-/// resolve an explicitly named raster at or near the viewport. Never scan.
+/// resolve explicitly named rasters. Never scan for neighbouring files.
 final class PreviewImages {
     private let folder: String
     private let task: Operation
@@ -50,7 +50,10 @@ final class PreviewImages {
         guard cache.count < 128, bytesLeft > 0, bitmapBytesLeft > 0 else { throw ImageFailure.limit }
         guard mounts?.allows(path) == true else { throw ImageFailure.unsafe }
         do {
-            let thumbnail = try read(path, scale: scale)
+            let thumbnail = try read(path) { provider in
+                // One decode covers subsequent wider occurrences and panel resizes.
+                try ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale))))
+            }
             let value = try admit(thumbnail)
             cache[key] = .success(value)
             return value
@@ -60,15 +63,33 @@ final class PreviewImages {
         }
     }
 
+    // A short header can reserve the final aspect without decoding a bitmap.
+    // Failure is inconclusive (e.g. a long EXIF segment). Never cache it as a
+    // broken picture or skip the normal file and identity checks at decode.
+    func dimensions(_ relative: String) throws -> CGSize {
+        guard !task.isCancelled else { throw CancellationError() }
+        let path = try path(for: relative)
+        if let result = cache[Data(path.utf8)] { return try result.get().original.size }
+        guard cache.count < 128, mounts?.allows(path) == true else { throw ImageFailure.unsafe }
+        return try read(path, prefix: 16384) { provider in
+            guard let input = CGImageSourceCreateWithDataProvider(provider,
+                [kCGImageSourceShouldCache: false] as CFDictionary) else { throw ImageFailure.decode }
+            return Self.displaySize(try ImageThumbnail.dimensions(input))
+        }
+    }
+
+    private static func displaySize(_ original: CGSize) -> CGSize {
+        let width = min(original.width, 750)
+        return CGSize(width: width, height: width * original.height / original.width)
+    }
+
     // The same serial queue enforces one decoded-pixel budget for local files
     // and remote responses, including images inside tables.
     private func admit(_ thumbnail: ImageThumbnail) throws -> DecodedPicture {
         let cost = thumbnail.image.bytesPerRow * thumbnail.image.height
         guard cost > 0, cost <= bitmapBytesLeft else { throw ImageFailure.limit }
         bitmapBytesLeft -= cost
-        let width = min(thumbnail.size.width, 750)
-        let size = CGSize(width: width, height: width * thumbnail.size.height / thumbnail.size.width)
-        return DecodedPicture(thumbnail.image, size: size, coveredPixels: thumbnail.coveredPixels)
+        return DecodedPicture(thumbnail.image, size: Self.displaySize(thumbnail.size), coveredPixels: thumbnail.coveredPixels)
     }
 
     func downloaded(_ data: Data, scale: CGFloat) throws -> DecodedPicture {
@@ -78,13 +99,13 @@ final class PreviewImages {
         return try admit(ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale)))))
     }
 
-    private func read(_ path: String, scale: CGFloat) throws -> ImageThumbnail {
+    private func read<T>(_ path: String, prefix: Int = .max, decode: (CGDataProvider) throws -> T) throws -> T {
         do {
             let (info, handle) = try LocalFile.readOnly(path)
             defer { try? handle.close() }
-            let count = Int(info.st_size)
-            guard count > 0 else { throw ImageFailure.decode }
-            guard count <= min(20 * 1024 * 1024, bytesLeft) else { throw ImageFailure.limit }
+            guard info.st_size > 0 else { throw ImageFailure.decode }
+            guard info.st_size <= min(20 * 1024 * 1024, bytesLeft) else { throw ImageFailure.limit }
+            let count = min(Int(info.st_size), prefix)
             bytesLeft -= count
             // Reject unrelated files after a small, fixed read. The image
             // decoder still validates the actual type, dimensions and data.
@@ -99,8 +120,7 @@ final class PreviewImages {
             guard !task.isCancelled, let bytes = try handle.read(upToCount: count), bytes.count == count,
                   Self.unchanged(path, info), !task.isCancelled,
                   let provider = CGDataProvider(data: bytes as CFData) else { throw ImageFailure.unreadable }
-            // One decode covers subsequent wider occurrences and panel resizes.
-            let value = try ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale))))
+            let value = try decode(provider)
             guard !task.isCancelled, Self.unchanged(path, info) else { throw ImageFailure.unreadable }
             return value
         } catch LocalFile.Failure.access(let code) {

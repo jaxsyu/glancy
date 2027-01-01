@@ -15,6 +15,13 @@ final class Illustration {
     private(set) var label: String
     #if GLANCY_PREVIEW
     private(set) var pixels: CGImage?
+
+    func reserve(_ size: CGSize) {
+        guard loading, let picture = attachment as? PictureAttachment else { return }
+        let reserved = PictureAttachment.displaySize(size, options, inTable: false)
+        guard reserved.width > 0, reserved.height > 0, reserved.height <= 4096 else { return }
+        picture.reservation = reserved
+    }
     #endif
 
     init(_ result: Result<DecodedPicture, ImageFailure>?, alt: String, options: ImageOptions,
@@ -79,6 +86,17 @@ private final class PictureAttachment: NSTextAttachment {
     #endif
     private let inTable: Bool
     private static let cellLimit: CGFloat = 288
+    #if GLANCY_PREVIEW
+    var reservation: CGSize?
+    #endif
+
+    static func displaySize(_ size: CGSize, _ options: ImageOptions, inTable: Bool) -> CGSize {
+        let maxWidth = inTable ? cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
+        let width = options.width.map { CGFloat($0) / size.width }
+        let height = options.height.map { CGFloat($0) / size.height }
+        let scale = min(maxWidth / size.width, width ?? height ?? 1, height ?? width ?? 1)
+        return NSSize(width: size.width * scale, height: size.height * scale)
+    }
 
     init(decoded: DecodedPicture, title: String, options: ImageOptions, inTable: Bool) {
         self.inTable = inTable
@@ -86,11 +104,7 @@ private final class PictureAttachment: NSTextAttachment {
         super.init(data: nil, ofType: nil)
         allowsTextAttachmentView = false
         let bitmap = decoded.original
-        let maxWidth = inTable ? Self.cellLimit : CGFloat(ReadingPreferences.Layout.widths.upperBound)
-        let width = options.width.map { CGFloat($0) / bitmap.size.width }
-        let height = options.height.map { CGFloat($0) / bitmap.size.height }
-        let scale = min(maxWidth / bitmap.size.width, width ?? height ?? 1, height ?? width ?? 1)
-        let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
+        let size = Self.displaySize(bitmap.size, options, inTable: inTable)
         // Cells draw the full, square-cornered bitmap. A drawing-handler
         // image would make AppKit snapshot it again for each clipped row.
         #if GLANCY_PREVIEW
@@ -150,6 +164,12 @@ private final class PictureAttachment: NSTextAttachment {
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any],
                                    location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment line: CGRect, position: CGPoint) -> CGRect {
+        #if GLANCY_PREVIEW
+        if let size = reservation {
+            let width = min(size.width, line.width > 0 ? line.width : size.width)
+            return CGRect(x: 0, y: 0, width: width, height: size.height * width / size.width)
+        }
+        #endif
         guard !inTable, line.width > 0, line.width < bounds.width else { return bounds }
         let size = card?.size(width: line.width)
             ?? NSSize(width: line.width, height: bounds.height * line.width / bounds.width)

@@ -3,13 +3,14 @@ import ReaderCore
 
 struct PreviewJob {
     enum Kind {
-        case picture(String, Int?), diagram(String), syntax(SyntaxInput), formula(MathRun)
+        case picture(String, Int?), dimensions(String), diagram(String), syntax(SyntaxInput), formula(MathRun)
     }
     let offset: Int
     let kind: Kind
 
     enum Output {
         case picture(Result<DecodedPicture, ImageFailure>)
+        case dimensions(CGSize)
         case diagram(DiagramSVG)
         case syntax([SyntaxRun])
         case formula(MathDrawing)
@@ -33,6 +34,8 @@ final class PreviewResources {
     func prepare(_ job: PreviewJob, scale: CGFloat, dark: Bool, contrast: Bool) -> PreviewJob.Output {
         do {
             switch job.kind {
+            case let .dimensions(relative):
+                return .dimensions(try images.dimensions(relative))
             case let .picture(path, _):
                 do { return .picture(.success(try images.picture(.local(path), scale: scale))) }
                 catch { return .picture(.failure(error as? ImageFailure ?? .unreadable)) }

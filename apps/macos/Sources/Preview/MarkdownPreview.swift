@@ -13,11 +13,14 @@ final class MarkdownPreview {
     let web: PreviewWebLoader?
     let hasLines: Bool
     let hasBackgrounds: Bool
+    let measureAhead: Bool
+    let embeddedCount: Int
     var pictures: [Int: Illustration]
     let pictureOffsets: IndexSet
     var formulas: [Int: InlineMath] = [:]
     let work: [PreviewJob]
     var finished = IndexSet()
+    private var sizing: [Int] = []
 
     // TextKit may keep laid-out fragments after the controller disappears.
     // Detach their heavy contents, including blocks currently folded away.
@@ -84,6 +87,13 @@ final class MarkdownPreview {
 
     private init(_ url: URL, model: ReadingDocument, partial: Bool, text: String, task: Operation) throws {
         self.model = model
+        // Keep long files, oversized paragraphs and dense tables on the
+        // viewport-only path. An embedded table is a single TextKit character.
+        measureAhead = !partial && text.utf8.count <= 64 * 1024 && model.blocks.count <= MarkdownMeasure.sampleLimit &&
+            model.blocks.allSatisfy { block in
+                block.text.utf8.count <= MarkdownMeasure.batchBytes && (block.kind != .table ||
+                    block.text.utf8.reduce(1) { $1 == 9 || $1 == 10 ? $0 + 1 : $0 } <= 128)
+            }
         resources = PreviewResources(url, task: task)
         guard !task.isCancelled else { throw CancellationError() }
         let content = try style.render(model, task: task)
@@ -107,9 +117,10 @@ final class MarkdownPreview {
             }
         }
         for run in content.math { jobs.append(PreviewJob(offset: run.range.location, kind: .formula(run))) }
-        var lines = false, backgrounds = false
+        var lines = false, backgrounds = false, embedded = 0
         for block in model.blocks {
             guard !task.isCancelled else { throw CancellationError() }
+            if block.embedded { embedded += 1 }
             if block.kind == .quote { lines = true }
             if !backgrounds {
                 backgrounds = block.html?.box != nil || (!block.embedded && block.spans.contains { _, style in
@@ -127,8 +138,24 @@ final class MarkdownPreview {
             }
         }
         hasLines = lines
+        embeddedCount = embedded
         hasBackgrounds = backgrounds
         work = jobs.sorted { $0.offset < $1.offset }
+        // A fixed set of early size changes, independent of the scrolling
+        // horizon. Never walk a gallery or render a file of diagrams on open.
+        if measureAhead {
+            var headers = 8, diagrams = 2, formulas = 4
+            for (index, job) in work.enumerated() {
+                switch job.kind {
+                case .picture(_, nil) where headers > 0: headers -= 1
+                case .diagram(let source) where diagrams > 0 && source.utf8.count <= 2048: diagrams -= 1
+                case .formula(let run) where formulas > 0 && run.request.display: formulas -= 1
+                default: continue
+                }
+                sizing.append(index)
+            }
+            sizing.reverse()
+        }
     }
 
     private static func notice(_ key: String) -> NSAttributedString {
@@ -166,5 +193,19 @@ final class MarkdownPreview {
 
     func block(at offset: Int) -> BlockAttachment? {
         source.attribute(.attachment, at: offset, effectiveRange: nil) as? BlockAttachment
+    }
+
+    // A header is only a hint. It must not consume the image's work index.
+    func nextJob(in visible: Range<Int>, map: MathProjection, lookAhead: Bool) -> (PreviewJob, Int?)? {
+        if let index = next(in: visible, map: map, lookAhead: lookAhead) { return (work[index], index) }
+        while let index = sizing.popLast() {
+            let job = work[index]
+            guard !finished.contains(index), !map.isHidden(job.offset) else { continue }
+            if case let .picture(relative, _) = job.kind {
+                return (PreviewJob(offset: job.offset, kind: .dimensions(relative)), nil)
+            }
+            return (job, index)
+        }
+        return nil
     }
 }

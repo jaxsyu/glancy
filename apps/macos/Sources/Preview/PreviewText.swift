@@ -27,6 +27,17 @@ final class ReadingText: NSTextView {
     private(set) var pictures: [Int: PreviewPictureView] = [:]
     private(set) var mounted: [Int: PreviewBlockView] = [:]
     private(set) var backgrounds: PreviewBackgrounds?
+    private var measuredWidth: CGFloat = 0
+    private var measuredBlocks = 0
+    private var layoutTime: TimeInterval = 0
+    private static let layoutBudget: TimeInterval = 0.060
+    private var estimate: CGFloat?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        var size = newSize
+        if let estimate, size.width == frame.width { size.height = max(size.height, estimate) }
+        super.setFrameSize(size)
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -35,6 +46,11 @@ final class ReadingText: NSTextView {
 
     override func layout() {
         super.layout()
+        reader?.schedule()
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
         reader?.schedule()
     }
 
@@ -65,6 +81,10 @@ final class ReadingText: NSTextView {
         mounted.removeAll()
         backgrounds?.removeFromSuperview()
         backgrounds = nil
+        estimate = nil
+        measuredWidth = 0
+        measuredBlocks = 0
+        layoutTime = 0
         mathMap = MathProjection()
         string = ""
     }
@@ -79,10 +99,67 @@ final class ReadingText: NSTextView {
 
     func replaceBlock(_ offset: Int, page: MarkdownPreview) {
         let location = NSRange(location: offset, length: 1)
-        preservingPosition {
+        preservingPosition(changing: offset) {
             removeBlock(offset)
             textStorage?.replaceCharacters(in: mathMap.display(location), with: page.source.attributedSubstring(from: location))
         }
+    }
+
+    // Cover the interval between the first paint and the end of the pass.
+    func estimateHeight(in page: MarkdownPreview) {
+        guard page.measureAhead, let storage = textStorage, let width = textContainer?.containerSize.width,
+              let body = MarkdownMeasure.estimate(page.model.blocks, embeddedCount: page.embeddedCount,
+                  storage: storage, map: mathMap, bodySize: style.settings.bodySize,
+                  images: page.pictures, width: width, viewportHeight: minSize.height) else { return }
+        let height = ceil(body + 2 * textContainerInset.height)
+        guard height > frame.height, height.isFinite else { return }
+        measuredWidth = width
+        estimate = height
+        setFrameSize(NSSize(width: frame.width, height: height))
+    }
+
+    // NSTextView initially counts an unvisited attachment as one character.
+    // Give TextKit short runs of paragraphs after the first viewport, without
+    // mounting distant controls or forcing an entire document on a scroll.
+    func measureNext(in page: MarkdownPreview) -> Bool {
+        guard !inLiveResize, let width = textContainer?.containerSize.width, width > 0,
+              let layout = textLayoutManager, let manager = layout.textContentManager else { return false }
+        if measuredWidth != width {
+            estimate = nil
+            measuredWidth = width
+            measuredBlocks = 0
+            layoutTime = 0
+        }
+        let blocks = page.model.blocks
+        guard measuredBlocks < blocks.count, layoutTime < Self.layoutBudget else { return false }
+        let start = ProcessInfo.processInfo.systemUptime
+        let document = manager.documentRange
+        repeat {
+            let first = measuredBlocks
+            measuredBlocks = MarkdownMeasure.batchEnd(blocks, from: first, through: nil)
+            guard measuredBlocks > first else { estimate = nil; return false }
+            let begin = mathMap.display(blocks[first].range.location)
+            let end = measuredBlocks == blocks.count ? textStorage?.length ?? 0
+                : mathMap.display(blocks[measuredBlocks].range.location)
+            if begin < end, let from = manager.location(document.location, offsetBy: begin),
+               let to = manager.location(from, offsetBy: end - begin),
+               let span = NSTextRange(location: from, end: to) {
+                layout.ensureLayout(for: span)
+            }
+        } while measuredBlocks < blocks.count && ProcessInfo.processInfo.systemUptime - start < 0.002
+        layoutTime += ProcessInfo.processInfo.systemUptime - start
+        if measuredBlocks < blocks.count && layoutTime < Self.layoutBudget { return true }
+        estimate = nil
+        updateHeight(layout)
+        return false
+    }
+
+    private func updateHeight(_ layout: NSTextLayoutManager) {
+        let scale = window?.backingScaleFactor ?? 1
+        let body = layout.usageBoundsForTextContainer.height
+        guard body > 0, body.isFinite else { return }
+        let height = max(minSize.height, ceil((body + 2 * textContainerInset.height) * scale) / scale)
+        if frame.height != height { setFrameSize(NSSize(width: frame.width, height: height)) }
     }
 
     @discardableResult
@@ -206,13 +283,26 @@ final class ReadingText: NSTextView {
 
     /// Changes are expressed in source space. Keep a visible paragraph and
     /// the native selection stable even across a fold or inline replacement.
-    func preservingPosition(_ update: () -> Void) {
+    func preservingPosition(changing offset: Int? = nil, _ update: () -> Void) {
         let selection = mathMap.source(selectedRange())
         let before = visibleRect
         let hit = before.minY > 0 ? characterIndexForInsertion(at: CGPoint(x: textContainerOrigin.x + 1, y: before.minY + 1)) : 0
         let anchor = hit == NSNotFound ? 0 : mathMap.source(hit)
         let y = before.minY > 0 ? position(anchor, ensure: false) : nil
         update()
+        // Replacing an offscreen attachment briefly drops its measured height
+        // to a single line. Resolve just that edit before AppKit sees it.
+        if let offset, measuredBlocks > 0, let layout = textLayoutManager,
+           let manager = layout.textContentManager,
+           let from = manager.location(manager.documentRange.location, offsetBy: mathMap.display(offset)),
+           let to = manager.location(from, offsetBy: 1), let span = NSTextRange(location: from, end: to) {
+            layout.ensureLayout(for: span)
+            if measuredBlocks == model?.blocks.count { updateHeight(layout) }
+        } else if offset == nil {
+            estimate = nil
+            measuredBlocks = 0
+            layoutTime = 0
+        }
         let target = mathMap.display(selection)
         if NSMaxRange(target) <= (textStorage?.length ?? 0), selectedRange() != target { setSelectedRange(target) }
         if let y, let new = position(anchor, ensure: true), let clip = enclosingScrollView?.contentView {

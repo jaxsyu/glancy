@@ -9,6 +9,7 @@ MarkdownDecoration
 HTMLDisclosure
 Illustration
 BlockLayout
+MarkdownMeasure
 TableLayout
 CodeSyntax
 DiagramSVG

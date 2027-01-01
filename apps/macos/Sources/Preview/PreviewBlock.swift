@@ -5,6 +5,7 @@ import ReaderCore
 /// while the attachment is visible, just as in the reader.
 final class BlockAttachment: NSTextAttachment {
     let block: Block
+    let tableRows: Int
     let zoom = DiagramZoom()
     var metrics: BlockLayout
     var images: [Int: Illustration]
@@ -16,6 +17,7 @@ final class BlockAttachment: NSTextAttachment {
 
     init(_ block: Block, images: [Int: Illustration], size: CGFloat) {
         self.block = block
+        tableRows = block.tableRowCount
         self.images = images
         metrics = BlockLayout(block, size: size)
         if let math = block.displayMath {
@@ -38,23 +40,24 @@ final class BlockAttachment: NSTextAttachment {
         formula?.bounds(metrics.bodySize * 1.12).size ?? .zero
     }
 
+    var blockHeight: CGFloat {
+        if block.kind == .table { return metrics.height }
+        if waiting { return block.isMermaid ? 212 : 76 }
+        if formula != nil { return BlockLayout.mathBar + ceil(formulaSize.height) + 14 }
+        return metrics.height - metrics.barHeight + BlockLayout.codeBar
+    }
+
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: NSTextLocation,
                                    textContainer: NSTextContainer?, proposedLineFragment line: CGRect,
                                    position: CGPoint) -> CGRect {
         let width = max(40, line.width)
         let height: CGFloat
-        if block.kind == .table {
-            metrics.fitTable(block, images: images, width: width, mounted: false)
-            height = metrics.height
-        } else if let diagram {
+        if let diagram {
             let scale = min(1, max(0.25, width / diagram.size.width))
             height = min(620, max(152, ceil(diagram.size.height * scale) + 62))
-        } else if waiting {
-            height = block.isMermaid ? 212 : 76
-        } else if formula != nil {
-            height = BlockLayout.mathBar + ceil(formulaSize.height) + 14
         } else {
-            height = metrics.height - metrics.barHeight + BlockLayout.codeBar
+            if block.kind == .table { metrics.fitTable(block, images: images, width: width, mounted: false) }
+            height = blockHeight
         }
         return CGRect(x: 0, y: 0, width: width, height: height)
     }

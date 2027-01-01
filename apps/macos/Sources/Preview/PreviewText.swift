@@ -20,6 +20,9 @@ final class ReadingText: NSTextView {
     var model: ReadingDocument? { reader?.page?.model }
     let style = MarkdownStyle(ReadingPreferences.Layout())
     var mathMap = MathProjection()
+    // Finder may clip the top of the extension during its opening animation.
+    // That inset is part of visibleRect, but is not a scroll by the reader.
+    var scrollOrigin: CGFloat { enclosingScrollView?.contentView.bounds.minY ?? 0 }
     var hasLines: Bool { reader?.page?.hasLines == true }
     var lines: [Int: NSView] = [:]
     var taskElements: [Int: NSAccessibilityElement] = [:]
@@ -285,10 +288,10 @@ final class ReadingText: NSTextView {
     /// the native selection stable even across a fold or inline replacement.
     func preservingPosition(changing offset: Int? = nil, _ update: () -> Void) {
         let selection = mathMap.source(selectedRange())
-        let before = visibleRect
-        let hit = before.minY > 0 ? characterIndexForInsertion(at: CGPoint(x: textContainerOrigin.x + 1, y: before.minY + 1)) : 0
+        let before = scrollOrigin
+        let hit = before > 0 ? characterIndexForInsertion(at: CGPoint(x: textContainerOrigin.x + 1, y: before + 1)) : 0
         let anchor = hit == NSNotFound ? 0 : mathMap.source(hit)
-        let y = before.minY > 0 ? position(anchor, ensure: false) : nil
+        let y = before > 0 ? position(anchor, ensure: false) : nil
         update()
         // Replacing an offscreen attachment briefly drops its measured height
         // to a single line. Resolve just that edit before AppKit sees it.
@@ -306,7 +309,7 @@ final class ReadingText: NSTextView {
         let target = mathMap.display(selection)
         if NSMaxRange(target) <= (textStorage?.length ?? 0), selectedRange() != target { setSelectedRange(target) }
         if let y, let new = position(anchor, ensure: true), let clip = enclosingScrollView?.contentView {
-            let next = max(0, before.minY + new - y)
+            let next = max(0, before + new - y)
             if abs(next - clip.bounds.minY) >= 0.5 {
                 clip.scroll(to: NSPoint(x: 0, y: next))
                 enclosingScrollView?.reflectScrolledClipView(clip)

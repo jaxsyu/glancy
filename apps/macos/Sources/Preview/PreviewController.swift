@@ -131,7 +131,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
             self.schedule()
         }
         guard !running, let (job, index) = page.nextJob(in: visible, map: text.mathMap,
-                                                       lookAhead: text.visibleRect.minY > 0) else { return }
+                                                       lookAhead: text.scrollOrigin > 0) else { return }
         let scale = view.window?.backingScaleFactor ?? 2
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let contrast = view.effectiveAppearance.previewContrast

@@ -734,11 +734,22 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     do {
         let listing = "~~~text\n" + String(repeating: "Tides and currents\n", count: 16) + "~~~\n\n"
         let graphics = "~~~mermaid\nflowchart TD\nA-->B-->C-->D\n~~~\n\n$$\nx^2\n$$\n\n"
+        // The host can be shorter than the requested preview before the
+        // opening animation completes. Each result used to add this clip.
+        let initial = scroll.frame.size
+        scroll.setFrameSize(NSSize(width: initial.width, height: initial.height + 18))
+        controller.viewDidLayout()
         try openPage("extent.md", lines + listing + "![近岸](chart.png)\n\n" +
             "<img src=\"chart.png\" width=\"170\" alt=\"远岸\">\n\n" + lines + graphics + lines + "最后一行")
         let page = controller.page!
         waitFor(page.finished.count == 2)
         settle()
+        check(view.visibleRect.minY > 0 && scroll.contentView.bounds.minY == 0,
+              "cropping the opening panel must not scroll the first heading away")
+        scroll.setFrameSize(initial)
+        controller.viewDidLayout()
+        settle()
+        check(scroll.contentView.bounds.minY == 0)
         check(page.pictures.count == 2 && page.pictures.values.allSatisfy(\.loading) && view.pictures.isEmpty)
         check(page.model.blocks.contains { $0.isMermaid && page.block(at: $0.range.location)?.diagram != nil })
         let clip = scroll.contentView

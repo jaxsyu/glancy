@@ -33,6 +33,7 @@ public sealed class BenchTests
     [InlineData("panels-md", true, false)]
     [InlineData("privacy-md", false, false)]
     [InlineData("positions-md", false, false)]
+    [InlineData("gaps-md", true, false)]
     [InlineData("pair-md", false, false)]
     [InlineData("shell-md", false, false)]
     [InlineData("explorer-md", false, true)]
@@ -82,6 +83,17 @@ public sealed class BenchTests
         Assert.True(Timings.ValidReader(mode, "Glancy.Diag.exe"));
         Assert.False(Timings.ValidReader(mode, "Glancy.exe"));
         Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+    }
+
+    [Fact]
+    public void SpacingFixturesDifferOnlyInSixMoreLineBreaks()
+    {
+        string[] args = ["--isolated-desktop", "gaps-md", "pilot", "app", "exe", "dll", "folder"];
+        Assert.False(Timings.ValidArguments(args));
+        Assert.True(Timings.ValidReader("gaps-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("gaps-md", "Glancy.Diag.exe"));
+        Assert.Equal("1. 北岸\n2. 夜读\n\n下一段文字", Encoding.UTF8.GetString(Timings.Gaps(1)));
+        Assert.Equal("1. 北岸\n2. 夜读" + new string('\n', 8) + "下一段文字", Encoding.UTF8.GetString(Timings.Gaps(7)));
     }
 
     [Fact]

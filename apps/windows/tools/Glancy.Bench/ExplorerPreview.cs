@@ -33,7 +33,13 @@ internal static partial class Desktop
         var folder = Directory.CreateDirectory(Path.Combine(root, "Glancy-preview-" + Guid.NewGuid().ToString("N")[..8]));
         var first = Path.Combine(folder.FullName, "01.md");
         var second = Path.Combine(folder.FullName, "02.markdown");
+        var normal = Path.Combine(folder.FullName, "03-normal.md");
+        var spaced = Path.Combine(folder.FullName, "04-spaced.md");
         var change = Timings.Chapters(1);
+        var plain = Timings.Gaps(1);
+        var extra = Timings.Gaps(7);
+        using (var file = new FileStream(normal, FileMode.CreateNew)) file.Write(plain);
+        using (var file = new FileStream(spaced, FileMode.CreateNew)) file.Write(extra);
         using (var file = new FileStream(first, FileMode.CreateNew)) file.Write(plan);
         using (var file = new FileStream(second, FileMode.CreateNew)) file.Write(change);
         var empty = Directory.CreateDirectory(Path.Combine(folder.FullName, "03"));
@@ -82,8 +88,19 @@ internal static partial class Desktop
             using var replacement = Observe(second, two, "03-markdown");
             var next = Capture(second, two.Window, "03-markdown");
             log($"replacementChanged={next != scrolled && next != initial}");
-            Select(empty.FullName);
+            Select(normal);
             Released(replacement, second, change);
+            var three = FindPage(12500);
+            using var ordinary = Observe(normal, three, "04-normal");
+            var before = Capture(normal, three.Window, "04-normal");
+            Select(spaced);
+            Released(ordinary, normal, plain);
+            var four = FindPage(12500);
+            using var gap = Observe(spaced, four, "05-extra");
+            var after = Capture(spaced, four.Window, "05-extra");
+            Select(empty.FullName);
+            Released(gap, spaced, extra);
+            if (after == before) throw new InvalidOperationException("Extra blank lines made no visual change.");
             if (FindPage(420).Window != 0 || initial == scrolled || next == initial || next == scrolled)
                 throw new InvalidOperationException("Check actual preview navigation, switch and release.");
         }

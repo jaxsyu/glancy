@@ -19,6 +19,7 @@ internal static class Timings
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
             "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
+            "gaps-md" => args[2] == "full" && args.Length == 7,
             "pair-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-pair",
             "shell-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-upgrade",
             "positions-md" or "seed-md" or "seed-pdf" or "resume-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-history",
@@ -27,6 +28,9 @@ internal static class Timings
             "cold-pdf" or "cycle-pdf" or "save-md" or "boundary-md" or "readonly-md" or "readonly-pdf" or "chapters-md" or "marks-md" or "arrivals-md" or "panels-md" => args.Length == 7,
             _ => false
         });
+
+    internal static byte[] Gaps(int blankLines) =>
+        Encoding.UTF8.GetBytes("1. 北岸\n2. 夜读\n" + new string('\n', blankLines) + "下一段文字");
 
     internal static bool ValidDepth(string metrics)
     {

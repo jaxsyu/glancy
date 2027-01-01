@@ -92,8 +92,13 @@ final class PreviewWebLoader {
                 switch reply {
                 case .failure(let error): finish(.failure(error))
                 case .success(let data):
+                    // The bytes are already charged. Scrolling away should
+                    // reuse this response on return, not spend the budget twice.
+                    current = nil
                     remaining -= data.count
-                    queue.addOperation {
+                    queue.addOperation { [weak download] in
+                        // Closing the page or disabling images cancels queued work.
+                        guard download != nil else { return }
                         let decoded = autoreleasepool {
                             Result { try images.downloaded(data, scale: scale) }.mapError { $0 as? ImageFailure ?? .decode }
                         }

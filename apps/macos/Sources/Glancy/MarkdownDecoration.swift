@@ -118,7 +118,7 @@ extension ReadingText {
         }
     }
 
-    private func markerFrame(_ block: Block, _ fragment: NSTextLayoutFragment) -> NSRect? {
+    func markerFrame(_ block: Block, _ fragment: NSTextLayoutFragment) -> NSRect? {
         guard let item = block.list, !item.continuation, let line = fragment.textLineFragments.first,
               let style = textStorage?.attribute(.paragraphStyle, at: mathMap.display(block.range.location),
                                                  effectiveRange: nil) as? NSParagraphStyle else { return nil }
@@ -152,14 +152,9 @@ extension ReadingText {
                 if rect.intersects(dirty) { drawBox(box, in: rect, first: html.first, last: html.last) }
             }
             guard frame.minY < dirty.maxY, frame.maxY > dirty.minY else { return }
-            if let marker = markerFrame(block, fragment) {
-                if let checked = block.list?.checked {
-                    drawTask(in: marker, checked: checked)
-                } else {
-                    MarkdownStyle.secondary.setStroke()
-                    NSBezierPath(ovalIn: marker).stroke()
-                }
-            }
+            #if !GLANCY_PREVIEW
+            if let marker = markerFrame(block, fragment) { Self.drawMarker(in: marker, checked: block.list?.checked) }
+            #endif
             for (span, style) in block.spans {
                 let fill: NSColor
                 var key = false
@@ -183,6 +178,11 @@ extension ReadingText {
                     let left = padded && (span.location == 0 || rect.minX == 0) ? rect.minX - pad : rect.minX
                     let tag = NSRect(x: origin.x + left, y: origin.y + rect.minY + baseline - font.ascender - 2,
                                      width: rect.width + pad, height: font.ascender - font.descender + 4)
+                    #if GLANCY_PREVIEW
+                    if tag.intersects(dirty) {
+                        backgrounds?.add(tag, fill: fill, radius: 4, stroke: key ? rail : nil, width: key ? 1 : 0)
+                    }
+                    #else
                     let path = NSBezierPath(roundedRect: tag, xRadius: 4, yRadius: 4)
                     fill.setFill()
                     path.fill()
@@ -191,6 +191,7 @@ extension ReadingText {
                         path.lineWidth = 1
                         path.stroke()
                     }
+                    #endif
                     return true
                 }
             }
@@ -201,6 +202,11 @@ extension ReadingText {
     // both ends laid out, even when it spans many screens.
     private func drawBox(_ box: HTMLStyle, in rect: NSRect, first: Bool, last: Bool) {
         guard !rect.isEmpty else { return }
+        #if GLANCY_PREVIEW
+        backgrounds?.add(rect, fill: box.background.map(MarkdownStyle.htmlFill), radius: CGFloat(box.radius),
+                         stroke: box.borderColor.map { MarkdownStyle.color($0, 0x8B909B) },
+                         width: CGFloat(box.border), first: first, last: last)
+        #else
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: rect).addClip()
@@ -219,9 +225,15 @@ extension ReadingText {
             path.lineWidth = stroke
             path.stroke()
         }
+        #endif
     }
 
-    private func drawTask(in frame: NSRect, checked: Bool) {
+    static func drawMarker(in frame: NSRect, checked: Bool?) {
+        guard let checked else {
+            MarkdownStyle.secondary.setStroke()
+            NSBezierPath(ovalIn: frame).stroke()
+            return
+        }
         let box = NSBezierPath(roundedRect: frame.insetBy(dx: 0.675, dy: 0.675), xRadius: 4, yRadius: 4)
         box.lineWidth = 1.35
         taskOutline.setStroke()

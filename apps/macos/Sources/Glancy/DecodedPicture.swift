@@ -7,10 +7,16 @@ struct DecodedPicture {
     // At the source or safety limit no larger request can add detail.
     let coveredPixels: Int
     var rounded: CGImage?
+    #if GLANCY_PREVIEW
+    let pixels: CGImage
+    #endif
 
     init(_ source: CGImage, size: CGSize, coveredPixels: Int) {
         self.coveredPixels = coveredPixels
         original = NSImage(cgImage: source, size: size)
+        #if GLANCY_PREVIEW
+        pixels = source
+        #else
         guard min(size.width, size.height) >= 32, source.width * source.height <= 1024 * 1024,
               source.bitsPerComponent == 8, let space = source.colorSpace, space.model == .rgb else { return }
         #if GLANCY_BENCH
@@ -26,5 +32,6 @@ struct DecodedPicture {
         context.clip()
         context.draw(source, in: rect)
         rounded = context.makeImage()
+        #endif
     }
 }

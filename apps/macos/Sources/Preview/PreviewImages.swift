@@ -53,12 +53,7 @@ final class PreviewImages {
             let thumbnail = try read(path, scale: scale)
             let natural = min(thumbnail.size.width, 750)
             let size = CGSize(width: natural, height: natural * thumbnail.size.height / thumbnail.size.width)
-            var value = DecodedPicture(thumbnail.image, size: size, coveredPixels: thumbnail.coveredPixels)
-            if let rounded = value.rounded {
-                let bytes = rounded.bytesPerRow * rounded.height
-                if bytes <= bitmapBytesLeft { bitmapBytesLeft -= bytes }
-                else { value.rounded = nil }
-            }
+            let value = DecodedPicture(thumbnail.image, size: size, coveredPixels: thumbnail.coveredPixels)
             cache[key] = .success(value)
             return value
         } catch let failure as ImageFailure {
@@ -85,11 +80,12 @@ final class PreviewImages {
                 throw ImageFailure.unsupported
             }
             try handle.seek(toOffset: 0)
-            guard let bytes = try handle.read(upToCount: count), bytes.count == count,
+            guard !task.isCancelled, let bytes = try handle.read(upToCount: count), bytes.count == count,
                   Self.unchanged(path, info), !task.isCancelled,
                   let provider = CGDataProvider(data: bytes as CFData) else { throw ImageFailure.unreadable }
             // One decode covers subsequent wider occurrences and panel resizes.
             let value = try ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale))))
+            guard !task.isCancelled, Self.unchanged(path, info) else { throw ImageFailure.unreadable }
             let cost = value.image.bytesPerRow * value.image.height
             guard cost > 0, cost <= bitmapBytesLeft else { throw ImageFailure.limit }
             bitmapBytesLeft -= cost
@@ -113,6 +109,47 @@ final class PreviewImages {
             after.st_mode & S_IFMT == S_IFREG && after.st_flags & UInt32(SF_DATALESS) == 0 &&
             after.st_dev == info.st_dev && after.st_ino == info.st_ino && after.st_size == info.st_size &&
             after.st_ctimespec.tv_sec == info.st_ctimespec.tv_sec && after.st_ctimespec.tv_nsec == info.st_ctimespec.tv_nsec
+    }
+}
+
+// TextKit measures the attachment. A visible layer displays its original
+// pixels, including at explicit HTML sizes, without a second rounded bitmap.
+final class PreviewPictureView: NSView {
+    private weak var picture: Illustration?
+
+    init(_ picture: Illustration, frame: CGRect) {
+        self.picture = picture
+        super.init(frame: frame)
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(picture.attachment.image?.accessibilityDescription)
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var wantsUpdateLayer: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview == nil { layer?.contents = nil }
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let picture, picture.loading || picture.failure != nil { needsDisplay = true }
+    }
+
+    override func updateLayer() {
+        guard let picture, !bounds.isEmpty else { return }
+        if let pixels = picture.pixels {
+            layer?.contents = pixels
+            layer?.masksToBounds = true
+            layer?.cornerRadius = min(bounds.width, bounds.height) >= 32 ? 8 : 0
+        } else {
+            let image = picture.displayImage(for: bounds.size)
+            layer?.contents = image?.layerContents(forContentsScale: window?.backingScaleFactor ?? 2)
+        }
     }
 }
 

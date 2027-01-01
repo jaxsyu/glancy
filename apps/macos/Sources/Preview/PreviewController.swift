@@ -25,7 +25,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
         scroll.autohidesScrollers = true
         scroll.backgroundColor = MarkdownBase.paper
         text.reader = self
-        text.backgroundColor = MarkdownBase.paper
+        text.drawsBackground = false
         text.isEditable = false
         text.isSelectable = true
         text.isAutomaticLinkDetectionEnabled = false
@@ -74,7 +74,6 @@ final class PreviewController: NSViewController, QLPreviewingController {
                 switch result {
                 case .success(let page):
                     self.page = page
-                    self.text.hasLines = page.model.blocks.contains { $0.kind == .quote }
                     self.disclosures = DisclosureState(page.model, content: page.source, restoring: nil, from: nil)
                     self.text.mathMap.fold(self.disclosures?.hidden ?? [])
                     let full = NSRange(location: 0, length: page.source.length)

@@ -13,6 +13,9 @@ final class Illustration {
     let loading: Bool
     let standalone: Bool
     private(set) var label: String
+    #if GLANCY_PREVIEW
+    private(set) var pixels: CGImage?
+    #endif
 
     init(_ result: Result<DecodedPicture, ImageFailure>?, alt: String, options: ImageOptions,
          inTable: Bool = false, standalone: Bool = false, access: Access? = nil) {
@@ -23,6 +26,9 @@ final class Illustration {
         let title = alt.isEmpty ? L10n.text("image.title") : alt
         switch result {
         case let .success(decoded):
+            #if GLANCY_PREVIEW
+            pixels = decoded.pixels
+            #endif
             failure = nil
             label = options.title ?? title
             attachment = PictureAttachment(decoded: decoded, title: title, options: options, inTable: inTable)
@@ -48,7 +54,7 @@ final class Illustration {
         return self
     }
 
-    func tableImage(for size: NSSize) -> NSImage? {
+    func displayImage(for size: NSSize) -> NSImage? {
         if let card = (attachment as? PictureAttachment)?.card, size != attachment.bounds.size {
             return card.image(size: size)
         }
@@ -87,8 +93,12 @@ private final class PictureAttachment: NSTextAttachment {
         let size = NSSize(width: bitmap.size.width * scale, height: bitmap.size.height * scale)
         // Cells draw the full, square-cornered bitmap. A drawing-handler
         // image would make AppKit snapshot it again for each clipped row.
+        #if GLANCY_PREVIEW
+        let raster: CGImage? = decoded.pixels
+        #else
         let raster = inTable ? bitmap.cgImage(forProposedRect: nil, context: nil, hints: nil)
                              : (size == bitmap.size ? decoded.rounded : nil)
+        #endif
         if let raster {
             #if GLANCY_BENCH
             rasterID = ScrollProbe.active?.live?.identifier()
@@ -148,6 +158,10 @@ private final class PictureAttachment: NSTextAttachment {
 
     override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any],
                         location: NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
+        #if GLANCY_PREVIEW
+        // ReadingText mounts the visible image directly on a layer.
+        if !inTable { return nil }
+        #endif
         #if GLANCY_BENCH
         if let rasterID { ScrollProbe.active?.note("pictureRequested", nil, rasterID) }
         #endif

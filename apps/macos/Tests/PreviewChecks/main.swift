@@ -85,6 +85,15 @@ check(Set(front.pictures.values.map(\.alt)) == ["近景", "远景"])
 check(front.pictures.values.first { $0.alt == "远景" }?.failure == .disabled)
 let other = try render(second)
 check(other.source.string.hasPrefix("Another") && !other.source.string.contains("海岸手记"))
+check(front.hasLines && front.hasBackgrounds && !other.hasLines && !other.hasBackgrounds)
+let taskPage = try render(fixture("tasks.md", "- [ ] 出航\n- [x] 靠岸\n  - 日志\n\n~~~swift\nlet value = 1\n~~~"))
+check(!taskPage.hasLines && !taskPage.hasBackgrounds)
+for (i, span) in ["`date`", "<kbd>Shift</kbd>", "<mark>黄</mark>",
+                  "<span style=\"background-color: #113355\">颜色</span>",
+                  "<div style=\"border: 1px solid #113355; padding: 4px\">内容</div>"].enumerated() {
+    let page = try render(fixture("decoration\(i).md", span))
+    check(page.hasBackgrounds, "missing background for \(span)")
+}
 let complex = try render(fixture("complex.md", "~~~mermaid\ngraph TD\nA-->B\n~~~\n\n<script>noop()</script>"))
 check(complex.source.string.contains("noop()") && !complex.source.string.contains("graph TD"))
 let empty = try render(fixture("empty.md", ""))
@@ -182,6 +191,7 @@ try png.write(to: nested.appendingPathComponent("潮位 图.png"))
 try png.write(to: docs.appendingPathComponent("%20.png"))
 let sibling = PreviewImages(docs.appendingPathComponent("report.md"), task: Operation())
 let decoded = try sibling.picture(ImageSource("../图件%20区/层/%E6%BD%AE%E4%BD%8D%20图.png"))
+check(decoded.rounded == nil, "preview must not cache a second bitmap for rounded corners")
 let small = Illustration(.success(decoded), alt: "潮位变化", options: ImageOptions(width: 90))
 let big = Illustration(.success(try sibling.picture(ImageSource("%2e%2e/图件 区/层/潮位 图.png"))),
                        alt: "潮位变化", options: ImageOptions(width: 420))
@@ -447,6 +457,20 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     waitFor(controller.page?.pictures[position]?.loading == false)
     let picture = controller.page?.pictures[position]?.attachment
     check(picture?.image?.accessibilityDescription == "潮位变化" && picture!.image!.size.width <= 750)
+    func checkPicture(_ offset: Int, width: CGFloat) {
+        let pixels = min(1240, Int(750 * window.backingScaleFactor))
+        guard let panel = view.pictures[offset], let layer = panel.layer else { fatalError("missing picture layer") }
+        panel.displayIfNeeded()
+        layer.displayIfNeeded()
+        check(abs(panel.bounds.width - width) < 1 && layer.cornerRadius == 8 && layer.masksToBounds)
+        check(panel.hitTest(NSPoint(x: panel.frame.midX, y: panel.frame.midY)) == nil)
+        guard let content = layer.contents, CFGetTypeID(content as CFTypeRef) == CGImage.typeID else {
+            fatalError("expected the source bitmap on the visible layer")
+        }
+        let raster = content as! CGImage
+        check(raster.width == pixels, "expected \(pixels) pixels, got \(raster.width) at \(width) pt")
+        check(raster === controller.page?.pictures[offset]?.pixels)
+    }
     for (name, appearance, width) in [("long-light", NSAppearance.Name.aqua, 780), ("long-dark", .darkAqua, 360)] {
         window.appearance = NSAppearance(named: appearance)
         window.setContentSize(NSSize(width: width, height: 720))
@@ -459,6 +483,7 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         view.scrollToBeginningOfDocument(nil)
         settle()
         check(view.textContainer!.containerSize.width <= scroll.contentSize.width)
+        checkPicture(position, width: min(view.textContainer!.containerSize.width, 750))
         check(view.mounted.values.contains { $0.item.block.kind == .table && $0.frame.width <= CGFloat(width) })
         let bitmap = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds)!
         scroll.cacheDisplay(in: scroll.bounds, to: bitmap)
@@ -474,6 +499,67 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         waitFor(complete)
         settle()
     }
+    weak var previousPage = controller.page
+    let previousLayer = view.pictures[position]!.layer
+    try openPage("marked.md", "- [ ] 出航\n- [x] 靠岸\n\n" + String(repeating: "日志\n\n", count: 100))
+    waitFor(previousPage == nil)
+    check(picture?.image == nil, "old image retained")
+    check(previousLayer?.contents == nil && view.pictures.isEmpty)
+    check(!view.drawsBackground)
+    let boxes = view.accessibleTaskBoxes()
+    check(boxes.count == 2)
+    let markers = boxes.map { box -> NSView in
+        let frame = view.convert(window.convertFromScreen(box.accessibilityFrame()), from: nil)
+        let marker = view.subviews.first { abs($0.frame.midX - frame.midX) < 1 && abs($0.frame.midY - frame.midY) < 1 }
+        check(marker != nil && marker?.hitTest(NSPoint(x: frame.midX, y: frame.midY)) == nil)
+        return marker!
+    }
+    view.scrollToEndOfDocument(nil)
+    settle()
+    check(view.accessibleTaskBoxes().isEmpty && markers.allSatisfy { $0.superview == nil })
+    view.scrollToBeginningOfDocument(nil)
+    settle()
+    check(view.accessibleTaskBoxes().count == 2)
+    try openPage("tags.md", "行内 `code` 和 <mark>标记</mark>，按下 <kbd>Shift</kbd>。\n\n" +
+                 String(repeating: "日志\n\n", count: 100))
+    check(!view.drawsBackground && view.accessibleTaskBoxes().isEmpty)
+    check(scroll.documentView === view && view.backgrounds?.superview === scroll.contentView)
+    check(view.backgrounds?.layer?.sublayers?.count == 3)
+    let darkFill = (view.backgrounds?.layer?.sublayers?.first as? CAShapeLayer)?.fillColor
+    window.appearance = NSAppearance(named: .aqua)
+    settle()
+    let lightFill = (view.backgrounds?.layer?.sublayers?.first as? CAShapeLayer)?.fillColor
+    check(darkFill != nil && lightFill != nil && darkFill != lightFill)
+    view.scrollToEndOfDocument(nil)
+    settle()
+    check(view.backgrounds?.layer?.sublayers?.isEmpty != false)
+    view.scrollToBeginningOfDocument(nil)
+    settle()
+    check(view.backgrounds?.layer?.sublayers?.count == 3)
+    print("PASS viewport task markers, inline decorations and release of the previous page and image")
+    try openPage("reuse.md", """
+    <img src="chart.png" width="140" alt="图一">
+
+    <details>
+    <summary>插图</summary>
+    <img src="chart.png" width="220" alt="图二">
+    </details>
+
+    末行
+    """)
+    let offsets = controller.page!.pictures.keys.sorted()
+    check(offsets.count == 2 && view.pictures.count == 1)
+    checkPicture(offsets[0], width: 140)
+    controller.disclosures!.buttons.values.first!.performClick(nil)
+    settle()
+    check(view.pictures.count == 2)
+    checkPicture(offsets[1], width: 220)
+    check(controller.page?.pictures[offsets[0]]?.pixels === controller.page?.pictures[offsets[1]]?.pixels)
+    let hidden = view.pictures[offsets[1]]!
+    controller.disclosures!.buttons.values.first!.performClick(nil)
+    settle()
+    check(view.pictures.count == 1 && hidden.superview == nil && hidden.layer?.contents == nil)
+    print("PASS original image resolution, resize, disclosure, reuse and offscreen layer cleanup")
     try openPage("fold.md", """
     <details>
     <summary>航程</summary>
@@ -513,6 +599,7 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         strip.contentView.scroll(to: NSPoint(x: width - strip.bounds.width, y: 0))
         check(abs(strip.contentView.bounds.maxX - width) < 1)
         if let grid = surface.item.metrics.table {
+            check(strip.documentView?.wantsUpdateLayer == false)
             check(grid.text.string.contains("LAST") && !grid.imageFrames.isEmpty &&
                   surface.item.images.values.first?.attachment.image?.accessibilityDescription == "潮位")
         } else {

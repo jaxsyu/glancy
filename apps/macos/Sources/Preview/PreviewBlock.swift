@@ -66,12 +66,14 @@ final class PreviewBlockView: NSView {
     private var drawing: DiagramCanvas?
     private var zoomBar: NSSegmentedControl?
     private var code: NSTextView?
+    private var header: PreviewHeader?
     private var codeWidth: CGFloat = 0
     override var isFlipped: Bool { true }
 
     init(_ item: BlockAttachment, frame: CGRect) {
         self.item = item
         super.init(frame: frame)
+        wantsLayer = true
         if let svg = item.diagram {
             let canvas = DiagramCanvas(item.zoom, standalone: false)
             canvas.fitHeight = true
@@ -126,6 +128,14 @@ final class PreviewBlockView: NSView {
             self.scroll = scroll
             addSubview(scroll)
         }
+        if item.block.kind != .table, item.formula == nil {
+            let label = item.waiting ? L10n.text("preview.loading") : item.failed ? L10n.text("preview.sourceLabel") :
+                item.block.isMermaid ? "Mermaid" : String((item.block.language ?? "").prefix(36))
+            let header = PreviewHeader(frame: .zero)
+            header.label = label
+            self.header = header
+            addSubview(header)
+        }
         needsLayout = true
     }
 
@@ -162,6 +172,20 @@ final class PreviewBlockView: NSView {
         refresh()
     }
 
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        guard code != nil || item.waiting || drawing != nil else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if drawing != nil {
+                layer?.borderColor = MarkdownStyle.divider.cgColor
+                layer?.borderWidth = 1
+            } else {
+                layer?.backgroundColor = MarkdownStyle.surface.cgColor
+            }
+            layer?.cornerRadius = 10
+        }
+    }
+
     @objc private func zoom(_ sender: NSSegmentedControl) {
         drawing?.step(sender.selectedSegment - 1)
     }
@@ -175,6 +199,8 @@ final class PreviewBlockView: NSView {
 
     override func layout() {
         super.layout()
+        header?.frame = CGRect(x: 0, y: 12, width: bounds.width, height: 20)
+        header?.showHint = codeWidth > bounds.width && bounds.width >= 280
         if let drawing, let zoomBar {
             zoomBar.frame = NSRect(x: max(4, bounds.maxX - 138), y: 8, width: 126, height: 24)
             drawing.frame = NSRect(x: 10, y: 38, width: max(1, bounds.width - 20), height: max(1, bounds.height - 48))
@@ -188,22 +214,24 @@ final class PreviewBlockView: NSView {
         let width = max(item.metrics.table?.width ?? 0, item.formulaSize.width + 4, codeWidth, bounds.width)
         document.frame = CGRect(x: 0, y: 0, width: width, height: scroll.bounds.height)
         if x > 0 { scroll.contentView.scroll(to: CGPoint(x: min(x, width - bounds.width), y: 0)) }
-        document.needsDisplay = true
     }
+}
+
+// Keep label drawing local to the title strip. Painting the block's layer
+// just for a few glyphs can allocate a full-height backing surface.
+private final class PreviewHeader: NSView {
+    var label = ""
+    var showHint = false { didSet { if showHint != oldValue { needsDisplay = true } } }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        if item.block.kind == .table || item.formula != nil { return }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-        if code != nil || item.waiting { MarkdownStyle.surface.setFill(); path.fill() }
-        if drawing != nil { MarkdownStyle.divider.setStroke(); path.stroke() }
-        let label = item.waiting ? L10n.text("preview.loading") : item.failed ? L10n.text("preview.sourceLabel") :
-            item.block.isMermaid ? "Mermaid" : String((item.block.language ?? "").prefix(36))
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
                                                    .foregroundColor: MarkdownStyle.secondary]
-        let hint = codeWidth > bounds.width && bounds.width >= 280 ? L10n.text("preview.pan") : ""
+        let hint = showHint ? L10n.text("preview.pan") : ""
         let tail = (hint as NSString).size(withAttributes: attrs).width
-        (label as NSString).draw(in: CGRect(x: 16, y: 12, width: max(1, bounds.width - 40 - tail), height: 18), withAttributes: attrs)
-        (hint as NSString).draw(at: CGPoint(x: bounds.maxX - 16 - tail, y: 12), withAttributes: attrs)
+        (label as NSString).draw(in: CGRect(x: 16, y: 0, width: max(1, bounds.width - 40 - tail), height: 18), withAttributes: attrs)
+        (hint as NSString).draw(at: CGPoint(x: bounds.maxX - 16 - tail, y: 0), withAttributes: attrs)
     }
 }
 
@@ -221,6 +249,11 @@ private final class PreviewDrawing: NSView {
     init(_ item: BlockAttachment) {
         self.item = item
         super.init(frame: .zero)
+        if item.block.kind == .table {
+            wantsLayer = true
+            layer?.cornerRadius = 7
+            layer?.masksToBounds = true
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(item.block.plainText(in: NSRange(location: 0, length: item.block.text.utf16.count)))
@@ -228,7 +261,40 @@ private final class PreviewDrawing: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    // Small text grids need a single scale-matched backing image. Larger
+    // grids and image cells stay on AppKit's clipped, lazy drawing path.
+    override var wantsUpdateLayer: Bool {
+        guard item.block.kind == .table, item.images.isEmpty, !bounds.isEmpty else { return false }
+        let scale = window?.backingScaleFactor ?? 2
+        let width = ceil(bounds.width * scale), height = ceil(bounds.height * scale)
+        return max(width, height) <= 4096 && width * height <= 1024 * 1024
+    }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let grid = NSImage(size: bounds.size, flipped: true) { [weak self] rect in
+                self?.paint(rect)
+                return true
+            }
+            layer?.contents = grid.layerContents(forContentsScale: window?.backingScaleFactor ?? 2)
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        paint(dirtyRect)
+    }
+
+    private func paint(_ dirtyRect: NSRect) {
         if let formula = item.formula {
             let size = item.formulaSize
             formula.draw(in: CGRect(x: (bounds.width - size.width) / 2, y: BlockLayout.mathBar + 2,
@@ -237,7 +303,6 @@ private final class PreviewDrawing: NSView {
         }
         guard let table = item.metrics.table, !table.rows.isEmpty,
               let context = NSGraphicsContext.current?.cgContext else { return }
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).addClip()
         table.paintRows(in: dirtyRect, block: item.block)
         for row in table.row(at: dirtyRect.minY)...table.row(at: dirtyRect.maxY) {
             for cell in table.rows[row] {
@@ -247,7 +312,7 @@ private final class PreviewDrawing: NSView {
             }
         }
         for (offset, frame) in table.imageFrames where frame.intersects(dirtyRect) {
-            item.images[offset]?.tableImage(for: frame.size)?.draw(in: frame, from: .zero, operation: .sourceOver,
+            item.images[offset]?.displayImage(for: frame.size)?.draw(in: frame, from: .zero, operation: .sourceOver,
                 fraction: 1, respectFlipped: true, hints: nil)
         }
     }

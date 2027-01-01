@@ -1,6 +1,18 @@
 import AppKit
 import ReaderCore
 
+// A remote Quick Look window can cache the background before TextKit has a
+// viewport. Mount small markers with their laid-out lines, independently of
+// that cache. The text view already supplies the accessibility elements.
+private final class PreviewMarker: NSView {
+    var checked: Bool?
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        ReadingText.drawMarker(in: bounds.insetBy(dx: 1, dy: 1), checked: checked)
+    }
+}
+
 /// TextKit 2 keeps long documents lazy. Use the reader's paragraph decoration,
 /// disclosure and logical offset map without its links, menus or session state.
 final class ReadingText: NSTextView {
@@ -8,14 +20,16 @@ final class ReadingText: NSTextView {
     var model: ReadingDocument? { reader?.page?.model }
     let style = MarkdownStyle(ReadingPreferences.Layout())
     var mathMap = MathProjection()
-    var hasLines = false
+    var hasLines: Bool { reader?.page?.hasLines == true }
     var lines: [Int: NSView] = [:]
     var taskElements: [Int: NSAccessibilityElement] = [:]
+    private var markers: [Int: PreviewMarker] = [:]
+    private(set) var pictures: [Int: PreviewPictureView] = [:]
     private(set) var mounted: [Int: PreviewBlockView] = [:]
+    private(set) var backgrounds: PreviewBackgrounds?
 
-    override func drawBackground(in rect: NSRect) {
-        super.drawBackground(in: rect)
-        drawMarkdownDecorations(in: rect, drawing: decorationRange(in: rect))
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
         reader?.schedule()
     }
 
@@ -40,17 +54,23 @@ final class ReadingText: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? { nil }
 
     func reset() {
+        for picture in pictures.values { picture.removeFromSuperview() }
+        pictures.removeAll()
+        for marker in markers.values { marker.removeFromSuperview() }
+        markers.removeAll()
         for line in lines.values { line.removeFromSuperview() }
         for view in mounted.values { view.removeFromSuperview() }
         lines.removeAll()
         taskElements.removeAll()
         mounted.removeAll()
-        hasLines = false
+        backgrounds?.removeFromSuperview()
+        backgrounds = nil
         mathMap = MathProjection()
         string = ""
     }
 
     func removeBlock(_ offset: Int) {
+        pictures.removeValue(forKey: offset)?.removeFromSuperview()
         if let view = mounted.removeValue(forKey: offset) {
             view.saveOffset()
             view.removeFromSuperview()
@@ -75,19 +95,62 @@ final class ReadingText: NSTextView {
         let lower = max(0, mathMap.source(manager.offset(from: start, to: range.location)))
         let upper = mathMap.source(manager.offset(from: start, to: range.endLocation))
         guard upper > lower else { return nil }
-        var remaining = Set(mounted.keys)
+        let origin = textContainerOrigin
+        func attachmentFrame(_ location: NSTextLocation, _ fragment: NSTextLayoutFragment) -> CGRect {
+            let frame = fragment.layoutFragmentFrame
+            return fragment.frameForTextAttachment(at: location)
+                .offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
+        }
         let visible = visibleRect.insetBy(dx: 0, dy: -80)
+        if page.hasBackgrounds {
+            if backgrounds == nil { backgrounds = PreviewBackgrounds() }
+            backgrounds?.sync(behind: self) {
+                drawMarkdownDecorations(in: visible, drawing: range)
+            }
+        }
+        var oldPictures = Set(pictures.keys)
+        let indices = page.pictureOffsets.indexRange(in: lower..<upper)
+        for offset in page.pictureOffsets[indices] where !mathMap.isHidden(offset) {
+            guard let picture = page.pictures[offset],
+                  let location = manager.location(start, offsetBy: mathMap.display(offset)),
+                  let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable else { continue }
+            let frame = attachmentFrame(location, fragment)
+            guard !frame.isEmpty, frame.intersects(visible) else { continue }
+            oldPictures.remove(offset)
+            if let view = pictures[offset] {
+                if view.frame != frame { view.frame = frame }
+            } else {
+                let view = PreviewPictureView(picture, frame: frame)
+                addSubview(view)
+                pictures[offset] = view
+            }
+        }
+        for offset in oldPictures { pictures.removeValue(forKey: offset)?.removeFromSuperview() }
+        var remaining = Set(mounted.keys)
+        var stale = Set(markers.keys)
         if let first = page.model.index(at: lower) {
             for index in first..<page.model.blocks.count {
                 let block = page.model.blocks[index]
                 let offset = block.range.location
                 if offset >= upper { break }
-                guard block.embedded, !mathMap.isHidden(offset), let item = page.block(at: offset),
+                guard block.embedded || block.list != nil, !mathMap.isHidden(offset),
                       let location = manager.location(start, offsetBy: mathMap.display(offset)),
                       let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable else { continue }
-                let origin = fragment.layoutFragmentFrame.origin
-                let frame = fragment.frameForTextAttachment(at: location)
-                    .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
+                if let rect = markerFrame(block, fragment), rect.intersects(visible) {
+                    stale.remove(offset)
+                    let frame = rect.insetBy(dx: -1, dy: -1)
+                    if let marker = markers[offset] {
+                        if marker.frame != frame { marker.frame = frame }
+                    } else {
+                        let marker = PreviewMarker(frame: frame)
+                        marker.checked = block.list?.checked
+                        marker.setAccessibilityElement(false)
+                        addSubview(marker)
+                        markers[offset] = marker
+                    }
+                }
+                guard block.embedded, let item = page.block(at: offset) else { continue }
+                let frame = attachmentFrame(location, fragment)
                 guard !frame.isEmpty, frame.intersects(visible) else { continue }
                 remaining.remove(offset)
                 if let surface = mounted[offset] {
@@ -100,6 +163,7 @@ final class ReadingText: NSTextView {
             }
         }
         for offset in remaining { removeBlock(offset) }
+        for offset in stale { markers.removeValue(forKey: offset)?.removeFromSuperview() }
         return lower..<upper
     }
 
@@ -129,7 +193,6 @@ final class ReadingText: NSTextView {
                 enclosingScrollView?.reflectScrolledClipView(clip)
             }
         }
-        needsDisplay = true
         reader?.schedule()
     }
 }

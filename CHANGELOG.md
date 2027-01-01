@@ -66,6 +66,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Improved
 
+- Finder previews reuse decoded images and draw only the visible task boxes, highlights and code headings. This cuts memory use when browsing illustrated documents and prevents missing marks on the first screen.
+
 - Quick Look releases the helper for code, diagrams and math after 12 seconds without a client. The next preview starts it on demand.
 
 - Dragging a Markdown window narrower keeps the line you’re reading steadier, with less flicker and fewer blank frames. Glancy estimates the remaining length from paragraphs measured at both column widths. If it has significantly underestimated earlier content, it adjusts the document position and scroll range together. This reduces sudden shrinking of the scroll thumb when you release the mouse in long documents with diagrams or tables. At that point, Glancy excludes any unmeasured content above the current line from the remaining length, reducing jumps after you use the outline to reach the last section or return to nearly the original width. Restoring the original width reuses the previous paragraph layout. You’re less likely to hit the top too soon or see the scroll thumb jump backward when you scroll down again.

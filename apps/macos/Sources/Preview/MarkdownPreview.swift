@@ -10,7 +10,10 @@ final class MarkdownPreview {
     let style = MarkdownStyle(ReadingPreferences.Layout())
     let source: NSMutableAttributedString
     let resources: PreviewResources
+    let hasLines: Bool
+    let hasBackgrounds: Bool
     var pictures: [Int: Illustration]
+    let pictureOffsets: IndexSet
     var formulas: [Int: InlineMath] = [:]
     let work: [PreviewJob]
     var finished = IndexSet()
@@ -71,6 +74,7 @@ final class MarkdownPreview {
         let content = try style.render(model, task: task)
         source = NSMutableAttributedString(attributedString: content.text)
         pictures = content.inlineImages
+        pictureOffsets = IndexSet(content.inlineImages.keys)
         if partial, model.blocks.isEmpty {
             // One unfinished first subtree. Never pass it back to Markdown.
             source.append(Self.notice("preview.source"))
@@ -87,14 +91,27 @@ final class MarkdownPreview {
             }
         }
         for run in content.math { jobs.append(PreviewJob(offset: run.range.location, kind: .formula(run))) }
-        for block in model.blocks where block.kind == .code && block.displayMath == nil {
+        var lines = false, backgrounds = false
+        for block in model.blocks {
             guard !task.isCancelled else { throw CancellationError() }
+            if block.kind == .quote { lines = true }
+            if !backgrounds {
+                backgrounds = block.html?.box != nil || (!block.embedded && block.spans.contains { _, style in
+                    switch style {
+                    case .mono, .mark, .key, .background: return true
+                    default: return false
+                    }
+                })
+            }
+            guard block.kind == .code && block.displayMath == nil else { continue }
             if block.isMermaid {
                 jobs.append(PreviewJob(offset: block.range.location, kind: .diagram(block.text)))
             } else if let input = SyntaxInput(block.language, block.text) {
                 jobs.append(PreviewJob(offset: block.range.location, kind: .syntax(input)))
             }
         }
+        hasLines = lines
+        hasBackgrounds = backgrounds
         work = jobs.sorted { $0.offset < $1.offset }
     }
 

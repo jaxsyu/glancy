@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 阅读窗和资源管理器预览保留 Markdown 块间连续空行。单个空行沿用原段距，额外留白跟随正文行高，不改变查找或复制内容。
+- The reader and Explorer preview preserve extra blank lines between Markdown blocks at the current line height. A single blank line keeps normal spacing. Search and copy stay unchanged.
+
 - 查找条避开文首命中移至底部时，进度和反馈会上移，让窄窗仍能点到取消和重试。
 - When search moves below a match at the top, status and feedback move above it to keep Cancel and Retry reachable in narrow windows.
 

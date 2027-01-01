@@ -69,7 +69,12 @@ internal sealed record ReadingBlock(
     string? ListPrefix = null,
     bool Continuation = false,
     IReadOnlyList<TableRowContent>? Rows = null,
-    HtmlBlockInfo? Html = null);
+    HtmlBlockInfo? Html = null,
+    int ExtraLinesBefore = 0)
+{
+    // Stay within WPF margin limits even for a megabyte of empty lines.
+    internal static double ExtraGap(int lines, double lineHeight) => Math.Min(250_000, lines * lineHeight);
+}
 
 internal sealed record ReadingDocument(
     string SourceText,

@@ -13,6 +13,21 @@ namespace Glancy.Tests;
 public sealed class ReaderAppearanceTests
 {
     [Fact]
+    public void ExtraSpaceScalesWithTheBodyLineHeight() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("1. one\n2. two" + new string('\n', 8) + "Next");
+        var view = ReadingDocumentView.Create(model, null);
+        foreach (var type in new[] { ReadingType.Default, new ReadingType(BodyFace.System, 16, 2.02, 630) })
+        {
+            view.ApplyType(model, type, type.Width);
+            Assert.Equal(.83 * type.Size + 6 * type.LineHeight, view.RootAt(2).Margin.Top, 6);
+        }
+        var sparse = MarkdownReader.Parse("A" + new string('\n', 100_000) + "B");
+        var block = ReadingDocumentView.Create(sparse, null).RootAt(1);
+        Assert.InRange(block.Margin.Top, 200_000, 1_000_000);
+    });
+
+    [Fact]
     public void ConfirmationExposesTheQuestionAndDialogState() => StaTest.RunSta(() =>
     {
         const string question = "清除所有阅读位置？";

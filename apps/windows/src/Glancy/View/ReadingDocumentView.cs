@@ -404,6 +404,7 @@ internal static class ReadingDocumentView
                     bottom = box.Margin + box.Padding + box.Border;
             }
         }
+        gap += ReadingBlock.ExtraGap(block.ExtraLinesBefore, type.LineHeight);
         paragraph.Margin = new Thickness(indent, gap, right, bottom);
         if (block.Inlines.Any(span => span.Html != null || span.Style.HasFlag(InlineStyle.Code)))
             foreach (var run in TableLayout.Content(paragraph).OfType<Run>())

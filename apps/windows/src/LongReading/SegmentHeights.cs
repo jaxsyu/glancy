@@ -8,9 +8,12 @@ internal sealed class SegmentHeights
 {
     private readonly record struct Layout(double Width, double Em, double LineHeight, BodyFace Face);
 
-    private readonly record struct Metrics(double Advance, int Lines, ReadingBlockKind Kind, int InitialHeight = 0)
+    private readonly record struct Metrics(double Advance, int Lines, ReadingBlockKind Kind, int InitialHeight = 0, int ExtraLinesBefore = 0)
     {
-        public double Estimate(Layout page)
+        public double Estimate(Layout page) =>
+            ContentHeight(page) + ReadingBlock.ExtraGap(ExtraLinesBefore, page.LineHeight);
+
+        private double ContentHeight(Layout page)
         {
             var em = page.Em;
             var width = page.Width;
@@ -69,8 +72,9 @@ internal sealed class SegmentHeights
         for (var i = 0; i < _metrics.Length; ++i)
         {
             token.ThrowIfCancellationRequested();
-            _metrics[i] = Metrics.Read(document.Blocks[i]);
-            if (document.Blocks[i].Html?.Owner is { } group)
+            var block = document.Blocks[i];
+            _metrics[i] = Metrics.Read(block) with { ExtraLinesBefore = block.ExtraLinesBefore };
+            if (block.Html?.Owner is { } group)
                 (_folds ??= []).Add((i, group));
         }
         _measured = new bool[_metrics.Length];

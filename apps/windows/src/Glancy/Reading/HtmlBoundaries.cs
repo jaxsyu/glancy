@@ -7,7 +7,7 @@ internal static class HtmlBoundaries
     internal static bool Void(string name) => name is "br" or "hr" or "img" or "wbr" or "source"
         or "track" or "input" or "area" or "base" or "col" or "embed" or "link" or "meta" or "param";
 
-    internal static IReadOnlyList<ReadingBlock> Group(string source, List<ReadingBlock> blocks, bool incompleteTail = false)
+    internal static List<ReadingBlock> Group(string source, List<ReadingBlock> blocks, bool incompleteTail = false)
     {
         if (source.IndexOf('<') < 0) return blocks;
         Dictionary<string, Stack<int>> opened = new(StringComparer.Ordinal);

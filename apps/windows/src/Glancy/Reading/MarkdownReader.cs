@@ -51,7 +51,34 @@ internal static class MarkdownReader
                 AddBlock(ast[i], blocks, quoteDepth: 0, listLevel: 0);
             }
         }
-        return new ReadingDocument(source, HtmlBoundaries.Group(source, blocks, incompleteTail));
+        var reading = HtmlBoundaries.Group(source, blocks, incompleteTail);
+        PreserveGaps(source, reading);
+        return new ReadingDocument(source, reading);
+    }
+
+    // A list can absorb trailing whitespace in its range. Count back from
+    // the next block's source line instead, once per distinct start.
+    private static void PreserveGaps(string source, List<ReadingBlock> blocks)
+    {
+        if (blocks.Count < 2) return;
+        var floor = blocks[0].Source.Start;
+        for (int i = 1; i < blocks.Count; ++i)
+        {
+            int start = blocks[i].Source.Start;
+            if (start <= floor || start > source.Length) continue;
+            var before = source.AsSpan(floor, start - floor);
+            int breaks = 0;
+            for (int at = before.LastIndexOfAny('\r', '\n'); at >= 0; --at)
+            {
+                char c = before[at];
+                if (c is ' ' or '\t') continue;
+                if (c is not ('\r' or '\n')) break;
+                if (c == '\n' && at > 0 && before[at - 1] == '\r') --at;
+                ++breaks;
+            }
+            if (breaks > 2) blocks[i] = blocks[i] with { ExtraLinesBefore = breaks - 2 };
+            floor = start;
+        }
     }
 
     private static void CollectBlocks(

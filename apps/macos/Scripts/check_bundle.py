@@ -199,7 +199,12 @@ def sandboxed(plugin, info):
         raise ValueError(f"{plugin}: invalid preview signature")
     raw = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", plugin],
                                   stderr=subprocess.DEVNULL)
-    if plistlib.loads(raw) != {"com.apple.security.app-sandbox": True}:
+    expected = {"com.apple.security.app-sandbox": True}
+    if info["CFBundleIdentifier"] == "org.glancy.reader.preview":
+        read = "com.apple.security.temporary-exception.files."
+        expected[read + "home-relative-path.read-only"] = ["/"]
+        expected[read + "absolute-path.read-only"] = ["/Users/Shared/", "/Volumes/", "/private/tmp/"]
+    if plistlib.loads(raw) != expected:
         raise ValueError(f"{plugin}: unexpected preview permissions")
 
 

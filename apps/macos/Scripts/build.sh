@@ -225,7 +225,7 @@ build_app() (
             plutil -insert "$field" -string "$value" "$preview/Contents/Info.plist"
             plutil -insert "$field" -string "$value" "$engine/Contents/Info.plist"
         done
-        codesign --force --sign - --entitlements "$root/Preview/Preview.entitlements" "$engine"
+        codesign --force --sign - --entitlements "$root/Preview/Engine.entitlements" "$engine"
         codesign --verify --strict "$engine"
         for language in en zh-Hans; do
             mkdir "$preview/Contents/Resources/$language.lproj"

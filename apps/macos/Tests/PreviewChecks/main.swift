@@ -154,6 +154,12 @@ try FileManager.default.createSymbolicLink(at: imageAlias, withDestinationURL: c
 try png.write(to: root.appendingPathComponent("chart.png"))
 try Data(repeating: 0, count: 20 * 1024 * 1024 + 1).write(to: root.appendingPathComponent("large.png"))
 let images = PreviewImages(md, task: Operation())
+try Data("This is a text file, not a picture".utf8).write(to: root.appendingPathComponent("false.png"))
+do { _ = try images.picture(.local("false.png")); fatalError("accepted text as image") }
+catch ImageFailure.unsupported {}
+try png.write(to: root.appendingPathComponent("no-extension"))
+let sniffed = try images.picture(.local("no-extension"))
+check(sniffed.original.size.width == 750)
 let pipeImage = root.appendingPathComponent("pipe.png")
 check(mkfifo(pipeImage.path, 0o600) == 0)
 for path in ["alias.png", "../chart.png", "missing.png", "large.png", "https://example.invalid/chart.png", "pipe.png",

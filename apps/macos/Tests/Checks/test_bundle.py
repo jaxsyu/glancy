@@ -115,14 +115,24 @@ class BundleTests(unittest.TestCase):
     @patch("check_bundle.subprocess.check_output")
     @patch("check_bundle.tool")
     def test_preview_and_service_have_no_extra_permissions(self, tool, output):
+        read = "com.apple.security.temporary-exception.files."
+        images = {read + "home-relative-path.read-only": ["/"],
+                  read + "absolute-path.read-only": ["/Users/Shared/", "/Volumes/", "/private/tmp/"]}
         for identifier in ("org.glancy.reader.preview", "org.glancy.reader.preview.render"):
             info = {"CFBundleIdentifier": identifier}
             tool.return_value = "Signature=adhoc\nIdentifier=" + identifier
             sandbox = {"com.apple.security.app-sandbox": True}
-            output.return_value = plistlib.dumps(sandbox)
+            expected = {**sandbox, **images} if identifier == "org.glancy.reader.preview" else sandbox
+            output.return_value = plistlib.dumps(expected)
             check_bundle.sandboxed(Path("fixture"), info)
-            for permission in ("network.client", "files.user-selected.read-only", "inherit"):
-                output.return_value = plistlib.dumps({**sandbox, "com.apple.security." + permission: True})
+            wrong_target = sandbox if expected != sandbox else {**sandbox, **images}
+            forbidden = [wrong_target, {**expected, "com.apple.security.app-sandbox": False},
+                         {**expected, read + "absolute-path.read-only": ["/"]},
+                         {**expected, read + "home-relative-path.read-write": ["/"]}]
+            for permission in ("network.client", "network.server", "files.user-selected.read-only", "inherit"):
+                forbidden.append({**expected, "com.apple.security." + permission: True})
+            for invalid in forbidden:
+                output.return_value = plistlib.dumps(invalid)
                 with self.assertRaisesRegex(ValueError, "permissions"):
                     check_bundle.sandboxed(Path("fixture"), info)
 

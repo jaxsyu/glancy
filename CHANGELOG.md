@@ -14,7 +14,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 - Follow a local Markdown link such as `Report.pdf#page=42` straight to that PDF page. Glancy keeps the zoom level and your place in the source document.
 
-- Press Space in Finder to read Markdown with the reader’s typography, syntax colors, tables, collapsible details, diagrams and math. Long documents scroll well past the former preview limit. Quick Look stays offline and explains unavailable images in place, including when macOS grants access only to the document. Previewing opens no reading window and saves no history. PDFs keep their existing preview.
+- Press Space in Finder to read Markdown with the reader’s typography, syntax colors, tables, collapsible details, diagrams and math. Long documents scroll well past the former preview limit. Quick Look now uses read-only access to display local images in the same folder, subfolders and sibling asset folders. It stays offline and explains unavailable images in place. Previewing opens no reading window and saves no history. PDFs keep their existing preview.
 
 - Click a local link to open text, images, source files such as Swift, configuration files such as YAML and property lists, or simple RTF documents in their default apps. Extensionless text files such as the project license work too. For HTML, Office containers, large property lists and RTF with unsupported formatting, Glancy offers to show the file in Finder so you can inspect it first. Your reading window and app preferences stay in place.
 

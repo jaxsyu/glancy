@@ -1,8 +1,8 @@
 import AppKit
 import ReaderCore
 
-/// Only the explicitly named, already downloaded raster may be read. The
-/// document URL conveys no authority over either its folder or its parent.
+/// The signed extension can read more than the document URL grants. Only
+/// resolve a visible, explicitly named raster in this project. Never scan.
 final class PreviewImages {
     private let folder: String
     private let task: Operation
@@ -75,6 +75,16 @@ final class PreviewImages {
             guard count > 0 else { throw ImageFailure.decode }
             guard count <= min(20 * 1024 * 1024, bytesLeft) else { throw ImageFailure.limit }
             bytesLeft -= count
+            // Reject unrelated files after a small, fixed read. The image
+            // decoder still validates the actual type, dimensions and data.
+            guard let head = try handle.read(upToCount: 12), head.count == 12,
+                  head.starts(with: [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]) ||
+                  head.starts(with: [0xff, 0xd8, 0xff]) ||
+                  head.starts(with: "GIF87a".utf8) || head.starts(with: "GIF89a".utf8) ||
+                  (head.starts(with: "RIFF".utf8) && head.suffix(4).elementsEqual("WEBP".utf8)) else {
+                throw ImageFailure.unsupported
+            }
+            try handle.seek(toOffset: 0)
             guard let bytes = try handle.read(upToCount: count), bytes.count == count,
                   Self.unchanged(path, info), !task.isCancelled,
                   let provider = CGDataProvider(data: bytes as CFData) else { throw ImageFailure.unreadable }

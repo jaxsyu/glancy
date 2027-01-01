@@ -49,6 +49,7 @@ public sealed class BenchTests
     [InlineData("find-md", false, true)]
     [InlineData("picker-md", false, true)]
     [InlineData("relocate-md", false, true)]
+    [InlineData("relocate-load-md", false, true)]
     [InlineData("frame-md", false, true)]
     [InlineData("size-md", false, true)]
     [InlineData("multi-md", false, true)]
@@ -135,6 +136,10 @@ public sealed class BenchTests
         args[1] = "relocate-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("relocate-md", "Glancy.Startup.exe"));
+        args[1] = "relocate-load-md";
+        Assert.False(Timings.ValidArguments(args));
+        Assert.False(Timings.ValidReader("relocate-load-md", "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader("relocate-load-md", "Glancy.LongRead.exe"));
         args[1] = "frame-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("frame-md", "Glancy.Diag.exe"));

@@ -18,7 +18,7 @@ internal static class Timings
             "cold-md" or "warm-md" => true,
             "startup-md" => args[2] == "pilot" && args.Length == 8,
             "startup-pdf" => args[2] == "pilot" && args.Length == 7,
-            "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
+            "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "explorer-md" or "handler-md" or "relocate-md" or "relocate-load-md" or "frame-md" or "size-md" or "multi-md" or "drop-md" or "compact-md" or "compact-pdf" => args[2] == "full" && args.Length == 8,
             "gaps-md" => args[2] == "full" && args.Length == 7,
             "pair-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-pair",
             "shell-md" => args[2] == "full" && args.Length == 8 && args[7] == "--synthetic-upgrade",

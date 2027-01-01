@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Automation;
 
 namespace Glancy.Bench;
 
@@ -69,7 +71,24 @@ internal static partial class Program
                 var target = Path.Combine(folder.FullName, Timings.PickerFile);
                 main.Check();
                 Verify(moved, expected);
-                File.Move(moved, target);
+                bool requirePanel = mode == "relocate-load-md";
+                if (requirePanel)
+                {
+                    // The system picker can consume the first read before the
+                    // application opens the file. Keep the model busy instead.
+                    var extra = Encoding.UTF8.GetBytes("\n\n" + string.Concat(Enumerable.Repeat(
+                        "**North-41** · _silent_ · `draft` ~~retired~~ 朝向 **南侧**。\n\n", 100_000)));
+                    using (var copy = new FileStream(target, FileMode.CreateNew))
+                    {
+                        copy.Write(expected);
+                        copy.Write(extra);
+                    }
+                    Verify(moved, expected);
+                    File.Delete(moved);
+                    expected = [.. expected, .. extra];
+                    log($"expanded={expected.Length} sha256={Convert.ToHexString(SHA256.HashData(expected))}");
+                }
+                else File.Move(moved, target);
                 moved = target;
                 main.WaitForText("找不到这份文件。", 7500);
                 main.OpenRelocation();
@@ -80,25 +99,59 @@ internal static partial class Program
                 Thread.Sleep(550);
                 Verify(moved, expected);
                 bool panelPending = false;
-                SlowImage.HoldRelocatedPlan(folder.FullName, Convert.ToHexString(SHA256.HashData(expected)), log,
-                    () =>
-                    {
-                        WatchedWindow.CheckFileName(dialog, window, pid, moved, relocate: true);
-                        Desktop.Keys(dialog, pid, Keys.Enter);
-                    },
-                    _ =>
-                    {
-                        // The picker itself may have triggered the first read.
-                        // Never direct input at the reader while it owns focus.
-                        Thread.Sleep(900);
-                        if (Desktop.Owned(dialog, pid)) return;
-                        main.Check();
-                        main.Click(Timings.PickerFile + "，查看文件路径");
-                        main.Save(root, "07-path-pending");
-                        panelPending = true;
-                    });
+                void ConfirmRelocation()
+                {
+                    WatchedWindow.CheckFileName(dialog, window, pid, moved, relocate: true);
+                    Desktop.Keys(dialog, pid, Keys.Enter);
+                }
+                if (requirePanel) ConfirmRelocation();
+                else
+                {
+                    SlowImage.HoldRelocatedPlan(folder.FullName, Convert.ToHexString(SHA256.HashData(expected)), log,
+                        ConfirmRelocation, _ =>
+                        {
+                            // The picker itself may have triggered the first read.
+                            // Never direct input at the reader while it owns focus.
+                            Thread.Sleep(900);
+                            if (Desktop.Owned(dialog, pid)) return;
+                            main.Check();
+                            main.Click(Timings.PickerFile + "，查看文件路径");
+                            main.Save(root, "07-path-pending");
+                            panelPending = true;
+                        });
+                }
                 if (WaitForWindow(reader, moved, dialog, out _) != window || Desktop.Owned(dialog, pid))
                     throw new InvalidOperationException("Same-name relocation lost the original reader.");
+                if (requirePanel)
+                {
+                    const string pending = "正在更新文档，当前显示上次读取的内容。";
+                    bool Updating() => main.Children(ControlType.Text).Any(item =>
+                        item.Current.Name == pending && !item.Current.IsOffscreen && !item.Current.BoundingRectangle.IsEmpty);
+                    var wait = Stopwatch.StartNew();
+                    while (!Updating())
+                    {
+                        if (wait.ElapsedMilliseconds > 2500) throw new TimeoutException("Missed the pending update.");
+                        Thread.Sleep(50);
+                    }
+                    main.LeaveThrough(Timings.PickerFile + "，查看文件路径");
+                    Thread.Sleep(110);
+                    var oldFolder = main.Named("所在目录", ControlType.Edit);
+                    if (oldFolder.Current.IsOffscreen || oldFolder.GetCurrentPattern(ValuePattern.Pattern) is not ValuePattern field ||
+                        field.Current.Value != root)
+                        throw new InvalidDataException("Expected the folder of the visible document.");
+                    main.Save(root, "07-path-pending");
+                    if (!Updating()) throw new InvalidDataException("Load finished before capture.");
+                    panelPending = true;
+                    wait.Restart();
+                    while (Updating())
+                    {
+                        if (wait.ElapsedMilliseconds > 30_000) throw new TimeoutException("Relocation did not settle.");
+                        Thread.Sleep(150);
+                    }
+                    if (main.Children(ControlType.Button).Any(item => item.Current.Name == "复制完整路径" && !item.Current.IsOffscreen))
+                        throw new InvalidOperationException("The old location panel is still open.");
+                    log($"panelRetired=True afterMs={wait.ElapsedMilliseconds}");
+                }
                 Thread.Sleep(1150);
                 main.Check();
                 main.Save(root, "08-same-name");

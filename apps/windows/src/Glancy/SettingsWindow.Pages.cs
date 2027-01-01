@@ -152,7 +152,7 @@ internal partial class SettingsWindow
         TitleRow("PDF");
         var zoom = T("默认缩放", "Default zoom");
         var fit = LayoutEditor.Choices(zoom, [T("适合宽度", "Fit width"), T("适合页面", "Fit page")],
-            i => _host.ApplyOptions(_host.Settings with { FitPage = i == 1 }));
+            i => _host.ApplyOptions(_host.Settings with { FitPage = i == 1 }), readingPage: true);
         _sync += () => fit[_host.Settings.FitPage ? 1 : 0].IsChecked = true;
         Card(Field(Label(zoom), LayoutEditor.Inset(LayoutEditor.Group(fit), _small ? 172 : 216)));
         Hint(T("仅用于没有阅读记录的 PDF，已打开的文档保留当前缩放。",

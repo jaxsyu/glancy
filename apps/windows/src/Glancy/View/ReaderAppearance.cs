@@ -161,6 +161,7 @@ internal sealed class ReaderAppearance
             ["HoverBrush"] = Tone(0xF3F5F7, 0x303338, 0xF4EEE1, highlight),
             ["PressBrush"] = Tone(0xE9ECF1, 0x393C42, 0xEFE5D6, highlight),
             ["HoverTextBrush"] = Tone(0x181B21, 0xF5F5F6, 0x31291F, selected),
+            ["InputErrorBrush"] = Tone(0xB62227, 0xFF999A, 0xB62227, ink),
             ["DangerBrush"] = Tone(0xB72428, 0xB72428, 0xB72428, highlight),
             ["DangerHoverBrush"] = Tone(0xA01C20, 0xA01C20, 0xA01C20, highlight),
             ["DangerTextBrush"] = Tone(0xFFFFFF, 0xFFFFFF, 0xFFFFFF, selected),

@@ -30,12 +30,12 @@ internal sealed class LayoutEditor : StackPanel
         var spacing = !compact ? T("行距", "Line spacing") : T("行距", "Spacing");
         var column = !compact ? T("正文最大宽度", "Maximum width") : T("正文最大宽度", "Max. text width");
         _faces = Choices(font, [T("系统", "System"), T("宋体", "Song"), T("楷体", "Kai")],
-            index => Change(host.Settings with { Face = (BodyFace)index }));
+            index => Change(host.Settings with { Face = (BodyFace)index }), readingPage: !compact);
         _faces[1].FontFamily = new FontFamily("SimSun, NSimSun, Georgia");
         _faces[2].FontFamily = new FontFamily("KaiTi, STKaiti, Georgia");
         _faces[1].FontSize = _faces[2].FontSize = English ? 14 : 15;
         _spacing = Choices(spacing, [T("紧凑", "Tight"), T("标准", "Normal"), T("宽松", "Loose")],
-            index => Change(host.Settings with { Spacing = index switch { 0 => 1.56, 1 => 1.79, _ => 2.02 } }));
+            index => Change(host.Settings with { Spacing = index switch { 0 => 1.56, 1 => 1.79, _ => 2.02 } }), readingPage: !compact);
         _size = Number(size, 64, 12, 32, () => host.Settings.Size,
             value => Change(host.Settings with { Size = value }));
         _size.FontWeight = FontWeights.SemiBold;
@@ -63,6 +63,7 @@ internal sealed class LayoutEditor : StackPanel
 
         _width = Number(column, 50, 420, 900, () => host.Settings.Width,
             value => Change(host.Settings with { Width = value }));
+        if (!compact) _width.Style = Ui.Style("SettingsWidth");
         _measure = new Slider
         {
             Minimum = 420, Maximum = 900, TickFrequency = 1, SmallChange = 1, LargeChange = 10,
@@ -87,14 +88,13 @@ internal sealed class LayoutEditor : StackPanel
         {
             Children.Add(Divider(0));
             _measure.Width = 220;
-            _width.SetResourceReference(Control.BackgroundProperty, "SettingsTileBrush");
             _measure.Margin = new Thickness(0, 0, 12, 0);
             _width.Height = 30;
             _width.Width = 55;
             _width.FontSize = 13;
             Children.Add(Pair(Label(column), Row(_measure, _width), row));
         }
-        _inputError = Label("", 12, "FeedbackInkBrush");
+        _inputError = Label("", 12, "InputErrorBrush");
         _inputError.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(_inputError, AutomationLiveSetting.Assertive);
         Children.Add(_inputError);
@@ -166,7 +166,7 @@ internal sealed class LayoutEditor : StackPanel
                         $"{label} requires a whole number from {minimum} to {maximum}.");
                     _inputError.TextWrapping = TextWrapping.Wrap;
                     _inputError.Visibility = Visibility.Visible;
-                    input.SetResourceReference(Control.BorderBrushProperty, "FeedbackInkBrush");
+                    input.SetResourceReference(Control.BorderBrushProperty, "InputErrorBrush");
                     input.SelectAll();
                     return;
                 }
@@ -216,11 +216,12 @@ internal sealed class LayoutEditor : StackPanel
         return grid;
     }
 
-    internal static RadioButton[] Choices(string title, string[] labels, Action<int> change)
+    internal static RadioButton[] Choices(string title, string[] labels, Action<int> change, bool readingPage = false)
     {
+        var style = Ui.Style(readingPage ? "ReadingOption" : "Option");
         var choices = labels.Select(text =>
         {
-            var button = new RadioButton { Style = Ui.Style("Option"), Content = text, Margin = new Thickness(1, 0, 1, 0) };
+            var button = new RadioButton { Style = style, Content = text, Margin = new Thickness(1, 0, 1, 0) };
             AutomationProperties.SetName(button, title + " " + text);
             return button;
         }).ToArray();

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 阅读设置用主题色标识当前字体、行距与 PDF 缩放选项。列宽输入框新增边线，超出范围时同时显示警示色下划线和有效范围。
+- Reading settings now highlight the selected typeface, spacing and PDF zoom mode. A border identifies the width field. Invalid entries show an underline and the allowed range.
+
 - 在 Aa 或设置里调整字号和列宽，按 Enter、Tab 或点击窗口内的其他控件都能保留有效输入。上下键每次调整 1，Esc 撤销未提交的输入。改默认字号会清除当前窗口的临时字号缩放，其他窗口保留各自的缩放。设置页只在有可恢复的排版或缩放时启用恢复按钮。
 - In Aa and Settings, Enter, Tab or a click on another control in the same window commits valid font sizes and widths. Up and Down adjust by one. Escape cancels a pending edit. Changing the default font size clears temporary text zoom in this window only. Settings enables Reset layout when the layout or zoom has changed.
 

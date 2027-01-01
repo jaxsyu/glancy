@@ -182,6 +182,13 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="ReadingOption" TargetType="RadioButton" BasedOn="{StaticResource Option}">
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="Number" TargetType="TextBox">
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -203,12 +210,16 @@
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="Face" Property="Background" Value="{DynamicResource TileBrush}"/>
                                 <Setter TargetName="Face" Property="BorderThickness" Value="0,0,0,2"/>
-                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="SettingsWidth" TargetType="TextBox" BasedOn="{StaticResource Number}">
+            <Setter Property="Background" Value="{DynamicResource SettingsButtonBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsControlBrush}"/>
         </Style>
         <ControlTemplate x:Key="SliderTrack" TargetType="RepeatButton">
             <Grid Background="Transparent">

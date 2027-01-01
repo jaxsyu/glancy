@@ -67,7 +67,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
         completion = completionHandler
         queue.addOperation { [weak self] in
             guard !token.isCancelled else { return }
-            let result = Result { try MarkdownPreview.read(url, task: token) }
+            let result = autoreleasepool { Result { try MarkdownPreview.read(url, task: token) } }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.lifetime === token, let callback = self.completion else { return }
                 self.completion = nil
@@ -197,6 +197,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
         queue.cancelAllOperations()
         disclosures?.detach()
         disclosures = nil
+        page?.releaseAttachments()
         page = nil
         running = false
         text.reset()
@@ -212,6 +213,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
 
     deinit {
         lifetime?.cancel()
+        page?.releaseAttachments()
         completion?(CocoaError(.userCancelled))
     }
 }

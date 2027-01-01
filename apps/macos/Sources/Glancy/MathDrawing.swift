@@ -59,7 +59,15 @@ final class MathDrawing {
 // as a picture. There is no child view or tracking area per formula.
 final class InlineMath: NSTextAttachment {
     var run: MathRun
+    #if GLANCY_PREVIEW
+    private var drawing: MathDrawing?
+    func releaseDrawing() {
+        image = nil
+        drawing = nil
+    }
+    #else
     let drawing: MathDrawing
+    #endif
     var offset = 0
 
     init(_ run: MathRun, drawing: MathDrawing, size: CGFloat) {
@@ -73,6 +81,9 @@ final class InlineMath: NSTextAttachment {
     required init?(coder: NSCoder) { nil }
 
     func rescale(_ size: CGFloat) {
+        #if GLANCY_PREVIEW
+        guard let drawing else { return }
+        #endif
         bounds = drawing.bounds(size * 1.06)
         let picture = NSImage(size: bounds.size, flipped: false) { [weak drawing] rect in
             drawing?.draw(in: rect, flipped: false)

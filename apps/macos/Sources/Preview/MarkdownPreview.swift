@@ -18,6 +18,20 @@ final class MarkdownPreview {
     let work: [PreviewJob]
     var finished = IndexSet()
 
+    // TextKit may keep laid-out fragments after the controller disappears.
+    // Detach their heavy contents, including blocks currently folded away.
+    func releaseAttachments() {
+        for block in model.blocks where block.embedded {
+            guard let item = self.block(at: block.range.location) else { continue }
+            item.images.removeAll()
+            item.diagram = nil
+            item.formula = nil
+            item.syntax.removeAll()
+            if item.metrics.table != nil { item.metrics = BlockLayout(block, size: item.metrics.bodySize) }
+        }
+        for item in formulas.values { item.releaseDrawing() }
+    }
+
     static func read(_ url: URL, task: Operation) throws -> MarkdownPreview {
         guard !task.isCancelled else { throw CancellationError() }
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",

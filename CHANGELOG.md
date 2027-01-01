@@ -66,6 +66,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Improved
 
+- Closing Quick Look or switching files releases the previous preview’s table images, diagram data and formula drawings even if macOS keeps the text layout in memory.
+
 - Finder previews reuse decoded images and draw only the visible task boxes, highlights and code headings. This cuts memory use when browsing illustrated documents and prevents missing marks on the first screen.
 
 - Quick Look releases the helper for code, diagrams and math after 12 seconds without a client. The next preview starts it on demand.

@@ -583,6 +583,8 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         check(view.string.contains("折叠内容") == open && (view.string as NSString).substring(with: view.selectedRange()) == "末行")
     }
     let diagram = view.mounted.values.first { $0.item.diagram != nil }!
+    let oldFormula = controller.page!.formulas.values.first!
+    check(oldFormula.image != nil)
     let canvas = diagram.subviews.compactMap { $0 as? DiagramCanvas }.first!
     canvas.scale(400)
     check(canvas.percent == 400 && canvas.move(dx: 75, dy: 0))
@@ -592,6 +594,8 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     try openPage("wide.md", row + "\n|" + String(repeating: " --- |", count: 8) +
         "\n| ![潮位](chart.png) | 2 | 3 | 4 | 5 | 6 | 7 | LAST |\n\n~~~unknown\n" + String(repeating: "ab  ", count: 60) + "END\n~~~")
     check(view.mounted.count == 2)
+    check(diagram.item.diagram == nil && oldFormula.image == nil, "old drawing retained")
+    let oldTable = view.mounted.values.first { $0.item.block.kind == .table }!.item
     for surface in view.mounted.values {
         let strip = surface.subviews.compactMap { $0 as? NSScrollView }.first!
         let width = strip.documentView!.bounds.width
@@ -612,6 +616,7 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         callbacks.append("closed")
     }
     controller.viewDidDisappear()
+    check(oldTable.images.isEmpty && oldTable.metrics.table == nil, "old table contents retained")
     check(callbacks.last == "closed")
     print("PASS switching, scrolling, read-only, light/dark and closing")
 }

@@ -88,12 +88,18 @@ final class ReadingText: NSTextView {
     @discardableResult
     func sync() -> Range<Int>? {
         guard let page = reader?.page, let layout = textLayoutManager, let manager = layout.textContentManager,
-              let range = layout.textViewportLayoutController.viewportRange, !range.isEmpty else { return nil }
+              let viewport = layout.textViewportLayoutController.viewportRange, !viewport.isEmpty else { return nil }
         syncLines()
         syncDisclosures()
         let start = manager.documentRange.location
-        let lower = max(0, mathMap.source(manager.offset(from: start, to: range.location)))
-        let upper = mathMap.source(manager.offset(from: start, to: range.endLocation))
+        func source(_ location: NSTextLocation) -> Int {
+            max(0, mathMap.source(manager.offset(from: start, to: location)))
+        }
+        // TextKit keeps some neighbouring lines ready. Mount their surfaces
+        // before the next scroll frame, but schedule work by the real viewport.
+        let visible = visibleRect.insetBy(dx: 0, dy: -144)
+        let range = decorationRange(in: visible) ?? viewport
+        let lower = source(range.location), upper = source(range.endLocation)
         guard upper > lower else { return nil }
         let origin = textContainerOrigin
         func attachmentFrame(_ location: NSTextLocation, _ fragment: NSTextLayoutFragment) -> CGRect {
@@ -101,7 +107,6 @@ final class ReadingText: NSTextView {
             return fragment.frameForTextAttachment(at: location)
                 .offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
         }
-        let visible = visibleRect.insetBy(dx: 0, dy: -80)
         if page.hasBackgrounds {
             if backgrounds == nil { backgrounds = PreviewBackgrounds() }
             backgrounds?.sync(behind: self) {
@@ -164,7 +169,7 @@ final class ReadingText: NSTextView {
         }
         for offset in remaining { removeBlock(offset) }
         for offset in stale { markers.removeValue(forKey: offset)?.removeFromSuperview() }
-        return lower..<upper
+        return source(viewport.location)..<source(viewport.endLocation)
     }
 
     // A horizontally scrolled table can hide a cell even in a visible row.

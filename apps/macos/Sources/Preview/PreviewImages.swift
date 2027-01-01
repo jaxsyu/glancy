@@ -2,7 +2,7 @@ import AppKit
 import ReaderCore
 
 /// The signed extension can read more than the document URL grants. Only
-/// resolve a visible, explicitly named raster in this project. Never scan.
+/// resolve an explicitly named raster at or near the viewport. Never scan.
 final class PreviewImages {
     private let folder: String
     private let task: Operation

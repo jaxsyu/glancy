@@ -196,6 +196,26 @@ let position = (previewText.string as NSString).range(of: "\u{fffc}").location
 check(position != NSNotFound && !previewText.string.contains("潮位%20图.png"))
 check(previewPage.pictures[position]?.loading == true && previewPage.finished.isEmpty)
 print("PASS lazy full document", previewText.length, "UTF-16 units", Date().timeIntervalSince(began), "seconds")
+do {
+    let picture = "![coast](chart.png)\n\n"
+    let ahead = try render(fixture("ahead.md", "Start\n\n" + String(repeating: picture, count: 6)))
+    var map = MathProjection()
+    let top = 0..<ahead.work[0].offset
+    check(ahead.next(in: top, map: map) == nil, "stationary first screen stays lazy")
+    check(ahead.next(in: top, map: map, lookAhead: true) == 0)
+    map.fold([NSRange(location: ahead.work[0].offset, length: 1)])
+    check(ahead.next(in: top, map: map, lookAhead: true) == 1, "never prepare folded content")
+    ahead.finished = IndexSet(0..<3)
+    check(ahead.next(in: top, map: map, lookAhead: true) == nil, "completion must not advance the window")
+    let target = ahead.work[4].offset
+    check(ahead.next(in: target..<(target + 1), map: map, lookAhead: true) == 4, "visible job wins after a jump")
+    for body in [String(repeating: "P\n\n", count: 25) + picture, String(repeating: "x", count: 2048) + "\n\n" + picture,
+                 "| Place |\n| - |\n| ![coast](chart.png) |\n\n"] {
+        let page = try render(fixture("outside.md", "Start\n\n" + body))
+        check(page.work.count == 1 && page.next(in: 0..<5, map: MathProjection(), lookAhead: true) == nil,
+              "read-ahead must stay local and exclude table cells")
+    }
+}
 let imageAlias = root.appendingPathComponent("alias.png")
 try FileManager.default.createSymbolicLink(at: imageAlias, withDestinationURL: chart)
 try png.write(to: root.appendingPathComponent("chart.png"))
@@ -668,6 +688,21 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
           "visible image must take priority over first-image prefetch")
     print("PASS remote target visibility, folding and viewport exclusion with local pixels")
     print("PASS first remote image prefetch, visible priority and folded/table exclusions")
+    let lines = String(repeating: "沿岸记录\n\n", count: 28)
+    try openPage("approaching.md", lines + "![潮位](chart.png)\n\n" + lines + "![远处](chart.png)")
+    let upcoming = controller.page!.pictures.keys.sorted()
+    check(upcoming.count == 2 && controller.page!.finished.isEmpty && view.pictures.isEmpty)
+    let selected = NSRange(location: 25, length: 3)
+    view.setSelectedRange(selected)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: 160))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    settle()
+    let y = scroll.contentView.bounds.minY
+    waitFor(controller.page?.pictures[upcoming[0]]?.pixels != nil)
+    settle()
+    check(controller.page?.pictures[upcoming[1]]?.loading == true && view.pictures.isEmpty)
+    check(y > 0 && abs(scroll.contentView.bounds.minY - y) < 1 && view.selectedRange() == selected)
+    print("PASS prepared a nearby bitmap without mounting distant views, moving text or changing the selection")
     try openPage("fold.md", """
     <details>
     <summary>航程</summary>

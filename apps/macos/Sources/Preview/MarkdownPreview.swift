@@ -139,16 +139,27 @@ final class MarkdownPreview {
             attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: MarkdownBase.secondary, .paragraphStyle: style])
     }
 
-    func next(in visible: Range<Int>, map: MathProjection) -> Int? {
+    func next(in visible: Range<Int>, map: MathProjection, lookAhead: Bool = false) -> Int? {
+        guard !visible.isEmpty, finished.count < work.count else { return nil }
         var lo = 0, hi = work.count
         while lo < hi {
             let mid = (lo + hi) / 2
             if work[mid].offset < visible.lowerBound { lo = mid + 1 } else { hi = mid }
         }
-        for index in lo..<work.count {
-            let offset = work[index].offset
-            if offset >= visible.upperBound { break }
-            if !finished.contains(index), !map.isHidden(offset) { return index }
+        while lo < work.count, work[lo].offset < visible.upperBound {
+            if !finished.contains(lo), !map.isHidden(work[lo].offset) { return lo }
+            lo += 1
+        }
+        // After scrolling starts, prepare a short run without asking TextKit
+        // to lay out the rest of the document. Count finished jobs too, so
+        // completing one never moves this window further down the file.
+        guard lookAhead, lo < work.count, let last = model.index(at: visible.upperBound - 1) else { return nil }
+        let end = min(visible.upperBound + 1024, NSMaxRange(model.blocks[min(last + 16, model.blocks.count - 1)].range))
+        for index in lo..<min(lo + 3, work.count) {
+            let job = work[index]
+            if job.offset >= end { break }
+            if case .picture(_, .some) = job.kind { continue }
+            if !finished.contains(index), !map.isHidden(job.offset) { return index }
         }
         return nil
     }

@@ -3,7 +3,9 @@
 "preview.empty" = "This document is empty.";
 "preview.image" = "Image";
 "preview.detail" = "Details";
-"preview.offline" = "Remote images are unavailable offline";
+"preview.offline" = "Remote image not loaded";
+"preview.blocked" = "Unsupported image address";
+"preview.network" = "Couldn’t load remote image";
 "preview.denied" = "Quick Look doesn’t have access";
 "preview.missing" = "Image not found";
 "preview.download" = "Image not downloaded";

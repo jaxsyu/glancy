@@ -21,15 +21,25 @@ If you already have Glancy, start with [Update or reinstall](#update-or-reinstal
 3. **Install the whole app.** Double-click the ZIP in Finder. If you know the browser already extracted the app from this exact archive, you can use that copy. Drag the complete `Glancy.app` from Downloads to Applications. If asked for authorization, check that the request is for writing to Applications.
 4. **Open Glancy from Applications.** Double-click the app. If macOS blocks it, [check the warning](#if-macos-blocks-glancy). The app already includes the helpers for syntax highlighting, diagrams and math.
 
-**Before opening a document**, decide whether you want to allow remote images. They load by default, sometimes before you scroll to them. Image hosts may learn your IP address and access time. To disable requests, open **Glancy → Settings… → Privacy** (设置… → 隐私) and turn off **Automatically Load Remote Images** (自动加载远程图片).
+**Before opening or previewing a document**, decide whether you want to allow remote images. They load by default. The reader may request the first image before you scroll to it. Image hosts may learn your IP address and access time. To disable requests, open **Glancy → Settings… → Privacy** (设置… → 隐私) and turn off **Automatically Load Remote Images** (自动加载远程图片).
 
 Press **⌘O** or drop a Markdown or PDF file into the window. Earlier test builds could reopen local samples offline after an online first launch. A first launch without a connection remains unverified.
 
 ## Preview Markdown in Finder
 
-Starting with build 5, the regular app includes a Quick Look extension. Open Glancy once from Applications, then quit. Select a downloaded `.md` or `.markdown` file in Finder and press Space. Press Space again to close the preview. Starting with build 9, the preview uses the reader’s default layout with syntax colors, diagrams, math, rich tables and collapsible details. A notice appears when a long file exceeds preview limits. Starting with build 10, the extension declares read-only exceptions for the current user’s home, the Shared folder, mounted volumes and `/private/tmp/`. It loads only explicitly referenced local images in the same folder, a subfolder or a sibling folder, such as `../assets/chart.png`. It never scans folders. macOS may ask for permission the first time the extension loads pictures from protected folders such as Desktop. You can still read the text if you decline. The preview explains missing, inaccessible or undownloaded images in place. Previewing stays offline, opens no reading window and saves no recent documents or reading positions. PDFs keep their system preview.
+Starting with build 5, the regular app includes a Quick Look extension. Open Glancy once from Applications, then quit. Select a downloaded `.md` or `.markdown` file in Finder and press Space. Press Space again to close the preview. Starting with build 9, the preview uses the reader’s default layout with syntax colors, diagrams, math, rich tables and collapsible details. A notice appears when a long file exceeds preview limits. Previewing opens no reading window and saves no recent documents or reading positions. PDFs keep their system preview.
 
-If you see raw source or a different preview, search System Settings for Quick Look and check whether Glancy is enabled. If multiple Markdown extensions compete, choose which one to keep enabled. Finder handles double-clicking and previewing separately. This locally signed extension has yet to be verified on other Macs. Keep macOS security protections in place.
+Starting with build 10, the extension declares read-only exceptions for the current user’s home, the Shared folder, mounted volumes and `/private/tmp/`. It loads only explicitly referenced local images in the same folder, a subfolder or a sibling folder, such as `../assets/chart.png`. It never scans folders. macOS may ask for permission the first time the extension loads pictures from protected folders such as Desktop. You can still read the text if you decline. The preview explains missing, inaccessible or undownloaded images in place.
+
+Starting with build 11, Finder previews respect **Automatically Load Remote Images** even when Glancy is closed. Public HTTPS images load as they come into view. Turning this setting off cancels pending requests and keeps images already displayed on the page.
+
+**Switch Markdown previewers**
+
+1. Close the Finder preview. Go to **System Settings → General → [Login Items & Extensions](https://support.apple.com/guide/mac-help/mtusr003/mac)** and find **Quick Look** under Extensions. On earlier macOS versions, search settings for Quick Look.
+2. Enable only the Markdown previewer you want. For example, turn Glancy on and Markdown Preview off. Reverse the two switches to switch back. Leave extensions for other file types unchanged.
+3. Select the file in Finder and press Space again. This leaves your default app for double-clicking unchanged.
+
+This locally signed extension has yet to be verified on other Macs. Keep macOS security protections in place.
 
 ## If macOS blocks Glancy
 

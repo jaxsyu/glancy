@@ -294,7 +294,7 @@
 "privacy.rememberHint" = "重新打开文档时，回到上次读到的地方。";
 "privacy.rememberOff" = "关闭「记住阅读位置」后，将清除已有记录，并停止保存新的阅读位置。";
 "privacy.remote" = "自动加载远程图片";
-"privacy.remoteHint" = "显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。";
+"privacy.remoteHint" = "在阅读器和访达预览中显示网络图片。图片提供方可能获知你的 IP 地址和访问时间。";
 "privacy.saved" = "本机保存的阅读位置";
 "privacy.settingsUnavailable" = "暂时无法读取阅读位置设置";
 "privacy.storage" = "无法读写本机记录，请检查存储空间和权限。";

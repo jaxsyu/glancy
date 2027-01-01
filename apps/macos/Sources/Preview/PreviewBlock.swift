@@ -127,6 +127,11 @@ final class PreviewBlockView: NSView {
             }
             self.scroll = scroll
             addSubview(scroll)
+            if !item.images.isEmpty {
+                scroll.contentView.postsBoundsChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(tableScrolled),
+                    name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+            }
         }
         if item.block.kind != .table, item.formula == nil {
             let label = item.waiting ? L10n.text("preview.loading") : item.failed ? L10n.text("preview.sourceLabel") :
@@ -140,6 +145,15 @@ final class PreviewBlockView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    @objc private func tableScrolled() {
+        (superview as? ReadingText)?.reader?.schedule()
+    }
+
+    func cellFrame(_ offset: Int) -> CGRect? {
+        guard let doc = scroll?.documentView, let frame = item.metrics.table?.imageFrames[offset] else { return nil }
+        return convert(frame, from: doc).intersection(bounds)
+    }
 
     func saveOffset() {
         if let scroll { item.horizontal = scroll.contentView.bounds.minX }

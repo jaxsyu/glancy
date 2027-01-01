@@ -20,7 +20,7 @@ struct PreviewJob {
 /// Used only on the serial request queue. Bound retained results separately
 /// from compressed input, image pixels and the service's per-call limits.
 final class PreviewResources {
-    private let images: PreviewImages
+    let images: PreviewImages
     private let task: Operation
     private var bytesLeft = 24 * 1024 * 1024
     private var math: [MathRequest: MathDrawing] = [:]

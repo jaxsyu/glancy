@@ -59,10 +59,18 @@ struct MarkdownStyle {
         func image(_ source: ImageSource, alt: String, options: ImageOptions, at target: Target, standalone: Bool = false) -> Illustration {
             let result: Result<DecodedPicture, ImageFailure>?
             switch source {
-            #if GLANCY_PREVIEW
-            case .remote: result = .failure(.disabled)
-            #else
             case .remote(let address):
+                #if GLANCY_PREVIEW
+                // The download service validates the public endpoint before connecting.
+                if address.utf8.count <= 8192, let url = URL(string: address),
+                   url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+                   let host = url.host, !host.lowercased().hasSuffix(".invalid") {
+                    remoteOrder.append((address, target))
+                    result = nil
+                } else {
+                    result = .failure(.disabled)
+                }
+                #else
                 if ImageEndpoint.validURL(address) {
                     remoteOrder.append((address, target))
                     remote[address, default: []].append(target)
@@ -70,7 +78,7 @@ struct MarkdownStyle {
                 } else {
                     result = .failure(.remote)
                 }
-            #endif
+                #endif
             case .invalid: result = .failure(.invalid)
             case .local(let relative):
                 // Even canonicalization and link resolution can block on disk.

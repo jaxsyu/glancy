@@ -209,7 +209,8 @@ build_app() (
         while read -r source; do shared+=("$root/Sources/Glancy/$source.swift"); done < "$root/Preview/Sources.txt"
         "$swiftc" "${flags[@]}" -D GLANCY_PREVIEW -module-name GlancyPreview -parse-as-library -application-extension \
             -Xlinker -e -Xlinker _NSExtensionMain "$root"/Sources/Preview/*.swift \
-            "$root/Sources/PreviewEngine/Interface.swift" "${shared[@]}" -L . -lReader -o GlancyPreview
+            "$root/Sources/PreviewEngine/Interface.swift" "$root/Sources/PreviewWebImages/WebImagesInterface.swift" \
+            "${shared[@]}" -L . -lReader -o GlancyPreview
         mkdir -p "$preview/Contents/"{MacOS,Resources}
         cp GlancyPreview "$preview/Contents/MacOS/"
         if [[ $archive == 1 ]]; then xcrun strip -S "$preview/Contents/MacOS/GlancyPreview"; fi
@@ -220,20 +221,33 @@ build_app() (
         cp GlancyPreviewEngine "$engine/Contents/MacOS/"
         cp "$resources"/mathFonts.bundle/latinmodern-math.{otf,plist} "$engine/Contents/Resources/mathFonts.bundle/"
         cp "$root/Preview/Engine.plist" "$engine/Contents/Info.plist"
+        # Only the isolated transfer service has a network entitlement.
+        "$swiftc" "${flags[@]}" -D GLANCY_WEB_IMAGES "$root"/Sources/PreviewWebImages/*.swift \
+            "$root"/Sources/Glancy/{RemoteImage,ImageEndpoint}.swift -o GlancyPreviewWebImages
+        transfer=Contents/XPCServices/GlancyPreviewWebImages.xpc
+        web=$preview/$transfer
+        mkdir -p "$web/Contents/MacOS"
+        cp GlancyPreviewWebImages "$web/Contents/MacOS/"
+        if [[ $archive == 1 ]]; then xcrun strip -S "$web/Contents/MacOS/GlancyPreviewWebImages"; fi
+        cp "$root/Preview/WebImages.plist" "$web/Contents/Info.plist"
         for field in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do
             value=$(plutil -extract "$field" raw "$app/Contents/Info.plist")
-            plutil -insert "$field" -string "$value" "$preview/Contents/Info.plist"
-            plutil -insert "$field" -string "$value" "$engine/Contents/Info.plist"
+            for target in "$preview" "$engine" "$web"; do
+                plutil -insert "$field" -string "$value" "$target/Contents/Info.plist"
+            done
         done
         codesign --force --sign - --entitlements "$root/Preview/Engine.entitlements" "$engine"
         codesign --verify --strict "$engine"
+        codesign --force --sign - --entitlements "$root/Preview/WebImages.entitlements" "$web"
+        codesign --verify --strict "$web"
         for language in en zh-Hans; do
             mkdir "$preview/Contents/Resources/$language.lproj"
             cp "$root/Preview/$language.lproj/Localizable.strings" "$preview/Contents/Resources/$language.lproj/"
         done
         codesign --force --sign - --entitlements "$root/Preview/Preview.entitlements" "$preview"
         codesign --verify --strict "$preview"
-        binaries+=("$plugin/Contents/MacOS/GlancyPreview" "$plugin/$service/Contents/MacOS/GlancyPreviewEngine")
+        binaries+=("$plugin/Contents/MacOS/GlancyPreview" "$plugin/$service/Contents/MacOS/GlancyPreviewEngine"
+                   "$plugin/$transfer/Contents/MacOS/GlancyPreviewWebImages")
     fi
     cp ../swift-markdown/{LICENSE,NOTICE}.txt ../swift-cmark/COPYING "$app/Contents/Resources/"
     codesign --force --sign - "$app"
@@ -258,7 +272,8 @@ if [[ $archive == 1 ]]; then
     ./Checks
     "$root/Scripts/check_release.sh" --staged "$work"
     mkdir -m 700 archive
-    mv Glancy.app Glancy.build-info Glancy.dSYM GlancyPreview.dSYM GlancyPreviewEngine.dSYM "${helpers[@]/%/.dSYM}" archive/
+    mv Glancy.app Glancy.build-info Glancy.dSYM GlancyPreview.dSYM GlancyPreviewEngine.dSYM \
+        GlancyPreviewWebImages.dSYM "${helpers[@]/%/.dSYM}" archive/
     /usr/bin/python3 -B "$root/Scripts/check_archive.py" archive --publish "$root/out/archives"
     exit 0
 fi

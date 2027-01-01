@@ -44,6 +44,8 @@ final class PreviewController: NSViewController, QLPreviewingController {
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(schedule),
             name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(remoteChanged),
+            name: ReadingPreferences.remoteChanged, object: nil)
         view = scroll
         preferredContentSize = size
     }
@@ -89,6 +91,12 @@ final class PreviewController: NSViewController, QLPreviewingController {
         }
     }
 
+    @objc private func remoteChanged() {
+        // Notifications carry no setting or URL. Re-read the trusted domain.
+        page?.web?.refreshPreference()
+        schedule()
+    }
+
     @objc func schedule() {
         guard page != nil, !scheduled else { return }
         scheduled = true
@@ -102,8 +110,13 @@ final class PreviewController: NSViewController, QLPreviewingController {
     // Re-evaluate the viewport after each result. Never enqueue the rest of
     // a file, including after a jump, a width change or closing a disclosure.
     private func advance() {
-        guard let page, let token = lifetime, let visible = text.sync(), !running,
-              let index = page.next(in: visible, map: text.mathMap) else { return }
+        guard let page, let token = lifetime, let visible = text.sync() else { return }
+        page.web?.advance(visible, text: text, queue: queue, images: page.resources.images) { [weak self] target, result in
+            guard let self, self.lifetime === token, let page = self.page else { return }
+            self.display(result, at: target.offset, cell: target.cell, page: page)
+            self.schedule()
+        }
+        guard !running, let index = page.next(in: visible, map: text.mathMap) else { return }
         let job = page.work[index]
         let scale = view.window?.backingScaleFactor ?? 2
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -125,21 +138,28 @@ final class PreviewController: NSViewController, QLPreviewingController {
         }
     }
 
+    private func display(_ result: PreviewWebLoader.Bitmap, at offset: Int, cell: Int?, page: MarkdownPreview) {
+        let block = page.block(at: offset)
+        guard let old = cell.flatMap({ block?.images[$0] }) ?? page.pictures[offset] else { return }
+        let picture = Illustration(result, alt: old.alt, options: old.options, inTable: cell != nil, standalone: old.standalone)
+        if let cell, let block {
+            block.images[cell] = picture
+            block.metrics = BlockLayout(block.block, size: block.metrics.bodySize)
+        } else {
+            page.pictures[offset] = picture
+            page.source.addAttributes([.attachment: picture.attachment, .toolTip: picture.label],
+                                      range: NSRange(location: offset, length: 1))
+        }
+        if !text.mathMap.isHidden(offset) { text.replaceBlock(offset, page: page) }
+    }
+
     private func apply(_ result: PreviewJob.Output, _ job: PreviewJob, _ page: MarkdownPreview) {
         let offset = job.offset
         let block = page.block(at: offset)
-        let location = NSRange(location: offset, length: 1)
         switch (job.kind, result) {
         case (.picture(_, let cell), .picture(let bitmap)):
-            guard let old = cell.flatMap({ block?.images[$0] }) ?? page.pictures[offset] else { return }
-            let picture = Illustration(bitmap, alt: old.alt, options: old.options, inTable: cell != nil, standalone: old.standalone)
-            if let cell, let block {
-                block.images[cell] = picture
-                block.metrics = BlockLayout(block.block, size: block.metrics.bodySize)
-            } else {
-                page.pictures[offset] = picture
-                page.source.addAttributes([.attachment: picture.attachment, .toolTip: picture.label], range: location)
-            }
+            display(bitmap, at: offset, cell: cell, page: page)
+            return
         case (.formula(let run), .formula(let drawing)) where !run.request.display:
             let item = InlineMath(run, drawing: drawing, size: page.style.settings.bodySize)
             let original = text.mathMap.display(run.range)
@@ -197,6 +217,7 @@ final class PreviewController: NSViewController, QLPreviewingController {
         queue.cancelAllOperations()
         disclosures?.detach()
         disclosures = nil
+        page?.web?.cancel()
         page?.releaseAttachments()
         page = nil
         running = false

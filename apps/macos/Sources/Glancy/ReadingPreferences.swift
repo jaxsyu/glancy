@@ -1,6 +1,15 @@
 import AppKit
 
 enum ReadingPreferences {
+    static let remoteChanged = Notification.Name("org.glancy.reader.remote-images.changed")
+    #if GLANCY_PREVIEW
+    static var loadsRemoteImages: Bool {
+        let domain = "org.glancy.reader" as CFString
+        guard CFPreferencesAppSynchronize(domain) else { return false }
+        return CFPreferencesCopyAppValue("reading.remoteImages" as CFString, domain) as? Bool ?? true
+    }
+    #endif
+
     enum Typeface: String, CaseIterable {
         case system, georgia, song
 
@@ -179,7 +188,14 @@ enum ReadingPreferences {
 
     static var loadsRemoteImages: Bool {
         get { UserDefaults.standard.object(forKey: key("remoteImages")) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: key("remoteImages")) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key("remoteImages"))
+            #if !GLANCY_BENCH
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+            DistributedNotificationCenter.default().postNotificationName(remoteChanged, object: nil,
+                userInfo: nil, deliverImmediately: true)
+            #endif
+        }
     }
 
     static var recordsRecentDocuments: Bool {

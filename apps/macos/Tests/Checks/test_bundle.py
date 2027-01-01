@@ -52,7 +52,8 @@ class BundleTests(unittest.TestCase):
             resources = [root / "Resources" / f for f in check_bundle.RESOURCES]
             preview = root / check_bundle.PREVIEW
             binaries.extend([preview / "MacOS/GlancyPreview",
-                             preview / "XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine"])
+                             preview / "XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine",
+                             preview / "XPCServices/GlancyPreviewWebImages.xpc/Contents/MacOS/GlancyPreviewWebImages"])
             self.assertCountEqual([str(p.relative_to(root)) for p in binaries], check_bundle.EXECUTABLES)
             resources.extend(preview / f for f in check_bundle.PREVIEW_FILES if preview / f not in binaries)
             for file in binaries + resources + [root / "Info.plist", root / "_CodeSignature/CodeResources"]:
@@ -115,26 +116,65 @@ class BundleTests(unittest.TestCase):
     @patch("check_bundle.subprocess.check_output")
     @patch("check_bundle.tool")
     def test_preview_and_service_have_no_extra_permissions(self, tool, output):
+        folder = Path(__file__).resolve().parents[2] / "Preview"
         read = "com.apple.security.temporary-exception.files."
+        prefs = "com.apple.security.temporary-exception.shared-preference.read-only"
+        network = "com.apple.security.network.client"
         images = {read + "home-relative-path.read-only": ["/"],
                   read + "absolute-path.read-only": ["/Users/Shared/", "/Volumes/", "/private/tmp/"]}
-        for identifier in ("org.glancy.reader.preview", "org.glancy.reader.preview.render"):
+        sandbox = {"com.apple.security.app-sandbox": True}
+        for name, identifier, expected in (
+            ("Preview", "org.glancy.reader.preview", {**sandbox, **images, prefs: ["org.glancy.reader"]}),
+            ("Engine", "org.glancy.reader.preview.render", sandbox),
+            ("WebImages", "org.glancy.reader.preview.web-images", {**sandbox, network: True}),
+        ):
             info = {"CFBundleIdentifier": identifier}
             tool.return_value = "Signature=adhoc\nIdentifier=" + identifier
-            sandbox = {"com.apple.security.app-sandbox": True}
-            expected = {**sandbox, **images} if identifier == "org.glancy.reader.preview" else sandbox
-            output.return_value = plistlib.dumps(expected)
+            output.return_value = (folder / (name + ".entitlements")).read_bytes()
+            self.assertEqual(plistlib.loads(output.return_value), expected)
             check_bundle.sandboxed(Path("fixture"), info)
             wrong_target = sandbox if expected != sandbox else {**sandbox, **images}
             forbidden = [wrong_target, {**expected, "com.apple.security.app-sandbox": False},
                          {**expected, read + "absolute-path.read-only": ["/"]},
-                         {**expected, read + "home-relative-path.read-write": ["/"]}]
-            for permission in ("network.client", "network.server", "files.user-selected.read-only", "inherit"):
+                         {**expected, read + "home-relative-path.read-write": ["/"]},
+                         {**expected, prefs: ["org.glancy.reader", "org.other"]},
+                         {**expected, network: network not in expected}]
+            if prefs in expected:
+                forbidden.append({**sandbox, **images})
+            else:
+                forbidden.append({**expected, **images})
+            for permission in ("network.server", "files.user-selected.read-only", "inherit"):
                 forbidden.append({**expected, "com.apple.security." + permission: True})
             for invalid in forbidden:
                 output.return_value = plistlib.dumps(invalid)
-                with self.assertRaisesRegex(ValueError, "permissions"):
+                with self.subTest(service=name, invalid=invalid), self.assertRaisesRegex(ValueError, "permissions"):
                     check_bundle.sandboxed(Path("fixture"), info)
+
+    @patch("check_bundle.binary")
+    @patch("check_bundle.sandboxed")
+    def test_private_service_identity(self, sandboxed, binary):
+        root = Path(__file__).resolve().parents[2]
+        host = check_bundle.identity(root / "Info.plist", False)
+        with clean.locked() as tests, tempfile.TemporaryDirectory(dir=tests) as folder:
+            bundle = Path(folder)
+            plist = bundle / "Info.plist"
+            for service, suffix in (("Engine", "render"), ("WebImages", "web-images")):
+                data = plistlib.loads((root / "Preview" / (service + ".plist")).read_bytes())
+                for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+                    self.assertNotIn(key, data)
+                    data[key] = host[key]
+                plist.write_bytes(plistlib.dumps(data))
+                name = "GlancyPreview" + service
+                identifier = "org.glancy.reader.preview." + suffix
+                path = check_bundle.preview_service(bundle, host, name, identifier)
+                self.assertEqual(path, bundle / "MacOS" / name)
+                sandboxed.assert_called_with(bundle.parent, data)
+                binary.assert_called_with(path, host["LSMinimumSystemVersion"])
+                for key, value in (("CFBundleIdentifier", "org.other"), ("CFBundleVersion", "999999"),
+                                   ("CFBundleExecutable", "Glancy"), ("XPCService", {}), ("LSEnvironment", {})):
+                    plist.write_bytes(plistlib.dumps(dict(data, **{key: value})))
+                    with self.subTest(service=service, key=key), self.assertRaisesRegex(ValueError, "service"):
+                        check_bundle.preview_service(bundle, host, name, identifier)
 
     def test_macos_deployment_and_runtime_paths(self):
         commands = """Load command 0

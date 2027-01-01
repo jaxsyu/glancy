@@ -3,7 +3,9 @@
 "preview.empty" = "这份文档没有内容。";
 "preview.image" = "图片";
 "preview.detail" = "详情";
-"preview.offline" = "离线预览不加载网络图片";
+"preview.offline" = "未加载网络图片";
+"preview.blocked" = "此图片地址不受支持";
+"preview.network" = "无法加载网络图片";
 "preview.denied" = "访达预览无访问权限";
 "preview.missing" = "找不到图片";
 "preview.download" = "图片尚未下载";

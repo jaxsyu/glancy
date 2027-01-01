@@ -51,15 +51,31 @@ final class PreviewImages {
         guard mounts?.allows(path) == true else { throw ImageFailure.unsafe }
         do {
             let thumbnail = try read(path, scale: scale)
-            let natural = min(thumbnail.size.width, 750)
-            let size = CGSize(width: natural, height: natural * thumbnail.size.height / thumbnail.size.width)
-            let value = DecodedPicture(thumbnail.image, size: size, coveredPixels: thumbnail.coveredPixels)
+            let value = try admit(thumbnail)
             cache[key] = .success(value)
             return value
         } catch let failure as ImageFailure {
             cache[key] = .failure(failure)
             throw failure
         }
+    }
+
+    // The same serial queue enforces one decoded-pixel budget for local files
+    // and remote responses, including images inside tables.
+    private func admit(_ thumbnail: ImageThumbnail) throws -> DecodedPicture {
+        let cost = thumbnail.image.bytesPerRow * thumbnail.image.height
+        guard cost > 0, cost <= bitmapBytesLeft else { throw ImageFailure.limit }
+        bitmapBytesLeft -= cost
+        let width = min(thumbnail.size.width, 750)
+        let size = CGSize(width: width, height: width * thumbnail.size.height / thumbnail.size.width)
+        return DecodedPicture(thumbnail.image, size: size, coveredPixels: thumbnail.coveredPixels)
+    }
+
+    func downloaded(_ data: Data, scale: CGFloat) throws -> DecodedPicture {
+        guard !task.isCancelled, data.count <= PreviewWebImages.singleLimit,
+              bitmapBytesLeft > 0 else { throw ImageFailure.limit }
+        guard let provider = CGDataProvider(data: data as CFData) else { throw ImageFailure.decode }
+        return try admit(ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale)))))
     }
 
     private func read(_ path: String, scale: CGFloat) throws -> ImageThumbnail {
@@ -86,9 +102,6 @@ final class PreviewImages {
             // One decode covers subsequent wider occurrences and panel resizes.
             let value = try ImageThumbnail(provider, pixels: Int(750 * min(3, max(1, scale))))
             guard !task.isCancelled, Self.unchanged(path, info) else { throw ImageFailure.unreadable }
-            let cost = value.image.bytesPerRow * value.image.height
-            guard cost > 0, cost <= bitmapBytesLeft else { throw ImageFailure.limit }
-            bitmapBytesLeft -= cost
             return value
         } catch LocalFile.Failure.access(let code) {
             switch code {
@@ -157,7 +170,9 @@ extension ImageFailure {
     var message: String {
         let key: String
         switch self {
-        case .disabled, .remote: key = "preview.offline"
+        case .disabled: key = "preview.offline"
+        case .remote: key = "preview.blocked"
+        case .network, .response, .tls, .timeout: key = "preview.network"
         case .unauthorized: key = "preview.denied"
         case .missing: key = "preview.missing"
         case .offline: key = "preview.download"

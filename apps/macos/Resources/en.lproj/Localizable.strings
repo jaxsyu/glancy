@@ -294,7 +294,7 @@
 "privacy.rememberHint" = "Pick up where you left off when you reopen a document.";
 "privacy.rememberOff" = "Turning this off deletes saved positions and stops saving new ones.";
 "privacy.remote" = "Automatically Load Remote Images";
-"privacy.remoteHint" = "Public HTTPS image hosts may see your IP address and access time.";
+"privacy.remoteHint" = "In the reader and Finder previews, image hosts may see your IP address and access time.";
 "privacy.saved" = "Reading positions saved on this Mac";
 "privacy.settingsUnavailable" = "Can’t read the reading position setting";
 "privacy.storage" = "Can’t read or write records. Check disk space and permissions.";

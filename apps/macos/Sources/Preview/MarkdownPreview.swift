@@ -10,6 +10,7 @@ final class MarkdownPreview {
     let style = MarkdownStyle(ReadingPreferences.Layout())
     let source: NSMutableAttributedString
     let resources: PreviewResources
+    let web: PreviewWebLoader?
     let hasLines: Bool
     let hasBackgrounds: Bool
     var pictures: [Int: Illustration]
@@ -86,6 +87,7 @@ final class MarkdownPreview {
         resources = PreviewResources(url, task: task)
         guard !task.isCancelled else { throw CancellationError() }
         let content = try style.render(model, task: task)
+        web = content.remoteOrder.isEmpty ? nil : PreviewWebLoader(content.remoteOrder)
         source = NSMutableAttributedString(attributedString: content.text)
         pictures = content.inlineImages
         pictureOffsets = IndexSet(content.inlineImages.keys)

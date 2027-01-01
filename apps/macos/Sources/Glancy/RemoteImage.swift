@@ -1,14 +1,17 @@
-import AppKit
+#if GLANCY_WEB_IMAGES
+import Foundation
 
-/// A slot covers DNS, every redirect and decoding. Never wait on the file
-/// queue. Each hop uses a fresh session, with no automatic redirect following.
+// Send only stable failure codes to the preview, never a URL or a system error.
+enum ImageFailure: String, Error {
+    case invalid, remote, network, timeout, limit, tls, response, missing, unsupported
+}
+#else
+import AppKit
+#endif
+
+/// One cancellable transfer. Each hop uses a fresh session with no automatic
+/// redirect following. The preview service provides its own background queue.
 final class RemoteImage {
-    private static let workers: OperationQueue = {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 3
-        queue.qualityOfService = .userInitiated
-        return queue
-    }()
     private let lock = NSLock()
     private var stopped = false
     private var task: URLSessionDataTask?
@@ -21,6 +24,15 @@ final class RemoteImage {
             task?.cancel()
         }
     }
+
+    #if !GLANCY_WEB_IMAGES
+    // A reader slot covers DNS, every redirect and decoding.
+    private static let workers: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 3
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
 
     func start(_ source: String, width: Int, completion: @escaping (MarkdownImages.Bitmap) -> Void) {
         Self.workers.addOperation { [weak self] in
@@ -35,6 +47,22 @@ final class RemoteImage {
     }
 
     private func load(_ source: String, width: Int) throws -> DecodedPicture {
+        let data = try fetch(source, byteLimit: ImageDecoder.maxBytes)
+        guard let provider = CGDataProvider(data: data as CFData) else { throw ImageFailure.decode }
+        #if GLANCY_BENCH
+        let start = ScrollProbe.active?.start()
+        defer { ScrollProbe.active?.stages?.record("decode", since: start) }
+        #endif
+        return try ImageDecoder.decode(provider, pixels: 2 * width)
+    }
+    #endif
+
+    func fetch(_ source: String, byteLimit: Int) throws -> Data {
+        guard byteLimit > 0 else { throw ImageFailure.limit }
+        #if GLANCY_WEB_IMAGES
+        guard source.utf8.count <= 8192 else { throw ImageFailure.invalid }
+        let byteLimit = min(byteLimit, PreviewWebImages.singleLimit)
+        #endif
         guard var url = URL(string: String(source.prefix(while: { $0 != "#" }))) else { throw ImageFailure.invalid }
         let deadline = DispatchTime.now() + .seconds(20)
         for hop in 0...4 {
@@ -47,7 +75,7 @@ final class RemoteImage {
             ScrollProbe.active?.stages?.record("addressEnd")
             #endif
             guard DispatchTime.now() < deadline else { throw ImageFailure.timeout }
-            let transfer = ImageTransfer(endpoint, owner: self)
+            let transfer = ImageTransfer(endpoint, owner: self, byteLimit: byteLimit)
             let config = URLSessionConfiguration.ephemeral
             config.urlCache = nil
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -86,12 +114,7 @@ final class RemoteImage {
                 url = next
                 continue
             }
-            guard let provider = CGDataProvider(data: transfer.data as CFData) else { throw ImageFailure.decode }
-            #if GLANCY_BENCH
-            let start = ScrollProbe.active?.start()
-            defer { ScrollProbe.active?.stages?.record("decode", since: start) }
-            #endif
-            return try ImageDecoder.decode(provider, pixels: 2 * width)
+            return transfer.data
         }
         throw ImageFailure.limit
     }
@@ -101,6 +124,7 @@ final class RemoteImage {
 /// transaction metrics have been checked. Metrics are *post*-connection evidence.
 private final class ImageTransfer: NSObject, URLSessionDataDelegate {
     private let endpoint: ImageEndpoint
+    private let byteLimit: Int
     private weak var owner: RemoteImage?
     let finished = DispatchSemaphore(value: 0)
     private(set) var failure: ImageFailure?
@@ -108,9 +132,10 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
     private(set) var redirect: URL?
     private(set) var verified = false
 
-    init(_ endpoint: ImageEndpoint, owner: RemoteImage) {
+    init(_ endpoint: ImageEndpoint, owner: RemoteImage, byteLimit: Int) {
         self.endpoint = endpoint
         self.owner = owner
+        self.byteLimit = byteLimit
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
@@ -153,7 +178,7 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
             redirect = next
         } else if http.statusCode != 200 {
             failure = http.statusCode == 404 || http.statusCode == 410 ? .missing : .response
-        } else if response.expectedContentLength > ImageDecoder.maxBytes {
+        } else if response.expectedContentLength > byteLimit {
             failure = .limit
         } else if let mime = response.mimeType, !mime.hasPrefix("image/") && mime != "application/octet-stream" {
             failure = .unsupported
@@ -163,7 +188,7 @@ private final class ImageTransfer: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive bytes: Data) {
         guard failure == nil else { return }
-        guard bytes.count <= ImageDecoder.maxBytes - data.count else {
+        guard bytes.count <= byteLimit - data.count else {
             failure = .limit
             dataTask.cancel()
             return

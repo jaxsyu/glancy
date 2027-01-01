@@ -83,6 +83,31 @@ check((listing.attribute(.font, at: 0, effectiveRange: nil) as! NSFont).isFixedP
              listing.string == "let dawn = \"05:48\"\nprint(dawn)\n")
 check(Set(front.pictures.values.map(\.alt)) == ["近景", "远景"])
 check(front.pictures.values.first { $0.alt == "远景" }?.failure == .disabled)
+check(front.web == nil)
+// Parse the real URL forms without mounting this document in a controller.
+// The layout test below substitutes local pixels at the same source offsets.
+let webSources = ["http://127.0.0.1/body", "//127.0.0.1/inline", "https://127.0.0.1/cell"]
+let webText = """
+![正文](\(webSources[0]))
+
+<details>
+<summary>插图</summary>
+<img src="\(webSources[1])" width="120" alt="折叠图">
+</details>
+
+| 图片 | 编号 |
+| --- | --- |
+| ![单元格](\(webSources[2])) | 1 |
+"""
+let webPage = try render(fixture("web.md", webText))
+let webOrder = try webPage.style.render(webPage.model, task: Operation()).remoteOrder
+check(webPage.web != nil && webPage.work.isEmpty)
+check(webOrder.map { $0.0 } == ["https://127.0.0.1/body", "https://127.0.0.1/inline", webSources[2]])
+let webTargets = webOrder.map { $0.1 }
+check(webTargets[0].cell == nil && webPage.pictures[webTargets[0].offset]?.alt == "正文")
+check(webTargets[1].cell == nil && webTargets[1].width == 120 &&
+      webPage.pictures[webTargets[1].offset]?.alt == "折叠图")
+check(webTargets[2].cell != nil && webPage.block(at: webTargets[2].offset)?.images[webTargets[2].cell!]?.alt == "单元格")
 let other = try render(second)
 check(other.source.string.hasPrefix("Another") && !other.source.string.contains("海岸手记"))
 check(front.hasLines && front.hasBackgrounds && !other.hasLines && !other.hasBackgrounds)
@@ -163,6 +188,18 @@ try FileManager.default.createSymbolicLink(at: imageAlias, withDestinationURL: c
 try png.write(to: root.appendingPathComponent("chart.png"))
 try Data(repeating: 0, count: 20 * 1024 * 1024 + 1).write(to: root.appendingPathComponent("large.png"))
 let images = PreviewImages(md, task: Operation())
+do {
+    let downloaded = try images.downloaded(png, scale: 2)
+    check(downloaded.pixels.width == 1240 && downloaded.pixels.height == 320)
+    check(downloaded.original.size.width == 750 && downloaded.rounded == nil)
+    do { _ = try images.downloaded(Data("not an image".utf8), scale: 2); fatalError("decoded non-image data") }
+    catch ImageFailure.decode {}
+    do {
+        _ = try images.downloaded(Data(count: PreviewWebImages.singleLimit + 1), scale: 2)
+        fatalError("accepted oversized remote image")
+    } catch ImageFailure.limit {}
+    print("PASS remote image targets, bounded decoding and invalid responses")
+}
 try Data("This is a text file, not a picture".utf8).write(to: root.appendingPathComponent("false.png"))
 do { _ = try images.picture(.local("false.png")); fatalError("accepted text as image") }
 catch ImageFailure.unsupported {}
@@ -398,6 +435,29 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
         while !complete() && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
         check(complete(), "timed out")
     }
+    // A numeric loopback address must fail before DNS or any connection.
+    // Cancel before the first handshake callback and keep the owner alive.
+    do {
+        let blocked = "https://127.0.0.1/blocked"
+        let cancelled = PreviewDownload()
+        cancelled.start(blocked, limit: 1024, allowed: { true }) { _ in
+            fatalError("cancelled request delivered a reply")
+        }
+        cancelled.cancel()
+        for (allowed, expected) in [(true, ImageFailure.remote), (false, .disabled)] {
+            let download = PreviewDownload()
+            var failure: ImageFailure?
+            download.start(blocked, limit: 1024, allowed: { allowed }) { result in
+                guard case .failure(let reason) = result else { fatalError("loopback request succeeded") }
+                check(failure == nil)
+                failure = reason
+            }
+            withExtendedLifetime(download) { waitFor(failure != nil) }
+            check(failure == expected)
+        }
+        withExtendedLifetime(cancelled) {}
+        print("PASS signed download service, blocked endpoint, disabled policy and cancellation")
+    }
     func settle() {
         window.contentView?.layoutSubtreeIfNeeded()
         view.textLayoutManager?.textViewportLayoutController.layoutViewport()
@@ -560,6 +620,19 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     settle()
     check(view.pictures.count == 1 && hidden.superview == nil && hidden.layer?.contents == nil)
     print("PASS original image resolution, resize, disclosure, reuse and offscreen layer cleanup")
+    let localText = webSources.reduce(webText) { $0.replacingOccurrences(of: $1, with: "chart.png") }
+    try openPage("visibility.md", localText + "\n\n" + String(repeating: "日志\n\n", count: 100))
+    check(controller.page?.web == nil)
+    check(webTargets.map(view.showsImage) == [true, false, true])
+    for open in [true, false] {
+        controller.disclosures!.buttons.values.first!.performClick(nil)
+        settle()
+        check(webTargets.map(view.showsImage) == [true, open, true])
+    }
+    view.scrollToEndOfDocument(nil)
+    settle()
+    check(!webTargets.contains(where: view.showsImage))
+    print("PASS remote target visibility, folding and viewport exclusion with local pixels")
     try openPage("fold.md", """
     <details>
     <summary>航程</summary>

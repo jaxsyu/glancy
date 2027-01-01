@@ -167,6 +167,18 @@ final class ReadingText: NSTextView {
         return lower..<upper
     }
 
+    // TextKit prepares extra lines. A network request requires the actual
+    // image frame to intersect the viewport, including a scrolled table.
+    func showsImage(_ target: MarkdownStyle.Target) -> Bool {
+        guard !mathMap.isHidden(target.offset) else { return false }
+        if let cell = target.cell {
+            guard let view = mounted[target.offset], let rect = view.cellFrame(cell) else { return false }
+            return visibleRect.intersects(convert(rect, from: view))
+        }
+        guard let view = pictures[target.offset] else { return false }
+        return visibleRect.intersects(view.frame)
+    }
+
     private func position(_ offset: Int, ensure: Bool) -> CGFloat? {
         guard let layout = textLayoutManager, let manager = layout.textContentManager,
               let location = manager.location(manager.documentRange.location, offsetBy: mathMap.display(offset)) else { return nil }

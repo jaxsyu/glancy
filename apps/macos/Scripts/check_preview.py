@@ -1,4 +1,4 @@
-"""Check the native preview and its signed private renderer without installing an extension."""
+"""Check the native preview and its signed private services without installing an extension."""
 import argparse
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check_bundle import ENGINE, PREVIEW, check
+from check_bundle import ENGINE, PREVIEW, WEB_IMAGES, check
 from clean import locked
 from syntax import CASES
 
@@ -19,8 +19,8 @@ args = parser.parse_args()
 app = root / "out/Glancy.app"
 check(app)
 with locked() as tests, tempfile.TemporaryDirectory(prefix="preview-", dir=tests) as tmp:
-    # A disposable host exercises NSXPCConnection with the actual service.
-    # It declares no document types, extension, network or recent items.
+    # A disposable host exercises the signed services using offline fixtures.
+    # It declares no document types, extension or recent items.
     folder = Path(tmp).resolve()
     contents = folder / "PreviewChecks.app/Contents"
     binary = contents / "MacOS/PreviewChecks"
@@ -30,12 +30,14 @@ with locked() as tests, tempfile.TemporaryDirectory(prefix="preview-", dir=tests
         CFBundleExecutable=binary.name, CFBundlePackageType="APPL",
         CFBundleIdentifier="org.glancy.preview.checks", LSUIElement=True)))
     shutil.copyfile(root / "Preview/zh-Hans.lproj/Localizable.strings", contents / "Resources/Localizable.strings")
-    service = (app / "Contents" / PREVIEW / ENGINE).parent
-    shutil.copytree(service, contents / "XPCServices" / service.name)
+    for component in (ENGINE, WEB_IMAGES):
+        service = (app / "Contents" / PREVIEW / component).parent
+        shutil.copytree(service, contents / "XPCServices" / service.name)
     shared = (root / "Preview/Sources.txt").read_text().split()
     subprocess.run(["swiftc", "-O", "-whole-module-optimization", "-module-cache-path", ".build/modules",
                     "-D", "GLANCY_PREVIEW", "-I", ".build/release", "-I", ".build/swift-cmark/src/include",
                     "-L", ".build/release", "-lReader", "Sources/PreviewEngine/Interface.swift",
+                    "Sources/PreviewWebImages/WebImagesInterface.swift",
                     *(root / "Sources/Glancy" / (name + ".swift") for name in shared),
                     *sorted((root / "Sources/Preview").glob("*.swift")),
                     "Tests/PreviewChecks/main.swift", "-o", binary], check=True, cwd=root)

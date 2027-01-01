@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-enum ImageFailure: Error {
+enum ImageFailure: String, Error {
     case unauthorized, missing, remote, disabled, network, timeout, tls, response
     case invalid, unsafe, offline, loop, unsupported, unreadable, limit, decode, mismatch
 }

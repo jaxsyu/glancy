@@ -28,7 +28,8 @@ for bundle in "$products"/Glancy{,Bench}.app; do
     binaries=(MacOS/Glancy Helpers/GlancyDiagram Helpers/GlancyMath Helpers/GlancySyntax)
     if [[ $bundle == "$app" ]]; then
         preview=PlugIns/GlancyPreview.appex/Contents
-        binaries+=("$preview/MacOS/GlancyPreview" "$preview/XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine")
+        binaries+=("$preview/MacOS/GlancyPreview" "$preview/XPCServices/GlancyPreviewEngine.xpc/Contents/MacOS/GlancyPreviewEngine"
+                   "$preview/XPCServices/GlancyPreviewWebImages.xpc/Contents/MacOS/GlancyPreviewWebImages")
     fi
     (cd "$bundle/Contents" && shasum -a 256 "${binaries[@]}") |
         cmp -s - <(tail -n "${#binaries[@]}" "$record") || fail "executable hashes differ from $record"

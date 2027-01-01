@@ -12,13 +12,16 @@ from build_version import read_info
 HELPERS = ("GlancySyntax", "GlancyDiagram", "GlancyMath")
 PREVIEW = "PlugIns/GlancyPreview.appex/Contents"
 ENGINE = "XPCServices/GlancyPreviewEngine.xpc/Contents"
+WEB_IMAGES = "XPCServices/GlancyPreviewWebImages.xpc/Contents"
 ENGINE_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreviewEngine",
                 "Resources/mathFonts.bundle/latinmodern-math.otf", "Resources/mathFonts.bundle/latinmodern-math.plist")
+WEB_IMAGE_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreviewWebImages")
 PREVIEW_FILES = ("Info.plist", "_CodeSignature/CodeResources", "MacOS/GlancyPreview",
                  "Resources/en.lproj/Localizable.strings", "Resources/zh-Hans.lproj/Localizable.strings",
-                 *(f"{ENGINE}/{item}" for item in ENGINE_FILES))
+                 *(f"{ENGINE}/{item}" for item in ENGINE_FILES),
+                 *(f"{WEB_IMAGES}/{item}" for item in WEB_IMAGE_FILES))
 EXECUTABLES = ("MacOS/Glancy", *(f"Helpers/{name}" for name in sorted(HELPERS)), f"{PREVIEW}/MacOS/GlancyPreview",
-               f"{PREVIEW}/{ENGINE}/MacOS/GlancyPreviewEngine")
+               f"{PREVIEW}/{ENGINE}/MacOS/GlancyPreviewEngine", f"{PREVIEW}/{WEB_IMAGES}/MacOS/GlancyPreviewWebImages")
 RESOURCES = (
     "Glancy.icns",
     "en.lproj/Localizable.strings", "zh-Hans.lproj/Localizable.strings",
@@ -201,11 +204,29 @@ def sandboxed(plugin, info):
                                   stderr=subprocess.DEVNULL)
     expected = {"com.apple.security.app-sandbox": True}
     if info["CFBundleIdentifier"] == "org.glancy.reader.preview":
+        expected["com.apple.security.temporary-exception.shared-preference.read-only"] = ["org.glancy.reader"]
         read = "com.apple.security.temporary-exception.files."
         expected[read + "home-relative-path.read-only"] = ["/"]
         expected[read + "absolute-path.read-only"] = ["/Users/Shared/", "/Volumes/", "/private/tmp/"]
+    elif info["CFBundleIdentifier"] == "org.glancy.reader.preview.web-images":
+        expected["com.apple.security.network.client"] = True
     if plistlib.loads(raw) != expected:
         raise ValueError(f"{plugin}: unexpected preview permissions")
+
+
+def preview_service(root, host, name, identifier):
+    service = read_info(root / "Info.plist")
+    expected = dict(CFBundleExecutable=name, CFBundleIdentifier=identifier,
+                    CFBundleName=name, CFBundlePackageType="XPC!",
+                    XPCService=dict(ServiceType="Application", RunLoopType="NSRunLoop"))
+    for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+        expected[key] = host[key]
+    if service != expected:
+        raise ValueError(f"{root}: unexpected service configuration")
+    sandboxed(root.parent, service)
+    worker = root / "MacOS" / name
+    binary(worker, host["LSMinimumSystemVersion"])
+    return worker
 
 
 def check_preview(contents, host):
@@ -213,17 +234,8 @@ def check_preview(contents, host):
     info = preview_identity(root / "Info.plist", host)
     sandboxed(root.parent, info)
     engine = root / ENGINE
-    service = read_info(engine / "Info.plist")
-    expected = dict(CFBundleExecutable="GlancyPreviewEngine", CFBundleIdentifier="org.glancy.reader.preview.render",
-                    CFBundleName="GlancyPreviewEngine", CFBundlePackageType="XPC!",
-                    XPCService=dict(ServiceType="Application", RunLoopType="NSRunLoop"))
-    for key in ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
-        expected[key] = host[key]
-    if service != expected:
-        raise ValueError(f"{engine}: unexpected rendering service configuration")
-    sandboxed(engine.parent, service)
-    worker = engine / "MacOS/GlancyPreviewEngine"
-    binary(worker, host["LSMinimumSystemVersion"])
+    worker = preview_service(engine, host, "GlancyPreviewEngine", "org.glancy.reader.preview.render")
+    web = preview_service(root / WEB_IMAGES, host, "GlancyPreviewWebImages", "org.glancy.reader.preview.web-images")
     for filename in ("latinmodern-math.otf", "latinmodern-math.plist"):
         relative = "Resources/mathFonts.bundle/" + filename
         if (engine / relative).read_bytes() != (contents / relative).read_bytes():
@@ -232,22 +244,27 @@ def check_preview(contents, host):
         tool("plutil", "-lint", root / "Resources" / (language + ".lproj") / "Localizable.strings")
     executable = root / "MacOS/GlancyPreview"
     binary(executable, host["LSMinimumSystemVersion"])
-    symbols = tool("nm", executable)
-    markers = tool("strings", executable)
-    if "_NSExtensionMain" not in symbols or "GlancyPreviewController" not in markers:
-        raise ValueError(f"{root}: missing preview entry point")
-    if "org.glancy.reader.preview.render" not in markers:
-        raise ValueError(f"{executable}: missing private service")
-    service_symbols = tool("nm", worker)
-    service_markers = tool("strings", worker)
-    for token in ("JSContext", "MTTypesetter", "GlancyPreviewRendering", "_setitimer"):
-        if token not in service_symbols and token not in service_markers:
-            raise ValueError(f"{worker}: missing {token}")
-    for token in ("GLANCY_BENCH", "Glancy5Probe", "org.glancy.reader.recents", "noteNewRecentDocumentURL:",
-                  "SecItemCopyMatching", "NSURLSession", "NSWorkspace", "WKWebView", "CGEventCreateMouseEvent",
-                  "NSTask", "_posix_spawn", "GLANCY_PREVIEW_CHECKS"):
-        if token in symbols or token in markers or token in service_symbols or token in service_markers:
-            raise ValueError(f"{root}: unexpected {token}")
+    forbidden = ("GLANCY_BENCH", "Glancy5Probe", "org.glancy.reader.recents", "noteNewRecentDocumentURL:",
+                 "SecItemCopyMatching", "NSWorkspace", "WKWebView", "CGEventCreateMouseEvent", "BenchImageProtocol",
+                 "NSTask", "_posix_spawn", "GLANCY_PREVIEW_CHECKS")
+    for path, required, excluded in (
+        (executable, (), ("NSURLSession",)),
+        (worker, ("JSContext", "MTTypesetter", "GlancyPreviewRendering", "_setitimer"), ("NSURLSession",)),
+        (web, ("GlancyPreviewFetching", "NSURLSession"), ("JSContext", "MTTypesetter", "GlancyPreviewRendering")),
+    ):
+        symbols, markers = tool("nm", path), tool("strings", path)
+        if path == executable:
+            if "_NSExtensionMain" not in symbols or "GlancyPreviewController" not in markers:
+                raise ValueError(f"{root}: missing preview entry point")
+            for identifier in ("org.glancy.reader.preview.render", "org.glancy.reader.preview.web-images"):
+                if identifier not in markers:
+                    raise ValueError(f"{path}: missing {identifier}")
+        for token in required:
+            if token not in symbols and token not in markers:
+                raise ValueError(f"{path}: missing {token}")
+        for token in forbidden + excluded:
+            if token in symbols or token in markers:
+                raise ValueError(f"{path}: unexpected {token}")
 
 
 def check(app, bench=False):

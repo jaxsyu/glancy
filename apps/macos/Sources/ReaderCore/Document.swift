@@ -34,6 +34,7 @@ public struct Block {
         return false
     }
     public internal(set) var startsQuote = false
+    public internal(set) var extraBlankLinesAfter: UInt32 = 0
 
     public enum Kind: Equatable { case heading(Int), paragraph, quote, table, code }
     public enum Style {
@@ -180,6 +181,12 @@ struct Builder {
         position += count + 1
     }
 
+    mutating func preserveGap(before node: Markup) {
+        if !blocks.isEmpty, let lines = source.takeExtraBlankLines(before: node) {
+            blocks[blocks.count - 1].extraBlankLinesAfter = lines
+        }
+    }
+
     mutating func build(_ document: Document) {
         let displays = source.displays(in: document)
         if source.hasHTML && document.children.contains(where: { $0 is HTMLBlock }) {
@@ -189,6 +196,7 @@ struct Builder {
         var skip = 0
         for (index, child) in document.children.enumerated() where index >= skip {
             if let display = displays[index] {
+                preserveGap(before: child)
                 add(.paragraph, InlineText(text: display.text), display: true)
                 skip = display.end
             } else {
@@ -199,6 +207,7 @@ struct Builder {
 
     mutating func visit(_ node: Markup, prefix: String = "", inQuote: Bool = false, depth: Int = 0,
                         dropping: Int = 0, detail: Block.Detail = .none) {
+        preserveGap(before: node)
         switch node {
         case let table as Table:
             let rows = [table.head as Markup] + Array(table.body.children)
@@ -253,6 +262,7 @@ struct Builder {
                                 continuation: continuation))
                 }
                 if separate {
+                    preserveGap(before: item)
                     let span = NSRange(location: 0, length: marker.utf16.count)
                     add(inQuote ? .quote : .paragraph, InlineText(text: marker, spans: [(span, .listMarker)]),
                         detail: itemStyle(continuation: false))

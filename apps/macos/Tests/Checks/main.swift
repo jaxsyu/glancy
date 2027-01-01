@@ -44,6 +44,25 @@ check(doc.matches("").isEmpty && doc.matches("item", cancelled: { true }).isEmpt
 let span = NSRange(location: blocks[1].range.location, length: NSMaxRange(blocks[3].range) - blocks[1].range.location)
 check(doc.plainText(in: span) == "跨段🙂 bold\nA\tB\n1\t末列\n下一段", "copy across table")
 check(doc.plainText(in: blocks[4].range) == "    print(\"Code\")\n", "copy code indentation")
+do {
+    let list = "1. one\n2. two🙂"
+    let spaced = ReadingDocument(markdown: list + String(repeating: "\n", count: 8) + "Next\n\n\n")
+    let normal = ReadingDocument(markdown: list + "\n\nNext")
+    check(spaced.blocks.map(\.extraBlankLinesAfter) == [0, 6, 0], "preserve repeated blank lines consumed by a list")
+    let full = NSRange(location: 0, length: NSMaxRange(normal.blocks.last!.range))
+    check(spaced.blocks.map(\.range) == normal.blocks.map(\.range)
+          && spaced.plainText(in: full) == normal.plainText(in: full)
+          && spaced.matches("Next").first?.block == 2, "visual gaps leave UTF-16, search and copy intact")
+    let mixed = ReadingDocument(markdown: "\n\n# A\r\n \t\r\n\r\n\r\n> B\r\n\r\nC\nD  \nE")
+    check(mixed.blocks.map(\.extraBlankLinesAfter) == [2, 0, 0] && mixed.blocks.last?.text == "C D\u{2028}E",
+          "count whitespace-only lines once, preserve soft and hard breaks")
+    let fenced = ReadingDocument(markdown: "~~~\na\n\n\nb\n~~~\n\n\n- item\n\n\n- next\n\nend")
+    check(fenced.blocks.map(\.extraBlankLinesAfter) == [1, 1, 0, 0] && fenced.blocks[0].text == "a\n\n\nb\n",
+          "respect internal fence newlines and list item boundaries")
+    let rich = ReadingDocument(markdown: "Text\n\n\n<div>HTML</div>\n\n\n\n$$\nx\n$$\n\n\nEnd")
+    check(rich.blocks.map(\.extraBlankLinesAfter) == [1, 2, 1, 0] && rich.blocks[2].displayMath != nil,
+          "apply margins around HTML and display math only once")
+}
 let anchor = doc.anchor(at: 3, fraction: 0.33)
 let moved = ReadingDocument(markdown: "# Intro\n\ntext\n\n" + sample)
 check(moved.restore(anchor) == .block(5), "restore paragraph after insertion")

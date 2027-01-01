@@ -172,11 +172,13 @@ extension Builder {
         while i < nodes.count {
             let start = i
             if let display = displays[i] {
+                preserveGap(before: nodes[i])
                 add(.paragraph, InlineText(text: display.text), display: true)
                 i = display.end
                 continue
             }
             guard let first = nodes[i] as? HTMLBlock else { visit(nodes[i]); i += 1; continue }
+            preserveGap(before: first)
             let end = HTMLFragment.end(pairs, from: i)
             i = end + 1
             guard let raw = start == end ? source.original(first) : source.original(first, through: nodes[end]) else {

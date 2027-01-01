@@ -336,6 +336,7 @@ struct MarkdownStyle {
         let start = next.html?.first == true ? next.html?.box : nil
         return max(base, CGFloat(end?.margin ?? 0), CGFloat(start?.margin ?? 0))
             + CGFloat((end?.padding ?? 0) + (start?.padding ?? 0))
+            + CGFloat(current.extraBlankLinesAfter) * settings.lineHeight
     }
 
     private func normalSpacing(_ current: Block, _ next: Block) -> CGFloat {

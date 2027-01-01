@@ -94,6 +94,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Fixed
 
+- The macOS reader and Finder preview now preserve extra blank lines between Markdown blocks, including after lists. A single blank line keeps the usual paragraph spacing.
+
 - Editing a neighboring value in a Markdown table keeps your place and the active search result when the original cell is unchanged.
 
 - A full-size image stays sharp when another relative path to the same local file loads as a thumbnail first.

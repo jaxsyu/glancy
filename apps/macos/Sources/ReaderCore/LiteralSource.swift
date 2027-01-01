@@ -10,12 +10,39 @@ final class LiteralSource {
     private let hasMath: Bool
     private let hasLiterals: Bool
     let hasHTML: Bool
+    private var extraBlankLines: [Int: UInt32] = [:]
 
     init(_ markdown: String) {
         bytes = markdown.utf8
         hasMath = bytes.contains(UInt8(ascii: "$")) || bytes.contains(UInt8(ascii: "\\"))
         hasHTML = bytes.contains(UInt8(ascii: "<"))
         hasLiterals = hasMath || hasHTML
+
+        // cmark can include trailing blank lines in a list's source range.
+        // Index only extra gaps by the next nonblank line, without splitting
+        // long documents into lines or keeping whitespace in the text model.
+        var source = markdown
+        source.withUTF8 { buffer in
+            var line = 1, lastContent = 0
+            var previous: UInt8 = 0
+            for byte in buffer {
+                if byte == 10 || byte == 13 {
+                    if byte != 10 || previous != 13 { line += 1 }
+                } else if line != lastContent && byte != 32 && byte != 9 {
+                    if lastContent > 0 && line - lastContent > 2 {
+                        extraBlankLines[line] = UInt32(clamping: line - lastContent - 2)
+                    }
+                    lastContent = line
+                }
+                previous = byte
+            }
+        }
+    }
+
+    // Containers and their first children often start on the same line.
+    func takeExtraBlankLines(before node: Markup) -> UInt32? {
+        guard !extraBlankLines.isEmpty, let line = node.range?.lowerBound.line else { return nil }
+        return extraBlankLines.removeValue(forKey: line)
     }
 
     // cmark reports inline columns after stripping continuation indentation

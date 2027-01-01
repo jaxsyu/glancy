@@ -52,6 +52,19 @@ func refuse(_ url: URL) {
 let md = try fixture("中文 空格.md", "\u{feff}" + sample)
 let second = try fixture("another.MARKDOWN", "# Another\n\n" + String(repeating: "Second paragraph.\n\n", count: 120))
 let front = try render(md)
+do {
+    func listSpacing(_ blanks: Int) throws -> CGFloat {
+        let markdown = "1. one\n2. two\n" + String(repeating: "\n", count: blanks) + "Next"
+        let page = try render(fixture("spacing.md", markdown))
+        let range = (page.source.string as NSString).range(of: "two")
+        let style = page.source.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as! NSParagraphStyle
+        return style.paragraphSpacing
+    }
+    let ordinary = try listSpacing(1)
+    let spaced = try listSpacing(7)
+    check(abs(ordinary - 13.6) < 0.01 && abs(spaced - ordinary - 6 * 28.9) < 0.01,
+          "extra blank lines after a list must use the reader's line height")
+}
 let first = front.source
 let text = first.string as NSString
 for value in ["海岸手记", "Field notes", "六点", "路线", "weather.txt", "•", "☑", "风从海上来", "$a+b$"] {

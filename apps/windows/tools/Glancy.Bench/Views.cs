@@ -146,6 +146,16 @@ internal static partial class Program
 
                 Click(86, 26);
                 Shot("26-path");
+                Copy("keyPath", file);
+                Click(112, 79);
+                Key(Keys.ControlKey, Keys.A);
+                Copy("selectedName", Path.GetFileName(file));
+                Key(Keys.Right);
+                Copy("unselectedName", file);
+                Click(116, 125);
+                Key(Keys.ControlKey, Keys.A);
+                Copy("selectedFolder", Path.GetDirectoryName(file)!);
+                Key(Keys.Right);
                 Copy("name", Path.GetFileName(file), 79);
                 Copy("path", file, 125);
                 Shot("27-checks");

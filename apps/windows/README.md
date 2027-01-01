@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 打开标题栏的路径面板后，Ctrl+C 优先复制名称或目录中选中的原文。没有选区时复制完整路径。
+- In the file panel, Ctrl+C copies selected text in the file name or folder. With no selection, it copies the full path.
+
 - 阅读窗和资源管理器预览保留 Markdown 块间连续空行。单个空行沿用原段距，额外留白跟随正文行高，不改变查找或复制内容。
 - The reader and Explorer preview preserve extra blank lines between Markdown blocks at the current line height. A single blank line keeps normal spacing. Search and copy stay unchanged.
 

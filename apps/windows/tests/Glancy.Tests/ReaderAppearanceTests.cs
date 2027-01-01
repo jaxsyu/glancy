@@ -13,6 +13,22 @@ namespace Glancy.Tests;
 public sealed class ReaderAppearanceTests
 {
     [Fact]
+    public void FilePanelCopiesOnlyTheActiveSelectionOtherwiseTheFullPath() => StaTest.RunSta(() =>
+    {
+        const string path = @"C:\资料 #2\夜读 (方案).md";
+        var name = new TextBox { Text = "夜读 (方案).md", IsReadOnly = true };
+        var folder = new TextBox { Text = @"C:\资料 #2", IsReadOnly = true };
+        Assert.Equal((path, false), ReaderWindow.LocationCopy(name, folder, name, path));
+        name.Select(4, 2);
+        folder.Select(3, 5);
+        Assert.Equal(("方案", true), ReaderWindow.LocationCopy(name, folder, name, path));
+        Assert.Equal(("资料 #2", false), ReaderWindow.LocationCopy(name, folder, folder, path));
+        Assert.Equal((path, false), ReaderWindow.LocationCopy(name, folder, new Button(), path));
+        folder.Select(5, 0);
+        Assert.Equal((path, false), ReaderWindow.LocationCopy(name, folder, folder, path));
+    });
+
+    [Fact]
     public void ExtraSpaceScalesWithTheBodyLineHeight() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("1. one\n2. two" + new string('\n', 8) + "Next");

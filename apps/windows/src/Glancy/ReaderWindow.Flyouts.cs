@@ -16,6 +16,7 @@ public partial class ReaderWindow
     private WeakReference<IInputElement>? _resumeAfterFly;
     private HoldButton? _original;
     private Action? _refreshFly;
+    private Action? _copyLocation;
     private Fly _fly;
     private enum Fly { None, Menu, Appearance, File, Open, Applications, Scale }
 
@@ -35,6 +36,11 @@ public partial class ReaderWindow
                 root.MoveFocus(new TraversalRequest(e.Key == Key.Up || Keyboard.Modifiers == ModifierKeys.Shift
                     ? FocusNavigationDirection.Last : FocusNavigationDirection.First));
                 e.Handled = true;
+            }
+            else if (_fly == Fly.File && e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) _copyLocation?.Invoke();
             }
             else if (e.Key == Key.Escape && _original?.Held == true)
             {
@@ -145,6 +151,7 @@ public partial class ReaderWindow
         _original?.Cancel();
         _original = null;
         _refreshFly = null;
+        _copyLocation = null;
         _flyTrigger?.ClearValue(BackgroundProperty);
         _flyTrigger = null;
         _fly = Fly.None;
@@ -261,6 +268,14 @@ public partial class ReaderWindow
 
     private void ShowFileMenu(object sender, RoutedEventArgs e) => FilePanel(FileButton);
 
+    internal static (string Text, bool IsName) LocationCopy(TextBox name, TextBox folder,
+        IInputElement? focus, string path)
+    {
+        if (focus == name && name.SelectionLength > 0) return (name.SelectedText, true);
+        if (focus == folder && folder.SelectionLength > 0) return (folder.SelectedText, false);
+        return (path, false);
+    }
+
     private void FilePanel(Button trigger)
     {
         if (_documentPath is not { } path)
@@ -268,7 +283,7 @@ public partial class ReaderWindow
         var name = Path.GetFileName(path);
         var folder = Path.GetDirectoryName(path) ?? "";
         var panel = new StackPanel();
-        void Add(string symbol, string value, string copy, string title, bool first)
+        (TextBox Field, Action<string> Write) Add(string symbol, string value, string copy, string title, bool first)
         {
             var text = new TextBox
             {
@@ -285,11 +300,12 @@ public partial class ReaderWindow
             var glyph = (Glyph)button.Content;
             button.VerticalAlignment = VerticalAlignment.Top;
             var stamp = 0;
-            button.Click += async (_, _) =>
+            button.Click += (_, _) => Write(copy);
+            async void Write(string content)
             {
                 var run = ++stamp;
                 glyph.Symbol = "copy";
-                if (!Ui.Copy(copy))
+                if (!Ui.Copy(content))
                 {
                     ShowFeedback("复制失败，请重试。", "Could not copy. Try again.");
                     return;
@@ -298,16 +314,22 @@ public partial class ReaderWindow
                 await Task.Delay(1100);
                 if (run == stamp)
                     glyph.Symbol = "copy";
-            };
+            }
             var row = new DockPanel();
             row.Children.Add(new Glyph(symbol, 17) { Margin = new Thickness(0, 5, 0, 0), VerticalAlignment = VerticalAlignment.Top });
             row.Children.Add(Pair(text, button));
             panel.Children.Add(row);
+            return (text, Write);
         }
-        Add("doc", name, name, T("复制文件名", "Copy file name"), true);
+        var fileRow = Add("doc", name, name, T("复制文件名", "Copy file name"), true);
         panel.Children.Add(Divider(9));
-        Add("folder", folder, path, T("复制完整路径", "Copy full path"), false);
+        var folderRow = Add("folder", folder, path, T("复制完整路径", "Copy full path"), false);
         ShowFly(Fly.File, trigger, 342, panel, new Thickness(15));
+        _copyLocation = () =>
+        {
+            var (text, isName) = LocationCopy(fileRow.Field, folderRow.Field, Keyboard.FocusedElement, path);
+            (isName ? fileRow : folderRow).Write(text);
+        };
     }
 
     private void StartOpen(object sender, RoutedEventArgs e) => ShowOpenMenu(StartButton);

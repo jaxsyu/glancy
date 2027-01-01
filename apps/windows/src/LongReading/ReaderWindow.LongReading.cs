@@ -392,7 +392,11 @@ public partial class ReaderWindow
         top = double.NaN;
         if (_bound == null || !_bound.Contains(index))
             return false;
-        return v.TryBlockTop(_bound.RootAt(index), out top);
+        var root = _bound.RootAt(index);
+        if (!v.TryBlockTop(root, out top)) return false;
+        if (root.Tag is not Disclosure)
+            top = _segments.Heights.LayoutTop(index, top, _bound.Type.LineHeight);
+        return true;
     }
 
     // Object-only screens may not have a readable Run. Use a measured block

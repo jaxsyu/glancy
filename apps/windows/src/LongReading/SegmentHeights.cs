@@ -149,6 +149,11 @@ internal sealed class SegmentHeights
         return true;
     }
 
+    // Each estimate includes its own leading gap. A live WPF text or
+    // object top is below that gap, even on the first mounted block.
+    public double LayoutTop(int index, double contentTop, double lineHeight) =>
+        contentTop - ReadingBlock.ExtraGap(_metrics[index].ExtraLinesBefore, lineHeight);
+
     public bool Measure(int index, double height)
     {
         if (_frozen || (uint)index >= (uint)_metrics.Length || _hidden?[index] == true || !double.IsFinite(height) || height <= 0)

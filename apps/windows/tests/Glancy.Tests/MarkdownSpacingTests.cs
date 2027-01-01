@@ -21,6 +21,31 @@ public sealed class MarkdownSpacingTests
     }
 
     [Fact]
+    public void ThumbCanLandInsideAnUnmeasuredGapAndStayThereAfterLayout()
+    {
+        var plain = string.Join("\n\n", Enumerable.Repeat("line", 400));
+        var model = MarkdownReader.Parse(plain.Insert(200 * 6, new string('\n', 160)));
+        var heights = Assert.IsType<SegmentHeights>(SegmentHeights.Prepare(model, default));
+        const double line = 17 * 1.79, gap = 160 * line;
+        var start = heights.Top(200);
+        var middle = start + gap / 2;
+        var target = SegmentTarget.At(heights, middle);
+        Assert.Equal(200, target.Block);
+        var mounted = SegmentRange.Around(heights, 400, target.Block, 640);
+        Assert.True(mounted.Contains(199) && mounted.Contains(201));
+        double step = line + 17 * .83;
+        double top = heights.LayoutTop(200, start + gap, line);
+        double next = heights.LayoutTop(201, start + gap + step, line);
+        Assert.Equal(start, top, 6);
+        Assert.Equal(middle, top + (next - top) * target.Fraction, 6);
+        heights.Measure(199, top - heights.Top(199));
+        heights.Measure(200, next - top);
+        Assert.Equal(start, heights.Top(200), 6);
+        Assert.Equal(start + gap + step, heights.Top(201), 6);
+        Assert.Equal(target.Fraction, SegmentTarget.At(heights, middle).Fraction, 6);
+    }
+
+    [Fact]
     public void AListGapAddsOnlyVisualHeightToBothReaders()
     {
         const string list = "1. one\n2. two🙂";

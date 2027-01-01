@@ -49,6 +49,14 @@ internal static partial class Program
                     }
                     else if (mode == "handler-md") Handlers();
                     else if (mode == "hold-md") Previews();
+                    else if (mode == "layout-md")
+                    {
+                        main.Key(Keys.ControlKey, Keys.Oemplus);
+                        Settings(false);
+                        CheckLayoutSettings(panel!, pid);
+                        Back();
+                        CheckReadingSize(main, pid);
+                    }
                     else if (!reopen)
                     {
                         Settings(false);

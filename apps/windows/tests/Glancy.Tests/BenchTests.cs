@@ -65,6 +65,7 @@ public sealed class BenchTests
     [InlineData("handler-md", false, true)]
     [InlineData("language-md", false, true)]
     [InlineData("pointer-language-md", false, true)]
+    [InlineData("layout-md", false, true)]
     [InlineData("hold-md", false, true)]
     [InlineData("cycle", false, false)]
     public void OnlyKnownModesAndFixturesAreAccepted(string mode, bool plain, bool withSample)
@@ -145,6 +146,8 @@ public sealed class BenchTests
         var folder = Path.GetDirectoryName(file)!;
         Assert.Equal("test", Path.GetDirectoryName(Path.GetDirectoryName(folder)));
         Assert.All(file.Split(Path.DirectorySeparatorChar), name => Assert.InRange(name.Length, 1, 255));
+        Assert.True(Timings.ValidReader("layout-md", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("layout-md", "Glancy.Diag.exe"));
         Assert.True(Timings.ValidReader("long-path-md", "Glancy.exe"));
         Assert.False(Timings.ValidReader("long-path-md", "Glancy.Diag.exe"));
     }
@@ -172,7 +175,7 @@ public sealed class BenchTests
         args[1] = "drop-md";
         Assert.False(Timings.ValidArguments(args));
         Assert.False(Timings.ValidReader("drop-md", "Glancy.Diag.exe"));
-        foreach (var mode in new[] { "long-path-md", "pointer-language-md", "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
+        foreach (var mode in new[] { "long-path-md", "pointer-language-md", "layout-md", "compact-md", "compact-pdf", "cancel-find-md", "cancel-launch-md", "cancel-open-md", "cancel-update-md" })
         {
             args[1] = mode;
             Assert.False(Timings.ValidArguments(args));

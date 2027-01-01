@@ -66,6 +66,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Improved
 
+- Quick Look releases the helper for code, diagrams and math after 12 seconds without a client. The next preview starts it on demand.
+
 - Dragging a Markdown window narrower keeps the line you’re reading steadier, with less flicker and fewer blank frames. Glancy estimates the remaining length from paragraphs measured at both column widths. If it has significantly underestimated earlier content, it adjusts the document position and scroll range together. This reduces sudden shrinking of the scroll thumb when you release the mouse in long documents with diagrams or tables. At that point, Glancy excludes any unmeasured content above the current line from the remaining length, reducing jumps after you use the outline to reach the last section or return to nearly the original width. Restoring the original width reuses the previous paragraph layout. You’re less likely to hit the top too soon or see the scroll thumb jump backward when you scroll down again.
 - The scroll thumb is less likely to move backward on the first downward scroll through a long Markdown document or a short one with long paragraphs or offscreen code. When earlier diagrams grow taller, the scroll thumb makes fewer jumps near the end. The heading you selected in the outline stays steadier as the window narrows. Restoring the original width lets Glancy reuse the measured heights of pages you’ve read.
 - On your first pass through a Markdown document with multiple tables or consecutive Mermaid diagrams, Glancy checks the height of later content sooner. The scroll thumb is less likely to shrink or move backward as you scroll down. Tables reuse decoded bitmaps for images.

@@ -347,7 +347,32 @@ for name in ["HTML 综合测试.md", "表格综合测试.md"] {
     print("PASS", name, tables.count, "rich tables")
 }
 
-if CommandLine.arguments.count == 3 {
+if CommandLine.arguments.contains("--idle") {
+    // The other calls used short-lived connections. An outstanding client
+    // must keep its renderer even after their retirement deadline.
+    let client = NSXPCConnection(serviceName: PreviewOperation.service)
+    client.remoteObjectInterface = NSXPCInterface(with: PreviewRendering.self)
+    client.resume()
+    let signal = DispatchSemaphore(value: 0)
+    let remote = client.remoteObjectProxyWithErrorHandler { _ in fatalError("lost active client") } as! PreviewRendering
+    remote.ready { signal.signal() }
+    check(signal.wait(timeout: .now() + 3) == .success)
+    let pid = client.processIdentifier
+    check(pid > 0)
+    Thread.sleep(forTimeInterval: 12.5)
+    remote.ready { signal.signal() }
+    check(signal.wait(timeout: .now() + 3) == .success && client.processIdentifier == pid)
+    client.invalidate()
+    let limit = DispatchTime.now() + 16
+    while kill(pid, 0) == 0 && DispatchTime.now() < limit { Thread.sleep(forTimeInterval: 0.1) }
+    check(kill(pid, 0) != 0 && errno == ESRCH, "idle renderer did not exit")
+    let start = Date()
+    let runs = try PreviewWorker(kind: .syntax).request(["swift", "let n = 1"])
+    check(runs == recovery && Date().timeIntervalSince(start) < 3.5)
+    print("PASS renderer kept an active connection, retired at idle and relaunched with identical output")
+}
+
+if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
     _ = NSApplication.shared
     let controller = PreviewController()

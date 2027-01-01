@@ -19,12 +19,34 @@ final class Service: NSObject, NSXPCListenerDelegate, PreviewRendering {
     private var diagram: JSValue?
     private var syntax: JSValue?
     private var idle: DispatchWorkItem?
+    private var connections = 0
+    private var retirement: DispatchWorkItem?
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        queue.async { [self] in
+            retirement?.cancel()
+            connections += 1
+        }
+        connection.invalidationHandler = { [self] in
+            queue.async { [self] in
+                connections -= 1
+                guard connections == 0 else { return }
+                // The private service can outlive the preview for minutes.
+                // Retire only on the rendering queue, after the last client
+                // disconnected and outside the launch throttle window.
+                let finish = DispatchWorkItem { exit(EXIT_SUCCESS) }
+                retirement = finish
+                queue.asyncAfter(deadline: .now() + 12, execute: finish)
+            }
+        }
         connection.exportedInterface = NSXPCInterface(with: PreviewRendering.self)
         connection.exportedObject = self
         connection.resume()
         return true
+    }
+
+    func ready(_ reply: @escaping () -> Void) {
+        queue.async { reply() }
     }
 
     func render(_ operation: Int, input: Data, reply: @escaping (Data) -> Void) {

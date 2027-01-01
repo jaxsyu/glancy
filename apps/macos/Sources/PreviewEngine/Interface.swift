@@ -17,5 +17,6 @@ enum PreviewOperation: Int {
 
 @objc(GlancyPreviewRendering)
 protocol PreviewRendering {
+    func ready(_ reply: @escaping () -> Void)
     func render(_ operation: Int, input: Data, reply: @escaping (Data) -> Void)
 }

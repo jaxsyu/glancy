@@ -14,6 +14,7 @@ from syntax import CASES
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--render", action="store_true", help="also render light and dark test views on a Mac desktop")
+parser.add_argument("--idle", action="store_true", help="check idle renderer retirement and relaunch (about 25 seconds)")
 args = parser.parse_args()
 app = root / "out/Glancy.app"
 check(app)
@@ -51,4 +52,6 @@ with locked() as tests, tempfile.TemporaryDirectory(prefix="preview-", dir=tests
             raise SystemExit("unexpected preview output symlink")
         output.mkdir(exist_ok=True)
         command.append(output.resolve())
-    subprocess.run(command, check=True, cwd=root, timeout=60)
+    if args.idle:
+        command.append("--idle")
+    subprocess.run(command, check=True, cwd=root, timeout=95 if args.idle else 60)

@@ -288,6 +288,8 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### PDF 验证样本
 
+在中文隔离桌面使用 `overlays-pdf full`，只传普通版路径、EXE 和 DLL 摘要、未创建的输出目录。工具独占新建混排字段、蓝色既有外观及静态高亮三份 PDF。逐份核对适宽、查找、放大及退出查找的实窗，缩放前后都通过系统剪贴板读取原文，最后复核原件并正常关窗。
+
 在仓库外创建一个空目录 `$fresh`，运行 `dotnet run --project tests/Glancy.Sample -c Release -- --pdf $fresh`。只在隔离账户中打开样本。生成器使用独占新建，逐份打印大小及 SHA-256。读取失败样本和扫描样本应分别提示提取失败和没有可搜索文字。保护样本另见 [Fixtures](tests/Glancy.Tests/Fixtures/README.md)。
 
 | 样本 | 用途 | 字节 | SHA-256 |

@@ -20,7 +20,7 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|pair-md|gaps-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|cancel-find-md|cancel-launch-md|cancel-open-md|cancel-update-md|depth-md|retention-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|relocate-load-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|overlays-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|pair-md|gaps-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|cancel-find-md|cancel-launch-md|cancel-open-md|cancel-update-md|depth-md|retention-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|relocate-load-md|frame-md|size-md|keyboard-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
                     "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/cancel-find-md/cancel-launch-md/cancel-open-md/cancel-update-md/depth-md/retention-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/relocate-load-md/frame-md/size-md/keyboard-md/compact-md/explorer-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/seed-pdf/resume-md --synthetic-history or shell-md --synthetic-upgrade or pair-md --synthetic-pair]");
                 return 2;
             }
@@ -54,6 +54,7 @@ internal static partial class Program
                 "tables-md" => ReadTables(FixedPath(args[7]), out seats),
                 "boundary-md" or "readonly-md" => Timings.Boundary(1),
                 "readonly-pdf" => PdfSamples.Booklet(false),
+                "overlays-pdf" => PdfSamples.Simple("研发部 Q4 预算 6400 元"),
                 "cycle-pdf" => PdfSamples.Journal(500, false),
                 "cold-pdf" or "startup-pdf" => PdfSamples.Journal(50, true),
                 "startup-md" or "wheel-md" when args[7] == "--coastal" => Timings.Markdown(),
@@ -74,6 +75,8 @@ internal static partial class Program
                     NoOtherReaders(name: "Glancy.Preview");
                     NoOtherReaders();
                 }
+                else if (args[1] == "overlays-pdf")
+                    series.PdfOverlays();
                 else if (args[1] == "gaps-md")
                     series.ListSpacing();
                 else if (args[1] == "pair-md")

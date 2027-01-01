@@ -133,9 +133,13 @@ internal static class PdfSamples
         return Assemble([.. objects]);
     }
 
+    private const string BudgetText = "BT /F1 24 Tf 60 620 Td (Budget 72846) Tj ET";
+
+    internal static byte[] Highlight() => Single(BudgetText, page: "/Annots [6 0 R]", extra:
+        ["<< /Subtype /Highlight /Rect [57 614 219 642] /QuadPoints [57 642 219 642 57 614 219 614] /C [1 1 0] >>"]);
+
     internal static void Write(string folder)
     {
-        const string text = "BT /F1 24 Tf 60 620 Td (Budget 72846) Tj ET";
         var samples = new Dictionary<string, byte[]>
         {
             ["pages"] = Booklet(false),
@@ -149,11 +153,10 @@ internal static class PdfSamples
             ["form-mixed"] = Simple("研发部 Q4 预算 6400 元"),
             ["form-blue"] = Simple("6400", supplied: true),
             ["form-mismatch"] = Simple("9400", supplied: true),
-            ["first-page"] = Single(text, catalog: "/OpenAction [3 0 R /Fit]"),
-            ["active"] = Single(text, catalog: "/OpenAction << /S /Named /N /FirstPage /Next << /S /Named /N /LastPage >> >>"),
-            ["highlight"] = Single(text, page: "/Annots [6 0 R]", extra:
-                ["<< /Subtype /Highlight /Rect [57 614 219 642] /QuadPoints [57 642 219 642 57 614 219 614] /C [1 1 0] >>"]),
-            ["damaged"] = Single(text)[..48],
+            ["first-page"] = Single(BudgetText, catalog: "/OpenAction [3 0 R /Fit]"),
+            ["active"] = Single(BudgetText, catalog: "/OpenAction << /S /Named /N /FirstPage /Next << /S /Named /N /LastPage >> >>"),
+            ["highlight"] = Highlight(),
+            ["damaged"] = Single(BudgetText)[..48],
             ["invalid"] = "Plain text"u8.ToArray()
         };
         foreach (var (name, bytes) in samples)

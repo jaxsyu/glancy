@@ -46,6 +46,7 @@ public sealed class BenchTests
     [InlineData("colors-md", false, true)]
     [InlineData("chapters-md", true, false)]
     [InlineData("readonly-pdf", true, false)]
+    [InlineData("overlays-pdf", true, false)]
     [InlineData("find-md", false, true)]
     [InlineData("picker-md", false, true)]
     [InlineData("relocate-md", false, true)]
@@ -84,6 +85,16 @@ public sealed class BenchTests
         Assert.True(Timings.ValidReader(mode, "Glancy.Diag.exe"));
         Assert.False(Timings.ValidReader(mode, "Glancy.exe"));
         Assert.False(Timings.ValidReader(mode, "Glancy.LongRead.exe"));
+    }
+
+    [Fact]
+    public void PassivePdfChecksRequireFullRunOnTheOrdinaryReader()
+    {
+        string[] args = ["--isolated-desktop", "overlays-pdf", "pilot", "app", "exe", "dll", "folder"];
+        Assert.False(Timings.ValidArguments(args));
+        Assert.True(Timings.ValidReader("overlays-pdf", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("overlays-pdf", "Glancy.Diag.exe"));
+        Assert.False(Timings.ValidReader("overlays-pdf", "Glancy.LongRead.exe"));
     }
 
     [Fact]

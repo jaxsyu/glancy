@@ -13,8 +13,8 @@ internal readonly record struct PdfTile(int Page, int Width, int Height, int Lef
     // directly into small clipped tiles, without allocating the whole page.
     internal static IEnumerable<PdfTile> Visible(int page, PdfRect sheet, PdfRect viewport, double dpi)
     {
-        int width = Math.Clamp((int)Math.Ceiling(sheet.Width * dpi), 1, 1_048_576);
-        int height = Math.Clamp((int)Math.Ceiling(sheet.Height * dpi), 1, 1_048_576);
+        int width = Math.Clamp((int)Math.Round(sheet.Width * dpi), 1, 1_048_576);
+        int height = Math.Clamp((int)Math.Round(sheet.Height * dpi), 1, 1_048_576);
         if (sheet.Left >= viewport.Right || sheet.Right <= viewport.Left ||
             sheet.Bottom <= viewport.Top || sheet.Top >= viewport.Bottom)
             yield break;

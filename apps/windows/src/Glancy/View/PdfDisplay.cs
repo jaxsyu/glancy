@@ -22,6 +22,7 @@ internal sealed class PdfDisplay : IAsyncDisposable
     private PdfTile? _loading;
     private PdfTile[] _plan = [];
     private int _visible;
+    private double _dpi = 1;
     private long _order;
     private long _memory;
     private bool _disposed;
@@ -67,15 +68,18 @@ internal sealed class PdfDisplay : IAsyncDisposable
         Trim();
     }
 
+    internal PdfRect Sheet(int page) => Pages.RasterSheet(page, _dpi);
+
     private void BuildPlan(double dpi)
     {
+        _dpi = dpi;
         var view = Pages.Viewport;
         int first = Pages.At(view.Top), last = Pages.At(view.Bottom);
         var plan = new List<PdfTile>();
         void Add(int page, PdfRect region)
         {
             if ((uint)page < (uint)Pages.Count)
-                plan.AddRange(PdfTile.Visible(page, Pages.Sheet(page), region, dpi));
+                plan.AddRange(PdfTile.Visible(page, Sheet(page), region, dpi));
         }
         Add(Pages.Current, view);
         for (int page = first; page <= last; page++)
@@ -227,7 +231,8 @@ internal sealed class PdfDisplay : IAsyncDisposable
                 DrawImage(_plan[i], current);
         if (_layers.GetValueOrDefault(page)?.Overlay is { } overlay)
         {
-            context.PushTransform(new MatrixTransform(Pages.Scale, 0, 0, Pages.Scale,
+            var scale = Pages.ScaleFor(page, sheet);
+            context.PushTransform(new MatrixTransform(scale.X, 0, 0, scale.Y,
                 sheet.Left - Pages.X, sheet.Top - Pages.Y));
             context.DrawDrawing(overlay);
             context.Pop();

@@ -40,7 +40,7 @@ public sealed partial class PdfView
         var pages = display.Pages;
         int index = pages.At(p.Y + pages.Y);
         if (display.Text(index) is not { Access: TextAccess.Available } text) return null;
-        var local = pages.Local(index, p.X, p.Y);
+        var local = pages.Local(index, p.X, p.Y, display.Sheet(index));
         if (PdfSelection.Offset(text, local, closest, insertion) is not { } offset) return null;
         return new(index, offset);
     }
@@ -153,18 +153,18 @@ public sealed partial class PdfView
         var edge = new Pen((Brush)FindResource("RuleBrush"), 1);
         for (int i = pages.At(pages.Y); i <= pages.At(pages.Y + ActualHeight); i++)
         {
-            var sheet = pages.Sheet(i);
+            var sheet = display.Sheet(i);
             var paper = new Rect(sheet.Left - pages.X, sheet.Top - pages.Y, sheet.Width, sheet.Height);
             dc.DrawRectangle(Brushes.White, edge, paper);
             dc.PushClip(new RectangleGeometry(paper));
             display.Draw(dc, i, sheet);
             if (display.Text(i) is { Access: TextAccess.Available } text)
-                DrawMarks(dc, i, text, paper.TopLeft, pages.Scale);
+                DrawMarks(dc, i, text, paper.TopLeft, pages.ScaleFor(i, sheet));
             dc.Pop();
         }
     }
 
-    private void DrawMarks(DrawingContext dc, int index, PdfText text, Point origin, double scale)
+    private void DrawMarks(DrawingContext dc, int index, PdfText text, Point origin, PdfPoint scale)
     {
         if (_matches.Count == 0 && Selection.IsEmpty) return;
         var found = SystemParameters.HighContrast ? SystemColors.HighlightBrush : FindBrush;
@@ -175,8 +175,8 @@ public sealed partial class PdfView
             if (end <= start) return;
             foreach (var box in PdfSelection.Lines(text, start, end))
             {
-                var rect = new Rect(origin.X + scale * box.Left, origin.Y + scale * box.Top,
-                    scale * box.Width, scale * box.Height);
+                var rect = new Rect(origin.X + scale.X * box.Left, origin.Y + scale.Y * box.Top,
+                    scale.X * box.Width, scale.Y * box.Height);
                 if (!rect.IntersectsWith(new Rect(RenderSize))) continue;
                 dc.PushOpacity(underline ? .48 : .35);
                 dc.DrawRectangle(fill, null, rect);

@@ -13,7 +13,7 @@ public partial class ReaderWindow
     private void AvoidPdfMatch()
     {
         if (!Finding || _revealedBox is not { } box || PdfShown is not { } display) return;
-        DockFinder(display.Pages.UnderFinder(box.Page, box.Hit, Finder.ActualWidth + 14));
+        DockFinder(display.Pages.UnderFinder(box.Page, box.Hit, Finder.ActualWidth + 14, display.Sheet(box.Page)));
     }
 
     private CancellationTokenSource? _pdfReveal;

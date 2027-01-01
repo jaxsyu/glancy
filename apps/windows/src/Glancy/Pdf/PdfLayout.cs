@@ -57,6 +57,20 @@ internal sealed class PdfLayout
         return new(left, top, left + width, top + _sizes[page].Height * Scale);
     }
 
+    // Keep navigation in points. Only the page shown in this viewport
+    // is fitted to the device grid, once for the raster and its text layer.
+    internal PdfRect RasterSheet(int page, double dpi)
+    {
+        var sheet = Sheet(page);
+        double Snap(double value) => Math.Floor(value * dpi + .5) / dpi;
+        double left = X + Snap(sheet.Left - X), top = Y + Snap(sheet.Top - Y);
+        return new(left, top, left + Math.Max(1, Math.Round(sheet.Width * dpi)) / dpi,
+            top + Math.Max(1, Math.Round(sheet.Height * dpi)) / dpi);
+    }
+
+    internal PdfPoint ScaleFor(int page, PdfRect sheet) =>
+        new(sheet.Width / _sizes[page].Width, sheet.Height / _sizes[page].Height);
+
     internal int At(double y)
     {
         int lo = 0, hi = Count;
@@ -142,12 +156,13 @@ internal sealed class PdfLayout
         Y = y <= 0 ? 0 : atEnd ? MaxY : Math.Clamp(Top(next) + (pivot - top) * Scale / oldScale - pivot, 0, MaxY);
     }
 
-    internal bool UnderFinder(int page, PdfRect hit, double finderWidth)
+    internal bool UnderFinder(int page, PdfRect hit, double finderWidth, PdfRect? raster = null)
     {
-        var sheet = Sheet(page);
-        double top = sheet.Top + hit.Top * Scale - Y;
-        return top < 54 && top + hit.Height * Scale > 0 &&
-            sheet.Left + hit.Right * Scale - X >= Width - finderWidth;
+        var sheet = raster ?? Sheet(page);
+        var scale = ScaleFor(page, sheet);
+        double top = sheet.Top + hit.Top * scale.Y - Y;
+        return top < 54 && top + hit.Height * scale.Y > 0 &&
+            sheet.Left + hit.Right * scale.X - X >= Width - finderWidth;
     }
 
     internal void Reveal(int page, PdfRect hit)
@@ -162,9 +177,10 @@ internal sealed class PdfLayout
         Y = Math.Clamp(y - lead, 0, MaxY);
     }
 
-    internal PdfPoint Local(int page, double x, double y)
+    internal PdfPoint Local(int page, double x, double y, PdfRect? raster = null)
     {
-        var sheet = Sheet(page);
-        return new((x + X - sheet.Left) / Scale, (y + Y - sheet.Top) / Scale);
+        var sheet = raster ?? Sheet(page);
+        var scale = ScaleFor(page, sheet);
+        return new((x + X - sheet.Left) / scale.X, (y + Y - sheet.Top) / scale.Y);
     }
 }

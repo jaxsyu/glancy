@@ -68,6 +68,50 @@ public sealed class PdfDisplayTests
         Assert.True(ink > 15);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5)]
+    public async Task FractionalZoomDoesNotResamplePageInk(double dpi)
+    {
+        // The last band crosses the 1024-pixel tile boundary at 150% DPI.
+        var bytes = PdfSamples.Single("0 g 72 545 2 96 re f 79 545 2 96 re f 398 545 16 96 re f");
+        await using var display = await PdfDisplay.Open(bytes, default);
+        var location = new PdfLocation(0, 62.7, .5, PdfZoom.ManualScale(1.68));
+        await display.Prepare(location, new Size(920, 658), dpi, default);
+        var pages = display.Pages;
+        var sheet = display.Sheet(0);
+        int width = (int)(920 * dpi), height = (int)(658 * dpi);
+        int sourceWidth = (int)Math.Round(sheet.Width * dpi);
+        int sourceHeight = (int)Math.Round(sheet.Height * dpi);
+        var source = await display.Book.Render(0, sourceWidth, sourceHeight, default);
+        var pixels = new byte[width * height * 4];
+        StaTest.RunSta(() =>
+        {
+            var visual = new DrawingVisual();
+            using (var canvas = visual.RenderOpen()) display.Draw(canvas, 0, sheet);
+            var bitmap = new RenderTargetBitmap(width, height, dpi * 96, dpi * 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            bitmap.CopyPixels(pixels, width * 4, 0);
+        });
+        int left = (int)Math.Round((sheet.Left - pages.X) * dpi);
+        int top = (int)Math.Round((sheet.Top - pages.Y) * dpi);
+        int y = sourceHeight / 4, dark = 0, light = 0;
+        for (int x = sourceWidth / 10; x < sourceWidth * 7 / 10; x++)
+        {
+            int offset = 4 * ((top + y) * width + left + x);
+            Assert.Equal(255, pixels[offset + 3]);
+            var actual = pixels[offset];
+            Assert.Equal(source.Bgr32[4 * (y * sourceWidth + x)], actual);
+            if (x < sourceWidth / 7)
+            {
+                if (actual == 0) dark++;
+                if (actual == 255) light++;
+            }
+            if (dpi == 1.5 && x is 1023 or 1024) Assert.Equal(0, actual);
+        }
+        Assert.True(dark >= 4 && light >= 20);
+    }
+
     [Fact]
     public async Task CancelledReplacementKeepsPreviousDisplayAndItsTextAlive()
     {

@@ -128,6 +128,36 @@ public sealed class PdfLayoutTests
         Assert.Equal(0, pages.Y);
     }
 
+    [Theory]
+    [InlineData(1, 1.68)]
+    [InlineData(1.25, 1.68)]
+    [InlineData(1.5, 1.68)]
+    [InlineData(1.75, 3.75)]
+    [InlineData(2, 4)]
+    public void EveryVisibleTileMapsOneToOneAfterFractionalScroll(double dpi, double zoom)
+    {
+        var pages = new PdfLayout(Enumerable.Repeat(new PageSize(560, 790), 44).ToArray());
+        pages.Place(PdfLocation.Start(41, PdfZoom.ManualScale(zoom)), 920, 658);
+        pages.Scroll(pages.X, pages.Y + 273.24);
+        var at = pages.Capture();
+        var sheet = pages.RasterSheet(41, dpi);
+        var visible = PdfTile.Visible(41, sheet, pages.Viewport, dpi).ToArray();
+        Assert.NotEmpty(visible);
+        foreach (var tile in visible)
+        {
+            var box = tile.Destination(sheet);
+            double x = (box.Left - pages.X) * dpi, y = (box.Top - pages.Y) * dpi;
+            Assert.Equal(Math.Round(x), x, 6);
+            Assert.Equal(Math.Round(y), y, 6);
+            Assert.Equal(tile.PixelWidth, box.Width * dpi, 6);
+            Assert.Equal(tile.PixelHeight, box.Height * dpi, 6);
+        }
+        var local = pages.Local(41, sheet.Left - pages.X + sheet.Width * .75, sheet.Top - pages.Y + sheet.Height * .4, sheet);
+        Assert.Equal(420, local.X, 6);
+        Assert.Equal(316, local.Y, 6);
+        Assert.Equal(at, pages.Capture());
+    }
+
     [Fact]
     public void HighDpiRasterIsBoundedByVisibleArea()
     {

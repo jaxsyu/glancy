@@ -236,7 +236,7 @@ public partial class ReaderWindow
             ReaderHost.Children.Insert(1, _pdfScroll);
         }
         _hasDocument = true;
-        _documentPath = path;
+        SetDocumentPath(path);
         _pdfScroll!.Visibility = Visibility.Visible;
         _pdfView.SetDisplay(incoming);
         PdfLanguage();

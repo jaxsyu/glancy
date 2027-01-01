@@ -74,6 +74,10 @@ internal static class SlowImage
         Action? launch, Action<long> duringRead) =>
         HoldFirstRead(Path.Combine(root, DocumentName), $"slow.md {hash}", report, launch, duringRead, 9000);
 
+    internal static void HoldRelocatedPlan(string folder, string hash, Action<string> report,
+        Action launch, Action<long> duringRead) =>
+        HoldFirstRead(Path.Combine(folder, Timings.PickerFile), $"relocation {hash}", report, launch, duringRead, 9000);
+
     private static void HoldFirstRead(string file, string sample, Action<string> report,
         Action? launch, Action<long>? duringRead, int wait)
     {

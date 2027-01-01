@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Glancy.Bench;
@@ -63,6 +64,54 @@ internal static partial class Program
                 main.Save(root, "05-no-stale-hit");
                 Search("North-After-Move");
                 main.Save(root, "06-new-path-watched");
+                main.Key(Keys.Escape);
+                var folder = Directory.CreateDirectory(Path.Combine(root, "Next"));
+                var target = Path.Combine(folder.FullName, Timings.PickerFile);
+                main.Check();
+                Verify(moved, expected);
+                File.Move(moved, target);
+                moved = target;
+                main.WaitForText("找不到这份文件。", 7500);
+                main.OpenRelocation();
+                dialog = WaitForWindow(reader, "重新定位文档", window, out _);
+                Thread.Sleep(730);
+                WatchedWindow.CheckFileName(dialog, window, pid, "", relocate: true);
+                Desktop.Type(dialog, pid, moved);
+                Thread.Sleep(550);
+                Verify(moved, expected);
+                bool panelPending = false;
+                SlowImage.HoldRelocatedPlan(folder.FullName, Convert.ToHexString(SHA256.HashData(expected)), log,
+                    () =>
+                    {
+                        WatchedWindow.CheckFileName(dialog, window, pid, moved, relocate: true);
+                        Desktop.Keys(dialog, pid, Keys.Enter);
+                    },
+                    _ =>
+                    {
+                        // The picker itself may have triggered the first read.
+                        // Never direct input at the reader while it owns focus.
+                        Thread.Sleep(900);
+                        if (Desktop.Owned(dialog, pid)) return;
+                        main.Check();
+                        main.Click(Timings.PickerFile + "，查看文件路径");
+                        main.Save(root, "07-path-pending");
+                        panelPending = true;
+                    });
+                if (WaitForWindow(reader, moved, dialog, out _) != window || Desktop.Owned(dialog, pid))
+                    throw new InvalidOperationException("Same-name relocation lost the original reader.");
+                Thread.Sleep(1150);
+                main.Check();
+                main.Save(root, "08-same-name");
+                log($"panelDuringRead={panelPending}");
+                main.Click(Timings.PickerFile + "，查看文件路径");
+                main.Save(root, "09-new-location");
+                uint previous = GetClipboardSequenceNumber();
+                main.Key(Keys.ControlKey, Keys.C);
+                main.Check();
+                if (GetClipboardSequenceNumber() == previous || Clipboard.GetText() != moved)
+                    throw new InvalidDataException("Expected the new full path after a same-name relocation.");
+                log("sameNameNewPath=True");
+                main.Key(Keys.Escape);
                 Verify(file, unrelated);
                 Verify(moved, expected);
                 closing = true;
@@ -71,6 +120,7 @@ internal static partial class Program
                 Verify(moved, expected);
                 File.Delete(file);
                 File.Delete(moved);
+                Directory.Delete(folder.FullName);
                 log("sameWindow=True oldPathIgnored=True hitRetired=True newPathActive=True exit=0");
             }
             catch

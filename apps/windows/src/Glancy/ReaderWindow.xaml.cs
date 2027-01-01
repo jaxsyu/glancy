@@ -102,6 +102,14 @@ public partial class ReaderWindow : Window
     }
 
     private App Host => (App)Application.Current;
+    // The file panel owns the original strings and both copy commands.
+    // A relocation can keep the very same file name in another folder.
+    private void SetDocumentPath(string? path)
+    {
+        if (_fly == Fly.File && _documentPath != path) HideFly();
+        _documentPath = path;
+    }
+
     internal string? PathInView => _documentPath;
     internal bool Alive => _session.IsAlive;
     internal Task Opening { get; private set; } = Task.CompletedTask;
@@ -395,7 +403,7 @@ public partial class ReaderWindow : Window
         TraceStartup("bound");
         _marks.InvalidateVisual();
         _hasDocument = true;
-        _documentPath = session.Path;
+        SetDocumentPath(session.Path);
         var previousModel = _reading;
         _contextPoint = null;
         EndFences();
@@ -497,7 +505,7 @@ public partial class ReaderWindow : Window
         BeginDiagrams();
         ResetOutline(false);
         CloseFind(reset: true);
-        _documentPath = null;
+        SetDocumentPath(null);
         StopRestore();
         _position.Intervene();
         _closeOnFirstCancel = false;

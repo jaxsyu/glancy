@@ -303,6 +303,7 @@ public partial class ReaderWindow
             button.Click += (_, _) => Write(copy);
             async void Write(string content)
             {
+                if (_documentPath != path || FlyScroll.Content != panel) return;
                 var run = ++stamp;
                 glyph.Symbol = "copy";
                 if (!Ui.Copy(content))

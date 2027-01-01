@@ -132,7 +132,7 @@ final class BlockAttachment: NSTextAttachment {
         self.block = block
         // Count once during style construction, never in the first scroll or
         // each time an image forces the table to recompute its metrics.
-        tableRows = block.kind == .table ? block.text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 } : 0
+        tableRows = block.tableRowCount
         math = block.displayMath == nil ? nil : MathBlock()
         diagram = block.isMermaid ? DiagramBlock() : nil
         metrics = BlockLayout(block, size: size)

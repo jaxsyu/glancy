@@ -58,5 +58,6 @@ struct BlockLayout {
 }
 
 extension Block {
+    var tableRowCount: Int { kind == .table ? text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 } : 0 }
     var hasTableHeader: Bool { html?.cells.isEmpty != false || html?.header == true }
 }

@@ -51,6 +51,8 @@ public sealed class MarkdownSpacingTests
         var model = MarkdownReader.Parse("A\n\n\n<div>\n\nB\n\nC\n\n</div>\n\n\n\nD");
         Assert.Equal(["A", "B", "C", "D"], model.Blocks.Select(ReadingPlain.BlockText));
         Assert.Equal([0, 1, 0, 2], model.Blocks.Select(b => b.ExtraLinesBefore));
+        var inside = MarkdownReader.Parse("A\n\n\n<div>\n\nB\n\n\n\nC\n\n</div>\n\nD");
+        Assert.Equal([0, 1, 2, 0], inside.Blocks.Select(b => b.ExtraLinesBefore));
     }
 
     [Fact]

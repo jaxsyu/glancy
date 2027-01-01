@@ -63,12 +63,13 @@ internal static class MarkdownReader
         if (blocks.Count < 2) return;
         // An HTML fragment can start with an embedded Markdown block
         // whose own span begins after the opening tag.
-        static int Start(ReadingBlock block) => block.Html?.Original.Start ?? block.Source.Start;
-
-        var floor = Start(blocks[0]);
+        // Inside the same group, keep distinct Markdown paragraph starts.
+        var floor = blocks[0].Html?.Original.Start ?? blocks[0].Source.Start;
         for (int i = 1; i < blocks.Count; ++i)
         {
-            int start = Start(blocks[i]);
+            var block = blocks[i];
+            int start = block.Html is { } html && blocks[i - 1].Html?.Original != html.Original
+                ? html.Original.Start : block.Source.Start;
             if (start <= floor || start > source.Length) continue;
             var before = source.AsSpan(floor, start - floor);
             int breaks = 0;

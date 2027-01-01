@@ -91,10 +91,15 @@ internal static partial class Program
                         Page(42, 44, "05-manual");
                         Find(target, "维护成本", "1 / 1", "06-maintenance");
                         Find(target, "3,200", "1 / 2", "07-price");
+                        var before = Zoom();
                         target.Key(Keys.ControlKey, Keys.Oemplus);
                         Thread.Sleep(880);
                         Page(42, 44, "08-zoom");
                         zoom = Zoom();
+                        if (!before.EndsWith('%') || !int.TryParse(before.AsSpan(3, before.Length - 4), out var fit) ||
+                            zoom != $"缩放 {fit + 10}%")
+                            throw new InvalidDataException("Manual zoom did not increase by ten percentage points.");
+                        log($"zoom={before} -> {zoom}");
                         var revised = "# 增补一\n\n新增第一段。\n\n# 增补二\n\n新增第二段。\n\n" + Encoding.UTF8.GetString(input);
                         BehindReport(Encoding.UTF8.GetBytes(revised));
                         Back();

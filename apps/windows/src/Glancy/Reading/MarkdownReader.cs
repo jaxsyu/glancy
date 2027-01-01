@@ -61,10 +61,14 @@ internal static class MarkdownReader
     private static void PreserveGaps(string source, List<ReadingBlock> blocks)
     {
         if (blocks.Count < 2) return;
-        var floor = blocks[0].Source.Start;
+        // An HTML fragment can start with an embedded Markdown block
+        // whose own span begins after the opening tag.
+        static int Start(ReadingBlock block) => block.Html?.Original.Start ?? block.Source.Start;
+
+        var floor = Start(blocks[0]);
         for (int i = 1; i < blocks.Count; ++i)
         {
-            int start = blocks[i].Source.Start;
+            int start = Start(blocks[i]);
             if (start <= floor || start > source.Length) continue;
             var before = source.AsSpan(floor, start - floor);
             int breaks = 0;

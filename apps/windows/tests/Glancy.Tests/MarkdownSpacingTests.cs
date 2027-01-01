@@ -46,6 +46,14 @@ public sealed class MarkdownSpacingTests
     }
 
     [Fact]
+    public void AFragmentStartingWithEmbeddedMarkdownKeepsItsOuterGapOnce()
+    {
+        var model = MarkdownReader.Parse("A\n\n\n<div>\n\nB\n\nC\n\n</div>\n\n\n\nD");
+        Assert.Equal(["A", "B", "C", "D"], model.Blocks.Select(ReadingPlain.BlockText));
+        Assert.Equal([0, 1, 0, 2], model.Blocks.Select(b => b.ExtraLinesBefore));
+    }
+
+    [Fact]
     public void AListGapAddsOnlyVisualHeightToBothReaders()
     {
         const string list = "1. one\n2. two🙂";

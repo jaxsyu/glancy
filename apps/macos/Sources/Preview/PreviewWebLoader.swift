@@ -1,7 +1,7 @@
 import AppKit
 
-// The controller owns this object for exactly one preview. Only visible
-// attachments may start a request. No network waits on the layout queue.
+// The controller owns this object for exactly one preview. A distant image
+// must not occupy the only slot available for a newly visible one.
 final class PreviewWebLoader {
     typealias Target = MarkdownStyle.Target
     typealias Bitmap = Result<DecodedPicture, ImageFailure>
@@ -9,8 +9,7 @@ final class PreviewWebLoader {
     private var finished = IndexSet()
     private var disabled = IndexSet()
     private var cache: [String: Bitmap] = [:]
-    private var active: PreviewDownload?
-    private var current: Target?
+    private var active: [Int: PreviewDownload] = [:]
     private var remaining = 48 * 1024 * 1024
     private var attempts = 0
     private var enabled: Bool?
@@ -20,9 +19,8 @@ final class PreviewWebLoader {
     }
 
     func cancel() {
-        active?.cancel()
-        active = nil
-        current = nil
+        for download in active.values { download.cancel() }
+        active.removeAll()
     }
 
     func refreshPreference() {
@@ -38,19 +36,43 @@ final class PreviewWebLoader {
         }
     }
 
-    func advance(_ range: Range<Int>, text: ReadingText, queue: OperationQueue, images: PreviewImages,
-                 update: @escaping (Target, Bitmap) -> Void) {
-        if let current, !text.showsImage(current) { cancel() }
-        guard active == nil, finished.count < references.count else { return }
+    func next(in range: Range<Int>, text: ReadingText) -> Int? {
+        guard finished.count < references.count, !text.visibleRect.isEmpty else { return nil }
+        func pending(_ index: Int) -> Bool {
+            !finished.contains(index) && !active.keys.contains { references[$0].0 == references[index].0 }
+        }
         var low = 0, high = references.count
         while low < high {
             let mid = (low + high) / 2
             if references[mid].1.offset < range.lowerBound { low = mid + 1 } else { high = mid }
         }
+        var nearby: Int?
         for index in low..<references.count {
-            let (address, target) = references[index]
+            let target = references[index].1
             if target.offset >= range.upperBound { break }
-            guard !finished.contains(index), text.showsImage(target) else { continue }
+            guard pending(index) else { continue }
+            if text.showsImage(target) { return index }
+            if nearby == nil && text.imageNearby(target) { nearby = index }
+        }
+        if let nearby { return nearby }
+        // Same fixed first reference as the reader. Never walk the rest of
+        // the file if it is folded, belongs to a table or has completed.
+        let first = references[0].1
+        guard first.cell == nil, !text.mathMap.isHidden(first.offset), pending(0) else { return nil }
+        return 0
+    }
+
+    func advance(_ range: Range<Int>, text: ReadingText, queue: OperationQueue, images: PreviewImages,
+                 update: @escaping (Target, Bitmap) -> Void) {
+        for (index, download) in active where download.reserved > 0 {
+            let target = references[index].1
+            if text.mathMap.isHidden(target.offset) || (target.cell != nil && !text.showsImage(target)) {
+                download.cancel()
+                active[index] = nil
+            }
+        }
+        while active.count < 2, let index = next(in: range, text: text) {
+            let (address, target) = references[index]
             if let result = cache[address] {
                 finished.insert(index)
                 update(target, result)
@@ -68,15 +90,16 @@ final class PreviewWebLoader {
                 update(target, .failure(.limit))
                 return
             }
+            // Reserve each in-flight response against the shared limit.
+            let available = remaining - active.values.reduce(0) { $0 + $1.reserved }
+            guard available >= min(remaining, PreviewWebImages.singleLimit) else { return }
             attempts += 1
             let download = PreviewDownload()
-            active = download
-            current = target
+            active[index] = download
             let scale = text.window?.backingScaleFactor ?? 2
             let finish: (Bitmap) -> Void = { [weak self, weak download] result in
-                guard let self, let download, active === download else { return }
-                active = nil
-                current = nil
+                guard let self, let download, active[index] === download else { return }
+                active[index] = nil
                 if case .failure(.disabled) = result {
                     disabled.insert(index)
                     enabled = false
@@ -88,13 +111,12 @@ final class PreviewWebLoader {
             }
             download.start(address, limit: min(remaining, PreviewWebImages.singleLimit),
                            allowed: { ReadingPreferences.loadsRemoteImages }) { [weak self, weak download] reply in
-                guard let self, let download, active === download else { return }
+                guard let self, let download, active[index] === download else { return }
                 switch reply {
                 case .failure(let error): finish(.failure(error))
                 case .success(let data):
                     // The bytes are already charged. Scrolling away should
                     // reuse this response on return, not spend the budget twice.
-                    current = nil
                     remaining -= data.count
                     queue.addOperation { [weak download] in
                         // Closing the page or disabling images cancels queued work.
@@ -106,21 +128,22 @@ final class PreviewWebLoader {
                     }
                 }
             }
-            return
         }
     }
 
     deinit { cancel() }
 }
 
-/// One connection per visible URL. A service that retires during the
+/// One connection per distinct URL. A service that retires during the
 /// handshake can be reconnected without replaying a request.
 final class PreviewDownload {
     typealias Reply = (Result<Data, ImageFailure>) -> Void
     private var connection: NSXPCConnection?
     private var deadline: DispatchSourceTimer?
+    private(set) var reserved = 0
 
     func cancel() {
+        reserved = 0
         deadline?.cancel()
         deadline = nil
         let old = connection
@@ -130,6 +153,7 @@ final class PreviewDownload {
 
     func start(_ address: String, limit: Int, allowed: @escaping () -> Bool,
                retry: Bool = true, reply: @escaping Reply) {
+        reserved = limit
         let client = NSXPCConnection(serviceName: PreviewWebImages.service)
         connection = client
         client.remoteObjectInterface = NSXPCInterface(with: PreviewFetching.self)

@@ -621,18 +621,40 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     check(view.pictures.count == 1 && hidden.superview == nil && hidden.layer?.contents == nil)
     print("PASS original image resolution, resize, disclosure, reuse and offscreen layer cleanup")
     let localText = webSources.reduce(webText) { $0.replacingOccurrences(of: $1, with: "chart.png") }
-    try openPage("visibility.md", localText + "\n\n" + String(repeating: "日志\n\n", count: 100))
+    try openPage("visibility.md", localText + "\n\n![后续图](chart.png)\n\n" +
+                 String(repeating: "日志\n\n", count: 100) + "![末图](chart.png)\n\n末行")
     check(controller.page?.web == nil)
     check(webTargets.map(view.showsImage) == [true, false, true])
+    // Only ask for the next index. The controller renders local images and
+    // never starts a web request or consults the user's network preference.
+    func reference(_ alt: String, _ name: String) -> (String, MarkdownStyle.Target) {
+        let offset = controller.page!.pictures.first { $0.value.alt == alt }!.key
+        return ("https://127.0.0.1/" + name, MarkdownStyle.Target(offset: offset, cell: nil, width: 750))
+    }
+    let later = reference("后续图", "later")
+    let last = reference("末图", "last")
+    let foldedFirst = PreviewWebLoader([webOrder[1], last])
+    let tableFirst = PreviewWebLoader([webOrder[2], later])
+    check(tableFirst.next(in: view.sync()!, text: view) == 0)
     for open in [true, false] {
         controller.disclosures!.buttons.values.first!.performClick(nil)
         settle()
         check(webTargets.map(view.showsImage) == [true, open, true])
+        check(foldedFirst.next(in: view.sync()!, text: view) == (open ? 0 : nil))
     }
     view.scrollToEndOfDocument(nil)
     settle()
     check(!webTargets.contains(where: view.showsImage))
+    check(!view.showsImage(later.1) && view.showsImage(last.1))
+    let endRange = last.1.offset..<(last.1.offset + 1)
+    check(PreviewWebLoader(webOrder).next(in: endRange, text: view) == 0, "first image was not prefetched")
+    check(PreviewWebLoader([webOrder[1], later]).next(in: endRange, text: view) == nil,
+          "a folded first image must not promote a later image")
+    check(tableFirst.next(in: endRange, text: view) == nil, "a table must not promote a later image")
+    check(PreviewWebLoader(webOrder + [last]).next(in: endRange, text: view) == webOrder.count,
+          "visible image must take priority over first-image prefetch")
     print("PASS remote target visibility, folding and viewport exclusion with local pixels")
+    print("PASS first remote image prefetch, visible priority and folded/table exclusions")
     try openPage("fold.md", """
     <details>
     <summary>航程</summary>

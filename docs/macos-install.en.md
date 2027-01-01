@@ -21,7 +21,7 @@ If you already have Glancy, start with [Update or reinstall](#update-or-reinstal
 3. **Install the whole app.** Double-click the ZIP in Finder. If you know the browser already extracted the app from this exact archive, you can use that copy. Drag the complete `Glancy.app` from Downloads to Applications. If asked for authorization, check that the request is for writing to Applications.
 4. **Open Glancy from Applications.** Double-click the app. If macOS blocks it, [check the warning](#if-macos-blocks-glancy). The app already includes the helpers for syntax highlighting, diagrams and math.
 
-**Before opening or previewing a document**, decide whether you want to allow remote images. They load by default. The reader may request the first image before you scroll to it. Image hosts may learn your IP address and access time. To disable requests, open **Glancy → Settings… → Privacy** (设置… → 隐私) and turn off **Automatically Load Remote Images** (自动加载远程图片).
+**Before opening or previewing a document**, decide whether you want to allow remote images. They load by default. Image hosts may learn your IP address and access time before you scroll to an image, both in the reader and in Finder previews. To disable requests, open **Glancy → Settings… → Privacy** (设置… → 隐私) and turn off **Automatically Load Remote Images** (自动加载远程图片).
 
 Press **⌘O** or drop a Markdown or PDF file into the window. Earlier test builds could reopen local samples offline after an online first launch. A first launch without a connection remains unverified.
 
@@ -31,7 +31,9 @@ Starting with build 5, the regular app includes a Quick Look extension. Open Gla
 
 Starting with build 10, the extension declares read-only exceptions for the current user’s home, the Shared folder, mounted volumes and `/private/tmp/`. It loads only explicitly referenced local images in the same folder, a subfolder or a sibling folder, such as `../assets/chart.png`. It never scans folders. macOS may ask for permission the first time the extension loads pictures from protected folders such as Desktop. You can still read the text if you decline. The preview explains missing, inaccessible or undownloaded images in place.
 
-Starting with build 11, Finder previews respect **Automatically Load Remote Images** even when Glancy is closed. Public HTTPS images load as they come into view. Turning this setting off cancels pending requests and keeps images already displayed on the page.
+Starting with build 11, Finder previews respect **Automatically Load Remote Images** even when Glancy is closed. Like the reader, Quick Look prioritizes visible and nearby public HTTPS images. With spare capacity, it can start loading the first valid remote image as soon as you open the preview, even if the image is many screens away. If that image is in a table or a collapsed section, Quick Look skips this step without picking a later image. Table images load only in visible cells.
+
+Turning this setting off cancels pending requests and keeps images already displayed on the page. Closing the preview or switching files cancels requests for the previous preview.
 
 **Switch Markdown previewers**
 

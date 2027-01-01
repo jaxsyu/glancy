@@ -16,7 +16,7 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 - Press Space in Finder to read Markdown with the reader’s typography, syntax colors, tables, collapsible details, diagrams and math. Long documents scroll well past the former preview limit. Quick Look now uses read-only access to display local images in the same folder, subfolders and sibling asset folders. The preview explains why an image is unavailable. Previewing opens no reading window and saves no history. PDFs keep their existing preview.
 
-- Finder previews now load public HTTPS images as they come into view, even when Glancy is closed. Image hosts may see your IP address and access time. To prevent requests in both Finder and the reader, turn off **Automatically Load Remote Images** in **Glancy → Settings… → Privacy** before opening or previewing a document.
+- Finder previews now load public HTTPS images by default, even when Glancy is closed. Like the reader, they prioritize visible and nearby images and can start loading the first remote image when you open a preview. Image hosts may see your IP address and access time before you scroll to an image. To prevent requests in both Finder and the reader, turn off **Automatically Load Remote Images** in **Glancy → Settings… → Privacy** before opening or previewing a document.
 
 - Click a local link to open text, images, source files such as Swift, configuration files such as YAML and property lists, or simple RTF documents in their default apps. Extensionless text files such as the project license work too. For HTML, Office containers, large property lists and RTF with unsupported formatting, Glancy offers to show the file in Finder so you can inspect it first. Your reading window and app preferences stay in place.
 

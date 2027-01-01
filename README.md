@@ -24,7 +24,7 @@ Glancy is read-only. When you save changes in another app, Glancy reloads the fi
 
 ## What you can read
 
-- **Quick Look.** Select a downloaded `.md` or `.markdown` file in Finder and press Space to see formatted tables, syntax highlighting, diagrams and math. The extension uses read-only access for local images referenced by relative paths, including images in a sibling folder. Public HTTPS images load as they come into view. The preview explains unavailable images in place. Previewing saves no history or reading position. [Quick Look setup](docs/macos-install.en.md#preview-markdown-in-finder)
+- **Quick Look.** Select a downloaded `.md` or `.markdown` file in Finder and press Space to see formatted tables, syntax highlighting, diagrams and math. The extension uses read-only access for local images referenced by relative paths, including images in a sibling folder. Like the reader, Quick Look prioritizes visible and nearby public HTTPS images. It can also start loading the first remote image when you open the preview, even if it is many screens away. The preview explains unavailable images in place. Previewing saves no history or reading position. [Quick Look setup](docs/macos-install.en.md#preview-markdown-in-finder)
 - **Markdown.** Navigate by heading, search across the document, and copy text or tables. Wide tables and long lines of code scroll inside their own blocks.
 - **Code, diagrams and math.** Read syntax-highlighted code, 11 kinds of Mermaid diagrams and common TeX expressions offline. Switch back to the source when you need it.
 - **HTML inside Markdown.** Read supported text, images, tables and expandable sections. Glancy does not run scripts from your documents.
@@ -34,7 +34,7 @@ Glancy respects PDF copying restrictions. It can show simple text fields and PDF
 
 ## Privacy and reading history
 
-You can read local documents offline. Glancy does not upload your documents, file paths or reading history. **Remote images load by default in both the reader and Finder previews.** Image hosts may see your IP address and access time. The reader can request the first image before you scroll to it. To prevent these requests, turn off **Automatically Load Remote Images** in **Glancy → Settings… → Privacy** before opening or previewing a document.
+You can read local documents offline. Glancy does not upload your documents, file paths or reading history. **Remote images load by default in both the reader and Finder previews.** Image hosts may see your IP address and access time before you scroll to an image. To prevent these requests, turn off **Automatically Load Remote Images** in **Glancy → Settings… → Privacy** before opening or previewing a document. Turning this off cancels pending requests. Closing a preview or switching files cancels requests for the previous preview.
 
 Glancy uses two independent settings for history.
 

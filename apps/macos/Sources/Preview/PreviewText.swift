@@ -167,8 +167,7 @@ final class ReadingText: NSTextView {
         return lower..<upper
     }
 
-    // TextKit prepares extra lines. A network request requires the actual
-    // image frame to intersect the viewport, including a scrolled table.
+    // A horizontally scrolled table can hide a cell even in a visible row.
     func showsImage(_ target: MarkdownStyle.Target) -> Bool {
         guard !mathMap.isHidden(target.offset) else { return false }
         if let cell = target.cell {
@@ -177,6 +176,19 @@ final class ReadingText: NSTextView {
         }
         guard let view = pictures[target.offset] else { return false }
         return visibleRect.intersects(view.frame)
+    }
+
+    // Use only geometry TextKit already has. Looking ahead must never force
+    // layout through a long document or create offscreen views.
+    func imageNearby(_ target: MarkdownStyle.Target) -> Bool {
+        guard target.cell == nil, !mathMap.isHidden(target.offset),
+              let layout = textLayoutManager, let manager = layout.textContentManager,
+              let location = manager.location(manager.documentRange.location, offsetBy: mathMap.display(target.offset)),
+              let fragment = layout.textLayoutFragment(for: location), fragment.state == .layoutAvailable else { return false }
+        let origin = fragment.layoutFragmentFrame.origin
+        let frame = fragment.frameForTextAttachment(at: location)
+            .offsetBy(dx: origin.x + textContainerOrigin.x, dy: origin.y + textContainerOrigin.y)
+        return visibleRect.insetBy(dx: 0, dy: -visibleRect.height).intersects(frame)
     }
 
     private func position(_ offset: Int, ensure: Bool) -> CGFloat? {

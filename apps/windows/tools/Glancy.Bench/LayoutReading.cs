@@ -78,6 +78,86 @@ internal static partial class Program
             log("layout aaChars=37,39,35,41 temporaryZoomReset=True restored=17,704");
         }
 
+        // Open the second copy through normal interprocess delivery. Changing
+        // the shared font size must not discard the first reader's local scale.
+        internal void LayoutPair()
+        {
+            var first = Path.Combine(root, "原窗.md");
+            var other = Path.Combine(root, "副窗.md");
+            using (var writer = new FileStream(first, FileMode.CreateNew)) writer.Write(input);
+            using (var writer = new FileStream(other, FileMode.CreateNew)) writer.Write(input);
+            using var reader = Start(first, out _);
+            int pid = reader.Id;
+            var anchor = WaitForWindow(reader, first, 0, out _);
+            var size = new Size(920, 710);
+            var main = new WatchedWindow(anchor, pid, Path.GetFileName(first), size);
+            nint second = 0;
+            bool closing = false;
+            log($"layoutPair pid={pid}");
+            try
+            {
+                Thread.Sleep(920);
+                main.Key(Keys.ControlKey, Keys.Oemplus);
+                Observe(main, "17", 37, "01-first-zoom");
+                main.Key(Keys.Escape);
+                Verify(other, input);
+                main.Check();
+                using var sender = Start(other, out _, reader, anchor);
+                second = WaitForWindow(reader, other, anchor, out _);
+                var target = new WatchedWindow(second, pid, Path.GetFileName(other), size);
+                if (!sender.WaitForExit(5000) || sender.ExitCode != 0)
+                    throw new InvalidDataException("Second delivery did not finish normally.");
+                Thread.Sleep(800);
+                Observe(target, "17", 41, "02-second-default");
+                target.Key(Keys.Escape);
+                target.Key(Keys.ControlKey, Keys.OemMinus);
+                Observe(target, "17", 46, "03-second-zoom");
+                target.Click("增大字号");
+                CheckSize(target, "18", 39, "04-second-changed");
+                target.Key(Keys.Escape);
+                Verify(first, input);
+                Verify(other, input);
+                target.Check();
+                closing = true;
+                Desktop.Close(second, reader, anchor);
+                second = 0;
+                closing = false;
+                Thread.Sleep(450);
+                Observe(main, "18", 35, "05-first-still-zoomed");
+                main.Click(LayoutReset);
+                CheckSize(main, "17", 41, "06-first-default");
+                main.Key(Keys.Escape);
+                Verify(first, input);
+                Verify(other, input);
+                main.Check();
+                closing = true;
+                Desktop.Close(anchor, reader);
+                log("firstChars=37,35,41 secondChars=41,46,39 sharedSize=17,18,17 exit=0");
+            }
+            catch
+            {
+                if (second != 0) FailedMeasurement(second, reader, other, anchor, input, (first, input), alreadyClosing: closing);
+                else FailedMeasurement(anchor, reader, first, alreadyClosing: closing);
+                throw;
+            }
+            RemoveCopy(other);
+            RemoveCopy(first);
+
+            void Observe(WatchedWindow view, string font, int count, string name)
+            {
+                view.Click("阅读偏好");
+                CheckSize(view, font, count, name);
+            }
+
+            void CheckSize(WatchedWindow view, string font, int count, string name)
+            {
+                view.Save(root, name);
+                ReadNumber(view, "字号", font);
+                ReadNumber(view, LayoutWidth, "704");
+                view.RequireText($"当前行宽 704 · 约 {count} 字");
+            }
+        }
+
         private static void ResetAvailable(WatchedWindow view, bool enabled)
         {
             if (view.Named(LayoutReset, ControlType.Button).Current.IsEnabled != enabled)

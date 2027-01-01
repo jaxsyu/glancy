@@ -152,6 +152,32 @@ internal static partial class Program
                 var restored = Control(before, "03");
                 if (Math.Max(Math.Abs(next - top), Math.Abs(restored - top)) > 1)
                     throw new InvalidDataException("Panel control moved by more than one DIP.");
+                if (full && kind == "chart") ZoomLimits();
+
+                void ZoomLimits()
+                {
+                    const string smaller = "缩小图表", larger = "放大图表", center = "回到 100% 并居中";
+                    main.Click(center);
+                    Inspect("100", true, true);
+                    for (int i = 0; i < 3; ++i) main.Click(smaller);
+                    Inspect("025", false, true);
+                    main.Click(center);
+                    Inspect("reset-small", true, true);
+                    for (int i = 0; i < 7; ++i) main.Click(larger);
+                    Inspect("400", true, false);
+                    main.Click(center);
+                    Inspect("reset-large", true, true);
+
+                    void Inspect(string phase, bool canReduce, bool canEnlarge)
+                    {
+                        var y = Control(before, "zoom-" + phase);
+                        if (Math.Abs(y - top) > 1 ||
+                            main.Named(smaller, ControlType.Button).Current.IsEnabled != canReduce ||
+                            main.Named(larger, ControlType.Button).Current.IsEnabled != canEnlarge)
+                            throw new InvalidDataException("Unexpected diagram controls at " + phase);
+                        log($"chartStep={phase} reduce={canReduce} enlarge={canEnlarge} inspect scale and center");
+                    }
+                }
 
                 double Control(string label, string phase)
                 {

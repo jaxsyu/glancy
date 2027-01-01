@@ -691,6 +691,7 @@ if CommandLine.arguments.count > 2 && CommandLine.arguments[2] != "--idle" {
     let lines = String(repeating: "沿岸记录\n\n", count: 28)
     try openPage("approaching.md", lines + "![潮位](chart.png)\n\n" + lines + "![远处](chart.png)")
     let upcoming = controller.page!.pictures.keys.sorted()
+    check(scroll.contentView.bounds.origin == .zero, "switching from the end keeps the new preview's top inset")
     check(upcoming.count == 2 && controller.page!.finished.isEmpty && view.pictures.isEmpty)
     let selected = NSRange(location: 25, length: 3)
     view.setSelectedRange(selected)

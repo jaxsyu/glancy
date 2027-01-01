@@ -81,7 +81,18 @@ final class PreviewController: NSViewController, QLPreviewingController {
                     let full = NSRange(location: 0, length: page.source.length)
                     self.text.textStorage?.setAttributedString(self.disclosures?.visiblePart(full, in: self.text.mathMap) ?? page.source)
                     self.text.setSelectedRange(NSRange(location: 0, length: 0))
-                    self.text.scrollToBeginningOfDocument(nil)
+                    // Scrolling to the first character can drop the top inset
+                    // when switching away from a scrolled document.
+                    if let scroll = self.text.enclosingScrollView {
+                        scroll.contentView.scroll(to: .zero)
+                        scroll.reflectScrolledClipView(scroll.contentView)
+                    }
+                    // TextKit can still report the previous file's last
+                    // screen until layout runs. Never schedule from that range.
+                    if let viewport = self.text.textLayoutManager?.textViewportLayoutController,
+                       viewport.viewportRange != nil {
+                        viewport.layoutViewport()
+                    }
                     callback(nil)
                     self.schedule()
                 case .failure:

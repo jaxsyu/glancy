@@ -96,6 +96,8 @@ The macOS app is under development for [v1.0](docs/prd/v1.0.md).
 
 ### Fixed
 
+- Switching files in Finder’s preview now restores the full top margin and discards the previous file’s scroll position before preparing images.
+
 - The macOS reader and Finder preview now preserve extra blank lines between Markdown blocks, including after lists. A single blank line keeps the usual paragraph spacing.
 
 - Editing a neighboring value in a Markdown table keeps your place and the active search result when the original cell is unchanged.

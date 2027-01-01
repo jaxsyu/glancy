@@ -97,7 +97,7 @@ final class ReadingText: NSTextView {
         }
         // TextKit keeps some neighbouring lines ready. Mount their surfaces
         // before the next scroll frame, but schedule work by the real viewport.
-        let visible = visibleRect.insetBy(dx: 0, dy: -144)
+        let visible = visibleRect.insetBy(dx: 0, dy: -80)
         let range = decorationRange(in: visible) ?? viewport
         let lower = source(range.location), upper = source(range.endLocation)
         guard upper > lower else { return nil }

@@ -70,11 +70,14 @@ public sealed class PdfDisplayTests
 
     [Theory]
     [InlineData(1)]
+    [InlineData(1.25)]
     [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
     public async Task FractionalZoomDoesNotResamplePageInk(double dpi)
     {
-        // The last band crosses the 1024-pixel tile boundary at 150% DPI.
-        var bytes = PdfSamples.Single("0 g 72 545 2 96 re f 79 545 2 96 re f 398 545 16 96 re f");
+        // At 150% the last two bands cross the vertical and horizontal tile seams.
+        var bytes = PdfSamples.Single("0 g 72 545 2 96 re f 79 545 2 96 re f 398 545 16 96 re f 240 370 60 28 re f");
         await using var display = await PdfDisplay.Open(bytes, default);
         var location = new PdfLocation(0, 62.7, .5, PdfZoom.ManualScale(1.68));
         await display.Prepare(location, new Size(920, 658), dpi, default);
@@ -101,7 +104,10 @@ public sealed class PdfDisplayTests
             int offset = 4 * ((top + y) * width + left + x);
             Assert.Equal(255, pixels[offset + 3]);
             var actual = pixels[offset];
-            Assert.Equal(source.Bgr32[4 * (y * sourceWidth + x)], actual);
+            int index = 4 * (y * sourceWidth + x);
+            Assert.Equal(source.Bgr32[index], actual);
+            Assert.Equal(source.Bgr32[index + 1], pixels[offset + 1]);
+            Assert.Equal(source.Bgr32[index + 2], pixels[offset + 2]);
             if (x < sourceWidth / 7)
             {
                 if (actual == 0) dark++;
@@ -110,6 +116,17 @@ public sealed class PdfDisplayTests
             if (dpi == 1.5 && x is 1023 or 1024) Assert.Equal(0, actual);
         }
         Assert.True(dark >= 4 && light >= 20);
+
+        int column = sourceWidth * 4 / 9;
+        for (int row = sourceHeight * 47 / 100; row < sourceHeight * 55 / 100; row++)
+        {
+            int offset = 4 * ((top + row) * width + left + column);
+            Assert.Equal(255, pixels[offset + 3]);
+            int index = 4 * (row * sourceWidth + column);
+            for (int channel = 0; channel < 3; channel++)
+                Assert.Equal(source.Bgr32[index + channel], pixels[offset + channel]);
+            if (dpi == 1.5 && row is 1023 or 1024) Assert.Equal(0, pixels[offset]);
+        }
     }
 
     [Fact]

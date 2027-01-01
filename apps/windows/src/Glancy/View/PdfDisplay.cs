@@ -9,7 +9,7 @@ namespace Glancy.View;
 // independently so cancellation and failed reloads never blank the active one.
 internal sealed class PdfDisplay : IAsyncDisposable
 {
-    private sealed record Image(BitmapSource Source, long Order);
+    private sealed record Image(BitmapSource Source, Drawing Ink, long Order);
     private sealed record PageLayer(PdfText Text, Drawing? Overlay);
     private readonly Dictionary<PdfTile, Image> _images = [];
     private readonly Dictionary<int, PageLayer> _layers = [];
@@ -146,19 +146,26 @@ internal sealed class PdfDisplay : IAsyncDisposable
             var pixels = await Book.Render(tile, token, priority, needLayer).ConfigureAwait(false);
             var source = BitmapSource.Create(pixels.Width, pixels.Height, 96, 96, PixelFormats.Bgr32,
                 null, pixels.Bgr32, pixels.Width * 4);
-            source.Freeze();
+            // PDFium already antialiases text at the final pixel size. WPF's
+            // linear sampler otherwise blends neighbouring pixels when a
+            // fractional DPI transform is rounded to single precision.
+            var ink = new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(ink, BitmapScalingMode.NearestNeighbor);
+            RenderOptions.SetEdgeMode(ink, EdgeMode.Aliased);
+            ink.Children.Add(new ImageDrawing(source, new Rect(tile.Left, tile.Top, pixels.Width, pixels.Height)));
+            ink.Freeze();
             PageLayer? layer = null;
             if (needLayer)
             {
                 var text = await Book.Text(tile.Page, true, token, priority).ConfigureAwait(false);
                 layer = new(text, Overlay(pixels));
             }
-            return (source, layer);
+            return (source, ink, layer);
         }, token);
         token.ThrowIfCancellationRequested();
         if (_disposed) return;
         if (result.layer != null) _layers[tile.Page] = result.layer;
-        _images.Add(tile, new(result.source, ++_order));
+        _images.Add(tile, new(result.source, result.ink, ++_order));
         _memory += tile.Bytes;
     }
 
@@ -214,21 +221,34 @@ internal sealed class PdfDisplay : IAsyncDisposable
 
     internal void Draw(DrawingContext context, int page, PdfRect sheet)
     {
-        void DrawImage(PdfTile tile, Image image)
-        {
-            var box = tile.Destination(sheet);
-            context.DrawImage(image.Source, new Rect(box.Left - Pages.X, box.Top - Pages.Y, box.Width, box.Height));
-        }
         // Reuse the previous resolution during resize until the new one arrives.
         bool pending = false;
         for (int i = 0; i < _visible; ++i)
             if (_plan[i].Page == page && !_images.ContainsKey(_plan[i])) pending = true;
         if (pending)
             foreach (var (tile, image) in _images)
-                if (tile.Page == page) DrawImage(tile, image);
+                if (tile.Page == page)
+                {
+                    var box = tile.Destination(sheet);
+                    context.DrawImage(image.Source, new Rect(box.Left - Pages.X, box.Top - Pages.Y, box.Width, box.Height));
+                }
+
+        // Adjacent tiles share one transform. Stale previews above and
+        // vector marks below retain their normal interpolation.
+        bool drawing = false;
         for (int i = 0; i < _visible; ++i)
-            if (_plan[i].Page == page && _images.TryGetValue(_plan[i], out var current))
-                DrawImage(_plan[i], current);
+        {
+            var tile = _plan[i];
+            if (tile.Page != page || !_images.TryGetValue(tile, out var current)) continue;
+            if (!drawing)
+            {
+                context.PushTransform(new MatrixTransform(sheet.Width / tile.Width, 0, 0, sheet.Height / tile.Height,
+                    sheet.Left - Pages.X, sheet.Top - Pages.Y));
+                drawing = true;
+            }
+            context.DrawDrawing(current.Ink);
+        }
+        if (drawing) context.Pop();
         if (_layers.GetValueOrDefault(page)?.Overlay is { } overlay)
         {
             var scale = Pages.ScaleFor(page, sheet);

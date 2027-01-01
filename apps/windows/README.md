@@ -4,8 +4,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
-- PDF 缩放、滚动和恢复位置时，按屏幕物理像素对齐页面，减少文字边缘发虚。查找、选取和静态字段使用同一位置。
-- PDF pages now align with screen pixels during zooming, scrolling and position recovery to keep text sharp. Search highlights, selection and static fields follow the same page bounds.
+- PDF 缩放、滚动和恢复位置时，按屏幕物理像素对齐页面，减少文字边缘发虚。非整数显示缩放下，相邻图块共用同一套像素坐标。查找、选取和静态字段使用同一位置。
+- PDF pages now align with screen pixels during zooming, scrolling and position recovery to keep text sharp. Adjacent tiles share a pixel grid at fractional display scales. Search highlights, selection and static fields follow the same page bounds.
 
 - 打开标题栏的路径面板后，Ctrl+C 优先复制名称或目录中选中的原文。没有选区时复制完整路径。重新定位到同名文件后，旧路径面板自动关闭。
 - In the file panel, Ctrl+C copies selected text in the file name or folder. With no selection, it copies the full path. Moving to a file with the same name in another folder closes the old panel.

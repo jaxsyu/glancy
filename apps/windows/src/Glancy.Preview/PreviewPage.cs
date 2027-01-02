@@ -11,8 +11,8 @@ using static Glancy.View.Ui;
 
 namespace Glancy.Preview;
 
-// A single child visual. No Window, file dialogs, shell commands, document
-// session, history or navigation actions.
+// One child visual, with explicit read-only file picks and no document session,
+// history, shell commands or navigation actions.
 internal sealed class PreviewPage : DockPanel
 {
     private readonly TextBlock _status = Label(T("正在预览…", "Loading preview…"), 13, "MutedBrush");
@@ -98,7 +98,7 @@ internal sealed class PreviewPage : DockPanel
                     _status.Visibility = Visibility.Collapsed;
                 _fences = new PreviewFences(this, token);
                 _images = new PreviewImages(_reader, snapshot, token, Fit);
-                _resources = new InlineResources(null, _images.Create, Folds: new(), Summary: Summary,
+                _resources = new InlineResources(null, PreviewPicture: _images.Create, Folds: new(), Summary: Summary,
                     Panel: (block, index) => equations.Panel(block, index) ?? _fences.Panel(block, index), Equation: equations.Register, Preview: true);
                 _view = ReadingDocumentView.Build(_model, _resources);
                 _reader.Document = _view.Document;

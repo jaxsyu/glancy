@@ -211,7 +211,8 @@ internal sealed record InlineResources(IReadOnlyDictionary<string, BitmapSource>
     Func<InlineSpan, ReadingMark, FrameworkElement>? Picture = null,
     HtmlFolds? Folds = null, Func<Disclosure, string, FrameworkElement>? Summary = null,
     Func<ReadingBlock, int, SourcePanel?>? Panel = null,
-    Action<Paragraph, Run, string>? Equation = null, bool Preview = false);
+    Action<Paragraph, Run, string>? Equation = null, bool Preview = false,
+    Func<InlineSpan, ReadingMark, FrameworkElement>? PreviewPicture = null);
 
 internal static class ReadingDocumentView
 {
@@ -726,7 +727,8 @@ internal static class ReadingDocumentView
         InlineResources? images)
     {
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, true, span.Link);
-        if (images?.Picture is { } create)
+        // A preview must never inherit the reader's directory grants or its image cache.
+        if ((images?.Preview == true ? images.PreviewPicture : images?.Picture) is { } create)
         {
             var slot = create(span, mark);
             var inline = new InlineUIContainer(slot)
@@ -741,7 +743,8 @@ internal static class ReadingDocumentView
             Tag = mark,
         };
 
-        if (images?.Prepared == null || span.ImageUrl is null || !images.Prepared.TryGetValue(span.ImageUrl, out var bitmap))
+        if (images?.Preview == true || images?.Prepared == null ||
+            span.ImageUrl is null || !images.Prepared.TryGetValue(span.ImageUrl, out var bitmap))
         {
             ReadingTheme.Secondary.Apply(alt, TextElement.ForegroundProperty);
             return DecorateLink(alt, span.Link);

@@ -231,6 +231,27 @@ public sealed class ReaderAppearanceTests
     });
 
     [Fact]
+    public void PreviewResolvesOnlyThroughItsOwnImageSitesWithoutLinks() => StaTest.RunSta(() =>
+    {
+        var model = MarkdownReader.Parse("[![alt](images/x.png)](other.md)");
+        var resources = new InlineResources(null, Picture: (_, _) => throw new InvalidOperationException(),
+            Preview: true, PreviewPicture: (span, mark) =>
+            {
+                Assert.Equal("images/x.png", span.ImageUrl);
+                Assert.Equal("alt", span.Text);
+                Assert.Null(span.Link);
+                Assert.Null(mark.Link);
+                return new Border();
+            });
+        var block = Assert.IsType<Paragraph>(ReadingDocumentView.Build(model, resources).RootAt(0));
+        var slot = Assert.IsType<InlineUIContainer>(block.Inlines.FirstInline);
+        Assert.IsType<Border>(slot.Child);
+        Assert.Null(((ReadingMark)slot.Tag).Link);
+        Assert.Null(slot.ToolTip);
+        Assert.False(slot.Focusable);
+    });
+
+    [Fact]
     public void PreviewTypesetsPlainAndQuotedMathButLimitsRepeatedAttachments() => StaTest.RunSta(() =>
     {
         var model = MarkdownReader.Parse("One $x$.\n\n> Two $x$.\n\n" +

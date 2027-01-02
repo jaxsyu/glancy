@@ -51,6 +51,14 @@ internal readonly record struct ImageAddress(ImageOrigin Origin, string Value)
         return LocalFile.ValidPath(absolute) ? new(ImageOrigin.Local, absolute) : default;
     }
 
+    internal static bool WithinPreviewFolder(string? document, string? source, ImageAddress address)
+    {
+        if (document == null || source == null || address.Origin != ImageOrigin.Local ||
+            !LocalFile.ValidPath(document) || Drive(source) || source.Contains(':')) return false;
+        var folder = document[..(document.LastIndexOf('\\') + 1)];
+        return address.Value.StartsWith(folder, StringComparison.Ordinal);
+    }
+
     private static bool Drive(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0]) &&
         path[1] == ':' && path[2] is '/' or '\\';
 }

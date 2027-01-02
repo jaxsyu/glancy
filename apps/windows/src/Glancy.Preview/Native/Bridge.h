@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 // Handed down to one child under the preview host's token. The WPF
-// process gets a read-only handle, never a path to the original.
+// process gets a read-only handle with stream bytes or the shell selection.
 constexpr DWORD MaxBytes = 2 * 1024 * 1024 + 1;
 constexpr UINT ThemeMessage = WM_APP + 421, FocusMessage = WM_APP + 422;
 constexpr wchar_t FrameProperty[] = L"Glancy.Preview.D2C35586";

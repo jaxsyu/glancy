@@ -8,6 +8,21 @@ public sealed class ImageAddressTests
     private const string Source = @"D:\notes\draft\main.md";
 
     [Theory]
+    [InlineData("a.png", true)]
+    [InlineData("sub/hello%20there.png", true)]
+    [InlineData("../draft2/a.png", false)]
+    [InlineData("%2e%2e/a.png", false)]
+    [InlineData("file:///D:/notes/draft/a.png", false)]
+    [InlineData(@"D:\notes\draft\a.png", false)]
+    [InlineData("//example.com/a.png", false)]
+    public void PreviewRequiresAnExplicitDocumentAndAContainedRelativeImage(string source, bool expected)
+    {
+        var address = ImageAddress.Parse(Source, source);
+        Assert.False(ImageAddress.WithinPreviewFolder(null, source, address));
+        Assert.Equal(expected, ImageAddress.WithinPreviewFolder(Source, source, address));
+    }
+
+    [Theory]
     [InlineData(@"..\img", true, @"D:\notes\img\map.png")]
     [InlineData(@"\??\E:\bands", false, @"E:\bands\map.png")]
     [InlineData(@"\??\UNC\share\name", false, null)]

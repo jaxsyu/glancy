@@ -13,11 +13,14 @@ internal static class ImageFile
     private static extern bool DeviceIoControl(SafeFileHandle file, uint control, nint input, int size,
         [Out] byte[] buffer, int capacity, out int length, nint overlapped);
 
-    internal static DocumentBytes Read(string path, CancellationToken token)
+    internal static DocumentBytes Read(string path, CancellationToken token, bool allowLinks = true)
     {
         try
         {
-            using var file = Open(path, token, out var status);
+            SafeFileHandle? Checked(out DocumentReadStatus result) => allowLinks ?
+                Open(path, token, out result) :
+                LocalFile.Open(path, out result, share: FileShare.Read | FileShare.Delete);
+            using var file = Checked(out var status);
             if (file == null) return new(status, [], false);
             var revision = LocalFile.Revision(file);
             if (revision.Size is <= 0 or > RasterInfo.MaxBytes)
@@ -26,7 +29,7 @@ internal static class ImageFile
             var data = Utf8DocumentReader.ReadSnapshot(stream, token);
             if (revision != LocalFile.Revision(file))
                 return new(DocumentReadStatus.Changed, [], false);
-            using var current = Open(path, token, out _);
+            using var current = Checked(out _);
             return current == null || LocalFile.Revision(current) != revision
                 ? new(DocumentReadStatus.Changed, [], false) : data with { Revision = revision };
         }

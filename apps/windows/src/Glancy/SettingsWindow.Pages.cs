@@ -171,8 +171,8 @@ internal partial class SettingsWindow
         PrivacyGroup(false);
         PrivacyGroup(true);
         var images = T("自动加载远程图片", "Load remote images automatically");
-        var detail = T("显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。",
-            "Show online images. Image hosts may see your IP address and access time.");
+        var detail = T("阅读和资源管理器预览时加载网络图片。图片提供方可能获知你的 IP 地址和访问时间。",
+            "Load images in the reader and Explorer previews. Hosts may see your IP address and access time.");
         var remote = Switch(images, detail, on => _host.ApplyOptions(_host.Settings with { RemoteImages = on }));
         void SyncImages()
         {

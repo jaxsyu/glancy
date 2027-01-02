@@ -10,7 +10,7 @@ using static Glancy.View.Ui;
 
 namespace Glancy.View;
 
-internal enum PictureState { Waiting, Ready, Missing, Off, Blocked, Permission, Changed, Invalid, Failed }
+internal enum PictureState { Waiting, Ready, Missing, Off, Blocked, Permission, Changed, Invalid, Failed, NoFolder, Limit }
 
 // InlineUIContainer stays in place while its visual changes. The tag carries
 // the one logical alt range for drag, find and copy, including linked pictures.
@@ -22,7 +22,9 @@ internal sealed class ImageSite : Grid
     private double _column, _em;
     private bool? _english;
     private RasterInfo? _info;
-    internal ImageAddress Address { get; }
+    internal ImageAddress Address { get; private set; }
+    internal void Resolve(string path) => Address = ImageAddress.Parse(path, _span.ImageUrl);
+    internal string? SourceUrl => _span.ImageUrl;
     internal int Block { get; }
     internal PictureState State { get; private set; }
     internal BitmapSource? Pixels { get; private set; }
@@ -88,6 +90,8 @@ internal sealed class ImageSite : Grid
         }
         var reason = status switch
         {
+            PictureState.NoFolder => T("预览未获文件夹权限", "No folder access in this preview"),
+            PictureState.Limit => T("超出预览限制", "Preview limit reached"),
             PictureState.Blocked => T("图片地址不可用", "Address blocked"),
             PictureState.Off => T("已关闭远程图片加载", "Remote images are off"),
             PictureState.Missing => T("找不到图片", "Image missing"),
@@ -101,7 +105,7 @@ internal sealed class ImageSite : Grid
         ToolTip = label == reason ? reason : label + "\n" + reason;
         AutomationProperties.SetHelpText(this, reason);
         bool waiting = status == PictureState.Waiting;
-        bool canRetry = status is not (PictureState.Waiting or PictureState.Blocked or PictureState.Off);
+        bool canRetry = status is not (PictureState.Waiting or PictureState.Blocked or PictureState.Off or PictureState.NoFolder or PictureState.Limit);
         var body = new DockPanel
         {
             IsHitTestVisible = false, LastChildFill = true,

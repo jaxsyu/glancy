@@ -45,7 +45,7 @@ internal static class Program
             host.AddHook(Messages);
             host.SizeToContent = SizeToContent.Manual;
             host.RootVisual = page;
-            app.Startup += async (_, _) => await page.LoadAsync(snapshot.Bytes, cancelled.Token);
+            app.Startup += async (_, _) => await page.LoadAsync(snapshot, cancelled.Token);
             return app.Run();
 
             nint Messages(nint window, int message, nint w, nint l, ref bool handled)

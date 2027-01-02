@@ -13,10 +13,11 @@ constexpr CLSID PreviewClass = { 0xd2c35586, 0x06c9, 0x4119, { 0xb3, 0x75, 0xd9,
 constexpr UINT ReadMessage = WM_APP + 420;
 constexpr UINT_PTR WatchChild = 1;
 
-struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, IOleWindow, IPreviewHandlerVisuals {
+struct Preview final : IPreviewHandler, IInitializeWithStream, IInitializeWithFile, IObjectWithSite, IOleWindow, IPreviewHandlerVisuals {
     LONG refs = 1;
     IUnknown* site = nullptr;
     IStream* stream = nullptr;
+    wchar_t* selection = nullptr;
     HWND parent = nullptr, frame = nullptr;
     RECT rect{};
     HANDLE section = nullptr;
@@ -41,6 +42,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         *out = nullptr;
         if (id == IID_IUnknown || id == IID_IPreviewHandler) *out = static_cast<IPreviewHandler*>(this);
         else if (id == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (id == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
         else if (id == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
         else if (id == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
         else if (id == IID_IPreviewHandlerVisuals) *out = static_cast<IPreviewHandlerVisuals*>(this);
@@ -76,9 +78,22 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
 
     HRESULT STDMETHODCALLTYPE Initialize(IStream* input, DWORD) override {
         if (!input) return E_POINTER;
-        if (stream || frame) return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+        if (stream || selection || frame) return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
         input->AddRef();
         stream = input;
+        return S_OK;
+    }
+
+    // Only an explicit file initialization can supply a base directory.
+    // Never derive it from IStream::Stat, display names or Markdown.
+    HRESULT STDMETHODCALLTYPE Initialize(LPCWSTR path, DWORD) override {
+        if (stream || selection || frame) return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+        if (!path) return E_POINTER;
+        size_t length = wcsnlen(path, 32768);
+        if (length < 4 || length >= 32767 || path[1] != ':' || path[2] != L'\\') return E_INVALIDARG;
+        selection = (wchar_t*)CoTaskMemAlloc((length + 1) * sizeof(wchar_t));
+        if (!selection) return E_OUTOFMEMORY;
+        CopyMemory(selection, path, (length + 1) * sizeof(wchar_t));
         return S_OK;
     }
 
@@ -152,6 +167,8 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         if (section) CloseHandle(section);
         data = nullptr;
         section = nullptr;
+        CoTaskMemFree(selection);
+        selection = nullptr;
         auto old = stream;
         stream = nullptr;
         if (old) old->Release();
@@ -174,7 +191,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DoPreview() override {
-        if (!stream || frame || section || !IsWindow(parent)) return E_UNEXPECTED;
+        if ((!stream && !selection) || frame || section || !IsWindow(parent)) return E_UNEXPECTED;
         focusPending = false;
         started = 0;
         ULONG request = ++generation;
@@ -186,7 +203,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         // initialize the next file before CreateWindowEx returns.
         HWND created = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | SS_CENTER | SS_CENTERIMAGE,
             rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, parent, nullptr, module, nullptr);
-        if (request != generation || !data || !stream) {
+        if (request != generation || !data || (!stream && !selection)) {
             if (created) DestroyWindow(created);
             return E_ABORT;
         }
@@ -198,7 +215,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
         }
         *data = { 0x31504C47, 0, (uint64_t)frame, GetCurrentProcessId(), background, foreground, 0 };
         ShowWindow(frame, SW_SHOWNOACTIVATE);
-        if (request != generation || frame != created || !data || !stream) return E_ABORT;
+        if (request != generation || frame != created || !data || (!stream && !selection)) return E_ABORT;
         if (!PostMessageW(frame, ReadMessage, request, 0)) { Unload(); return E_FAIL; }
         return S_OK;
     }
@@ -215,7 +232,16 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
     // One bounded read per dispatch. Stream calls can pump a second
     // activation, so never hand COM a pointer into releasable shared memory.
     void ReadNext(ULONG request) {
-        if (request != generation || reading || !stream || !data || !frame) return;
+        if (request != generation || reading || !data || !frame) return;
+        if (selection) {
+            data->reserved = 1;
+            data->length = (DWORD)(wcslen(selection) * sizeof(wchar_t));
+            CopyMemory(data + 1, selection, data->length);
+            if (!StartReader()) Failed();
+            if (request == generation) ReleaseInput();
+            return;
+        }
+        if (!stream) return;
         BYTE chunk[64 * 1024];
         ULONG length = 0, amount = MaxBytes - data->length;
         if (amount > sizeof(chunk)) amount = sizeof(chunk);
@@ -234,16 +260,19 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IObjectWithSite, 
             data->length += length;
             if (status == S_OK && length > 0 && data->length < MaxBytes) {
                 if (PostMessageW(frame, ReadMessage, request, 0)) return;
-            } else if (reader.Start(module, section)) {
-                started = GetTickCount64();
-                if (SetTimer(frame, WatchChild, 250, nullptr)) {
-                    ReleaseInput();
-                    return;
-                }
+            } else if (StartReader()) {
+                ReleaseInput();
+                return;
             }
         }
         Failed();
         if (request == generation) ReleaseInput();
+    }
+
+    bool StartReader() {
+        if (!reader.Start(module, section)) return false;
+        started = GetTickCount64();
+        return SetTimer(frame, WatchChild, 250, nullptr) != 0;
     }
 
     void CheckChild() {

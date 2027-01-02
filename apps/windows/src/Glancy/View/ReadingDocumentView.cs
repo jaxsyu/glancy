@@ -691,14 +691,8 @@ internal static class ReadingDocumentView
     internal static Inline CreateInline(InlineSpan span, int index, int offset, ReadingBlockKind kind,
         InlineResources? images)
     {
-        // Explorer provides a byte stream, never a base directory.
-        // Keep labels and alternatives, with no target or resolver.
-        if (images?.Preview == true)
-        {
-            if (span.Link != null) span = span with { Link = null };
-            if (!string.IsNullOrEmpty(span.ImageUrl))
-                return CreateImageInline(span, index, offset, kind, null);
-        }
+        // Preview may resolve pictures but never activates document links.
+        if (images?.Preview == true && span.Link != null) span = span with { Link = null };
         if (!string.IsNullOrEmpty(span.ImageUrl))
             return CreateImageInline(span, index, offset, kind, images);
         var mark = new ReadingMark(index, offset, span.Text.Length, kind, false, span.Link);

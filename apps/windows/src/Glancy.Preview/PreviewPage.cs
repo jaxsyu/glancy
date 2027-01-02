@@ -33,6 +33,7 @@ internal sealed class PreviewPage : DockPanel
     private HtmlPanels? _panels;
     private Equations? _math;
     private PreviewFences? _fences;
+    private PreviewImages? _images;
     private bool _deferredMath;
     private InlineResources? _resources;
 
@@ -69,13 +70,13 @@ internal sealed class PreviewPage : DockPanel
         };
     }
 
-    internal async Task LoadAsync(byte[] bytes, CancellationToken token)
+    internal async Task LoadAsync(Snapshot snapshot, CancellationToken token)
     {
         try
         {
             var (result, equations) = await Task.Run(() =>
             {
-                var input = PreviewDocument.Read(bytes, token);
+                var input = PreviewDocument.Read(snapshot.Read(token), token);
                 return (input, Equations.Prepare(input.Model, token));
             }, token);
             if (token.IsCancellationRequested) return;
@@ -96,10 +97,15 @@ internal sealed class PreviewPage : DockPanel
                 else
                     _status.Visibility = Visibility.Collapsed;
                 _fences = new PreviewFences(this, token);
-                _resources = new InlineResources(null, Folds: new(), Summary: Summary,
+                _images = new PreviewImages(_reader, snapshot, token, Fit);
+                _resources = new InlineResources(null, _images.Create, Folds: new(), Summary: Summary,
                     Panel: (block, index) => equations.Panel(block, index) ?? _fences.Panel(block, index), Equation: equations.Register, Preview: true);
                 _view = ReadingDocumentView.Build(_model, _resources);
                 _reader.Document = _view.Document;
+                if (snapshot.Selection == null && snapshot.Bytes.Length <= PreviewDocument.ByteLimit &&
+                    _model.Blocks.Any(b => b.Inlines.Any(span => span.ImageUrl is { } url &&
+                        Glancy.Files.ImageAddress.Parse("", url).Origin != Glancy.Files.ImageOrigin.Remote)))
+                    OfferFolder(snapshot, token);
             }
             _reader.ApplyTemplate();
             _scroll = _reader.Template?.FindName("PART_ContentHost", _reader) as ScrollViewer;
@@ -107,7 +113,11 @@ internal sealed class PreviewPage : DockPanel
             {
                 _scroll.Template = (ControlTemplate)FindResource("ReaderScroller");
                 _scroll.ApplyTemplate();
-                _scroll.ScrollChanged += (_, _) => _panels?.InvalidateVisual();
+                _scroll.ScrollChanged += (_, _) =>
+                {
+                    _panels?.InvalidateVisual();
+                    _images?.Schedule();
+                };
             }
             Fit();
         }
@@ -119,6 +129,41 @@ internal sealed class PreviewPage : DockPanel
             _status.Text = T("无法预览该文档。", "Preview unavailable.");
             _status.Visibility = Visibility.Visible;
         }
+    }
+
+    private void OfferFolder(Snapshot stream, CancellationToken token)
+    {
+        var caption = T("选择同一 Markdown 文件以显示本地图", "Select the same Markdown file for local images");
+        var choose = Button(caption, caption);
+        choose.SetResourceReference(Control.ForegroundProperty, "AccentBrush");
+        choose.Margin = new Thickness(6, 4, 6, 4);
+        choose.Content = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap };
+        SetDock(choose, Dock.Top);
+        Children.Insert(Children.IndexOf(_host), choose);
+        choose.Click += async (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { AddToRecent = false, DereferenceLinks = false,
+                Title = caption, Filter = "Markdown|*.md;*.markdown", CheckFileExists = false };
+            try
+            {
+                if (dialog.ShowDialog() != true || token.IsCancellationRequested) return;
+                choose.IsEnabled = false;
+                var file = stream with { Selection = dialog.FileName };
+                if (!Glancy.Files.LocalFile.ValidPath(dialog.FileName) ||
+                    !Glancy.Files.MarkdownPath.IsMarkdownFile(dialog.FileName) ||
+                    !await Task.Run(() => file.Read(token).AsSpan().SequenceEqual(stream.Bytes), token))
+                    throw new System.IO.InvalidDataException();
+                if (token.IsCancellationRequested) return;
+                Children.Remove(choose);
+                _images!.Authorize(file);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (token.IsCancellationRequested) return;
+                choose.IsEnabled = true;
+                choose.Content = T("文件不匹配或不可读，重试", "Unavailable or different file. Retry");
+            }
+        };
     }
 
     private FrameworkElement Summary(Disclosure group, string label)
@@ -150,6 +195,7 @@ internal sealed class PreviewPage : DockPanel
         if (_view == null || _model == null) return;
         _view.ApplyType(_model, ReadingType.Default, width);
         var owner = _active is { Document: not null, Selection.IsEmpty: false } ? _active : _reader;
+        _images?.Fit(_view);
         _view.FitBlocks(_view.Document.ColumnWidth, owner);
         _deferredMath = owner.Selection is { IsEmpty: false };
         if (!_deferredMath) _math?.Fit(_view);

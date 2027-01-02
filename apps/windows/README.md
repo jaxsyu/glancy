@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 资源管理器预览可显示相对图片与受隐私设置控制的远图。只提供流时，请选择同一份 Markdown 授权本地图片。
+- Explorer can display relative images and permitted remote images. For stream-only previews, select the matching Markdown file to allow local images.
+
 - 资源管理器预览先显示源码，再离线着色和绘制 Mermaid。超限或绘制失败时保留源码并说明原因。
 - Explorer preview shows source first, then highlights code and draws Mermaid offline. A failed or oversized diagram keeps its source and explains why.
 
@@ -72,7 +75,7 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 - 按 Ctrl+逗号打开设置，切换简体中文和 English，调整默认阅读样式。「按住看正文」可暂时查看正在阅读的 Markdown 文档。最近文档默认开启，最多十项，可单条移除。阅读位置默认关闭。两类记录由当前 Windows 账户保护，分别管理。清空最近文档时也请求清理 Glancy 在 Windows 中的最近与常用项目，保留固定项、全局历史和阅读位置。
 - 本地图片按需加载。远程图片默认开启，图片提供方可能获知 IP 和访问时间。在「设置 → 隐私」关闭后会取消所有窗口的远图请求。已有偏好损坏或缺少关键字段时暂停自动加载远图。
-- 当前用户安装器提供开始菜单、打开方式和可选的资源管理器 Markdown 预览。预览使用系统提供的只读流，长文显示有界范围，图片仅显示替代文字，不联网、不写阅读记录。PDF 预览沿用系统处理程序。
+- 当前用户安装器提供开始菜单、打开方式和可选的资源管理器 Markdown 预览。预览只读，不写阅读记录。远程图片与阅读窗共用隐私开关，默认可能联网。PDF 预览沿用系统处理程序。
 
 ### Changes in English
 
@@ -85,7 +88,7 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 - Glancy tracks local saves and replacements. Press F5 to reload. Failed refreshes keep the prior version readable. Locate a moved file to resume tracking it. When the active match disappears, Find reports only the remaining count until you navigate again.
 - Press Ctrl+comma for settings, switch between English and Simplified Chinese, and hold to preview the current Markdown document. Recent documents are on by default and limited to ten. Reading positions are opt-in. Manage the two lists separately under your Windows account. Clearing recents also asks Windows to clear recent and frequent items for Glancy, preserving pins, global history and positions.
 - Remote images are on by default and may reveal your IP address and access time to image providers. Turning them off in Settings → Privacy cancels loads across windows. Damaged or incomplete preferences suspend automatic remote loading.
-- The per-user installer includes Start and Open with integration. Optional Markdown previews in Explorer use the supplied stream, limit long previews, show image alternatives and leave network, history and PDF previews alone.
+- The per-user installer includes Start and Open with integration. Optional Markdown previews in Explorer share the reader’s remote image setting (on by default). Disable it in Settings → Privacy. Preview never records history or changes PDF previews.
 
 原生窗口仍在开发。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。
 
@@ -120,7 +123,7 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 ### 资源管理器预览
 
-`dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览仅接收系统提供的 Markdown 流，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不打开文件路径、不请求网络、不写历史或位置。图片使用替代文字，链接不可点击。通过独立、校验指纹的离线渲染器进行语法高亮及 Mermaid 绘图。两个进程共用 384 MiB 上限，渲染器另限 128 MiB。
+`dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览接受系统提供的 Markdown 流或文件，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不写历史或位置，链接不可点击。系统传入文件时可读取同目录和子目录相对图片。只提供流时可主动选择同一份 Markdown，核对完整内容后才使用该目录。其他位置需选择同一原图，拒绝网络路径与重解析点。远图遵循阅读器的本地偏好与 HTTPS 限制，设置不可读时暂停。通过独立、校验指纹的离线渲染器进行语法高亮及 Mermaid 绘图。两个进程共用 384 MiB 上限，渲染器另限 128 MiB。
 
 预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 

@@ -44,8 +44,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [CustomMessages]
-en.Preview=Preview Markdown files in File Explorer where no preview handler is already assigned
-zh.Preview=在资源管理器中预览 Markdown 文件（保留已有预览程序）
+en.Preview=Preview Markdown in Explorer where available. Online images may load (turn off in Settings > Privacy).
+zh.Preview=在资源管理器预览 Markdown（保留已有处理器，可能联网加载图片，可在设置 → 隐私关闭）
 en.PreviewGroup=Optional integration
 zh.PreviewGroup=可选功能
 en.PreviewSkipped=Some file types already have a preview handler or could not be registered. Existing handlers were preserved. You can still open these files in Glancy.

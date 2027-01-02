@@ -8,6 +8,56 @@ namespace Glancy.Tests;
 public class PersonalStateTests
 {
     [Fact]
+    public async Task RestartRequiresRepeatedFailureAndTheExactConfirmedData()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-backup-");
+        var path = Path.Combine(directory.FullName, "recent.bin");
+        PersonalState<RecentList> Open() =>
+            new("recent.bin", RecentList.Default, v => v.Valid(), folder: directory.FullName);
+        try
+        {
+            var state = Open();
+            var empty = new RecentList(false, []);
+            File.WriteAllBytes(path, [1, 2, 3]);
+            await state.Load();
+            Assert.False(state.CanRestart);
+            Assert.Null(state.RestartIfCurrent(null, empty));
+            await state.Retry();
+            Assert.True(state.CanRestart);
+            var ticket = state.RecoveryTicket;
+            byte[] replacement = [4, 5, 6];
+            File.WriteAllBytes(path, replacement);
+            await state.RestartIfCurrent(ticket, empty)!;
+            Assert.NotEqual(DataFault.None, state.Fault);
+            Assert.Equal(replacement, File.ReadAllBytes(path));
+            Assert.Single(directory.GetFiles());
+            await state.Retry();
+            Assert.False(state.CanRestart);
+            await state.Retry();
+            Assert.Null(state.RestartIfCurrent(ticket, empty));
+            var old = state.Generation;
+            await state.RestartIfCurrent(state.RecoveryTicket, empty)!;
+            Assert.Equal(DataFault.None, state.Fault);
+            Assert.Equal(replacement, File.ReadAllBytes(Assert.Single(directory.GetFiles("*.bak")).FullName));
+            var next = Open();
+            await next.Load();
+            Assert.Equal(DataFault.None, next.Fault);
+            Assert.False(next.Value.Enabled);
+            await state.Edit(v => v with { Enabled = true });
+            await state.Record(old, v => v.Opened(@"C:\stale.pdf", 1));
+            Assert.Empty(state.Value.Items);
+            await state.Record(state.Generation, v => v.Opened(@"C:\new.md", 2));
+            await next.Load();
+            Assert.Equal(@"C:\new.md", Assert.Single(next.Value.Items).Path);
+        }
+        finally
+        {
+            foreach (var file in directory.GetFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task ConfirmedClearCannotEraseAnArrivalFromAnotherWindow()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-confirm-");
@@ -247,6 +297,8 @@ public class PersonalStateTests
                 await state.Edit(_ => RecentList.Default);
                 Assert.NotEqual(DataFault.None, state.Fault);
                 Assert.Single(state.Value.Items);
+                Assert.Equal(StoreAction.Save, state.Action);
+                Assert.False(state.CanRestart);
                 Assert.Equal(saved, File.ReadAllBytes(file));
                 Assert.Single(directory.GetFiles());
             }

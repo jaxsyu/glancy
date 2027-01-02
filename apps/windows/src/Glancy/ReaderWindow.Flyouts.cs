@@ -344,7 +344,13 @@ public partial class ReaderWindow
         if (recents.Fault != DataFault.None)
         {
             panel.Children.Add(Divider());
-            panel.Children.Add(MenuAction("restart", T("最近文档无法读取，重试", "Retry loading recent files"), "",
+            panel.Children.Add(MenuAction("restart", recents.Action switch
+            {
+                StoreAction.Save => T("最近文档未保存，重试", "Retry saving recent files"),
+                StoreAction.Clear => T("最近文档未清空，重试", "Retry clearing recent files"),
+                _ when recents.CanRestart => T("重试读取 · 可在隐私设置恢复", "Retry · Recovery in Privacy"),
+                _ => T("最近文档无法读取，重试", "Retry loading recent files")
+            }, "",
                 () => _ = UpdateRecents(recents.Retry()), false));
         }
         else if (recents.Value.Items.Length > 0)

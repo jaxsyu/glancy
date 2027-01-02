@@ -29,6 +29,12 @@ internal sealed class Confirmation : Grid
         return true;
     }
 
+    internal Task<bool> RestartRecent() => Ask(
+        T("保留原记录并重新开始？", "Keep the original and start over?"),
+        T("旧记录会以加密备份保留在本机。新列表为空，记录功能关闭。可在隐私设置中重新开启。阅读位置不变。",
+            "An encrypted backup stays on this device. The new list starts empty and off. Enable it in Privacy. Reading positions stay unchanged."),
+        T("备份并重新开始", "Back up and restart"), destructive: true);
+
     internal Task<bool> ClearRecent() => Ask(
         T("清除最近文档？", "Clear recent documents?"),
         T("将清空 Glancy 和任务栏中本应用的最近文档。原文件、固定项、阅读位置和系统全局记录会保留。",

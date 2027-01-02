@@ -6,6 +6,7 @@ using Glancy.Files;
 
 namespace Glancy;
 
+internal enum StoreAction { Read, Save, Clear, Restart }
 internal enum DataFault { None, Access, Key, Damaged, Unavailable }
 
 internal sealed class PersonalState<T> where T : class
@@ -20,6 +21,9 @@ internal sealed class PersonalState<T> where T : class
     private Task _queue = Task.CompletedTask;
     private volatile T _value;
     private volatile DataFault _fault;
+    private volatile StoreAction _action;
+    private volatile byte[]? _unreadable = null;
+    private volatile bool _repeated = false;
     private long _generation;
     private int _pendingOperations;
     private T? _retry;
@@ -42,6 +46,10 @@ internal sealed class PersonalState<T> where T : class
 
     internal T Value => _value;
     internal DataFault Fault => _fault;
+    internal StoreAction Action => _action;
+    internal bool CanRestart => _repeated && _unreadable != null && !Busy &&
+        _action == StoreAction.Read && _fault is DataFault.Key or DataFault.Damaged;
+    internal object? RecoveryTicket => CanRestart ? _unreadable : null;
     internal long Generation => Interlocked.Read(ref _generation);
     internal event Action? Changed;
     internal bool Busy => Volatile.Read(ref _pendingOperations) != 0;
@@ -81,6 +89,8 @@ internal sealed class PersonalState<T> where T : class
     private void Read()
     {
 #if !GLANCY_DIAG
+        _action = StoreAction.Read;
+        _repeated = false;
         var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024);
         if (_retry != null && !IsCurrent(bytes))
             _retry = null;
@@ -90,6 +100,9 @@ internal sealed class PersonalState<T> where T : class
         }
         else
         {
+            var digest = SHA256.HashData(bytes);
+            _repeated = _unreadable != null && digest.AsSpan().SequenceEqual(_unreadable);
+            _unreadable = digest;
             var plain = ProtectedData.Unprotect(bytes, _purpose, DataProtectionScope.CurrentUser);
             try
             {
@@ -100,9 +113,43 @@ internal sealed class PersonalState<T> where T : class
             }
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
+        _unreadable = null;
         _snapshot = bytes == null ? null : SHA256.HashData(bytes);
 #endif
         _fault = DataFault.None;
+    }
+
+    // Only offer this after a second failed read of the same protected bytes.
+    // Preserve those bytes in the same account directory, never auto-enable history.
+    internal Task? RestartIfCurrent(object? ticket, T empty)
+    {
+#if GLANCY_DIAG
+        return null;
+#else
+        lock (_gate)
+        {
+            if (!CanRestart || _unreadable is not { } digest || !ReferenceEquals(ticket, digest) ||
+                !_valid(empty) || _pendingEdits.Count != 0 || _retry != null) return null;
+            Interlocked.Increment(ref _generation);
+            return Enqueue(() =>
+            {
+                _action = StoreAction.Restart;
+                var path = StorePath;
+                var bytes = Protect(empty);
+                UserFile.Commit(path, () =>
+                {
+                    if (UserFile.Read(path, 4 * 1024 * 1024) is not { } current ||
+                        !SHA256.HashData(current).AsSpan().SequenceEqual(digest))
+                        throw new InvalidDataException();
+                    UserFile.Replace(path, bytes, path + "." + Guid.NewGuid().ToString("N") + ".bak");
+                    _snapshot = SHA256.HashData(bytes);
+                });
+                _unreadable = null;
+                _value = empty;
+                _fault = DataFault.None;
+            });
+        }
+#endif
     }
 
     internal Task Retry() => Enqueue(() =>
@@ -189,9 +236,21 @@ internal sealed class PersonalState<T> where T : class
         _snapshot != null && SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot);
 #endif
 
+#if !GLANCY_DIAG
+    private byte[] Protect(T value)
+    {
+        var plain = JsonSerializer.SerializeToUtf8Bytes(new Envelope(1, value));
+        try { return ProtectedData.Protect(plain, _purpose, DataProtectionScope.CurrentUser); }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+#endif
+
     private void Write(Func<T, T> change)
     {
+        _action = StoreAction.Save;
         var next = change(_value);
+        if (next is Reading.RecentList { ClearTaskbar: true, Items.Length: 0 })
+            _action = StoreAction.Clear;
         if (!_valid(next))
             throw new InvalidDataException();
         _retry = null;
@@ -202,12 +261,7 @@ internal sealed class PersonalState<T> where T : class
         byte[] bytes;
         if (_inactive?.Invoke(next) == true)
             bytes = "Glancy:off:1"u8.ToArray();
-        else
-        {
-            var plain = JsonSerializer.SerializeToUtf8Bytes(new Envelope(1, next));
-            try { bytes = ProtectedData.Protect(plain, _purpose, DataProtectionScope.CurrentUser); }
-            finally { CryptographicOperations.ZeroMemory(plain); }
-        }
+        else bytes = Protect(next);
         var path = StorePath;
         UserFile.Commit(path, () =>
         {

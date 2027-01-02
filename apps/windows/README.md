@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 最近文档区分读取、保存、清空和任务栏错误。同一记录反复无法读取时，可在隐私设置中确认备份并重新开始。原密文保留在本机，新列表默认关闭，不影响阅读位置。
+- Recents now distinguishes read, save, clear and Jump List failures. After repeated unreadable data, Privacy offers a confirmed restart. It keeps the original encrypted backup locally and starts with recording off. Reading positions are unchanged.
+
 - 阅读设置用主题色标识当前字体、行距与 PDF 缩放选项。列宽输入框新增边线，超出范围时同时显示警示色下划线和有效范围。
 - Reading settings now highlight the selected typeface, spacing and PDF zoom mode. A border identifies the width field. Invalid entries show an underline and the allowed range.
 

@@ -71,7 +71,7 @@ internal static class UserFile
         finally { mutex.ReleaseMutex(); }
     }
 
-    internal static void Replace(string path, byte[] bytes)
+    internal static void Replace(string path, byte[] bytes, string? backup = null)
     {
         var folder = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(folder);
@@ -90,7 +90,8 @@ internal static class UserFile
                 output.Write(bytes);
                 output.Flush(flushToDisk: true);
             }
-            File.Move(pending, path, overwrite: true);
+            if (backup == null) File.Move(pending, path, overwrite: true);
+            else File.Replace(pending, path, backup);
             created = false;
         }
         finally

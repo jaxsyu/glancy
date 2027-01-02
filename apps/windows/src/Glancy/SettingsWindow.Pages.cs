@@ -207,12 +207,32 @@ internal partial class SettingsWindow
         var clear = positions ? T("清除阅读位置…", "Clear positions…") : T("清除最近文档", "Clear recents");
         var toggle = Switch(name, help);
         var action = Command(clear);
+        var recover = Command("");
         toggle.Click += (_, _) => Toggle(toggle.IsChecked == true);
         action.Click += (_, _) => ClearOrRetry();
         action.FontSize = 12.5;
         action.Height = 28;
         _privacyStatus += Refresh;
-        Card(DescriptionRow(name, help, toggle), Field(status, action, 44));
+        recover.Click += (_, _) => Recover();
+        recover.Visibility = Visibility.Collapsed;
+        recover.HorizontalAlignment = HorizontalAlignment.Right;
+        var controls = new StackPanel();
+        controls.Children.Add(Field(status, action, 44));
+        controls.Children.Add(recover);
+        Card(DescriptionRow(name, help, toggle), controls);
+
+        async void Recover()
+        {
+            if (positions) return;
+            if (recents.CanRestart)
+            {
+                var ticket = recents.RecoveryTicket;
+                if (await Prompt.RestartRecent() && !_closing)
+                    Submit(recents.RestartIfCurrent(ticket, new(false, [])));
+            }
+            else if (recents.Fault == DataFault.None && _host.Taskbar is { Unavailable: true } shell)
+                shell.Refresh();
+        }
 
         void Refresh()
         {
@@ -221,6 +241,12 @@ internal partial class SettingsWindow
             var retryShell = !positions && _host.Taskbar is { Unavailable: true } && count == 0;
             var failed = fault != DataFault.None;
             var pending = positions ? places.Busy : recents.Busy;
+            bool restart = !positions && recents.CanRestart;
+            recover.Visibility = restart || (!positions && !failed && count > 0 &&
+                _host.Taskbar is { Unavailable: true }) ? Visibility.Visible : Visibility.Collapsed;
+            recover.Content = restart ? T("备份并重新开始…", "Back up and restart…") :
+                T("重试任务栏", "Retry Jump List");
+            AutomationProperties.SetName(recover, (string)recover.Content);
             toggle.IsEnabled = !failed && !pending;
             toggle.IsChecked = positions ? places.Value.Enabled : recents.Value.Enabled;
             action.IsEnabled = !pending && (failed || retryShell || count > 0);
@@ -228,6 +254,14 @@ internal partial class SettingsWindow
             AutomationProperties.SetName(action, (string)action.Content);
             status.Text = fault switch
             {
+                _ when failed && !positions && recents.Action == StoreAction.Restart =>
+                    T("未能重新开始，请重试读取。", "Could not restart. Retry reading."),
+                _ when failed && !positions && recents.Action == StoreAction.Clear =>
+                    T("未能清空列表，请重试。", "Could not clear recents. Retry."),
+                _ when failed && !positions && recents.Action == StoreAction.Save =>
+                    T("未能保存列表，请重试。", "Could not save recents. Retry."),
+                _ when !positions && fault is DataFault.Key or DataFault.Damaged =>
+                    T("无法读取，已保留原记录。暂停新增，请重试。", "Cannot read recents. Original kept. Recording paused. Retry."),
                 DataFault.Access => T("访问被拒，已暂停读写。", "Access denied. Storage paused."),
                 DataFault.Key => T("当前账户密钥不可用，已保留原记录。", "Account key unavailable. Existing data is preserved."),
                 DataFault.Damaged => T("记录损坏或已更改，已暂停读写。", "Data is damaged or changed. Storage paused."),

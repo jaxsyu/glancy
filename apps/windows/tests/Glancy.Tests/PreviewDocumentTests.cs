@@ -57,6 +57,19 @@ public class PreviewDocumentTests
         Assert.Empty(raw.Model.Blocks);
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\r\n")]
+    public void StopsBeforeLine32769EvenWithoutATrailingLineBreak(string newline)
+    {
+        var first = "# Start" + string.Concat(Enumerable.Repeat(newline, 32767)) + "# Last" + newline;
+        Assert.False(Read(first).Partial);
+        var extra = Read(first + "![over](https://example.org/over.png)");
+        Assert.True(extra.Partial);
+        Assert.DoesNotContain(extra.Model.Blocks.SelectMany(b => b.Inlines), i => i.ImageUrl != null);
+    }
+
     [Fact]
     public void AShortImageAddressDoesNotHideAnOversizedAlternative()
     {

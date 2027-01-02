@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 预览最多解析 32,768 行。即使下一行没有结尾换行，也不会加载其中的图片。
+- Preview stops at 32,768 lines, including when the following line has no terminator. Images beyond the limit stay inactive.
+
 - 空的历史文件也会保留原件。确认重新开始后不会重放旧列表的待保存操作。
 - An empty history file is also preserved. Starting over discards pending edits to the old list.
 

@@ -3,8 +3,8 @@ using System.Text;
 
 namespace Glancy.Reading;
 
-// Explorer supplies the stream. There is deliberately no base path,
-// URL resolver, document session, script host or personal state here.
+// Only parse bounded bytes here. The preview host owns file grants,
+// network preferences and all display-side work.
 internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, string? Raw)
 {
     internal const int ByteLimit = 2 * 1024 * 1024;
@@ -21,7 +21,7 @@ internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, stri
         for (int i = 0; i < end; ++i)
         {
             if (bytes[i] != '\n' && (bytes[i] != '\r' || i + 1 < end && bytes[i + 1] == '\n')) continue;
-            if (++lines > Lines) { end = i; break; }
+            if (++lines == Lines) { end = i + 1; break; }
         }
 
         string? original = null;

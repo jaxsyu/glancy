@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 空的历史文件也会保留原件。确认重新开始后不会重放旧列表的待保存操作。
+- An empty history file is also preserved. Starting over discards pending edits to the old list.
+
 - 关闭远图后，预览会在偏好写入期间阻止新请求。图片密集或编码异常的预览仅显示有界开头。
 - Turning off remote images blocks new preview requests while preferences are being saved. Image-heavy or malformed previews show a bounded opening portion.
 

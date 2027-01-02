@@ -24,7 +24,7 @@ internal static class UserFile
         status == DocumentReadStatus.AccessDenied ? new UnauthorizedAccessException() :
             new IOException("Local storage unavailable.");
 
-    internal static byte[]? Read(string path, int maxBytes)
+    internal static byte[]? Read(string path, int maxBytes, bool allowEmpty = false)
     {
         try
         {
@@ -40,7 +40,7 @@ internal static class UserFile
             using var input = handle != null ? new FileStream(handle, FileAccess.Read) :
                 new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var length = input.Length;
-            if (length is 0 || length > maxBytes)
+            if (length > maxBytes || length == 0 && !allowEmpty)
                 throw new InvalidDataException();
             var bytes = new byte[(int)length];
             input.ReadExactly(bytes);

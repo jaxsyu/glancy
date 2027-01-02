@@ -58,6 +58,38 @@ public class PersonalStateTests
     }
 
     [Fact]
+    public async Task EmptyFileIsDamageAndConfirmedRecoveryCannotReplayAnEarlierToggle()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-empty-history-");
+        var path = Path.Combine(directory.FullName, "recent.bin");
+        var state = new PersonalState<RecentList>("recent.bin", RecentList.Default,
+            list => list.Valid(), folder: directory.FullName);
+        try
+        {
+            File.WriteAllBytes(path, []);
+            await state.Load();
+            Assert.Equal(DataFault.Damaged, state.Fault);
+            Assert.False(state.CanRestart);
+            await state.Edit(v => v with { Enabled = true });
+            await state.Retry();
+            Assert.True(state.CanRestart);
+            var ticket = state.RecoveryTicket;
+            Assert.Null(state.RestartIfCurrent(ticket, RecentList.Default));
+            await state.RestartIfCurrent(ticket, new(false, []))!;
+            Assert.Equal(DataFault.None, state.Fault);
+            Assert.Equal(0, Assert.Single(directory.GetFiles("*.bak")).Length);
+            await state.Retry();
+            Assert.False(state.Value.Enabled);
+            Assert.Empty(state.Value.Items);
+        }
+        finally
+        {
+            foreach (var file in directory.GetFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task ConfirmedClearCannotEraseAnArrivalFromAnotherWindow()
     {
         var directory = Directory.CreateTempSubdirectory("glancy-confirm-");

@@ -31,8 +31,8 @@ internal sealed class Confirmation : Grid
 
     internal Task<bool> RestartRecent() => Ask(
         T("保留原记录并重新开始？", "Keep the original and start over?"),
-        T("旧记录会以加密备份保留在本机。新列表为空，记录功能关闭。可在隐私设置中重新开启。阅读位置不变。",
-            "An encrypted backup stays on this device. The new list starts empty and off. Enable it in Privacy. Reading positions stay unchanged."),
+        T("旧记录会原样备份在本机。新列表为空，记录功能关闭。可在隐私设置中重新开启。阅读位置不变。",
+            "The original file is backed up unchanged on this device. The new list starts empty and off. Enable it in Privacy. Reading positions stay unchanged."),
         T("备份并重新开始", "Back up and restart"), destructive: true);
 
     internal Task<bool> ClearRecent() => Ask(

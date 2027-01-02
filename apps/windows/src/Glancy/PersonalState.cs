@@ -47,7 +47,7 @@ internal sealed class PersonalState<T> where T : class
     internal T Value => _value;
     internal DataFault Fault => _fault;
     internal StoreAction Action => _action;
-    internal bool CanRestart => _repeated && _unreadable != null && !Busy &&
+    internal bool CanRestart => _value is Reading.RecentList && _repeated && _unreadable != null && !Busy &&
         _action == StoreAction.Read && _fault is DataFault.Key or DataFault.Damaged;
     internal object? RecoveryTicket => CanRestart ? _unreadable : null;
     internal long Generation => Interlocked.Read(ref _generation);
@@ -91,7 +91,7 @@ internal sealed class PersonalState<T> where T : class
 #if !GLANCY_DIAG
         _action = StoreAction.Read;
         _repeated = false;
-        var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024);
+        var bytes = UserFile.Read(StorePath, 4 * 1024 * 1024, allowEmpty: _value is Reading.RecentList);
         if (_retry != null && !IsCurrent(bytes))
             _retry = null;
         if (bytes == null || _inactive != null && bytes.AsSpan().SequenceEqual("Glancy:off:1"u8))
@@ -103,6 +103,7 @@ internal sealed class PersonalState<T> where T : class
             var digest = SHA256.HashData(bytes);
             _repeated = _unreadable != null && digest.AsSpan().SequenceEqual(_unreadable);
             _unreadable = digest;
+            if (bytes.Length == 0) throw new InvalidDataException();
             var plain = ProtectedData.Unprotect(bytes, _purpose, DataProtectionScope.CurrentUser);
             try
             {
@@ -129,7 +130,8 @@ internal sealed class PersonalState<T> where T : class
         lock (_gate)
         {
             if (!CanRestart || _unreadable is not { } digest || !ReferenceEquals(ticket, digest) ||
-                !_valid(empty) || _pendingEdits.Count != 0 || _retry != null) return null;
+                empty is not Reading.RecentList { Enabled: false, Items.Length: 0, ClearTaskbar: false } ||
+                !_valid(empty) || _retry != null) return null;
             Interlocked.Increment(ref _generation);
             return Enqueue(() =>
             {
@@ -138,12 +140,14 @@ internal sealed class PersonalState<T> where T : class
                 var bytes = Protect(empty);
                 UserFile.Commit(path, () =>
                 {
-                    if (UserFile.Read(path, 4 * 1024 * 1024) is not { } current ||
+                    if (UserFile.Read(path, 4 * 1024 * 1024, allowEmpty: true) is not { } current ||
                         !SHA256.HashData(current).AsSpan().SequenceEqual(digest))
                         throw new InvalidDataException();
                     UserFile.Replace(path, bytes, path + "." + Guid.NewGuid().ToString("N") + ".bak");
                     _snapshot = SHA256.HashData(bytes);
                 });
+                // Old queued preferences belong to the backed-up list.
+                _pendingEdits.Clear();
                 _unreadable = null;
                 _value = empty;
                 _fault = DataFault.None;

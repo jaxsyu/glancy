@@ -94,7 +94,8 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
                 CheckFileExists = false, Title = T("请选择同一张原图", "Select the original image") };
             try
             {
-                if (pick.ShowDialog() != true || !DocumentPaths.Comparer.Equals(site.Address.Value, pick.FileName))
+                if (!PreviewPicker.Show(pick, _source.Parent, lifetime) ||
+                    !DocumentPaths.Comparer.Equals(site.Address.Value, pick.FileName))
                     return;
             }
             catch (Exception) { return; }

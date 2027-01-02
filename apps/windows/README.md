@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从预览中选择原图或原文档后，可直接继续用键盘操作资源管理器。取消选择也会回到原窗口。
+- Keep using the keyboard in Explorer after choosing an original image or document in preview, or canceling the picker.
+
 - 从最近列表选择已打开的文档时，首次点击就能切回原窗口，避免菜单关闭后焦点跳回当前文档。
 - Selecting an open document in Recents now returns to its original window on the first click. Closing the menu no longer pulls focus back to the current document.
 
@@ -273,7 +276,7 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 **任务栏与合成记录清理**。仅在上述升级恢复验完后用 `shell-md full`，末项须为 `--synthetic-upgrade`。必须确认这是只有上述两份位置和测试最近记录的专用账户。它用一次性文档核对任务栏，在应用中单移该项、清空本应用最近列表，并在核对两份合成进度仍在后关闭位置记忆。只读观察任务栏弹层，不点击列表项或固定项。经典任务栏未提供 UI 自动化按钮时，在打开前后查询同一 Explorer 任务列表的辅助功能项，只接受新增且唯一可见的 Glancy 单窗按钮。无法可靠识别系统按钮或菜单时保留现场并单列缺测，不可手工发送全局按键或关闭其他窗口。
 
-**资源管理器**。在已核实安装且两种预览都已注册的隔离桌面，用 `explorer-md full`，末项是原样的《方案》副本绝对路径。只使用新建样本目录和该目录的前台资源管理器，必要时以 Alt+P 开关预览。检查 .md、滚动和 .markdown 两次实际承载的预览子窗口原图、加载模块和旧样本的独占读。比对前后的应用数据文件摘要。失焦立即停止输入，可能需要在该隔离环境手动恢复预览窗格。真实预览和独立测试宿主分开报告。
+**资源管理器**。在已核实安装且两种预览都已注册的隔离桌面，用 `explorer-md full`，末项是原样的《方案》副本绝对路径。只使用新建样本目录和该目录的前台资源管理器，必要时以 Alt+P 开关预览。检查 .md、滚动和 .markdown 两次实际承载的预览子窗口原图、加载模块和旧样本的独占读。另在预览内点选原图，核实选择器属于本次预览后按 Esc 取消，不点回主窗，验证资源管理器自动恢复前台且原预览仍在。比对前后的应用数据文件摘要。失焦立即停止输入，可能需要在该隔离环境手动恢复预览窗格。真实预览和独立测试宿主分开报告。
 
 **隔离启动分段**。单独执行 `dotnet build tools/Glancy.LongRead -c Release -p:ObserveStartup=true`，使用 `bin/startup/Release/net10.0-windows/Glancy.Startup.exe` 与同名 DLL 的摘要，运行 Bench 的 `startup-md pilot`（最后一项用 `--coastal` 生成同上 100 KiB 样本，或传入旧 A0 样本绝对路径，两者单列）或 `startup-pdf pilot`（无样本参数）。只在上述隔离账户使用。仅该构建在进程结束时向重定向的标准输出写入固定阶段名和性能计数器读数。以外部工具启动进程为零点，累计至应用入口、投递、资源、窗口显示、模型就绪、树挂载、提交和后续渲染事件。事件不能证明像素可见。仍记录图像和滚动结果，与普通版计时分开。默认 LongRead、Diag 和正式产品均不链接该工具。
 

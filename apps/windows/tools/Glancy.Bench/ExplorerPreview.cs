@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Automation;
 
 namespace Glancy.Bench;
 
@@ -35,6 +36,9 @@ internal static partial class Desktop
         var second = Path.Combine(folder.FullName, "02.markdown");
         var normal = Path.Combine(folder.FullName, "03-normal.md");
         var spaced = Path.Combine(folder.FullName, "04-spaced.md");
+        var picker = Path.Combine(folder.FullName, "05-picker.md");
+        var outside = "![PreviewFocus](../preview-focus.png)"u8.ToArray();
+        using (var file = new FileStream(picker, FileMode.CreateNew)) file.Write(outside);
         var change = Timings.Chapters(1);
         var plain = Timings.Gaps(1);
         var extra = Timings.Gaps(7);
@@ -98,8 +102,13 @@ internal static partial class Desktop
             var four = FindPage(12500);
             using var gap = Observe(spaced, four, "05-extra");
             var after = Capture(spaced, four.Window, "05-extra");
-            Select(empty.FullName);
+            Select(picker);
             Released(gap, spaced, extra);
+            var five = FindPage(12500);
+            using var images = Observe(picker, five, "06-picker");
+            CancelImagePicker(five.Window, images.Id);
+            Select(empty.FullName);
+            Released(images, picker, outside);
             if (after == before) throw new InvalidOperationException("Extra blank lines made no visual change.");
             if (FindPage(420).Window != 0 || initial == scrolled || next == initial || next == scrolled)
                 throw new InvalidOperationException("Check actual preview navigation, switch and release.");
@@ -207,6 +216,39 @@ internal static partial class Desktop
             }
             log($"view={label} prevhost={page.Host} child={page.Child} installedModule=True installedChild=True");
             return child;
+        }
+
+        // Only cancel the verified preview's picker. A title-bar click here
+        // would mask the hidden WPF dialog owner keeping keyboard focus.
+        void CancelImagePicker(nint page, int child)
+        {
+            Guard(picker);
+            var button = AutomationElement.FromHandle(page).FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
+                .Cast<AutomationElement>().Single(e => e.Current.ProcessId == child &&
+                    e.Current.Name is "选择原图… PreviewFocus" or "Choose original… PreviewFocus");
+            var rect = button.Current.BoundingRectangle;
+            if (!button.Current.IsEnabled || button.Current.IsOffscreen || rect.IsEmpty)
+                throw new InvalidOperationException("Preview image action unavailable.");
+            var point = new Point((int)(rect.Left + rect.Width / 2), (int)(rect.Top + rect.Height / 2));
+            if (!Bounds(page).Contains(point)) throw new InvalidOperationException("Image action outside preview.");
+            Cursor.Position = point;
+            Thread.Sleep(120);
+            Guard(picker);
+            if (WindowFromPoint(point) != page || !Owned(page, child) || button.Current.BoundingRectangle != rect)
+                throw new InvalidOperationException("Preview image action moved.");
+            Send(window, pid, [new Input { MouseFlags = 2 }, new Input { MouseFlags = 4 }], point);
+            nint dialog = 0;
+            if (!SpinWait.SpinUntil(() => Owned(dialog = GetForegroundWindow(), child) &&
+                    Title(dialog) is "请选择同一张原图" or "Select the original image", 4500))
+                throw new TimeoutException("No verified preview file picker.");
+            Keys(dialog, child, System.Windows.Forms.Keys.Escape);
+            if (!SpinWait.SpinUntil(() => GetForegroundWindow() == window && !IsWindowVisible(dialog), 3000))
+                throw new TimeoutException("Explorer lost focus after canceling the image picker.");
+            Guard(picker);
+            if (!Owned(page, child) || GetAncestor(page, 2) != window)
+                throw new InvalidOperationException("Cancel replaced the preview.");
+            log("imagePickerCanceled=True explorerForeground=True previewUnchanged=True");
         }
 
         Rectangle Bounds(nint page)

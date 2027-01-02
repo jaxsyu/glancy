@@ -150,7 +150,7 @@ internal sealed class PreviewPage : DockPanel
                 Title = caption, Filter = "Markdown|*.md;*.markdown", CheckFileExists = false };
             try
             {
-                if (dialog.ShowDialog() != true || token.IsCancellationRequested) return;
+                if (!PreviewPicker.Show(dialog, stream.Parent, token)) return;
                 choose.IsEnabled = false;
                 var file = stream with { Selection = dialog.FileName };
                 if (!Glancy.Files.LocalFile.ValidPath(dialog.FileName) ||

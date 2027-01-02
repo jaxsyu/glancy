@@ -64,7 +64,8 @@ if ($installed) {
         $extra += $file.Length
     }
 }
-$clsid = '{D2C35586-06C9-4119-B375-D90F59138718}'
+$oldClsid = '{D2C35586-06C9-4119-B375-D90F59138718}'
+$clsid = '{76E8655F-B544-4AC7-A2DC-31879C77F8C1}'
 $handler = 'shellex\{8895B1C6-B41F-4C1C-A562-0D564250836F}'
 $classes = 'Software\Classes'
 $capabilities = 'Software\Glancy\Capabilities'
@@ -73,6 +74,7 @@ $anyPreview = $installed -and $Preview.Count -gt 0
 Assert-Entry 'Software\Glancy\ReaderRegistration' 'Root' $root $installed
 Assert-Entry 'Software\RegisteredApplications' 'Glancy' $capabilities $installed
 Assert-Entry "$classes\Applications\Glancy.exe\shell\open\command" '' $open $installed
+Assert-Entry "$classes\CLSID\$oldClsid\InprocServer32" '' (Join-Path $root 'Glancy.PreviewHandler.dll') $false
 Assert-Entry "$classes\CLSID\$clsid\InprocServer32" '' (Join-Path $root 'Glancy.PreviewHandler.dll') $anyPreview
 Assert-Entry "$classes\CLSID\$clsid\InprocServer32" 'ThreadingModel' 'Apartment' $anyPreview
 Assert-Entry "$classes\CLSID\$clsid" 'AppID' '{6D2B5079-2F0B-48DD-AB7F-97CEC514D30B}' $anyPreview
@@ -84,6 +86,8 @@ foreach ($ext in '.md','.markdown','.pdf') {
     Assert-Entry "$classes\$ext\OpenWithProgids" $id '' $installed
     Assert-Entry "$classes\Applications\Glancy.exe\SupportedTypes" $ext '' $installed
     Assert-Entry "$capabilities\FileAssociations" $ext $id $installed
+    Assert-Entry "$classes\$ext\$handler" '' $oldClsid $false
+    Assert-Entry "$classes\$id\$handler" '' $oldClsid $false
     Assert-Entry "$classes\$ext\$handler" '' $clsid $enabled
     Assert-Entry "$classes\$id\$handler" '' $clsid $enabled
 }

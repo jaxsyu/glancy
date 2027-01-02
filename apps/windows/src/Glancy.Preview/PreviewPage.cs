@@ -137,6 +137,10 @@ internal sealed class PreviewPage : DockPanel
         var choose = Button(caption, caption);
         choose.SetResourceReference(Control.ForegroundProperty, "AccentBrush");
         choose.Margin = new Thickness(6, 4, 6, 4);
+        choose.Height = double.NaN;
+        choose.MinHeight = 32;
+        choose.Padding = new Thickness(6, 4, 6, 4);
+        choose.Cursor = Cursors.Hand;
         choose.Content = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap };
         SetDock(choose, Dock.Top);
         Children.Insert(Children.IndexOf(_host), choose);
@@ -161,7 +165,9 @@ internal sealed class PreviewPage : DockPanel
             {
                 if (token.IsCancellationRequested) return;
                 choose.IsEnabled = true;
-                choose.Content = T("文件不匹配或不可读，重试", "Unavailable or different file. Retry");
+                var retry = T("文件不匹配或不可读，重试", "Unavailable or different file. Retry");
+                ((TextBlock)choose.Content).Text = retry;
+                AutomationProperties.SetName(choose, retry);
             }
         };
     }

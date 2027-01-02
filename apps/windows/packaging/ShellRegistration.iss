@@ -6,8 +6,8 @@ const
   Classes = 'Software\Classes\';
   Capabilities = 'Software\Glancy\Capabilities';
   PreviewList = 'Software\Microsoft\Windows\CurrentVersion\PreviewHandlers';
-  PreviewId = '{D2C35586-06C9-4119-B375-D90F59138718}';
-  PreviewClass = 'CLSID\{D2C35586-06C9-4119-B375-D90F59138718}';
+  StreamPreviewId = '{D2C35586-06C9-4119-B375-D90F59138718}';
+  PreviewId = '{76E8655F-B544-4AC7-A2DC-31879C77F8C1}';
   PreviewHost = '{6D2B5079-2F0B-48DD-AB7F-97CEC514D30B}';
   PreviewInterface = '{8895B1C6-B41F-4C1C-A562-0D564250836F}';
   ExtHandlers = '\shellex\{8895B1C6-B41F-4C1C-A562-0D564250836F}';
@@ -169,7 +169,8 @@ var
 begin
   Key := Kind + ExtHandlers;
   Result := (not RegValueExists(HKLM, Classes + Key, '')) and
-    ((not RegValueExists(HKCR, Key, '')) or Owned(Classes + Key, '', PreviewId));
+    ((not RegValueExists(HKCR, Key, '')) or Owned(Classes + Key, '', PreviewId) or
+      Owned(Classes + Key, '', StreamPreviewId));
 end;
 
 function CanPreview(Ext: String): Boolean;
@@ -192,7 +193,14 @@ begin
   Status := AssocQueryString(0, AssocStrShellExtension, Ext, PreviewInterface, Buffer, Count);
   if Status = 0 then
   begin
-    if Count > 1 then Result := CompareText(Copy(Buffer, 1, Count - 1), PreviewId) = 0;
+    if Count > 1 then
+    begin
+      Buffer := Copy(Buffer, 1, Count - 1);
+      Result := (CompareText(Buffer, PreviewId) = 0) or
+        ((CompareText(Buffer, StreamPreviewId) = 0) and
+         (Owned(Classes + Ext + ExtHandlers, '', StreamPreviewId) or
+          Owned(Classes + ProgramId(Ext) + ExtHandlers, '', StreamPreviewId)));
+    end;
     Exit;
   end;
   // No association is normal. Do not override an inaccessible result.
@@ -202,28 +210,37 @@ begin
     (Status = -2147023741) or (Status = -2147023728);
 end;
 
-procedure Handler(Add: Boolean);
+procedure Handler(Add: Boolean; Id: String);
 var
   Key: String;
 begin
-  Key := Classes + PreviewClass;
+  Key := Classes + 'CLSID\' + Id;
   Bind(Add, Key, '', 'Glancy Markdown Preview');
   Bind(Add, Key, 'AppID', PreviewHost);
   Bind(Add, Key + '\InprocServer32', 'ThreadingModel', 'Apartment');
   Bind(Add, Key + '\InprocServer32', '', ExpandConstant('{app}\Glancy.PreviewHandler.dll'));
-  Bind(Add, PreviewList, PreviewId, 'Glancy Markdown Preview');
+  Bind(Add, PreviewList, Id, 'Glancy Markdown Preview');
+end;
+
+procedure PreviewSlot(Add: Boolean; Key: String);
+begin
+  // Replace only an exact route for which this installation has a receipt.
+  if Owned(Key, '', StreamPreviewId) then Bind(False, Key, '', StreamPreviewId);
+  if not Failed or not Add then Bind(Add, Key, '', PreviewId);
 end;
 
 procedure Route(Add: Boolean; Ext: String);
 begin
-  Bind(Add, Classes + Ext + ExtHandlers, '', PreviewId);
-  Bind(Add, Classes + ProgramId(Ext) + ExtHandlers, '', PreviewId);
+  PreviewSlot(Add, Classes + Ext + ExtHandlers);
+  PreviewSlot(Add, Classes + ProgramId(Ext) + ExtHandlers);
 end;
 
 function RegisterPreview(Add: Boolean): Boolean;
 var
   ShortExt, LongExt, ReaderFailure: Boolean;
+  PreviewClass: String;
 begin
+  PreviewClass := 'CLSID\' + PreviewId;
   ShortExt := False;
   LongExt := False;
   ReaderFailure := Failed;
@@ -234,7 +251,7 @@ begin
     ShortExt := CanPreview('.md');
     LongExt := CanPreview('.markdown');
   end;
-  if ShortExt or LongExt then Handler(True);
+  if ShortExt or LongExt then Handler(True, PreviewId);
   if not Failed then
   begin
     Route(ShortExt, '.md');
@@ -244,8 +261,9 @@ begin
   begin
     Route(False, '.md');
     Route(False, '.markdown');
-    Handler(False);
+    Handler(False, PreviewId);
   end;
+  Handler(False, StreamPreviewId);
   Result := ShortExt and LongExt and not Failed;
   Failed := Failed or ReaderFailure;
 end;

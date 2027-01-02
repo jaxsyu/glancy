@@ -8,6 +8,7 @@
 #include <wchar.h>
 
 static constexpr CLSID PreviewClass = { 0xd2c35586, 0x06c9, 0x4119, {0xb3,0x75,0xd9,0x0f,0x59,0x13,0x87,0x18} };
+static constexpr CLSID FilePreviewClass = { 0x76e8655f, 0xb544, 0x4ac7, {0xa2,0xdc,0x31,0x87,0x9c,0x77,0xf8,0xc1} };
 static IPreviewHandler* preview;
 static IInitializeWithStream* input;
 static IPreviewHandlerVisuals* visuals;
@@ -235,6 +236,17 @@ static bool Run(HMODULE dll) {
     preview->Unload();
     visuals->Release();
     input->Release();
+    preview->Release();
+    CHECK(idle() == S_OK);
+    CHECK(passed);
+
+    OK(get(FilePreviewClass, IID_IClassFactory, (void**)&factory));
+    create = factory->CreateInstance(nullptr, IID_IPreviewHandler, (void**)&preview);
+    factory->Release();
+    OK(create);
+    CHECK(preview->QueryInterface(IID_IInitializeWithStream, (void**)&input) == E_NOINTERFACE);
+    passed = FileSequence();
+    preview->Unload();
     preview->Release();
     CHECK(idle() == S_OK);
     return passed;

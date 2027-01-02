@@ -10,6 +10,9 @@
 static HINSTANCE module;
 static LONG locks;
 constexpr CLSID PreviewClass = { 0xd2c35586, 0x06c9, 0x4119, { 0xb3, 0x75, 0xd9, 0x0f, 0x59, 0x13, 0x87, 0x18 } };
+// Keep the stream handler for existing clients. Explorer prefers streams
+// when both are offered, so the file handler exposes only file initialization.
+constexpr CLSID FilePreviewClass = { 0x76e8655f, 0xb544, 0x4ac7, { 0xa2, 0xdc, 0x31, 0x87, 0x9c, 0x77, 0xf8, 0xc1 } };
 constexpr UINT ReadMessage = WM_APP + 420;
 constexpr UINT_PTR WatchChild = 1;
 
@@ -30,7 +33,8 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IInitializeWithFi
 
     static void* operator new(size_t size) noexcept { return CoTaskMemAlloc(size); }
     static void operator delete(void* p) noexcept { CoTaskMemFree(p); }
-    Preview() { InterlockedIncrement(&locks); }
+    const bool fileOnly;
+    explicit Preview(bool file) : fileOnly(file) { InterlockedIncrement(&locks); }
     ~Preview() {
         Unload();
         if (site) site->Release();
@@ -41,7 +45,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IInitializeWithFi
         if (!out) return E_POINTER;
         *out = nullptr;
         if (id == IID_IUnknown || id == IID_IPreviewHandler) *out = static_cast<IPreviewHandler*>(this);
-        else if (id == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
+        else if (!fileOnly && id == IID_IInitializeWithStream) *out = static_cast<IInitializeWithStream*>(this);
         else if (id == IID_IInitializeWithFile) *out = static_cast<IInitializeWithFile*>(this);
         else if (id == IID_IObjectWithSite) *out = static_cast<IObjectWithSite*>(this);
         else if (id == IID_IOleWindow) *out = static_cast<IOleWindow*>(this);
@@ -326,6 +330,8 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IInitializeWithFi
 };
 
 struct Factory final : IClassFactory {
+    const bool fileOnly;
+    constexpr explicit Factory(bool file) : fileOnly(file) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
         if (!out) return E_POINTER;
         *out = nullptr;
@@ -340,7 +346,7 @@ struct Factory final : IClassFactory {
         if (!out) return E_POINTER;
         *out = nullptr;
         if (outer) return CLASS_E_NOAGGREGATION;
-        auto preview = new Preview();
+        auto preview = new Preview(fileOnly);
         if (!preview) return E_OUTOFMEMORY;
         HRESULT result = preview->QueryInterface(id, out);
         preview->Release();
@@ -351,7 +357,7 @@ struct Factory final : IClassFactory {
         return S_OK;
     }
 };
-static Factory factory;
+static Factory factory(false), fileFactory(true);
 
 extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) module = instance;
@@ -361,6 +367,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID id, void** out) {
     if (!out) return E_POINTER;
     *out = nullptr;
+    if (clsid == FilePreviewClass) return fileFactory.QueryInterface(id, out);
     if (clsid != PreviewClass) return CLASS_E_CLASSNOTAVAILABLE;
     return factory.QueryInterface(id, out);
 }

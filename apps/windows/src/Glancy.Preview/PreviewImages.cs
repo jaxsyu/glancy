@@ -21,7 +21,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
     private readonly HashSet<ImageSite> _sites = [];
     private Snapshot _source = snapshot;
     private bool? _enabled;
-    private bool _watching, _scheduled;
+    private bool _watching, _scheduled, _mounted;
     private long _pixels;
     private int _requests;
 
@@ -38,6 +38,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
         {
             if (lifetime.IsCancellationRequested) return;
             _sites.Add(site);
+            _mounted = true;
             if (site.State == PictureState.NoFolder) Resolve(site);
             if (!_watching && site.Address.Origin == ImageOrigin.Remote) Watch();
             Schedule();
@@ -146,6 +147,14 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
         {
             _scheduled = false;
             if (lifetime.IsCancellationRequested) return;
+            // The first page fit can run before its inline objects are loaded.
+            // Size all new slots together, including blocked and stream-only ones.
+            if (_mounted)
+            {
+                _mounted = false;
+                fit();
+                return;
+            }
             foreach (var site in _sites.ToArray())
             {
                 if (!site.IsVisible || !site.IsArrangeValid || !reader.IsAncestorOf(site)) continue;

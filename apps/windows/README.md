@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 资源管理器使用专用文件入口加载本地图。升级仅替换有登记凭据且仍归本安装的旧预览项。窄栏提示会自动换行。
+- Explorer uses a file-based handler for relative images. Upgrades replace only verified Glancy registrations. Narrow panes wrap the authorization prompt.
+
 - 预览快速从流切到文件时仍能正确加载。
 - A preview switching from a stream to a file during a read now continues loading.
 

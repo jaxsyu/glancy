@@ -252,7 +252,7 @@ struct Preview final : IPreviewHandler, IInitializeWithStream, IInitializeWithFi
         current->Release();
         reading = false;
         if (request != generation || !data || current != stream || !frame) {
-            if (stream && data && frame) PostMessageW(frame, ReadMessage, generation, 0);
+            if ((stream || selection) && data && frame) PostMessageW(frame, ReadMessage, generation, 0);
             return;
         }
         if (SUCCEEDED(status) && length <= amount) {

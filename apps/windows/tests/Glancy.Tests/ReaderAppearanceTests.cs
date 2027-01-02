@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -249,6 +250,51 @@ public sealed class ReaderAppearanceTests
         Assert.Null(((ReadingMark)slot.Tag).Link);
         Assert.Null(slot.ToolTip);
         Assert.False(slot.Focusable);
+    });
+
+    [Fact]
+    public void PreviewGrantsAreLimitedToOneSnapshotAndItsRelativeImages() => StaTest.RunSta(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory("glancy-preview-");
+        string path = Path.Combine(folder.FullName, "sample.md");
+        var bytes = "# Sample"u8.ToArray();
+        File.WriteAllBytes(path, bytes);
+        try
+        {
+            var snapshot = new Preview.Snapshot(0, 0, 0, [], path);
+            Assert.Equal(bytes, snapshot.Read(default));
+            Assert.True(snapshot.Current());
+            var stream = new Preview.Snapshot(0, 0, 0, bytes, null);
+            var images = new Preview.PreviewImages(new FlowDocumentScrollViewer(), stream, default, () => { });
+            ImageSite Site(string source)
+            {
+                var block = Assert.Single(MarkdownReader.Parse($"![alt]({source})").Blocks);
+                return Assert.IsType<ImageSite>(images.Create(Assert.Single(block.Inlines),
+                    new ReadingMark(0, 0, 3, block.Kind, true, null)));
+            }
+            Assert.Equal(PictureState.NoFolder, Site("cover.png").State);
+            images.Authorize(snapshot);
+            Assert.Equal(PictureState.Waiting, Site("cover.png").State);
+            Assert.Equal(PictureState.Waiting, Site("sub/picture.png").State);
+            Assert.Equal(PictureState.Permission, Site("../outside.png").State);
+            Assert.Equal(PictureState.Permission, Site("../side/picture.png").State);
+            Assert.Equal(PictureState.Blocked, Site("file://share/picture.png").State);
+
+            // Replacement with the same bytes is still a new file identity.
+            string replacement = Path.Combine(folder.FullName, "replacement.md");
+            File.WriteAllBytes(replacement, bytes);
+            File.Move(replacement, path, true);
+            Assert.False(snapshot.Current());
+            Assert.Equal(bytes, stream.Read(default));
+            using (var output = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None))
+                output.SetLength(PreviewDocument.ByteLimit + 128);
+            Assert.Equal(PreviewDocument.ByteLimit + 1, snapshot.Read(default).Length);
+        }
+        finally
+        {
+            foreach (var file in folder.GetFiles()) file.Delete();
+            folder.Delete();
+        }
     });
 
     [Fact]

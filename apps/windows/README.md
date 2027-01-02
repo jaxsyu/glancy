@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 预览快速从流切到文件时仍能正确加载。
+- A preview switching from a stream to a file during a read now continues loading.
+
 - 预览最多解析 32,768 行。即使下一行没有结尾换行，也不会加载其中的图片。
 - Preview stops at 32,768 lines, including when the following line has no terminator. Images beyond the limit stay inactive.
 
@@ -142,9 +145,10 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 
-在隔离 Windows 桌面运行下列显式测试。宿主只用自制临时文件，检查同步撤销、快速切换、持锁释放、主题交接、尺寸和退出。测试宿主只在前台可见时运行，核对预览左上页边的真实深浅颜色。加 `--observe` 可延长逐屏观察时间。请核对深色文首、360 宽浅色及末节 `PREVIEW-END`。该测试不替代资源管理器的加载与卸载检查。
+在隔离 Windows 桌面运行下列显式测试。宿主只用自制临时文件，检查流和文件两种输入、同步撤销、快速切换、持锁释放、主题交接、尺寸和退出。测试宿主只在前台可见时运行，核对预览左上页边的真实深浅颜色。加 `--observe` 可延长逐屏观察时间。请核对深色文首、360 宽浅色及末节 `PREVIEW-END`。该测试不替代资源管理器的加载与卸载检查。
 
 ```powershell
+dotnet build src/Glancy.Preview -c Release
 dotnet msbuild src/Glancy/Glancy.csproj -t:BuildPreviewTestHost -p:Configuration=Release
 $handler = (Resolve-Path 'src/Glancy.Preview/bin/Release/net10.0-windows/Glancy.PreviewHandler.dll').Path
 & .\artifacts\render\Glancy.PreviewHost.exe $handler --observe

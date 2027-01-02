@@ -25,6 +25,8 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/Glancy.Preview/PreviewImages.cs" Link="Preview/PreviewImages.cs" />
+    <Compile Include="../../src/Glancy.Preview/Snapshot.cs" Link="Preview/Snapshot.cs" />
     <Compile Include="../../src/Glancy.Preview/PreviewFences.cs" Link="Preview/PreviewFences.cs" />
     <Compile Include="../../src/Glancy.Preview/Equations.cs" Link="Preview/Equations.cs" />
     <Compile Include="../../tools/Glancy.Bench/Timings.cs" Link="Bench/Timings.cs" />

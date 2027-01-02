@@ -183,6 +183,41 @@ static bool Sequence() {
     return true;
 }
 
+static bool FileSequence() {
+    // Give the same synthetic document an actual Markdown extension.
+    // MoveFileW never overwrites a pre-existing file.
+    wchar_t markdown[MAX_PATH];
+    CHECK(wcslen(sample) + 4 <= ARRAYSIZE(markdown));
+    wcscpy(markdown, sample);
+    wcscat(markdown, L".md");
+    CHECK(MoveFileW(sample, markdown));
+    wcscpy(sample, markdown);
+    IInitializeWithFile* file = nullptr;
+    OK(preview->QueryInterface(IID_IInitializeWithFile, (void**)&file));
+    CHECK(file->Initialize(L"relative.md", STGM_READ) == E_INVALIDARG);
+    OK(file->Initialize(sample, STGM_READ));
+    CHECK(file->Initialize(sample, STGM_READ) == HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED));
+    file->Release();
+    CHECK(Exclusive());
+    RECT bounds;
+    CHECK(GetClientRect(window, &bounds));
+    OK(preview->SetWindow(window, &bounds));
+    OK(preview->DoPreview());
+    CHECK(Pump(15000, [] { return Child() != nullptr; }));
+    DWORD pid = 0;
+    HWND child = Child();
+    CHECK(GetWindowThreadProcessId(child, &pid) && pid != GetCurrentProcessId());
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    CHECK(process);
+    CHECK(Pause(hold) && Child() == child && Exclusive());
+    OK(preview->Unload());
+    CHECK(Pump(4000, [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; }));
+    CloseHandle(process);
+    CHECK(!Frame() && Exclusive());
+    puts("PASS explicit Markdown file, one initialization, unlock and child exit");
+    return true;
+}
+
 static bool Run(HMODULE dll) {
     using GetFactory = HRESULT (WINAPI*)(REFCLSID, REFIID, void**);
     auto get = reinterpret_cast<GetFactory>(GetProcAddress(dll, "DllGetClassObject"));
@@ -196,7 +231,7 @@ static bool Run(HMODULE dll) {
     CHECK(idle() == S_FALSE);
     OK(preview->QueryInterface(IID_IInitializeWithStream, (void**)&input));
     OK(preview->QueryInterface(IID_IPreviewHandlerVisuals, (void**)&visuals));
-    bool passed = Sequence();
+    bool passed = Sequence() && FileSequence();
     preview->Unload();
     visuals->Release();
     input->Release();

@@ -12,7 +12,7 @@ using static Glancy.View.Ui;
 namespace Glancy.Preview;
 
 // A single child visual. No Window, file dialogs, shell commands, document
-// session, settings, recent items, renderer process or resource resolver.
+// session, history or navigation actions.
 internal sealed class PreviewPage : DockPanel
 {
     private readonly TextBlock _status = Label(T("正在预览…", "Loading preview…"), 13, "MutedBrush");
@@ -32,6 +32,7 @@ internal sealed class PreviewPage : DockPanel
     private FlowDocumentScrollViewer? _active;
     private HtmlPanels? _panels;
     private Equations? _math;
+    private PreviewFences? _fences;
     private bool _deferredMath;
     private InlineResources? _resources;
 
@@ -94,8 +95,9 @@ internal sealed class PreviewPage : DockPanel
                     _status.Text = T("仅显示开头的完整内容", "Showing complete blocks from the beginning only");
                 else
                     _status.Visibility = Visibility.Collapsed;
+                _fences = new PreviewFences(this, token);
                 _resources = new InlineResources(null, Folds: new(), Summary: Summary,
-                    Panel: equations.Panel, Equation: equations.Register, Preview: true);
+                    Panel: (block, index) => equations.Panel(block, index) ?? _fences.Panel(block, index), Equation: equations.Register, Preview: true);
                 _view = ReadingDocumentView.Build(_model, _resources);
                 _reader.Document = _view.Document;
             }
@@ -129,6 +131,7 @@ internal sealed class PreviewPage : DockPanel
             folds.Set(group, !folds.Expanded(group));
             button.Update(folds.Expanded(group));
             _view.UpdateVisibility(_model, _resources);
+            _fences?.Update();
             Fit();
         };
         return button;
@@ -159,6 +162,8 @@ internal sealed class PreviewPage : DockPanel
         }
         Dispatcher.InvokeAsync(_panels.InvalidateVisual, DispatcherPriority.Loaded);
     }
+
+    internal void Repaint() => _fences?.Repaint();
 
     internal void FocusReader() => _reader.Focus();
 

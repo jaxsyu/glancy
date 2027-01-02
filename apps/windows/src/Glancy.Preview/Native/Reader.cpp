@@ -2,7 +2,7 @@
 #include <wchar.h>
 
 // No inherited Explorer handles other than the read-only snapshot. The
-// renderer cannot start child processes or outlive a discarded request.
+// preview and its single fingerprinted renderer share one lifetime and budget.
 static bool Launch(HANDLE job, HANDLE input, HINSTANCE module, PROCESS_INFORMATION* child) noexcept {
     wchar_t folder[32768], path[32768], command[96];
     DWORD length = GetModuleFileNameW(module, folder, ARRAYSIZE(folder));
@@ -50,9 +50,9 @@ bool Reader::Start(HINSTANCE module, HANDLE section) noexcept {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     auto& basic = limits.BasicLimitInformation;
     basic.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
-        JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    basic.ActiveProcessLimit = 1;
-    limits.ProcessMemoryLimit = 384ull * 1024 * 1024;
+        JOB_OBJECT_LIMIT_JOB_MEMORY;
+    basic.ActiveProcessLimit = 2;
+    limits.JobMemoryLimit = 384ull * 1024 * 1024;
     HANDLE input = nullptr;
     if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
         !DuplicateHandle(GetCurrentProcess(), section, GetCurrentProcess(), &input, FILE_MAP_READ, TRUE, 0)) {

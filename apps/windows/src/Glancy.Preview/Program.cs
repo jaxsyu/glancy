@@ -29,7 +29,11 @@ internal static class Program
             // Keep initial lookup for detached documents, and invalidate
             // dynamic references on this visual tree when the host changes.
             var page = new PreviewPage { Resources = palette[1] };
-            void RefreshPalette() => page.Resources = palette[1] = Palette(background, foreground);
+            void RefreshPalette()
+            {
+                page.Resources = palette[1] = Palette(background, foreground);
+                page.Repaint();
+            }
             using var host = new HwndSource(new HwndSourceParameters("Glancy Markdown",
                 Math.Max(1, rect.Right), Math.Max(1, rect.Bottom))
             {

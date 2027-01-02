@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 资源管理器预览先显示源码，再离线着色和绘制 Mermaid。超限或绘制失败时保留源码并说明原因。
+- Explorer preview shows source first, then highlights code and draws Mermaid offline. A failed or oversized diagram keeps its source and explains why.
+
 - 对限定的 GitHub 图片主机支持透明代理合成解析。仍逐跳检查地址和证书，其他主机继续拒绝保留地址。
 - Selected GitHub image hosts now work with synthetic DNS on transparent proxies. Each hop still checks the address and TLS certificate. Other hosts cannot use reserved addresses.
 
@@ -117,7 +120,7 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 
 ### 资源管理器预览
 
-`dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览仅接收系统提供的 Markdown 流，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不打开文件路径、不请求网络、不写历史或位置。图片使用替代文字，链接不可点击。预览中不运行脚本，Mermaid 以源码显示。
+`dotnet build src/Glancy.Preview -c Release` 生成 x64 预览宿主与原生处理程序。仅构建不会更改 Windows 登记。预览仅接收系统提供的 Markdown 流，PDF 保持系统行为。处理程序运行于系统预览宿主，不加载 CLR，另起一个同权限、随预览关闭的 WPF 子进程，传递只读内存。它不打开文件路径、不请求网络、不写历史或位置。图片使用替代文字，链接不可点击。通过独立、校验指纹的离线渲染器进行语法高亮及 Mermaid 绘图。两个进程共用 384 MiB 上限，渲染器另限 128 MiB。
 
 预览读取前 2 MiB 和一字节探测，最多 32768 行，另限制可见文字、块、表格和内联对象。超限保留开头的完整块并提示；首块过长时改为部分原文。需查看余下内容或原图时请直接在阅读器中打开。
 

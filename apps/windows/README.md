@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 从最近列表选择已打开的文档时，首次点击就能切回原窗口，避免菜单关闭后焦点跳回当前文档。
+- Selecting an open document in Recents now returns to its original window on the first click. Closing the menu no longer pulls focus back to the current document.
+
 - 最近文档会等待读写完成，分别提示读取、保存、清空和任务栏错误。同一记录反复读不到时，可确认备份原件并重新开始。延迟返回的缺失检查不会移除刚重新打开的文件。
 - Recents waits for pending changes and distinguishes read, save, clear and Jump List failures. If the same file repeatedly fails to load, you can back it up and start over. A late missing-file check leaves reopened entries intact.
 

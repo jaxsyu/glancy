@@ -162,12 +162,16 @@ public partial class ReaderWindow
         // can traverse to the first enabled toolbar item as it disappears.
         if (restore && IsActive)
         {
-            if (previous != null && IsVisibleHere(previous))
-                Keyboard.Focus(previous);
-            else if (_hasDocument)
-                FocusBody();
-            else
-                StartButton.Focus();
+            bool canRestore = previous != null && IsVisibleHere(previous);
+            if (canRestore) Keyboard.Focus(previous);
+            // The first focus owner can be the window itself. If the menu
+            // still has focus, detaching it can reactivate this reader as
+            // WPF repairs keyboard focus during a switch to another window.
+            if (!canRestore || FlyShade.IsKeyboardFocusWithin)
+            {
+                if (_hasDocument) FocusBody();
+                else StartButton.Focus();
+            }
         }
         FlyShade.Visibility = Visibility.Collapsed;
         FlyScroll.Content = null;

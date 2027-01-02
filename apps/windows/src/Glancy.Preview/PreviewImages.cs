@@ -16,11 +16,20 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
     CancellationToken lifetime, Action fit)
 {
     private readonly RemoteImages _remote = new(new ImageNetwork()) { Paused = Preferences.PreviewPaused };
-    private static bool Allowed() => !Preferences.PreviewPaused() && new Preferences().Current.RemoteImages;
+    private readonly Preferences.PreviewReader _preferences = new();
+
+    private PictureState Permission() => Preferences.PreviewPaused() ? PictureState.Off :
+        _preferences.Read() switch
+        {
+            true => PictureState.Waiting,
+            false => PictureState.Off,
+            null => PictureState.NoPreference
+        };
+
     private readonly Dictionary<ImageSite, CancellationTokenSource> _jobs = [];
     private readonly HashSet<ImageSite> _sites = [];
     private Snapshot _source = snapshot;
-    private bool? _enabled;
+    private PictureState? _permission;
     private bool _watching, _scheduled, _mounted;
     private long _pixels;
     private int _requests;
@@ -95,6 +104,30 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
         Schedule();
     }
 
+    private void ApplyPermission(PictureState next)
+    {
+        if (_permission == next) return;
+        _permission = next;
+        _remote.Enable(next == PictureState.Waiting);
+        foreach (var site in _sites.ToArray())
+        {
+            if (site.Address.Origin != ImageOrigin.Remote || site.Pixels != null) continue;
+            if (_jobs.TryGetValue(site, out var job)) job.Cancel();
+            Show(site, next);
+        }
+        fit();
+        Schedule();
+    }
+
+    private async Task<bool> CheckPermission(CancellationToken token)
+    {
+        var next = await Task.Run(Permission, token);
+        token.ThrowIfCancellationRequested();
+        if (next == PictureState.Waiting) return true;
+        ApplyPermission(next);
+        return false;
+    }
+
     private async void Watch()
     {
         _watching = true;
@@ -102,21 +135,9 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
         {
             while (!lifetime.IsCancellationRequested)
             {
-                bool on = await Task.Run(Allowed, lifetime);
+                var next = await Task.Run(Permission, lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                if (on != _enabled)
-                {
-                    _enabled = on;
-                    _remote.Enable(on);
-                    foreach (var site in _sites.ToArray())
-                    {
-                        if (site.Address.Origin != ImageOrigin.Remote || site.Pixels != null) continue;
-                        if (_jobs.TryGetValue(site, out var job)) job.Cancel();
-                        Show(site, on ? PictureState.Waiting : PictureState.Off);
-                    }
-                    fit();
-                    Schedule();
-                }
+                ApplyPermission(next);
                 await Task.Delay(400, lifetime);
             }
         }
@@ -160,9 +181,9 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
                 if (!site.IsVisible || !site.IsArrangeValid || !reader.IsAncestorOf(site)) continue;
                 var y = site.TranslatePoint(default, reader).Y;
                 if (y + site.ActualHeight < -reader.ActualHeight || y > reader.ActualHeight * 2) continue;
-                if (site.Address.Origin == ImageOrigin.Remote && _enabled != true)
+                if (site.Address.Origin == ImageOrigin.Remote && _permission != PictureState.Waiting)
                 {
-                    if (_enabled == false && site.Pixels == null && site.State != PictureState.Off) Show(site, PictureState.Off);
+                    if (_permission is { } state && site.Pixels == null && site.State != state) Show(site, state);
                     continue;
                 }
                 if (_jobs.Count != 0 || site.State != PictureState.Waiting) continue;
@@ -174,7 +195,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
 
     private static void Show(ImageSite site, PictureState state, RasterInfo? info = null, BitmapSource? image = null)
     {
-        site.SizeFor(ReadingTheme.MaxColumnWidth, ReadingTheme.BodyFontSize, info, state);
+        site.ResizeSlot(info, state);
         site.Show(image, state);
     }
 
@@ -193,11 +214,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
             }
             token.ThrowIfCancellationRequested();
             bool remote = site.Address.Origin == ImageOrigin.Remote;
-            if (remote && !await Task.Run(Allowed, token))
-            {
-                if (!token.IsCancellationRequested) Show(site, PictureState.Off);
-                return;
-            }
+            if (remote && !await CheckPermission(token)) return;
             var data = remote ? await _remote.Fetch(site.Address.Value, token) :
                 await Task.Run(() => ImageFile.Read(site.Address.Value, token, allowLinks: false), token);
             token.ThrowIfCancellationRequested();
@@ -207,11 +224,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
             var frame = info == null ? null :
                 await RasterDecoder.Decode(data.Bytes, info, Math.Min(1024, site.Needed(info)), token);
             token.ThrowIfCancellationRequested();
-            if (remote && !await Task.Run(Allowed, token))
-            {
-                if (!token.IsCancellationRequested) Show(site, PictureState.Off);
-                return;
-            }
+            if (remote && !await CheckPermission(token)) return;
             bool current = await Task.Run(_source.Current, token);
             token.ThrowIfCancellationRequested();
             if (!_sites.Contains(site)) return;

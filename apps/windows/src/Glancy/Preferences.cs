@@ -74,6 +74,22 @@ internal sealed class Preferences
         _saved = Current;
     }
 
+    // Only the initial absence of a file can mean first use. Once a
+    // preview has seen a saved or unreadable choice, a temporary gap
+    // during file replacement must not turn image loading on.
+    internal sealed class PreviewReader(string? folder = null)
+    {
+        private volatile bool _requireFile;
+
+        internal bool? Read()
+        {
+            var loaded = new Preferences(folder);
+            if (loaded._haveFile || loaded.Unavailable) _requireFile = true;
+            if (_requireFile && !loaded._haveFile) return null;
+            return loaded.Current.RemoteImages;
+        }
+    }
+
     // Construction may run on a worker. Create the debounce timer only
     // when an edit is actually made on the owning dispatcher.
     private void ScheduleSave()

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 预览遇到无法读取或暂时消失的已保存偏好时暂停远图并提示重试。恢复有效配置后自动重新核对。
+- Preview pauses remote images if saved preferences become unavailable and automatically rechecks when a valid file returns.
+
 - 资源管理器使用专用文件入口加载本地图。升级仅替换有登记凭据且仍归本安装的旧预览项。窄栏提示会自动换行。
 - Explorer uses a file-based handler for relative images. Upgrades replace only verified Glancy registrations. Narrow panes wrap the authorization prompt.
 

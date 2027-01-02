@@ -57,6 +57,30 @@ public sealed class PreferenceStorageTests
     }
 
     [Fact]
+    public void PreviewDistinguishesFirstUseFromMissingOrUnavailableSavedConsent()
+    {
+        WithPreferences((folder, path) =>
+        {
+            var preview = new Preferences.PreviewReader(folder);
+            Assert.True(preview.Read());
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Options { RemoteImages = false }));
+            Assert.False(preview.Read());
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.Null(new Preferences.PreviewReader(folder).Read());
+            File.Delete(path);
+            Assert.Null(preview.Read());
+            var damaged = new Preferences.PreviewReader(folder);
+            File.WriteAllText(path, "{}");
+            Assert.Null(damaged.Read());
+            File.Delete(path);
+            Assert.Null(damaged.Read());
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Options()));
+            Assert.True(damaged.Read());
+            Assert.True(preview.Read());
+        });
+    }
+
+    [Fact]
     public void ReadingOnAWorkerDoesNotBindDebouncedSavesToIt()
     {
         WithPreferences((folder, path) =>

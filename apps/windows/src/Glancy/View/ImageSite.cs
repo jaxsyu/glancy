@@ -10,7 +10,7 @@ using static Glancy.View.Ui;
 
 namespace Glancy.View;
 
-internal enum PictureState { Waiting, Ready, Missing, Off, Blocked, Permission, Changed, Invalid, Failed, NoFolder, Limit }
+internal enum PictureState { Waiting, Ready, Missing, Off, Blocked, Permission, Changed, Invalid, Failed, NoFolder, Limit, NoPreference }
 
 // InlineUIContainer stays in place while its visual changes. The tag carries
 // the one logical alt range for drag, find and copy, including linked pictures.
@@ -64,6 +64,8 @@ internal sealed class ImageSite : Grid
         return true;
     }
 
+    internal void ResizeSlot(RasterInfo? source, PictureState status) => SizeFor(_column, _em, source, status);
+
     internal int Needed(RasterInfo source) =>
         PictureSize.Fit(_span, _kind, _column, _em, source).Needed(source, VisualTreeHelper.GetDpi(this).DpiScaleX);
 
@@ -90,6 +92,7 @@ internal sealed class ImageSite : Grid
         }
         var reason = status switch
         {
+            PictureState.NoPreference => T("偏好不可读，请在设置中重试", "Preferences unavailable. Retry in Settings."),
             PictureState.NoFolder => T("预览未获文件夹权限", "No folder access in this preview"),
             PictureState.Limit => T("超出预览限制", "Preview limit reached"),
             PictureState.Blocked => T("图片地址不可用", "Address blocked"),
@@ -105,7 +108,7 @@ internal sealed class ImageSite : Grid
         ToolTip = label == reason ? reason : label + "\n" + reason;
         AutomationProperties.SetHelpText(this, reason);
         bool waiting = status == PictureState.Waiting;
-        bool canRetry = status is not (PictureState.Waiting or PictureState.Blocked or PictureState.Off or PictureState.NoFolder or PictureState.Limit);
+        bool canRetry = status is not (PictureState.Waiting or PictureState.Blocked or PictureState.Off or PictureState.NoFolder or PictureState.Limit or PictureState.NoPreference);
         var body = new DockPanel
         {
             IsHitTestVisible = false, LastChildFill = true,

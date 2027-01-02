@@ -43,6 +43,7 @@ public partial class App : Application
         Pdf.PdfBook.EndSession();
 #if !GLANCY_DIAG
         Preferences?.Flush();
+        Preferences?.PausePreview(false);
         Task.WaitAll(Recents.Pending, Positions.Pending);
         Taskbar?.Flush();
 #endif
@@ -156,7 +157,13 @@ public partial class App : Application
         if (Preferences.NeedsReload) next = next with { RemoteImages = false };
         if (!next.Valid() || (Settings == next && resetZoom == null))
             return;
-        if (next.RemoteImages != Settings.RemoteImages) Images.Enable(next.RemoteImages);
+        if (next.RemoteImages != Settings.RemoteImages)
+        {
+#if !GLANCY_DIAG && !GLANCY_ISOLATED
+            Preferences.PausePreview(!next.RemoteImages);
+#endif
+            Images.Enable(next.RemoteImages);
+        }
         var languageChanged = Settings.Language != next.Language;
         Preferences.Set(next);
         Ui.Language(next.Language);

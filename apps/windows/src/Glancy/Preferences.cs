@@ -19,6 +19,34 @@ internal sealed class Preferences
     internal bool CanRetry => Unavailable && _path != null;
     internal event Action? StorageChanged;
 
+    // Existence is a veto only, never evidence of consent. This closes
+    // the window between an opt-out and the asynchronous disk commit.
+    private const string PreviewPause = @"Local\Glancy.Preview.RemoteImagesOff.1";
+    private EventWaitHandle? _pause;
+
+    internal void PausePreview(bool paused)
+    {
+        if (!paused)
+        {
+            _pause?.Dispose();
+            _pause = null;
+            return;
+        }
+        try { _pause ??= new EventWaitHandle(false, EventResetMode.ManualReset, PreviewPause); }
+        catch (Exception e) when (UserFile.Expected(e) || e is WaitHandleCannotBeOpenedException) { }
+    }
+
+    internal static bool PreviewPaused()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(PreviewPause, out var signal)) return false;
+            signal.Dispose();
+            return true;
+        }
+        catch (Exception e) when (UserFile.Expected(e) || e is WaitHandleCannotBeOpenedException) { return true; }
+    }
+
     internal Preferences(string? folder = null)
     {
 #if !GLANCY_DIAG

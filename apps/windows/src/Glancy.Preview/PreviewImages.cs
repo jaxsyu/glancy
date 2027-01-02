@@ -15,7 +15,8 @@ namespace Glancy.Preview;
 internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot snapshot,
     CancellationToken lifetime, Action fit)
 {
-    private readonly RemoteImages _remote = new(new ImageNetwork());
+    private readonly RemoteImages _remote = new(new ImageNetwork()) { Paused = Preferences.PreviewPaused };
+    private static bool Allowed() => !Preferences.PreviewPaused() && new Preferences().Current.RemoteImages;
     private readonly Dictionary<ImageSite, CancellationTokenSource> _jobs = [];
     private readonly HashSet<ImageSite> _sites = [];
     private Snapshot _source = snapshot;
@@ -100,7 +101,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
         {
             while (!lifetime.IsCancellationRequested)
             {
-                bool on = await Task.Run(() => new Preferences().Current.RemoteImages, lifetime);
+                bool on = await Task.Run(Allowed, lifetime);
                 lifetime.ThrowIfCancellationRequested();
                 if (on != _enabled)
                 {
@@ -152,7 +153,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
                 if (y + site.ActualHeight < -reader.ActualHeight || y > reader.ActualHeight * 2) continue;
                 if (site.Address.Origin == ImageOrigin.Remote && _enabled != true)
                 {
-                    if (_enabled == false && site.Pixels == null) Show(site, PictureState.Off);
+                    if (_enabled == false && site.Pixels == null && site.State != PictureState.Off) Show(site, PictureState.Off);
                     continue;
                 }
                 if (_jobs.Count != 0 || site.State != PictureState.Waiting) continue;
@@ -183,7 +184,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
             }
             token.ThrowIfCancellationRequested();
             bool remote = site.Address.Origin == ImageOrigin.Remote;
-            if (remote && !await Task.Run(() => new Preferences().Current.RemoteImages, token))
+            if (remote && !await Task.Run(Allowed, token))
             {
                 if (!token.IsCancellationRequested) Show(site, PictureState.Off);
                 return;
@@ -197,7 +198,7 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
             var frame = info == null ? null :
                 await RasterDecoder.Decode(data.Bytes, info, Math.Min(1024, site.Needed(info)), token);
             token.ThrowIfCancellationRequested();
-            if (remote && !await Task.Run(() => new Preferences().Current.RemoteImages, token))
+            if (remote && !await Task.Run(Allowed, token))
             {
                 if (!token.IsCancellationRequested) Show(site, PictureState.Off);
                 return;

@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 关闭远图后，预览会在偏好写入期间阻止新请求。图片密集或编码异常的预览仅显示有界开头。
+- Turning off remote images blocks new preview requests while preferences are being saved. Image-heavy or malformed previews show a bounded opening portion.
+
 - 最近列表等待正在进行的读写。检查缺失文件期间若另一窗口已重新打开同一路径，不再误删新记录。
 - The recent menu waits for pending storage operations. A delayed missing-file check no longer removes a newer entry at the same path.
 

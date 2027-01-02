@@ -11,12 +11,14 @@ namespace Glancy.Files;
 // A switch-off invalidates the whole generation, including requests queued
 // behind other readers. Launch each DNS lookup and socket connect under the
 // same short lock as the switch, without holding it while awaiting I/O.
-internal readonly struct ImageAccess(object gate, CancellationToken generation, CancellationToken request)
+internal readonly struct ImageAccess(object gate, CancellationToken generation, CancellationToken request,
+    Func<bool>? paused = null)
 {
     internal void Check()
     {
         generation.ThrowIfCancellationRequested();
         request.ThrowIfCancellationRequested();
+        if (paused?.Invoke() == true) throw new UnauthorizedAccessException();
     }
 
     internal T Start<T>(Func<T> start)
@@ -37,6 +39,7 @@ internal sealed class RemoteImages(IImageNetwork network)
     private readonly SemaphoreSlim _slots = new(3);
     private readonly SemaphoreSlim _routeChecks = new(4);
     private CancellationTokenSource? _enabled;
+    internal Func<bool>? Paused { get; init; }
     internal bool HasRoom => _slots.CurrentCount > 0;
 
     internal void Enable(bool enabled)
@@ -74,7 +77,7 @@ internal sealed class RemoteImages(IImageNetwork network)
         using (job)
         {
             var ct = job.Token;
-            var access = new ImageAccess(_gate, generation, ct);
+            var access = new ImageAccess(_gate, generation, ct, Paused);
             try
             {
                 if (!await _slots.WaitAsync(spareOnly ? 0 : Timeout.Infinite, ct).ConfigureAwait(false))

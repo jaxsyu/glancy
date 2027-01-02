@@ -67,6 +67,19 @@ public class PreviewDocumentTests
     }
 
     [Fact]
+    public void InvalidTailOnlyExposesLiteralTextAndDensePicturesAreBounded()
+    {
+        const string text = "# 中文\n\n![a](https://example.org/a.png)\n";
+        var bad = PreviewDocument.Read([.. Encoding.UTF8.GetBytes(text), 0xff], default);
+        Assert.True(bad.Partial);
+        Assert.Equal(text, bad.Raw);
+        Assert.Empty(bad.Model.Blocks);
+        var dense = Read("# Heading\n\n" + string.Concat(Enumerable.Repeat("![a](a.png)\n\n", 500)));
+        Assert.True(dense.Partial);
+        Assert.InRange(dense.Model.Blocks.SelectMany(b => b.Inlines).Count(s => s.ImageUrl != null), 1, 128);
+    }
+
+    [Fact]
     public void RejectsBinaryInvalidUtf8AndCancellation()
     {
         Assert.Throws<InvalidDataException>(() => Read("text\0more"));

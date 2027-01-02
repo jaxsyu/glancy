@@ -66,6 +66,22 @@ public sealed class RemoteImagesTests
         return response;
     }
 
+    [Fact]
+    public async Task PreviewVetoStopsDiscoveryAndLateRouteSelection()
+    {
+        bool paused = true;
+        var network = new Network { OnProxy = () => paused = true };
+        var client = new RemoteImages(network) { Paused = () => paused };
+        client.Enable(true);
+        Assert.NotEqual(DocumentReadStatus.Read, (await client.Fetch(First, default)).Status);
+        Assert.Empty(network.Lookups);
+        paused = false;
+        Assert.NotEqual(DocumentReadStatus.Read, (await client.Fetch(First, default)).Status);
+        Assert.Single(network.Lookups);
+        Assert.Empty(network.Attempts);
+        client.Enable(false);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -36,7 +36,17 @@ internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, stri
             }
             var prefix = bytes[..end];
             if (prefix.StartsWith("\uFEFF"u8)) prefix = prefix[3..];
-            var source = Utf8.GetString(prefix);
+            string source;
+            try { source = Utf8.GetString(prefix); }
+            catch (DecoderFallbackException error) when (error.Index > 0)
+            {
+                // A malformed tail must never activate resources from the
+                // preceding text. Show only a short, valid literal prefix.
+                int stop = Math.Min(RawLimit, error.Index);
+                while (stop > 0 && stop < prefix.Length && (prefix[stop] & 0xc0) == 0x80) --stop;
+                if (stop == 0) throw;
+                return new(new("", []), true, Utf8.GetString(prefix[..stop]));
+            }
             original ??= source;
             var parsed = MarkdownReader.Parse(source, partial);
             token.ThrowIfCancellationRequested();
@@ -58,7 +68,7 @@ internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, stri
     private static bool Fits(ReadingDocument model)
     {
         if (model.Blocks.Count > 1200) return false;
-        int objects = 0, cells = 0, characters = 0;
+        int objects = 0, cells = 0, characters = 0, pictures = 0;
         foreach (var block in model.Blocks)
         {
             objects += block.Inlines.Count;
@@ -67,7 +77,11 @@ internal sealed record PreviewDocument(ReadingDocument Model, bool Partial, stri
             // A stand-alone image stores its address in Literal. What
             // the user sees in a pathless preview is its alternative.
             int text = 0;
-            foreach (var span in block.Inlines) text += span.Text.Length;
+            foreach (var span in block.Inlines)
+            {
+                text += span.Text.Length;
+                if (span.ImageUrl != null && ++pictures > 128) return false;
+            }
             if (block.Literal is { } literal)
             {
                 text = Math.Max(text, literal.Length);

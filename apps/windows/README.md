@@ -4,6 +4,12 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 对限定的 GitHub 图片主机支持透明代理合成解析。仍逐跳检查地址和证书，其他主机继续拒绝保留地址。
+- Selected GitHub image hosts now work with synthetic DNS on transparent proxies. Each hop still checks the address and TLS certificate. Other hosts cannot use reserved addresses.
+
+- 关闭远程图片时停止请求，保留当前文档已显示的图片。偏好无法读取时暂停加载，可在设置中重试读取。
+- Turning remote images off cancels requests and keeps displayed images in the current document. If preferences cannot be read, remote loading pauses until settings can be reloaded.
+
 - 最近文档区分读取、保存、清空和任务栏错误。同一记录反复无法读取时，可在隐私设置中确认备份并重新开始。原密文保留在本机，新列表默认关闭，不影响阅读位置。
 - Recents now distinguishes read, save, clear and Jump List failures. After repeated unreadable data, Privacy offers a confirmed restart. It keeps the original encrypted backup locally and starts with recording off. Reading positions are unchanged.
 
@@ -127,7 +133,7 @@ $handler = (Resolve-Path 'src/Glancy.Preview/bin/Release/net10.0-windows/Glancy.
 
 HTTP 和协议相对地址只尝试 HTTPS。每次跳转都重查目标及全部解析地址，禁止本机、内网、凭据、Cookie、来源页、降级和持久缓存。所有窗口共用 20 MiB 首图预读保留空间。最多 3 个并发、4 次跳转、每次下载总计 20 秒，大小受单图预算限制。关闭时取消未完成任务并丢弃结果。开启时，若第一条合规引用在表格中，不会跳过它去提前加载下一张。
 
-直连使用已检查的数字地址，保留主机名和系统证书校验。跟随 .NET 系统代理与绕过列表。HTTP(S) 代理需支持匿名数字地址 CONNECT。不提供代理认证，不改系统设置。NET-01 仍需跟踪，代理后的真正源站无法在本机独立证明。无法区分透明代理映射与实际保留网段的配置时，拒绝 198.18.0.0/15 及混合解析。某些网络下只能显示替代文字。
+直连使用已检查的数字地址，保留主机名和系统证书校验。跟随 .NET 系统代理与绕过列表。HTTP(S) 代理需支持匿名数字地址 CONNECT。不提供代理认证，不改系统设置。NET-01 仍需跟踪，代理后的真正源站无法在本机独立证明。仅 GitHub 的 raw、user-images、private-user-images、avatars 四个固定 githubusercontent.com 主机在 HTTPS 443 可使用全为 198.18.0.0/15 的透明代理映射，仍校验主机证书与连接地址。拒绝直接写入该网段、混合解析或本机地址。某些网络下只能显示替代文字。
 
 ### 图像解码依赖
 

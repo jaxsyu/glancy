@@ -93,6 +93,22 @@ public class ImageOriginPolicyTests
     }
 
     [Fact]
+    public void SyntheticMappingsRequireAKnownTlsOriginAndHomogeneousNonLocalAnswers()
+    {
+        var a = IPAddress.Parse("198.18.1.5");
+        var b = IPAddress.Parse("198.19.10.3");
+        var host = new Uri("https://raw.githubusercontent.com/a");
+        Assert.True(ImageOriginPolicy.Allowed(host, [a, b], []));
+        Assert.False(ImageOriginPolicy.Allowed(host, [a, b], [b.MapToIPv6()]));
+        Assert.False(ImageOriginPolicy.Allowed(host, [a, IPAddress.Loopback], []));
+        Assert.False(ImageOriginPolicy.Allowed(host, [a, IPAddress.Parse("8.8.8.8")], []));
+        Assert.False(ImageOriginPolicy.Allowed(host, [], []));
+        foreach (var url in new[] { "https://raw.githubusercontent.com:444/a", "https://198.18.1.5/",
+            "https://raw.githubusercontent.com.example.net/", "http://raw.githubusercontent.com/a" })
+            Assert.False(ImageOriginPolicy.Allowed(new Uri(url), [a], []));
+    }
+
+    [Fact]
     public void APrivateOrLocalAnswerRejectsTheEntireSet()
     {
         var a = IPAddress.Parse("8.8.8.8");

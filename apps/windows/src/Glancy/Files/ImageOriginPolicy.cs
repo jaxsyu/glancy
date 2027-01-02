@@ -66,6 +66,21 @@ internal static class ImageOriginPolicy
                 (0x20, 2, _, _) or (0x26, 0x20, 0, 0x4f) or (0x3f, 0xff, <= 0x0f, _));
     }
 
+    // Transparent DNS proxies may map every answer into the benchmark
+    // range. Limit this exception to fixed public content hosts on TLS 443.
+    // Neither the authority nor a numeric endpoint can be chosen by the
+    // document here. The transport still pins the peer and verifies SNI.
+    internal static bool Allowed(Uri origin, IPAddress[] addresses, IEnumerable<IPAddress> local)
+    {
+        if (origin.Scheme == "https" && origin.Port == 443 &&
+            origin.IdnHost is "raw.githubusercontent.com" or "user-images.githubusercontent.com" or
+                "private-user-images.githubusercontent.com" or "avatars.githubusercontent.com" &&
+            addresses.Length is > 0 and <= 64 &&
+            addresses.All(ip => ip.GetAddressBytes() is [198, 18 or 19, _, _]))
+            return !local.Any(ip => addresses.Contains(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip));
+        return Allowed(addresses, local);
+    }
+
     internal static bool Allowed(IPAddress[] addresses, IEnumerable<IPAddress> local)
     {
         if (addresses.Length is 0 or > 64 || !addresses.All(Public)) return false;

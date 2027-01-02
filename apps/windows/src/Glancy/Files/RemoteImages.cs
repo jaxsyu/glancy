@@ -123,7 +123,7 @@ internal sealed class RemoteImages(IImageNetwork network)
             try
             {
                 access.Check();
-                if (!ImageOriginPolicy.Allowed(addresses, network.Interfaces())) return (false, null);
+                if (!ImageOriginPolicy.Allowed(target, addresses, network.Interfaces())) return (false, null);
                 access.Check();
                 return (true, network.SystemProxy(target));
             }

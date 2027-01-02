@@ -42,6 +42,11 @@ public partial class ReaderWindow
     }
 
     private readonly Dictionary<ImageAddress, Picture> _pictures = [];
+    // Keep recently displayed frames only for this document edition. Never
+    // retain prefetch payloads, undelivered decodes or unbounded scroll history.
+    private readonly LinkedList<Picture> _retiredRemote = new();
+    private static long FrameBytes(Picture p) => (long)p.Frame!.PixelWidth * p.Frame.PixelHeight * 4;
+    private long _retiredBytes;
     private readonly Dictionary<int, HashSet<ImageSite>> _sites = [];
     private readonly HashSet<ImageSite> _nearby = [];
     private DispatcherOperation? _visibilityCheck, _pictureUpdate;
@@ -129,6 +134,8 @@ public partial class ReaderWindow
             picture.Held = null;
         }
         _pictures.Clear();
+        _retiredRemote.Clear();
+        _retiredBytes = 0;
         _sites.Clear();
         _nearby.Clear();
     }
@@ -144,14 +151,29 @@ public partial class ReaderWindow
             {
                 remote.Work?.Cancel();
                 _imageArrivals.Remove(remote);
-                remote.Frame = null;
                 remote.Held = null;
-                _pictures.Remove(remote.Address);
+                if (remote.Sites.Count == 0)
+                {
+                    _pictures.Remove(remote.Address);
+                    continue;
+                }
+                if (remote.Sites.FirstOrDefault(s => s.Pixels != null)?.Pixels is { } visible)
+                {
+                    remote.Frame = visible;
+                    remote.State = PictureState.Ready;
+                }
+                else
+                {
+                    remote.Frame = null;
+                    remote.Detail = 0;
+                    remote.State = _allowRemote ? PictureState.Waiting : PictureState.Off;
+                }
+                Arrived(remote);
             }
         }
         foreach (var site in _nearby)
         {
-            if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote)
+            if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote && site.Pixels == null)
             {
                 site.Show(null, PictureState.Off);
             }
@@ -187,12 +209,25 @@ public partial class ReaderWindow
             {
                 _nearby.Add(site);
                 if (!_pictures.TryGetValue(site.Address, out var picture))
-                    _pictures.Add(site.Address, picture = new Picture(site.Address));
+                {
+                    var saved = _retiredRemote.LastOrDefault(p => p.Address == site.Address);
+                    picture = new Picture(site.Address);
+                    if (saved != null)
+                    {
+                        _retiredRemote.Remove(saved);
+                        _retiredBytes -= FrameBytes(saved);
+                        picture.Frame = saved.Frame;
+                        picture.Info = saved.Info;
+                        picture.Detail = saved.Detail;
+                        picture.State = PictureState.Ready;
+                    }
+                    _pictures.Add(site.Address, picture);
+                }
                 picture.Ahead = false;
                 // Changes to a disabled or blocked slot must use the same
                 // viewport anchor and table sizing as completed downloads.
                 if (site.Address.Origin == ImageOrigin.Invalid) picture.State = PictureState.Blocked;
-                else if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote) picture.State = PictureState.Off;
+                else if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote && picture.Frame == null) picture.State = PictureState.Off;
                 if (picture.Sites.Add(site)) Arrived(picture);
             }
             foreach (var picture in _pictures.Values) RequestPicture(picture);
@@ -213,6 +248,17 @@ public partial class ReaderWindow
     private void RetireSite(ImageSite site)
     {
         if (!_pictures.TryGetValue(site.Address, out var picture) || !picture.Sites.Remove(site)) return;
+        if (picture.Sites.Count == 0 && site.Address.Origin == ImageOrigin.Remote &&
+            site.Pixels is { } shown && shown == picture.Frame)
+        {
+            _retiredRemote.AddLast(picture);
+            _retiredBytes += FrameBytes(picture);
+            while (_retiredRemote.Count > 32 || _retiredBytes > 32 * 1024 * 1024)
+            {
+                _retiredBytes -= FrameBytes(_retiredRemote.First!.Value);
+                _retiredRemote.RemoveFirst();
+            }
+        }
         site.Show(null, PictureState.Waiting);
         if (picture.Sites.Count != 0) return;
         picture.Work?.Cancel();
@@ -346,7 +392,8 @@ public partial class ReaderWindow
             Interlocked.Decrement(ref _imageJobs);
 #endif
             picture.Work = null;
-            if (remote && CanReadAhead && !token.IsCancellationRequested) QueueImages();
+            if (remote && (CanReadAhead && !token.IsCancellationRequested ||
+                token.IsCancellationRequested && _allowRemote && picture.Sites.Count != 0)) QueueImages();
             if (!token.IsCancellationRequested && picture.State == PictureState.Ready &&
                 picture.Info is { } loaded && picture.Detail < DetailFor(picture, loaded))
                 RequestPicture(picture);

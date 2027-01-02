@@ -29,6 +29,34 @@ public sealed class PreferenceStorageTests
     }
 
     [Fact]
+    public async Task RetryingUnreadablePreferencesRequiresAValidSavedChoice()
+    {
+        var directory = Directory.CreateTempSubdirectory("glancy-reload-");
+        var path = Path.Combine(directory.FullName, "preferences.json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            var preferences = new Preferences(directory.FullName);
+            Assert.True(preferences.NeedsReload);
+            File.Delete(path);
+            Assert.Null(await preferences.Reload());
+            Assert.False(preferences.Current.RemoteImages);
+            var saved = new Options { RemoteImages = false, Width = 640 };
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(saved));
+            Assert.Equal(saved, await preferences.Reload());
+            Assert.False(preferences.Unavailable);
+            preferences.Set(saved);
+            preferences.Flush();
+            Assert.Equal(saved, new Preferences(directory.FullName).Current);
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void ReadingOnAWorkerDoesNotBindDebouncedSavesToIt()
     {
         WithPreferences((folder, path) =>

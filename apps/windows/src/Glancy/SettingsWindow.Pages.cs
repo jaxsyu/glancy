@@ -174,7 +174,13 @@ internal partial class SettingsWindow
         var detail = T("显示文档中的网络图片。图片提供方可能获知你的 IP 地址和访问时间。",
             "Show online images. Image hosts may see your IP address and access time.");
         var remote = Switch(images, detail, on => _host.ApplyOptions(_host.Settings with { RemoteImages = on }));
-        _sync += () => remote.IsChecked = _host.Settings.RemoteImages;
+        void SyncImages()
+        {
+            remote.IsEnabled = !_host.Preferences.NeedsReload;
+            remote.IsChecked = _host.Settings.RemoteImages;
+        }
+        _sync += SyncImages;
+        SyncImages();
         PageBody.Children.Add(new Border { Height = 12 });
         Card(DescriptionRow(images, detail, remote));
         var bottom = new DockPanel { Margin = new Thickness(4, 14, 4, 0) };

@@ -153,6 +153,7 @@ public partial class App : Application
 
     internal void ApplyOptions(Options next, ReaderWindow? resetZoom = null)
     {
+        if (Preferences.NeedsReload) next = next with { RemoteImages = false };
         if (!next.Valid() || (Settings == next && resetZoom == null))
             return;
         if (next.RemoteImages != Settings.RemoteImages) Images.Enable(next.RemoteImages);

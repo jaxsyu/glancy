@@ -101,7 +101,15 @@ internal partial class SettingsWindow : Window
         };
         host.SettingsChanged += Changed;
         host.Preferences.StorageChanged += UpdateStorage;
-        RetrySave.Click += (_, _) => host.Preferences.Retry();
+        RetrySave.Click += async (_, _) =>
+        {
+            if (host.Preferences.CanRetry) host.Preferences.Retry();
+            else if (await host.Preferences.Reload() is { } loaded)
+            {
+                host.ApplyOptions(loaded);
+                if (!_closing) _sync?.Invoke();
+            }
+        };
         host.PrivacyChanged += PrivateDataChanged;
         host.ApplicationIconsChanged += IconChanged;
         PreviewKeyDown += (_, e) =>
@@ -201,13 +209,13 @@ internal partial class SettingsWindow : Window
             StorageWarning.Visibility = Visibility.Collapsed;
             return;
         }
-        RetrySave.Visibility = preferences.CanRetry ? Visibility.Visible : Visibility.Collapsed;
+        RetrySave.Visibility = preferences.CanRetry || preferences.NeedsReload ? Visibility.Visible : Visibility.Collapsed;
         RetrySave.Content = T("重试", "Retry");
         StorageMessage.Text = preferences.CanRetry
             ? T("未能保存偏好。下次启动时仍会使用原设置。",
                 "Couldn’t save preferences. Previous settings will apply on restart.")
-            : T("无法读取已存偏好。更改只在本次使用时有效。",
-                "Couldn’t read preferences. Changes last until you quit.");
+            : T("无法读取偏好，已暂停远图。重试将重新载入已保存的设置。",
+                "Images paused. Retry to reload saved preferences.");
         StorageWarning.Visibility = Visibility.Visible;
         if (IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
             UIElementAutomationPeer.CreatePeerForElement(StorageMessage)

@@ -8,7 +8,8 @@ namespace Glancy;
 internal sealed class Preferences
 {
     private DispatcherTimer? _timer;
-    private readonly string? _path;
+    private string? _path;
+    private readonly string? _folder;
     private Options _saved;
     private bool _haveFile;
     private Task<bool>? _write;
@@ -21,6 +22,7 @@ internal sealed class Preferences
     internal Preferences(string? folder = null)
     {
 #if !GLANCY_DIAG
+        _folder = folder;
         try
         {
             var path = folder == null ? UserFile.PathFor("preferences.json") :
@@ -69,6 +71,20 @@ internal sealed class Preferences
         if (Current == _saved) Report(false);
         else if (privacy) Save();
         else ScheduleSave();
+    }
+
+    internal bool NeedsReload => Unavailable && _path == null;
+
+    internal async Task<Options?> Reload()
+    {
+        if (!NeedsReload) return null;
+        var retry = await Task.Run(() => new Preferences(_folder));
+        if (!NeedsReload || retry.Unavailable || !retry._haveFile) return null;
+        _path = retry._path;
+        _haveFile = true;
+        _saved = retry.Current;
+        Report(false);
+        return retry.Current;
     }
 
     internal void Retry()

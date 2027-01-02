@@ -77,9 +77,17 @@ public partial class ReaderWindow
         Splitter.MouseDoubleClick += (_, e) => { ResizeOutline(210); e.Handled = true; };
         Splitter.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key is not (Key.Left or Key.Right or Key.Home))
-                return;
-            ResizeOutline(e.Key == Key.Home ? 210 : SidePanel.ActualWidth + (e.Key == Key.Left ? -8 : 8));
+            if (Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift) ||
+                e.Key is not (Key.Left or Key.Right or Key.Home or Key.End or Key.Enter)) return;
+            int step = Keyboard.Modifiers == ModifierKeys.Shift ? 10 : 1;
+            ResizeOutline(e.Key switch
+            {
+                Key.Home => 176,
+                Key.End => 320,
+                Key.Enter => 210,
+                Key.Left => SidePanel.ActualWidth - step,
+                _ => SidePanel.ActualWidth + step
+            });
             e.Handled = true;
         };
     }
@@ -95,6 +103,10 @@ public partial class ReaderWindow
         SideTitle.Text = PdfShown == null ? T("目录", "Outline") : T("书签", "Bookmarks");
         AutomationProperties.SetName(Chapters, SideTitle.Text);
         AutomationProperties.SetName(Splitter, T("调整目录宽度", "Resize outline"));
+        var help = T("方向键微调，Shift 加速，Home / End 到边界，Enter 或双击还原",
+            "Arrows adjust, Shift for larger steps, Home / End for limits, Enter or double-click to reset");
+        Splitter.ToolTip = help;
+        AutomationProperties.SetHelpText(Splitter, help);
         var locate = T("定位到当前章节", "Locate current section");
         LocateHeading.ToolTip = locate;
         AutomationProperties.SetName(LocateHeading, locate);

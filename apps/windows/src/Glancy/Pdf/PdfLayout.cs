@@ -14,7 +14,7 @@ internal readonly record struct PdfLocation(int Page, double Y, double Center, P
         saved is { Mode: { } mode } && saved.Valid() && saved.Scale is >= .25 and <= 4
             ? new(saved.Index, saved.Y, saved.Proportion, new(mode, saved.Scale)) : null;
     internal SavedPlace Save(string path) =>
-        new(SavedPlace.Key(path), Page, 0, Y, Center, Mode: Zoom.Mode, Scale: Zoom.Manual);
+        new(SavedPlace.Key(path), Page, 0, Y, Center, Mode: Zoom.Mode, Scale: Math.Clamp(Zoom.Manual, .25, 4));
 }
 
 // Intrinsic page sizes are immutable and already include /Rotate. Prefix sums
@@ -28,6 +28,8 @@ internal sealed class PdfLayout
     internal int Count => _sizes.Count;
     internal PdfZoom Zoom { get; private set; }
     internal double Scale { get; private set; } = 1;
+    // Pin the actual fit, including fractions lost in the toolbar label.
+    internal PdfZoom FixedZoom => new(PageMode.Custom, Scale);
     internal int Percent => (int)Math.Round(Scale * 100, MidpointRounding.AwayFromZero);
     internal double Width { get; private set; }
     internal double Height { get; private set; }
@@ -100,7 +102,7 @@ internal sealed class PdfLayout
         var available = Math.Clamp(Width - 2 * Margin, 1, 1100);
         Scale = Zoom.Mode switch
         {
-            PageMode.Custom => Math.Clamp(Zoom.Manual, .25, 4),
+            PageMode.Custom => Zoom.Manual,
             PageMode.Page => Math.Min(available / size.Width, Math.Max(1, Height - 2 * Margin) / size.Height),
             _ => available / size.Width,
         };

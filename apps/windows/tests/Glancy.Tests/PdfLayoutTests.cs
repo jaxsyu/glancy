@@ -8,6 +8,28 @@ public sealed class PdfLayoutTests
 {
     private static readonly PageSize[] Mixed = [new(560, 790), new(790, 560), new(612, 792)];
 
+    [Theory]
+    [InlineData(560, 853)]
+    [InlineData(2400, 390)]
+    [InlineData(120, 930)]
+    public void PinningTheActualFitNeverRoundsOrMovesThePage(double width, double window)
+    {
+        var layout = new PdfLayout([new((float)width, 5000)]);
+        layout.Place(PdfLocation.Start(0, new(PageMode.Width)), window, 610);
+        layout.Scroll(0, 121);
+        double exact = layout.Scale;
+        var top = layout.Y;
+        layout.Place(layout.Capture() with { Zoom = layout.FixedZoom }, window, 610);
+        Assert.Equal(PageMode.Custom, layout.Zoom.Mode);
+        Assert.Equal(exact, layout.Scale);
+        Assert.Equal(top, layout.Y, 6);
+        layout.Place(layout.Capture(), window + 100, 610);
+        Assert.Equal(exact, layout.Scale);
+        Assert.True(layout.Capture().Save(@"C:\sample.pdf").Valid());
+        layout.Place(layout.Capture() with { Zoom = new(PageMode.Width) }, window + 100, 610);
+        Assert.NotEqual(exact, layout.Scale);
+    }
+
     [Fact]
     public void UpperMatchAvoidsTheFloatingSearchBarEvenAtMinimumSize()
     {

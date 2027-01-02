@@ -41,11 +41,27 @@ internal partial class SettingsWindow
             brand.Children.Add(label);
         }
         Center("Glancy", 27, "InkBrush", true, default);
-        Center($"Windows {RuntimeInformation.ProcessArchitecture} · {version.Split('+')[0]} · {build}",
-            12.5, "MutedBrush", false, new Thickness(0, 5, 0, 19));
+        var detail = $"Windows {RuntimeInformation.ProcessArchitecture} · {version.Split('+')[0]} · {build}";
+        var copy = Button(detail, T("复制版本信息", "Copy version information") + " " + detail);
+        copy.ToolTip = T("复制版本信息", "Copy version information");
+        copy.FontSize = 12.5;
+        copy.SetResourceReference(Control.ForegroundProperty, "MutedBrush");
+        copy.Margin = new Thickness(0, 2, 0, 14);
+        copy.Padding = new Thickness(8, 4, 8, 4);
+        copy.HorizontalAlignment = HorizontalAlignment.Center;
+        var serial = 0;
+        copy.Click += async (_, _) =>
+        {
+            var click = ++serial;
+            copy.Content = Copy($"Glancy {detail}") ? T("已复制版本信息", "Version copied") :
+                T("复制失败，请重试", "Copy failed. Try again");
+            await Task.Delay(1600);
+            if (serial == click) copy.Content = detail;
+        };
+        brand.Children.Add(copy);
         Center(T("免费开源的 Markdown 与 PDF 只读阅读器", "A free, open-source reader for Markdown and PDF"),
             13.5, "InkBrush", false, default);
-        var check = Command(T("检查更新", "Check for updates"), () => Visit("/releases", true));
+        var check = Command(T("查看发布页", "View releases"), () => Visit("/releases", true));
         check.MinWidth = 122;
         check.Height = 32;
         check.HorizontalAlignment = HorizontalAlignment.Center;

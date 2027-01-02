@@ -139,8 +139,12 @@ public partial class ReaderWindow
         }
         Add("width", T("适合宽度", "Fit width"), new(PageMode.Width));
         Add("fit", T("适合页面", "Fit page"), new(PageMode.Page));
+        int[] presets = [75, 100, 125, 150, 200];
+        if (pages.Zoom.Mode != PageMode.Custom || !presets.Any(
+                percent => Math.Abs(pages.Scale - percent / 100d) < .0001))
+            Add("search", T($"固定当前 {pages.Percent}%", $"Lock at {pages.Percent}%"), pages.FixedZoom);
         group.Children.Add(Divider());
-        foreach (int percent in new[] { 75, 100, 125, 150, 200 })
+        foreach (int percent in presets)
             Add("search", percent + "%", PdfZoom.ManualScale(percent / 100.0));
         ShowFly(Fly.Scale, trigger, 186, group, new Thickness(5));
     }

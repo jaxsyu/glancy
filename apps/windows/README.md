@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- PDF 可固定当前实际比例。目录分隔条支持方向键微调、Shift 大步、Home / End 到边界、Enter 复位。关于页点击版本信息可复制版本、构建与架构，查看发布页需确认。
+- Lock the actual PDF zoom. Use arrows on the outline divider, Shift for larger steps, Home / End for limits and Enter to reset. Select the version in About to copy version, build and architecture. View releases asks before opening the browser.
+
 - 资源管理器预览可显示相对图片与受隐私设置控制的远图。只提供流时，请选择同一份 Markdown 授权本地图片。
 - Explorer can display relative images and permitted remote images. For stream-only previews, select the matching Markdown file to allow local images.
 

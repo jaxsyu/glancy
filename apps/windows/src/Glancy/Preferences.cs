@@ -49,8 +49,8 @@ internal sealed class Preferences
 
     internal Preferences(string? folder = null)
     {
-#if !GLANCY_DIAG
         _folder = folder;
+#if !GLANCY_DIAG
         try
         {
             var path = folder == null ? UserFile.PathFor("preferences.json") :

@@ -1,5 +1,10 @@
 using System.IO;
 using System.Text;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Glancy.Preview;
 using Glancy.View;
 using Glancy.Reading;
 using Glancy.Rendering;
@@ -9,6 +14,69 @@ namespace Glancy.Tests;
 
 public sealed class RenderWorkerTests
 {
+    [Fact]
+    public void PreviewPanelsPaintAllLanguageGroupsAndReferenceDiagrams() => StaTest.RunSta(() =>
+    {
+        using var stop = new CancellationTokenSource();
+        var stack = new StackPanel { Resources = ReaderAppearance.Palette(false, false) };
+        var fences = new PreviewFences(stack, stop.Token);
+        SourcePanel Add(ReadingBlock block)
+        {
+            var panel = fences.Panel(block, stack.Children.Count);
+            Assert.NotNull(panel);
+            Assert.NotNull(panel.Source);
+            stack.Children.Add(panel);
+            return panel;
+        }
+        var code = new List<Paragraph>();
+        foreach (var (names, source) in SyntaxSamples.Groups)
+        {
+            string alias = names.Split(' ')[^1];
+            var input = Encoding.UTF8.GetBytes($"~~~{alias}\n{source.TrimEnd('\n')}\n~~~");
+            var panel = Add(Assert.Single(PreviewDocument.Read(input, default).Model.Blocks));
+            var viewer = Assert.IsType<FlowDocumentScrollViewer>(panel.Source!.Content);
+            code.Add(Assert.IsType<Paragraph>(viewer.Document.Blocks.FirstBlock));
+        }
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Mermaid 综合测试.md"));
+        var charts = PreviewDocument.Read(bytes, default).Model.Blocks.Where(DiagramSvg.IsDiagram).Select(Add).ToList();
+        Assert.Equal(23, charts.Count);
+        var failed = Add(Assert.Single(PreviewDocument.Read("~~~mermaid\nflowchart LR\nA[\n~~~"u8, default).Model.Blocks));
+        var notice = Assert.IsType<TextBlock>(failed.Children[0]);
+        var initial = notice.Text;
+        var settings = new HwndSourceParameters("Preview panels", 640, 480)
+        {
+            WindowStyle = unchecked((int)0x90000000), ExtendedWindowStyle = 0x08000080
+        };
+        settings.SetPosition(-16384, -16384);
+        using var window = new HwndSource(settings) { RootVisual = stack };
+        var pump = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        long until = Environment.TickCount64 + 60000;
+        timer.Tick += (_, _) =>
+        {
+            if (notice.Text != initial || Environment.TickCount64 >= until) pump.Continue = false;
+        };
+        try
+        {
+            timer.Start();
+            Dispatcher.PushFrame(pump);
+            Assert.NotEqual(initial, notice.Text);
+            Assert.NotNull(failed.Source);
+            Assert.Equal(30, code.Count);
+            Assert.All(code, p => Assert.Contains(p.Inlines.OfType<Run>(), run => run.TextEffects?.Count > 0));
+            Assert.All(charts, chart =>
+            {
+                Assert.Null(chart.Source);
+                Assert.NotNull(Assert.IsType<Image>(chart.Children[0]).Source);
+            });
+        }
+        finally
+        {
+            timer.Stop();
+            stop.Cancel();
+        }
+    });
+
     [Fact]
     public async Task ActualRendererCoversThirtyGroupsAndAliases()
     {

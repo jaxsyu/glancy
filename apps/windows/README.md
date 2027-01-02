@@ -4,44 +4,17 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
-- 预览遇到无法读取或暂时消失的已保存偏好时暂停远图并提示重试。恢复有效配置后自动重新核对。
-- Preview pauses remote images if saved preferences become unavailable and automatically rechecks when a valid file returns.
+- 最近文档会等待读写完成，分别提示读取、保存、清空和任务栏错误。同一记录反复读不到时，可确认备份原件并重新开始。延迟返回的缺失检查不会移除刚重新打开的文件。
+- Recents waits for pending changes and distinguishes read, save, clear and Jump List failures. If the same file repeatedly fails to load, you can back it up and start over. A late missing-file check leaves reopened entries intact.
 
-- 资源管理器使用专用文件入口加载本地图。升级仅替换有登记凭据且仍归本安装的旧预览项。窄栏提示会自动换行。
-- Explorer uses a file-based handler for relative images. Upgrades replace only verified Glancy registrations. Narrow panes wrap the authorization prompt.
+- 关闭远图会取消请求并保留当前文档已显示的图，预览也会停止加载。偏好不可读时暂停远图。部分 GitHub 图片主机支持透明代理的合成地址，仍逐跳检查地址和 TLS 证书。
+- Switching off remote images cancels requests in the reader and preview while keeping images already on screen. Unreadable preferences pause loading. Selected GitHub image hosts support synthetic DNS on transparent proxies with address and TLS checks at each hop.
 
-- 预览快速从流切到文件时仍能正确加载。
-- A preview switching from a stream to a file during a read now continues loading.
+- 在资源管理器按 Alt+P，可看相对图片、彩色代码和离线 Mermaid 图表。失效或复杂的图表保留源码并说明原因。预览最多读取开头 2 MiB、32,768 行，内容密集或编码异常时可提前截断。升级仅迁移仍归本安装的预览登记。
+- Press Alt+P in Explorer to see relative images, syntax highlighting and offline Mermaid diagrams. Failed or complex diagrams keep their source and explain why. Preview shows up to 2 MiB and 32,768 lines, sometimes less for dense or malformed input. Upgrades migrate only this installation’s own preview registrations.
 
-- 预览最多解析 32,768 行。即使下一行没有结尾换行，也不会加载其中的图片。
-- Preview stops at 32,768 lines, including when the following line has no terminator. Images beyond the limit stay inactive.
-
-- 空的历史文件也会保留原件。确认重新开始后不会重放旧列表的待保存操作。
-- An empty history file is also preserved. Starting over discards pending edits to the old list.
-
-- 关闭远图后，预览会在偏好写入期间阻止新请求。图片密集或编码异常的预览仅显示有界开头。
-- Turning off remote images blocks new preview requests while preferences are being saved. Image-heavy or malformed previews show a bounded opening portion.
-
-- 最近列表等待正在进行的读写。检查缺失文件期间若另一窗口已重新打开同一路径，不再误删新记录。
-- The recent menu waits for pending storage operations. A delayed missing-file check no longer removes a newer entry at the same path.
-
-- PDF 可固定当前实际比例。目录分隔条支持方向键微调、Shift 大步、Home / End 到边界、Enter 复位。关于页点击版本信息可复制版本、构建与架构，查看发布页需确认。
-- Lock the actual PDF zoom. Use arrows on the outline divider, Shift for larger steps, Home / End for limits and Enter to reset. Select the version in About to copy version, build and architecture. View releases asks before opening the browser.
-
-- 资源管理器预览可显示相对图片与受隐私设置控制的远图。只提供流时，请选择同一份 Markdown 授权本地图片。
-- Explorer can display relative images and permitted remote images. For stream-only previews, select the matching Markdown file to allow local images.
-
-- 资源管理器预览先显示源码，再离线着色和绘制 Mermaid。超限或绘制失败时保留源码并说明原因。
-- Explorer preview shows source first, then highlights code and draws Mermaid offline. A failed or oversized diagram keeps its source and explains why.
-
-- 对限定的 GitHub 图片主机支持透明代理合成解析。仍逐跳检查地址和证书，其他主机继续拒绝保留地址。
-- Selected GitHub image hosts now work with synthetic DNS on transparent proxies. Each hop still checks the address and TLS certificate. Other hosts cannot use reserved addresses.
-
-- 关闭远程图片时停止请求，保留当前文档已显示的图片。偏好无法读取时暂停加载，可在设置中重试读取。
-- Turning remote images off cancels requests and keeps displayed images in the current document. If preferences cannot be read, remote loading pauses until settings can be reloaded.
-
-- 最近文档区分读取、保存、清空和任务栏错误。同一记录反复无法读取时，可在隐私设置中确认备份并重新开始。原密文保留在本机，新列表默认关闭，不影响阅读位置。
-- Recents now distinguishes read, save, clear and Jump List failures. After repeated unreadable data, Privacy offers a confirmed restart. It keeps the original encrypted backup locally and starts with recording off. Reading positions are unchanged.
+- PDF 缩放菜单可固定当前比例。目录分隔条支持方向键微调、Shift 加大步幅、Home / End 到边界、Enter 或双击复位。关于页可复制版本、构建和架构，打开发布页前会请求确认。
+- Lock the current scale in the PDF zoom menu. On the outline divider, use arrows for fine adjustments, Shift for larger steps, Home / End for limits and Enter or double-click to reset. In About, copy the version, build and architecture, or confirm opening the releases page.
 
 - 阅读设置用主题色标识当前字体、行距与 PDF 缩放选项。列宽输入框新增边线，超出范围时同时显示警示色下划线和有效范围。
 - Reading settings now highlight the selected typeface, spacing and PDF zoom mode. A border identifies the width field. Invalid entries show an underline and the allowed range.
@@ -98,7 +71,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 ### 设置与隐私
 
 - 按 Ctrl+逗号打开设置，切换简体中文和 English，调整默认阅读样式。「按住看正文」可暂时查看正在阅读的 Markdown 文档。最近文档默认开启，最多十项，可单条移除。阅读位置默认关闭。两类记录由当前 Windows 账户保护，分别管理。清空最近文档时也请求清理 Glancy 在 Windows 中的最近与常用项目，保留固定项、全局历史和阅读位置。
-- 本地图片按需加载。远程图片默认开启，图片提供方可能获知 IP 和访问时间。在「设置 → 隐私」关闭后会取消所有窗口的远图请求。已有偏好损坏或缺少关键字段时暂停自动加载远图。
+- 最近文档读不到时，先在「设置 → 隐私」重试。如果同一份历史仍无法解密或已损坏，可选「备份并重新开始…」。取消会保留现状。确认后原件保存在 `%LOCALAPPDATA%\Glancy\recent.bin.<随机标识>.bak`，不会自动恢复其中的条目。新列表为空，需自行重新开启记录。阅读位置不变。
+- 本地图片按需加载。远程图片默认开启，图片提供方可能获知 IP 和访问时间。在「设置 → 隐私」关闭后，阅读窗与预览均停止请求。当前文档已经显示的图会暂时保留在内存中。偏好损坏、缺少关键字段或无法读取时，恢复有效文件后可在设置中重试。
 - 当前用户安装器提供开始菜单、打开方式和可选的资源管理器 Markdown 预览。预览只读，不写阅读记录。远程图片与阅读窗共用隐私开关，默认可能联网。PDF 预览沿用系统处理程序。
 
 ### Changes in English
@@ -111,7 +85,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 - PDFs support bookmarks, Ctrl+G, page and width fitting, custom zoom and text-layer selection. Copy permissions apply. Form appearances and highlights are static. The reader offers no OCR, active document actions, form editing or annotations.
 - Glancy tracks local saves and replacements. Press F5 to reload. Failed refreshes keep the prior version readable. Locate a moved file to resume tracking it. When the active match disappears, Find reports only the remaining count until you navigate again.
 - Press Ctrl+comma for settings, switch between English and Simplified Chinese, and hold to preview the current Markdown document. Recent documents are on by default and limited to ten. Reading positions are opt-in. Manage the two lists separately under your Windows account. Clearing recents also asks Windows to clear recent and frequent items for Glancy, preserving pins, global history and positions.
-- Remote images are on by default and may reveal your IP address and access time to image providers. Turning them off in Settings → Privacy cancels loads across windows. Damaged or incomplete preferences suspend automatic remote loading.
+- If recents cannot be read, retry in Settings → Privacy. If the same file still cannot be decrypted or is damaged, you can choose Back up and restart. Cancel to keep the current state. Confirm to preserve the original at `%LOCALAPPDATA%\Glancy\recent.bin.<unique ID>.bak`. The new list starts empty and off. Enable recording again when ready. Reading positions stay unchanged.
+- Remote images are on by default and may reveal your IP address and access time to image providers. Turning them off in Settings → Privacy cancels loads across windows and previews. Images already displayed in the current document may remain in memory. For unreadable or incomplete preferences, restore a valid file and retry in Settings.
 - The per-user installer includes Start and Open with integration. Optional Markdown previews in Explorer share the reader’s remote image setting (on by default). Disable it in Settings → Privacy. Preview never records history or changes PDF previews.
 
 原生窗口仍在开发。品牌资源来自 Glancy 1.0 的 Windows 套件，项目代码的 MIT 许可不授予品牌使用权。

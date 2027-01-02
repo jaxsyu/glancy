@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Manifest,
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs/Glancy'),
     [ValidateSet('.md','.markdown')][string[]]$Preview = @(),
-    [switch]$AfterUninstall
+    [switch]$AfterUninstall,
+    [ValidateSet('.md','.markdown','.pdf')][string[]]$ExistingEmptyType = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -81,6 +82,19 @@ Assert-Entry "$classes\CLSID\$clsid" 'AppID' '{6D2B5079-2F0B-48DD-AB7F-97CEC514D
 Assert-Entry 'Software\Microsoft\Windows\CurrentVersion\PreviewHandlers' $clsid 'Glancy Markdown Preview' $anyPreview
 foreach ($ext in '.md','.markdown','.pdf') {
     $id = 'Glancy.Reader' + $ext
+    if ($ExistingEmptyType -contains $ext) {
+        # Verify the original empty container was never claimed by the installer.
+        if ($null -ne (Read-Entry 'Software\Glancy\ReaderRegistration' "K|$classes\$id")) {
+            throw "Unexpected ownership of existing ProgID: $id"
+        }
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("$classes\$id", $false)
+        if ($null -eq $key) { throw "Missing pre-existing ProgID: $id" }
+        try {
+            if ($AfterUninstall -and ($key.ValueCount -ne 0 -or $key.SubKeyCount -ne 0)) {
+                throw "Previously empty ProgID was not restored: $id"
+            }
+        } finally { $key.Close() }
+    }
     $enabled = $installed -and $Preview -contains $ext
     Assert-Entry "$classes\$id\shell\open\command" '' $open $installed
     Assert-Entry "$classes\$ext\OpenWithProgids" $id '' $installed

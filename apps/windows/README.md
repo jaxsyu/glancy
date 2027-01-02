@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 其他预览程序撤走后，如果只留下空的 Glancy 文件类型，重装可以恢复“打开方式”和可选预览。已有登记仍保留。
+- Reinstalling now restores Open with and optional preview when another handler leaves an empty Glancy file type behind. Existing registrations are preserved.
+
 - 从预览中选择原图或原文档后，可直接继续用键盘操作资源管理器。取消选择也会回到原窗口。
 - Keep using the keyboard in Explorer after choosing an original image or document in preview, or canceling the picker.
 
@@ -121,6 +124,8 @@ dotnet publish src/Glancy/Glancy.csproj -c Release -r win-x64 --self-contained t
 ```
 
 在隔离账户交互安装到当前用户的 `%LOCALAPPDATA%\Programs\Glancy`。开始菜单可打开，默认阅读器由用户在系统中选择。首次安装可勾选 Markdown 预览，已占用类型保持原状。检查时按实际应启用的类型传入 `-Preview`，未启用则省略。关闭阅读器，切换离开资源管理器预览后再次运行安装器可更新或取消预览。通过系统的已安装应用卸载。卸载仅撤销仍由本安装持有的文件登记，不清除个人阅读数据。如需清除，请在卸载前使用隐私设置。检查脚本只读，不创建或清空任务栏列表。
+
+回归卸载后重装时，使用隔离账户中原先为空的 Glancy 文件类型键。例如，其他处理器移除后只留下空的 `HKCU\Software\Classes\Glancy.Reader.md`。安装后和卸载后检查均追加 `-ExistingEmptyType '.md'`。安装时应恢复打开命令并按选项登记预览，卸载后仍应是空键。已有值、子键或机器级登记不属于这个例外。
 
 ### 核对发布内容
 

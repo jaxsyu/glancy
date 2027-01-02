@@ -111,12 +111,24 @@ begin
   Result := (not RegKeyExists(HKCR, ProgId)) or Owned(Classes + ProgId + OpenVerb, '', Verb);
 end;
 
+// A third-party handler can outlive our uninstall, then leave an empty
+// per-user ProgID behind. Reuse only that empty container. RecordKeys
+// must not mark the pre-existing key for deletion on the next uninstall.
+function EmptyUserFileType(Id: String): Boolean;
+var
+  Values, Subkeys: TArrayOfString;
+begin
+  Result := not RegKeyExists(HKLM, Classes + Id) and
+    RegGetValueNames(HKCU, Classes + Id, Values) and (GetArrayLength(Values) = 0) and
+    RegGetSubkeyNames(HKCU, Classes + Id, Subkeys) and (GetArrayLength(Subkeys) = 0);
+end;
+
 procedure FileType(Add: Boolean; Ext, LabelText: String);
 var
   Id, Key: String;
 begin
   Id := ProgramId(Ext);
-  if Add and not CanUseClass(Id) then
+  if Add and not CanUseClass(Id) and not EmptyUserFileType(Id) then
   begin
     Failed := True;
     Exit;

@@ -176,11 +176,11 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
                 fit();
                 return;
             }
+            ImageSite? candidate = null;
             foreach (var site in _sites.ToArray())
             {
-                if (!site.IsVisible || !site.IsArrangeValid || !reader.IsAncestorOf(site)) continue;
-                var y = site.TranslatePoint(default, reader).Y;
-                if (y + site.ActualHeight < -reader.ActualHeight || y > reader.ActualHeight * 2) continue;
+                var range = site.RangeIn(reader);
+                if (range == PictureRange.Distant) continue;
                 if (site.Address.Origin == ImageOrigin.Remote && _permission != PictureState.Waiting)
                 {
                     if (_permission is { } state && site.Pixels == null && site.State != state) Show(site, state);
@@ -188,8 +188,10 @@ internal sealed class PreviewImages(FlowDocumentScrollViewer reader, Snapshot sn
                 }
                 if (_jobs.Count != 0 || site.State != PictureState.Waiting) continue;
                 if (_requests >= 64 || _pixels >= 8 * 1024 * 1024) Show(site, PictureState.Limit);
-                else Load(site);
+                else if (range == PictureRange.Visible) { candidate = site; break; }
+                else candidate ??= site;
             }
+            if (candidate != null) Load(candidate);
         }, DispatcherPriority.Background);
     }
 

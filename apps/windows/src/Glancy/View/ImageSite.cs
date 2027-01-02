@@ -66,6 +66,12 @@ internal sealed class ImageSite : Grid
 
     internal void ResizeSlot(RasterInfo? source, PictureState status) => SizeFor(_column, _em, source, status);
 
+    internal PictureRange RangeIn(FrameworkElement reader)
+    {
+        if (!IsVisible || !IsArrangeValid || !reader.IsAncestorOf(this)) return PictureRange.Distant;
+        return PictureSize.Range(TranslatePoint(default, reader).Y, ActualHeight, reader.ActualHeight);
+    }
+
     internal int Needed(RasterInfo source) =>
         PictureSize.Fit(_span, _kind, _column, _em, source).Needed(source, VisualTreeHelper.GetDpi(this).DpiScaleX);
 

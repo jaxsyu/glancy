@@ -7,8 +7,8 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 - 最近文档会等待读写完成，分别提示读取、保存、清空和任务栏错误。同一记录反复读不到时，可确认备份原件并重新开始。延迟返回的缺失检查不会移除刚重新打开的文件。
 - Recents waits for pending changes and distinguishes read, save, clear and Jump List failures. If the same file repeatedly fails to load, you can back it up and start over. A late missing-file check leaves reopened entries intact.
 
-- 关闭远图会取消请求并保留当前文档已显示的图，预览也会停止加载。偏好不可读时暂停远图。部分 GitHub 图片主机支持透明代理的合成地址，仍逐跳检查地址和 TLS 证书。
-- Switching off remote images cancels requests in the reader and preview while keeping images already on screen. Unreadable preferences pause loading. Selected GitHub image hosts support synthetic DNS on transparent proxies with address and TLS checks at each hop.
+- 阅读窗和预览优先加载屏内图片。关闭远图会取消请求并保留当前文档已显示的图。重新开启时不会再次预取已显示的首图。偏好不可读时暂停远图。部分 GitHub 图片主机支持透明代理的合成地址，仍逐跳检查地址和 TLS 证书。
+- The reader and preview load visible images first. Switching off remote images cancels requests and keeps displayed images. Enabling them again skips prefetching a first image already shown. Unreadable preferences pause loading. Selected GitHub image hosts support synthetic DNS on transparent proxies with address and TLS checks at each hop.
 
 - 在资源管理器按 Alt+P，可看相对图片、彩色代码和离线 Mermaid 图表。失效或复杂的图表保留源码并说明原因。预览最多读取开头 2 MiB、32,768 行，内容密集或编码异常时可提前截断。升级仅迁移仍归本安装的预览登记。
 - Press Alt+P in Explorer to see relative images, syntax highlighting and offline Mermaid diagrams. Failed or complex diagrams keep their source and explain why. Preview shows up to 2 MiB and 32,768 lines, sometimes less for dense or malformed input. Upgrades migrate only this installation’s own preview registrations.

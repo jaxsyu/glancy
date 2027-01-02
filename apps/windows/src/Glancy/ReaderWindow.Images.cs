@@ -18,7 +18,7 @@ public partial class ReaderWindow
         internal readonly ImageAddress Address = address;
         internal readonly HashSet<ImageSite> Sites = [];
         internal RasterInfo? Info;
-        internal bool Ahead;
+        internal bool Ahead, OnScreen;
         // All mutations are on the application dispatcher. Even with many
         // open readers, retain at most one image budget across their first
         // payloads. A cache miss is harmless when its slot becomes visible.
@@ -191,21 +191,20 @@ public partial class ReaderWindow
             if (!Alive || _bound == null || !ReaderView.IsVisible || _sites.Count == 0 && !CanReadAhead) return;
             int top = _bound.First + SelectionHit.BlockAt(_bound, -ReaderView.ActualHeight);
             int end = _bound.First + SelectionHit.BlockAt(_bound, ReaderView.ActualHeight * 2);
-            var wanted = new HashSet<ImageSite>();
+            var wanted = new Dictionary<ImageSite, PictureRange>();
             for (int block = top; block <= end; block++)
                 if (_sites.TryGetValue(block, out var sites) && _reading != null &&
                     _resources?.Folds?.Hidden(_reading.Blocks[block].Html?.Owner) != true)
                     foreach (var site in sites)
-                        if (site.IsVisible && site.IsArrangeValid && ReaderView.IsAncestorOf(site))
-                        {
-                            var y = site.TranslatePoint(default, ReaderView).Y;
-                            if (y + site.ActualHeight >= -ReaderView.ActualHeight && y <= ReaderView.ActualHeight * 2)
-                                wanted.Add(site);
-                        }
+                    {
+                        var range = site.RangeIn(ReaderView);
+                        if (range != PictureRange.Distant) wanted[site] = range;
+                    }
             foreach (var old in _nearby)
-                if (!wanted.Contains(old)) RetireSite(old);
+                if (!wanted.ContainsKey(old)) RetireSite(old);
             _nearby.Clear();
-            foreach (var site in wanted)
+            foreach (var picture in _pictures.Values) picture.OnScreen = false;
+            foreach (var (site, range) in wanted)
             {
                 _nearby.Add(site);
                 if (!_pictures.TryGetValue(site.Address, out var picture))
@@ -224,13 +223,17 @@ public partial class ReaderWindow
                     _pictures.Add(site.Address, picture);
                 }
                 picture.Ahead = false;
+                picture.OnScreen |= range == PictureRange.Visible;
                 // Changes to a disabled or blocked slot must use the same
                 // viewport anchor and table sizing as completed downloads.
                 if (site.Address.Origin == ImageOrigin.Invalid) picture.State = PictureState.Blocked;
                 else if (!_allowRemote && site.Address.Origin == ImageOrigin.Remote && picture.Frame == null) picture.State = PictureState.Off;
                 if (picture.Sites.Add(site)) Arrived(picture);
             }
-            foreach (var picture in _pictures.Values) RequestPicture(picture);
+            foreach (var picture in _pictures.Values)
+                if (picture.OnScreen) RequestPicture(picture);
+            foreach (var picture in _pictures.Values)
+                if (!picture.OnScreen) RequestPicture(picture);
             if (CanReadAhead && _firstPicture is { } first)
             {
                 if (_pictures.ContainsKey(first.Address)) _aheadStarted = true;
@@ -450,6 +453,7 @@ public partial class ReaderWindow
                         if (site.Tag is ReadingMark { Kind: ReadingBlockKind.Table }) tables.Add(site.Block);
                     }
                     site.Show(item.Frame, item.State);
+                    if (item.Frame != null) _firstPicture = _firstPicture?.AfterDisplay(item.Address);
                 }
                 RequestPicture(item);
             }

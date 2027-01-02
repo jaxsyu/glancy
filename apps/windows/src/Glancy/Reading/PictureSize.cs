@@ -2,8 +2,18 @@ using Glancy.Files;
 
 namespace Glancy.Reading;
 
+internal enum PictureRange { Distant, Nearby, Visible }
+
 internal readonly record struct PictureSize(double Width, double Height)
 {
+    // One viewport of slack on either side, after visible requests.
+    internal static PictureRange Range(double top, double height, double viewport)
+    {
+        if (viewport <= 0 || height <= 0 || top + height < -viewport || top > 2 * viewport)
+            return PictureRange.Distant;
+        return top < viewport && top + height > 0 ? PictureRange.Visible : PictureRange.Nearby;
+    }
+
     internal static PictureSize Fit(InlineSpan span, ReadingBlockKind kind, double column,
         double em, RasterInfo? source)
     {

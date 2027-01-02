@@ -12,6 +12,10 @@ internal sealed record FirstPicture(int Block, ImageAddress Address)
         document != null && (uint)Block < (uint)document.Blocks.Count &&
         folds?.Hidden(document.Blocks[Block].Html?.Owner) != true;
 
+    // A preference toggle can retry an interrupted prefetch. Once displayed,
+    // the same reference can only load again when it is near the viewport.
+    internal FirstPicture? AfterDisplay(ImageAddress shown) => Address == shown ? null : this;
+
     internal static FirstPicture? Find(ReadingDocument document)
     {
         if (!document.SourceText.Contains("//", StringComparison.Ordinal)) return null;

@@ -10,6 +10,29 @@ public sealed class PictureSizeTests
     private static readonly InlineSpan Image = new("alt", InlineStyle.None, default, "photo.jpg");
 
     [Fact]
+    public void VisibleImagesTakePriorityOverBothAdjacentScreens()
+    {
+        Assert.Equal(PictureRange.Visible, PictureSize.Range(-59, 60, 100));
+        Assert.Equal(PictureRange.Visible, PictureSize.Range(99, 60, 100));
+        Assert.Equal(PictureRange.Nearby, PictureSize.Range(-60, 60, 100));
+        Assert.Equal(PictureRange.Nearby, PictureSize.Range(100, 60, 100));
+        Assert.Equal(PictureRange.Distant, PictureSize.Range(-161, 60, 100));
+        Assert.Equal(PictureRange.Distant, PictureSize.Range(201, 60, 100));
+        Assert.Equal(PictureRange.Distant, PictureSize.Range(0, 60, 0));
+    }
+
+    [Fact]
+    public void DisplayingTheFirstRemotePictureConsumesItsPrefetchForThisEdition()
+    {
+        var model = MarkdownReader.Parse("![A](//img.example.com/a)\n\n![B](//img.example.com/b)");
+        var first = Assert.IsType<FirstPicture>(FirstPicture.Find(model));
+        var second = ImageAddress.Parse("", "//img.example.com/b");
+        Assert.Same(first, first.AfterDisplay(second));
+        Assert.Null(first.AfterDisplay(ImageAddress.Parse("", "https://img.example.com/a")));
+        Assert.Equal(first, FirstPicture.Find(model));
+    }
+
+    [Fact]
     public void SameSourceCanUpgradeFromTableThumbnailToLargeHighDpiFigure()
     {
         var first = PictureSize.Fit(Image, ReadingBlockKind.Table, 704, 16, Photo);

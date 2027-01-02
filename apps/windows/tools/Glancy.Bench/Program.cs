@@ -20,8 +20,8 @@ internal static partial class Program
                 return SlowImage.Run(folder);
             if (!Timings.ValidArguments(args))
             {
-                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|overlays-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|pair-md|gaps-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|cancel-find-md|cancel-launch-md|cancel-open-md|cancel-update-md|depth-md|retention-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|pointer-language-md|layout-md|layout-pair-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|relocate-load-md|frame-md|size-md|keyboard-md|long-path-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
-                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/cancel-find-md/cancel-launch-md/cancel-open-md/cancel-update-md/depth-md/retention-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/pointer-language-md/layout-md/layout-pair-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/relocate-load-md/frame-md/size-md/keyboard-md/long-path-md/compact-md/explorer-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/seed-pdf/resume-md --synthetic-history or shell-md --synthetic-upgrade or pair-md --synthetic-pair]");
+                Console.Error.WriteLine("Glancy.Bench --isolated-desktop cold-md|warm-md|cold-pdf|startup-md|startup-pdf|cycle-md|cycle-pdf|save-md|readonly-md|readonly-pdf|overlays-pdf|boundary-md|chapters-md|matches-md|marks-md|arrivals-md|panels-md|privacy-md|positions-md|seed-md|seed-pdf|resume-md|shell-md|pair-md|recent-pair|gaps-md|explorer-md|tables-md|architecture-md|quotes-md|colors-md|cancel-find-md|cancel-launch-md|cancel-open-md|cancel-update-md|depth-md|retention-md|deep-md|select-md|trace-md|wheel-md|find-md|language-md|pointer-language-md|layout-md|layout-pair-md|fresh-md|handler-md|hold-md|picker-md|multi-md|drop-md|relocate-md|relocate-load-md|frame-md|size-md|keyboard-md|long-path-md|keyboard-pdf|compact-md|compact-pdf|views-md pilot|full " +
+                    "<reader.exe> <exe SHA256> <dll SHA256> <new output> [A0 mix-100k.md, startup-md pilot or wheel-md full --coastal, cycle-md/cancel-find-md/cancel-launch-md/cancel-open-md/cancel-update-md/depth-md/retention-md/deep-md/select-md/trace-md sample.md or find-md/views-md/language-md/pointer-language-md/layout-md/layout-pair-md/fresh-md/handler-md/hold-md/matches-md/picker-md/multi-md/drop-md/relocate-md/relocate-load-md/frame-md/size-md/keyboard-md/long-path-md/compact-md/explorer-md 方案.md or keyboard-pdf/compact-pdf 报告.pdf or tables-md 表格综合测试.md or architecture-md Glancy_架构设计.md or quotes-md 引用与分隔线.md or colors-md HTML 颜色.md or privacy-md/positions-md/seed-md/seed-pdf/resume-md --synthetic-history or shell-md --synthetic-upgrade or pair-md/recent-pair --synthetic-pair]");
                 return 2;
             }
             if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) || !Environment.UserInteractive)
@@ -37,7 +37,7 @@ internal static partial class Program
             var input = args[1] switch
             {
                 "find-md" or "views-md" or "layout-pair-md" or "language-md" or "pointer-language-md" or "layout-md" or "fresh-md" or "handler-md" or "hold-md" or "matches-md" or "picker-md" or "multi-md" or "drop-md" or "relocate-md" or "relocate-load-md" or "frame-md" or "size-md" or "keyboard-md" or "long-path-md" or "compact-md" or "explorer-md" => Verified(FixedPath(args[7]), 3158, Plan),
-                "seed-md" or "seed-pdf" or "resume-md" or "shell-md" or "pair-md" => Verified(UpgradePlan(root), 3158, Plan),
+                "seed-md" or "seed-pdf" or "resume-md" or "shell-md" or "pair-md" or "recent-pair" => Verified(UpgradePlan(root), 3158, Plan),
                 "depth-md" or "retention-md" or "cancel-find-md" or "cancel-launch-md" or "cancel-open-md" or "cancel-update-md" or "cycle-md" or "deep-md" or "select-md" or "trace-md" => ReadLong(FixedPath(args[7]), out trail),
                 "gaps-md" => Timings.Gaps(1),
                 "chapters-md" => Timings.Chapters(1),
@@ -79,6 +79,8 @@ internal static partial class Program
                     series.PdfOverlays();
                 else if (args[1] == "gaps-md")
                     series.ListSpacing();
+                else if (args[1] == "recent-pair")
+                    series.RecentPair(UpgradePlan(root));
                 else if (args[1] == "pair-md")
                     series.PairReading(UpgradePlan(root));
                 else if (args[1] == "shell-md")

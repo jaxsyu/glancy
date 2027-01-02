@@ -35,6 +35,7 @@ public sealed class BenchTests
     [InlineData("positions-md", false, false)]
     [InlineData("gaps-md", true, false)]
     [InlineData("pair-md", false, false)]
+    [InlineData("recent-pair", false, false)]
     [InlineData("shell-md", false, false)]
     [InlineData("explorer-md", false, true)]
     [InlineData("seed-md", false, false)]
@@ -240,6 +241,18 @@ public sealed class BenchTests
         Assert.True(Timings.ValidArguments([.. args, "--synthetic-pair"]));
         Assert.True(Timings.ValidReader("pair-md", "Glancy.exe"));
         Assert.False(Timings.ValidReader("pair-md", "Glancy.Diag.exe"));
+        args[2] = "pilot";
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-pair"]));
+    }
+
+    [Fact]
+    public void FirstRecentSwitchRequiresAnIsolatedPairAndOrdinaryReader()
+    {
+        string[] args = ["--isolated-desktop", "recent-pair", "full", "app", "exe", "dll", "folder"];
+        Assert.False(Timings.ValidArguments([.. args, "--synthetic-history"]));
+        Assert.True(Timings.ValidArguments([.. args, "--synthetic-pair"]));
+        Assert.True(Timings.ValidReader("recent-pair", "Glancy.exe"));
+        Assert.False(Timings.ValidReader("recent-pair", "Glancy.Diag.exe"));
         args[2] = "pilot";
         Assert.False(Timings.ValidArguments([.. args, "--synthetic-pair"]));
     }

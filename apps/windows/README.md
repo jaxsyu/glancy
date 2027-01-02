@@ -297,6 +297,10 @@ $tool = '.\tools\Glancy.Bench\bin\Release\net10.0-windows\Glancy.Bench.exe'
 
 ### 方案与报告双窗
 
+首次切窗回归使用 `recent-pair full`，最后一个参数为 `--synthetic-pair`，其余参数和 H 系列隔离样本目录与 `resume-md` 相同。仅在最近文档已开启的中文隔离账户运行，样本使用独立副本。普通版新进程先开空窗，再依次投递方案和报告。在报告的最近列表首次点方案，核对前台确实回到方案的原窗口，稳定后重新检查排序和去重。此用例不操作位置记忆。异常时保留现场。
+
+Use `recent-pair full` with `--synthetic-pair` and the same isolated H fixtures as `resume-md`. With recents enabled, the first click on the Markdown entry from the PDF window must return to the original window and move its entry to the top without duplicates.
+
 仅限前述 H 系列可丢弃测试账户。先确认位置记忆关闭且记录为空，最近文档开启，远图关闭。使用 `pair-md full`，最后一个参数为 `--synthetic-pair`，其余与 `resume-md` 相同。工具先验证 handoff 中两个原样样本，另建副本。通过真实设置开启位置记忆，点击相对链接，检查全角页码、查找和剪贴板。报告前台时改稿，返回方案，关闭报告再开，退出进程再开，核对位置、缩放、页数变化与指定页。成功后仅在仍为两份合成记录时通过界面关掉此轮开启的位置记忆。异常中断时保留现场，不自动清历史。工具内的 40 页报告不会打进产品。
 
 ### 慢开取消

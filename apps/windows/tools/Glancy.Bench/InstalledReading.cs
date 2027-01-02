@@ -27,6 +27,65 @@ internal static partial class Program
 
     private sealed partial class Series
     {
+        // First cross-window activation in a fresh process. Repeating the click
+        // can mask a focus bounce that still moves the chosen file to the top.
+        internal void RecentPair(string plan)
+        {
+            var report = Path.Combine(Path.GetDirectoryName(plan)!, "资料", "报告.pdf");
+            var pdf = Verified(report, 152641, "C38B297B678FE70D45D09AEAAC5D846904EE41D0813109B8EAB04ACC29CE6D65");
+            using var reader = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })
+                ?? throw new InvalidOperationException("Cannot open the reader.");
+            int pid = reader.Id;
+            var home = WaitForWindow(reader, "Glancy", 0, out _);
+            reader.Refresh();
+            if (!string.Equals(reader.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Unexpected reader process.");
+            var empty = new WatchedWindow(home, pid, "Glancy", new(510, 368));
+            empty.Named("打开文件", ControlType.Button);
+            var first = Deliver(plan, true);
+            if (first.Handle != home) throw new InvalidOperationException("The empty window was not reused.");
+            var second = Deliver(report, false);
+            Menu(second, report, plan);
+            second.OpenRecent(plan);
+            if (WaitForWindow(reader, plan, second.Handle, out _) != home)
+                throw new InvalidOperationException("The original reader must be reused.");
+            Thread.Sleep(600);
+            first.Check();
+            Menu(first, plan, report);
+            first.Key(Keys.Escape);
+            first.Check();
+            log("firstSwitch=True originalWindow=True order=True unique=True");
+            Desktop.Close(home, reader, second.Handle);
+            second.Check();
+            Desktop.Close(second.Handle, reader);
+            Verify(plan, input);
+            Verify(report, pdf);
+            NoOtherReaders();
+
+            WatchedWindow Deliver(string file, bool reuse)
+            {
+                using var sender = Start(file, out _, reader, home);
+                if (!sender.WaitForExit(8000) || sender.ExitCode != 0)
+                    throw new InvalidOperationException("Document delivery failed.");
+                var handle = WaitForWindow(reader, file, reuse ? 0 : home, out _);
+                Thread.Sleep(1100);
+                var result = new WatchedWindow(handle, pid, Path.GetFileName(file), new(920, 710));
+                result.Check();
+                return result;
+            }
+
+            static void Menu(WatchedWindow window, string top, string next)
+            {
+                window.Click("更多");
+                window.Click("打开文件…");
+                var rows = window.Children(ControlType.Button).Where(b => Path.IsPathFullyQualified(b.Current.Name))
+                    .OrderBy(b => b.Current.BoundingRectangle.Top).Select(b => b.Current.Name).ToArray();
+                if (rows.Length is < 2 or > 10 || rows.Distinct(StringComparer.OrdinalIgnoreCase).Count() != rows.Length ||
+                    rows[0] != top || rows[1] != next)
+                    throw new InvalidDataException("Unexpected recent order or duplicate.");
+            }
+        }
+
         internal void InstalledReading(string plan, bool resume)
         {
             var report = Path.Combine(Path.GetDirectoryName(plan)!, "资料", "报告.pdf");

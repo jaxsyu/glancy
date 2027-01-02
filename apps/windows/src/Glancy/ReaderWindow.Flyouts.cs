@@ -341,6 +341,14 @@ public partial class ReaderWindow
         var panel = new StackPanel();
         panel.Children.Add(MenuAction("folder", T("从电脑选择…", "Choose files…"), "Ctrl + O",
             () => ApplicationCommands.Open.Execute(null, this)));
+        if (recents.Busy)
+        {
+            panel.Children.Add(Divider());
+            panel.Children.Add(Label(T("正在更新最近文档…", "Updating recent files…"), 12, "MutedBrush"));
+            ShowFly(Fly.Open, trigger, 342, panel, new Thickness(6));
+            _ = UpdateRecents(recents.Pending);
+            return;
+        }
         if (recents.Fault != DataFault.None)
         {
             panel.Children.Add(Divider());
@@ -382,7 +390,7 @@ public partial class ReaderWindow
                 var file = Ui.Button(new StackPanel { Children = { name, location } }, path, () =>
                 {
                     HideFly();
-                    _ = OpenRecent(path);
+                    _ = OpenRecent(entry);
                 });
                 file.Height = 46;
                 file.HorizontalContentAlignment = HorizontalAlignment.Stretch;

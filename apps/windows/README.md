@@ -4,6 +4,9 @@ Glancy 使用 C#、.NET 10 和 WPF 原生窗口，只读打开本地 Markdown �
 
 ## Windows 开发中 · Unreleased
 
+- 最近列表等待正在进行的读写。检查缺失文件期间若另一窗口已重新打开同一路径，不再误删新记录。
+- The recent menu waits for pending storage operations. A delayed missing-file check no longer removes a newer entry at the same path.
+
 - PDF 可固定当前实际比例。目录分隔条支持方向键微调、Shift 大步、Home / End 到边界、Enter 复位。关于页点击版本信息可复制版本、构建与架构，查看发布页需确认。
 - Lock the actual PDF zoom. Use arrows on the outline divider, Shift for larger steps, Home / End for limits and Enter to reset. Select the version in About to copy version, build and architecture. View releases asks before opening the browser.
 

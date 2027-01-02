@@ -7,6 +7,19 @@ namespace Glancy.Tests;
 public class PrivateRecordTests
 {
     [Fact]
+    public void MissingCheckCannotRemoveAReopenedFileWithTheSamePath()
+    {
+        const string path = @"C:\notes\report.md";
+        var list = RecentList.Default.Opened(path, 1);
+        var clicked = Assert.Single(list.Items);
+        var next = list.Opened(@"C:\work\report.md", 2);
+        Assert.Equal(@"C:\work\report.md", Assert.Single(next.RemoveMissing(clicked).Items).Path);
+        var later = next.Opened(path, 3);
+        Assert.Same(later, later.RemoveMissing(clicked));
+        Assert.Equal(2, later.Items.Length);
+    }
+
+    [Fact]
     public void RequestOrderWinsOverCompletionAndRemovedEntriesStayOut()
     {
         var list = RecentList.Default.Opened(@"C:\B.md", 3).Opened(@"C:\A.md", 2).Opened(@"C:\b.MD", 1);

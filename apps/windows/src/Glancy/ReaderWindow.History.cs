@@ -42,8 +42,9 @@ public partial class ReaderWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private async Task OpenRecent(string path)
+    private async Task OpenRecent(RecentEntry entry)
     {
+        var path = entry.Path;
         var action = ++_recentAction;
         var generation = Host.Recents.Generation;
         var missing = await Task.Run(() =>
@@ -58,7 +59,7 @@ public partial class ReaderWindow
         if (!Alive || action != _recentAction || generation != Host.Recents.Generation)
             return;
         if (missing)
-            await Host.RemoveRecent(path);
+            await Host.Recents.Edit(list => list.RemoveMissing(entry));
         else
             Host.OpenDocuments([path], this);
     }

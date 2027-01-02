@@ -17,7 +17,13 @@ public partial class ReaderWindow
 
     internal bool CanResetLayout => Host.Settings.CanResetLayout(_textZoom);
 
-    internal void PreferenceFailure() => ShowFeedback("偏好暂时无法保存，原有设置已保留。");
+    internal void PreferenceFailure()
+    {
+        if (Host.Preferences.NeedsReload)
+            ShowFeedback("偏好无法读取，远程图片已暂停。请在设置中重试。",
+                "Preferences unavailable. Remote images paused. Retry in Settings.");
+        else ShowFeedback("偏好暂时无法保存，原有设置已保留。");
+    }
 
     internal void ApplyOptions(Options options, bool resetZoom)
     {

@@ -50,6 +50,11 @@ internal sealed record RecentList(bool Enabled, RecentEntry[] Items, bool ClearT
         return updated == null ? next : next with { Items = updated };
     }
 
+    // A slow missing-file check is about the exact entry the reader clicked.
+    // A later successful open at the same path must survive it.
+    internal RecentList RemoveMissing(RecentEntry clicked) =>
+        Items.Any(item => ReferenceEquals(item, clicked)) ? Remove(clicked.Path) : this;
+
     internal RecentList Remove(string path) => this with
     {
         Items = Items.Where(i => !DocumentPaths.Comparer.Equals(i.Path, path)).ToArray()
